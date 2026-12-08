@@ -72,8 +72,12 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		return nil, errorx.InvalidCredentialsError
 	}
 	if u.LockedUntil != nil && time.Now().Before(*u.LockedUntil) {
+		// Answer exactly like an unknown email (same error, same Argon2id
+		// cost), so a lockout cannot reveal that the email is registered.
+		// The real reason goes to the login log only.
+		security.BurnPasswordCheck(password)
 		s.log(ctx, u, meta, entity.LoginResultLocked)
-		return nil, errorx.AccountLockedError
+		return nil, errorx.InvalidCredentialsError
 	}
 	ok, err := security.VerifyPassword(u.PasswordHash, password)
 	if err != nil {

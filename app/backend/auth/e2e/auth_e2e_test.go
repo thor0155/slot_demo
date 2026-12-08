@@ -154,7 +154,7 @@ func registerAndVerify(t *testing.T, email, password string) map[string]any {
 	t.Helper()
 	expect(t, call(t, "POST", "/api/auth/v1/register", map[string]any{"email": email, "password": password, "nickname": "Tester"}, nil), 202, "")
 	code := mailCode(t, email, "Verification")
-	r := call(t, "POST", "/api/auth/v1/register/verify", map[string]any{"email": email, "code": code}, nil)
+	r := call(t, "POST", "/api/auth/v1/register/verify", map[string]any{"email": email, "password": password, "code": code}, nil)
 	expect(t, r, 200, "")
 	return r.Data
 }
@@ -199,8 +199,37 @@ func TestLoginFailuresAndLock(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		expect(t, call(t, "POST", "/api/auth/v1/login", map[string]any{"email": email, "password": "Wrong123"}, nil), 401, "InvalidCredentials")
 	}
-	// locked now, even with the right password
-	expect(t, call(t, "POST", "/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil), 423, "AccountLocked")
+	// locked now: even the right password gets the same answer as an unknown
+	// email, so the lockout does not reveal that the account exists
+	expect(t, call(t, "POST", "/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil), 401, "InvalidCredentials")
+}
+
+// Re-registering a pending email replaces its password, so verification must
+// require the current password: otherwise the mailbox owner would activate an
+// account with a password someone else chose.
+func TestVerifyRequiresCurrentPassword(t *testing.T) {
+	email, ownerPw, otherPw := uniqueEmail("hijack"), "Owner123!", "Attack123!"
+	reg := func(pw string) {
+		expect(t, call(t, "POST", "/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Tester"}, nil), 202, "")
+	}
+	verify := func(pw, code string) resp {
+		return call(t, "POST", "/api/auth/v1/register/verify", map[string]any{"email": email, "password": pw, "code": code}, nil)
+	}
+
+	reg(ownerPw)
+	code := mailCode(t, email, "Verification")
+	reg(otherPw) // someone else re-registers before the owner verifies (no new mail: cooldown)
+
+	// the owner's code plus the owner's password no longer matches the account
+	expect(t, verify(ownerPw, code), 400, "InvalidOTP")
+	expect(t, verify("", code), 400, "InvalidRequest")
+	expect(t, call(t, "POST", "/api/auth/v1/login", map[string]any{"email": email, "password": otherPw}, nil), 403, "EmailNotVerified")
+
+	// the owner registers again; the failed attempt did not use up the code
+	reg(ownerPw)
+	expect(t, verify(ownerPw, code), 200, "")
+	expect(t, call(t, "POST", "/api/auth/v1/login", map[string]any{"email": email, "password": otherPw}, nil), 401, "InvalidCredentials")
+	expect(t, call(t, "POST", "/api/auth/v1/login", map[string]any{"email": email, "password": ownerPw}, nil), 200, "")
 }
 
 func TestRefreshRotationAndReuseDetection(t *testing.T) {
@@ -258,6 +287,27 @@ func TestTOTPLogin(t *testing.T) {
 
 	access2 := done.Data["access_token"].(string)
 	expect(t, call(t, "POST", "/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step - 1)}, bearer(access2)), 200, "")
+}
+
+// Wrong TOTP codes are limited per user, so a stolen access token cannot
+// brute-force /me/totp/disable.
+func TestTOTPFailureLimit(t *testing.T) {
+	email, pw := uniqueEmail("totpfail"), "Passw0rd!"
+	access := registerAndVerify(t, email, pw)["access_token"].(string)
+
+	setup := call(t, "POST", "/api/auth/v1/me/totp/setup", nil, bearer(access))
+	expect(t, setup, 200, "")
+	secret := setup.Data["secret"].(string)
+	step := security.TOTPStep(time.Now())
+	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	expect(t, call(t, "POST", "/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, bearer(access)), 200, "")
+
+	wrong := codeAt(step + 10) // a valid-looking code outside the accepted window
+	for i := 0; i < 5; i++ {
+		expect(t, call(t, "POST", "/api/auth/v1/me/totp/disable", map[string]any{"code": wrong}, bearer(access)), 400, "InvalidOTP")
+	}
+	// at the limit even the right code is refused
+	expect(t, call(t, "POST", "/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step + 1)}, bearer(access)), 429, "TooManyRequests")
 }
 
 func TestChangeAndResetPassword(t *testing.T) {

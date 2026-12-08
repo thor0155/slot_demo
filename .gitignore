@@ -24,3 +24,6 @@ app/game-client/profiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Task runner cache
+.task/

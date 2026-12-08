@@ -132,22 +132,38 @@ func (s *Service) ResendVerification(ctx context.Context, email string) error {
 }
 
 // VerifyEmail activates a pending account and logs the player in.
-func (s *Service) VerifyEmail(ctx context.Context, email, code string, meta model.ClientMeta) (*model.TokenPair, error) {
+//
+// The password must match the account's current one. Re-registering a pending
+// email replaces its password, so without this check whoever called
+// /register last could have the mailbox owner activate an account with a
+// password the owner never chose. A wrong password counts as a failed attempt
+// on the code but does not use it up.
+func (s *Service) VerifyEmail(ctx context.Context, email, password, code string, meta model.ClientMeta) (*model.TokenPair, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.codes.Verify(ctx, codes.PurposeRegister, email, code); err != nil {
+	if err := s.codes.Check(ctx, codes.PurposeRegister, email, code); err != nil {
 		return nil, err
 	}
 	var pair *model.TokenPair
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
-		u, err := s.users.FindByEmail(tx, email)
+		u, err := s.users.FindByEmailForUpdate(tx, email)
 		if err != nil {
 			return err
 		}
 		if u == nil || u.Status != entity.UserStatusPending {
 			return errorx.InvalidOTPError
+		}
+		ok, err := security.VerifyPassword(u.PasswordHash, password)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errorx.InvalidOTPError
+		}
+		if err := s.codes.Consume(ctx, codes.PurposeRegister, email); err != nil {
+			return err
 		}
 		now := time.Now()
 		u.Status, u.LastLoginAt, u.LastLoginIP = entity.UserStatusActive, &now, meta.IP

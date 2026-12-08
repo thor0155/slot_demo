@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/accounts"
 	"slotdemo/pkg/authx"
 	"slotdemo/pkg/server/httpx"
@@ -11,20 +12,24 @@ import (
 type meController struct {
 	accounts *accounts.Service
 	verifier *authx.Verifier
+	limits   limits
 }
 
-func NewMeController(a *accounts.Service, v *authx.Verifier) *meController {
-	return &meController{accounts: a, verifier: v}
+func NewMeController(cfg *config.Config, a *accounts.Service, v *authx.Verifier, l *httpx.RateLimiter) *meController {
+	return &meController{accounts: a, verifier: v, limits: newLimits(cfg, l)}
 }
 
 func (ctrl *meController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/auth/v1/me", httpx.RequireAuth(ctrl.verifier))
 	g.GET("", httpx.Handle(ctrl.get))
 	g.PATCH("", httpx.Handle(ctrl.update))
-	g.POST("/password", httpx.Handle(ctrl.changePassword))
-	g.POST("/totp/setup", httpx.Handle(ctrl.totpSetup))
-	g.POST("/totp/enable", httpx.Handle(ctrl.totpEnable))
-	g.POST("/totp/disable", httpx.Handle(ctrl.totpDisable))
+	// These check a password or a TOTP code (or start doing so): limit them
+	// per player so a stolen access token cannot be used to brute-force them.
+	sensitive := g.Group("", ctrl.limits.bySubject("me", limitSensitive))
+	sensitive.POST("/password", httpx.Handle(ctrl.changePassword))
+	sensitive.POST("/totp/setup", httpx.Handle(ctrl.totpSetup))
+	sensitive.POST("/totp/enable", httpx.Handle(ctrl.totpEnable))
+	sensitive.POST("/totp/disable", httpx.Handle(ctrl.totpDisable))
 }
 
 func (ctrl *meController) get(c *gin.Context) error {

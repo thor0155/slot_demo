@@ -24,7 +24,7 @@
 | Method | Path | 說明 |
 |---|---|---|
 | POST | `/register` | 註冊並寄送驗證碼 |
-| POST | `/register/verify` | 驗證 Email，成功即回傳 Token |
+| POST | `/register/verify` | 以驗證碼**與密碼**驗證 Email，成功即回傳 Token |
 | POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
 | POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效） |
 | POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼完成登入 |
@@ -59,15 +59,18 @@ Client                 auth                       Redis            Mailpit/SMTP
   │                     ├─ SET auth:verify:{email} ─►│ (hash, 10 分鐘)   │
   │                     ├──────────── 寄信 ─────────────────────────────►│
   │◄──── 202 ───────────┤                           │                  │
-  │ POST /register/verify (email, code)             │                  │
+  │ POST /register/verify (email, password, code)   │                  │
   ├────────────────────►│ 比對 hash、嘗試次數 ≤ 5      │                  │
+  │                     │ 比對密碼、刪除驗證碼          │                  │
   │                     │ status=active，簽發 Token   │                  │
   │◄── 200 {tokens} ────┤                           │                  │
 ```
 
+對尚未驗證的 Email 再次註冊，會覆蓋密碼與暱稱，讓打錯資料的玩家可以重來。因此驗證時也必須比對**目前的**密碼：否則最後一個註冊的人，可以讓信箱擁有者啟用一個不是自己設定密碼的帳號（帳號接管／pre-hijacking）。密碼錯誤算一次驗證碼嘗試，但不會讓驗證碼失效。
+
 ### 登入（含 TOTP）
 
-1. `POST /login`：驗證密碼（Argon2id）。失敗累計 5 次鎖定 15 分鐘。
+1. `POST /login`：驗證密碼（Argon2id）。失敗累計 5 次鎖定 15 分鐘。鎖定期間不論密碼對錯，都回傳與 Email 不存在時相同的 `401 InvalidCredentials`，避免透過鎖定判斷 Email 是否已註冊；登入紀錄會記為 `locked`。
 2. 未啟用 TOTP → 直接回傳 Token。
 3. 已啟用 → 回傳 `{mfa_required: true, mfa_token}`（5 分鐘、單次使用，存 Redis）。
 4. `POST /login/mfa`：驗證 TOTP（允許前後 1 個時間窗，並記錄已用過的時間窗以防重放）→ 回傳 Token。
@@ -116,8 +119,9 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `auth:verify_cd:{purpose}:{email}` | 重寄冷卻 | 60 秒 |
 | `auth:mfa:{mfa_token}` | 第二步驟暫存 | 5 分鐘 |
 | `auth:totp_used:{uid}:{step}` | TOTP 防重放 | 90 秒 |
+| `auth:totp_fail:{uid}` | TOTP 連續錯誤次數 | 從第一次錯誤起 15 分鐘 |
 | `auth:tv:{uid}` | token version | 不過期 |
-| `auth:rl:{scope}:{key}` | 速率限制（IP / Email） | 依規則 |
+| `auth:rl:{scope}:{key}` | 速率限制（每 IP 或每位玩家） | 依規則 |
 
 ## 速率限制
 
@@ -127,6 +131,8 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `/login` | 每 IP 每分鐘 20 次；每帳號連續失敗 5 次鎖 15 分鐘 |
 | `/register/verify`、`/login/mfa`、`/password/reset` | 每 IP 每分鐘 30 次；每個驗證碼/mfa_token 最多 5 次 |
 | `/token/refresh`、`/logout` | 每 IP 每分鐘 60 次 |
+| `/me/password`、`/me/totp/*` | 每位玩家每分鐘 10 次 |
+| 所有 TOTP 驗證（`/login/mfa`、`/me/totp/enable`、`/me/totp/disable`） | 每位玩家連續錯 5 次，15 分鐘內拒絕所有 TOTP 驗證（`429`） |
 
 `auth.rateLimitMultiplier` 會把所有 IP 限制乘上倍數。預設為 1（即上表數值）；開發環境（docker-compose、`go run`）設為 20，避免重複跑測試時被擋。
 
@@ -139,7 +145,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - 單元測試：`pkg/security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`pkg/authx`（過期、token version、audience、外部金鑰、`alg=none`）、`pkg/server/httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、TOTP（含重放）、修改/重設密碼、內部封鎖流程。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、修改/重設密碼、內部封鎖流程。
 
 ## Email
 

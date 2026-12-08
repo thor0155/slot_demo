@@ -20,6 +20,7 @@ type ListFilter struct {
 
 type UserDao interface {
 	FindByEmail(db *gorm.DB, email string) (*entity.User, error)
+	FindByEmailForUpdate(tx *gorm.DB, email string) (*entity.User, error)
 	FindByID(db *gorm.DB, id uint64) (*entity.User, error)
 	FindByIDForUpdate(tx *gorm.DB, id uint64) (*entity.User, error)
 	Create(db *gorm.DB, u *entity.User) error
@@ -47,6 +48,10 @@ func first(q *gorm.DB) (*entity.User, error) {
 
 func (*userDao) FindByEmail(db *gorm.DB, email string) (*entity.User, error) {
 	return first(db.Where("email = ?", email))
+}
+
+func (*userDao) FindByEmailForUpdate(tx *gorm.DB, email string) (*entity.User, error) {
+	return first(tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("email = ?", email))
 }
 
 func (*userDao) FindByID(db *gorm.DB, id uint64) (*entity.User, error) {

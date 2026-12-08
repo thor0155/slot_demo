@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"time"
 
 	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/accounts"
@@ -12,51 +11,27 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Rate limits per client IP (see docs/01-auth-service.md).
-var (
-	limitRegister = httpx.Limit{Max: 10, Window: time.Hour}
-	limitLogin    = httpx.Limit{Max: 20, Window: time.Minute}
-	limitVerify   = httpx.Limit{Max: 30, Window: time.Minute}
-	limitRefresh  = httpx.Limit{Max: 60, Window: time.Minute}
-)
-
 type authController struct {
 	accounts *accounts.Service
 	sessions *sessions.Service
-	limiter  *httpx.RateLimiter
-	scale    int64
+	limits   limits
 }
 
 func NewAuthController(cfg *config.Config, a *accounts.Service, s *sessions.Service, l *httpx.RateLimiter) *authController {
-	scale := cfg.RateLimitMultiplier
-	if scale < 1 {
-		scale = 1
-	}
-	return &authController{accounts: a, sessions: s, limiter: l, scale: scale}
+	return &authController{accounts: a, sessions: s, limits: newLimits(cfg, l)}
 }
 
 func (ctrl *authController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/auth/v1")
-	g.POST("/register", ctrl.limit("register", limitRegister), httpx.Handle(ctrl.register))
-	g.POST("/register/verify", ctrl.limit("verify", limitVerify), httpx.Handle(ctrl.verify))
-	g.POST("/register/resend", ctrl.limit("register", limitRegister), httpx.Handle(ctrl.resend))
-	g.POST("/login", ctrl.limit("login", limitLogin), httpx.Handle(ctrl.login))
-	g.POST("/login/mfa", ctrl.limit("verify", limitVerify), httpx.Handle(ctrl.loginMFA))
-	g.POST("/token/refresh", ctrl.limit("refresh", limitRefresh), httpx.Handle(ctrl.refresh))
-	g.POST("/logout", ctrl.limit("refresh", limitRefresh), httpx.Handle(ctrl.logout))
-	g.POST("/password/forgot", ctrl.limit("register", limitRegister), httpx.Handle(ctrl.forgot))
-	g.POST("/password/reset", ctrl.limit("verify", limitVerify), httpx.Handle(ctrl.reset))
-}
-
-func (ctrl *authController) limit(scope string, l httpx.Limit) gin.HandlerFunc {
-	l.Max *= ctrl.scale
-	return func(c *gin.Context) {
-		if err := ctrl.limiter.Allow(c.Request.Context(), scope, c.ClientIP(), l); err != nil {
-			httpx.Error(c, err)
-			return
-		}
-		c.Next()
-	}
+	g.POST("/register", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.register))
+	g.POST("/register/verify", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.verify))
+	g.POST("/register/resend", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.resend))
+	g.POST("/login", ctrl.limits.byIP("login", limitLogin), httpx.Handle(ctrl.login))
+	g.POST("/login/mfa", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.loginMFA))
+	g.POST("/token/refresh", ctrl.limits.byIP("refresh", limitRefresh), httpx.Handle(ctrl.refresh))
+	g.POST("/logout", ctrl.limits.byIP("refresh", limitRefresh), httpx.Handle(ctrl.logout))
+	g.POST("/password/forgot", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.forgot))
+	g.POST("/password/reset", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.reset))
 }
 
 var accepted = gin.H{"status": "accepted"}
@@ -79,17 +54,18 @@ func (ctrl *authController) register(c *gin.Context) error {
 	return nil
 }
 
-type emailCodeReq struct {
-	Email string `json:"email" binding:"required,max=254"`
-	Code  string `json:"code" binding:"required,len=6,numeric"`
+type verifyReq struct {
+	Email    string `json:"email" binding:"required,max=254"`
+	Password string `json:"password" binding:"required,max=128"`
+	Code     string `json:"code" binding:"required,len=6,numeric"`
 }
 
 func (ctrl *authController) verify(c *gin.Context) error {
-	var req emailCodeReq
+	var req verifyReq
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	pair, err := ctrl.accounts.VerifyEmail(c.Request.Context(), req.Email, req.Code, clientMeta(c))
+	pair, err := ctrl.accounts.VerifyEmail(c.Request.Context(), req.Email, req.Password, req.Code, clientMeta(c))
 	if err != nil {
 		return err
 	}

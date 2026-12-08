@@ -84,10 +84,11 @@ local n = redis.call("HINCRBY", KEYS[1], "n", 1)
 if n > tonumber(ARGV[1]) then redis.call("DEL", KEYS[1]) return "" end
 return redis.call("HGET", KEYS[1], "h")`)
 
-// Verify consumes the code on success; returns errorx.InvalidOTPError otherwise.
-func (s *Store) Verify(ctx context.Context, p Purpose, email, code string) error {
-	key := codeKey(p, email)
-	stored, err := verifyScript.Run(ctx, s.client(), []string{key}, s.maxAttempts).Text()
+// Check counts an attempt and reports whether code matches, leaving the code in
+// place so the caller can run further checks before Consume. Returns
+// errorx.InvalidOTPError on a mismatch or when no code is left.
+func (s *Store) Check(ctx context.Context, p Purpose, email, code string) error {
+	stored, err := verifyScript.Run(ctx, s.client(), []string{codeKey(p, email)}, s.maxAttempts).Text()
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -95,5 +96,18 @@ func (s *Store) Verify(ctx context.Context, p Purpose, email, code string) error
 	if stored == "" || subtle.ConstantTimeCompare([]byte(stored), []byte(want)) != 1 {
 		return errorx.InvalidOTPError
 	}
-	return errors.WithStack(s.client().Del(ctx, key).Err())
+	return nil
+}
+
+// Consume deletes the code so it cannot be used again.
+func (s *Store) Consume(ctx context.Context, p Purpose, email string) error {
+	return errors.WithStack(s.client().Del(ctx, codeKey(p, email)).Err())
+}
+
+// Verify checks and consumes the code; returns errorx.InvalidOTPError otherwise.
+func (s *Store) Verify(ctx context.Context, p Purpose, email, code string) error {
+	if err := s.Check(ctx, p, email, code); err != nil {
+		return err
+	}
+	return s.Consume(ctx, p, email)
 }
