@@ -7,8 +7,8 @@
 package nats
 
 import (
-	"slotdemo/pkg/frameworks/realtime/broker"
 	"context"
+	"slotdemo/pkg/frameworks/realtime/broker"
 	"sync"
 	"time"
 

@@ -6,8 +6,8 @@
 package redis
 
 import (
-	"slotdemo/pkg/frameworks/realtime/broker"
 	"context"
+	"slotdemo/pkg/frameworks/realtime/broker"
 	"sync"
 
 	"github.com/cockroachdb/errors"

@@ -11,8 +11,8 @@
 package redis
 
 import (
-	"slotdemo/pkg/frameworks/realtime/presence"
 	"context"
+	"slotdemo/pkg/frameworks/realtime/presence"
 	"sync"
 	"time"
 

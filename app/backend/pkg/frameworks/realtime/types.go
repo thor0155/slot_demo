@@ -13,8 +13,8 @@
 package realtime
 
 import (
-	"slotdemo/pkg/frameworks/realtime/transport"
 	"fmt"
+	"slotdemo/pkg/frameworks/realtime/transport"
 
 	"github.com/cockroachdb/errors"
 )

@@ -48,10 +48,10 @@ Failure (HTTP status 4xx/5xx):
 | `MfaRequired` | 401 | Second step required |
 | `InvalidOTP` | 400 | Wrong code |
 | `Forbidden` | 403 | Insufficient permission |
-| `AccountLocked` | 423 | Too many failed logins, temporarily locked |
+| `AccountLocked` | 423 | Reserved. Login does **not** return it: a locked account answers `InvalidCredentials` (401) like an unknown email, so lockouts cannot reveal registered emails |
 | `AccountBanned` | 403 | Account banned |
 | `InsufficientBalance` | 409 | Not enough balance |
-| `TooManyRequests` | 429 | Rate limited |
+| `TooManyRequests` | 429 | Rate limited, or too many wrong TOTP codes (wait up to 15 minutes) |
 | `Maintenance` | 503 | Under maintenance |
 
 ## WebSocket realtime protocol

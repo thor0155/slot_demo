@@ -4,8 +4,11 @@
 package main
 
 import (
+	authconfig "slotdemo/auth/internal/config"
+	"slotdemo/auth/internal/dao"
 	"slotdemo/auth/internal/handler"
 	"slotdemo/auth/internal/server"
+	"slotdemo/auth/internal/service"
 	"slotdemo/pkg/frameworks/config"
 	"slotdemo/pkg/frameworks/db"
 	"slotdemo/pkg/frameworks/logger"
@@ -24,7 +27,10 @@ func GenLogger(configHelper config.ConfigHelper) (*zap.Logger, error) {
 
 func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Lifecycle, error) {
 	wire.Build(
+		authconfig.NewConfig,
 		handler.ProvideSet,
+		service.ProvideSet,
+		dao.ProvideSet,
 		server.ProvideSet,
 		db.ProvideSet,
 		obj.LifecycleWithObjectsWireSet,

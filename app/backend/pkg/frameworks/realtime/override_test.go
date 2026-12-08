@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"context"
 	"slotdemo/pkg/frameworks/config"
 	"slotdemo/pkg/frameworks/db"
 	"slotdemo/pkg/frameworks/mq"
@@ -8,7 +9,6 @@ import (
 	natsbroker "slotdemo/pkg/frameworks/realtime/broker/nats"
 	redisbroker "slotdemo/pkg/frameworks/realtime/broker/redis"
 	redispresence "slotdemo/pkg/frameworks/realtime/presence/redis"
-	"context"
 	"testing"
 	"time"
 

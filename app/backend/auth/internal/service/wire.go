@@ -1,0 +1,25 @@
+package service
+
+import (
+	"slotdemo/auth/internal/service/accounts"
+	"slotdemo/auth/internal/service/codes"
+	"slotdemo/auth/internal/service/infra"
+	"slotdemo/auth/internal/service/mails"
+	"slotdemo/auth/internal/service/members"
+	"slotdemo/auth/internal/service/mfa"
+	"slotdemo/auth/internal/service/sessions"
+	"slotdemo/auth/internal/service/tokens"
+
+	"github.com/google/wire"
+)
+
+var ProvideSet = wire.NewSet(
+	infra.ProvideSet,
+	codes.ProvideSet,
+	mails.ProvideSet,
+	mfa.ProvideSet,
+	tokens.ProvideSet,
+	accounts.ProvideSet,
+	sessions.ProvideSet,
+	members.ProvideSet,
+)

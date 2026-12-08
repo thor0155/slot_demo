@@ -42,6 +42,33 @@ servers:
       allowOrigins: ${HTTP_CORS_ALLOW_ORIGINS}
       exposeHeaders: ${HTTP_CORS_EXPOSE_HEADERS:X-Request-Id}
       allowCredentials: ${HTTP_CORS_ALLOW_CREDENTIALS:true}
+    # proxies allowed to set X-Forwarded-For (comma separated IPs/CIDRs); empty = none
+    trustedProxies: ${HTTP_TRUSTED_PROXIES:}
+
+auth:
+  issuer: ${AUTH_ISSUER:slotdemo-auth}
+  accessTTL: ${AUTH_ACCESS_TTL:15m}
+  refreshTTL: ${AUTH_REFRESH_TTL:168h}
+  # secrets are files (mounted Secret / .secrets in development)
+  jwtPrivateKeyFile: ${AUTH_JWT_PRIVATE_KEY_FILE:/secrets/auth-jwt.key}
+  jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:/secrets/auth-jwt.pub}
+  totpKeyFile: ${AUTH_TOTP_KEY_FILE:/secrets/totp.key}
+  totpIssuer: ${AUTH_TOTP_ISSUER:SlotDemo}
+  internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
+  verifyCodeTTL: ${AUTH_VERIFY_CODE_TTL:10m}
+  resendCooldown: ${AUTH_RESEND_COOLDOWN:60s}
+  maxCodeAttempts: ${AUTH_MAX_CODE_ATTEMPTS:5}
+  mfaTokenTTL: ${AUTH_MFA_TOKEN_TTL:5m}
+  loginMaxFailures: ${AUTH_LOGIN_MAX_FAILURES:5}
+  lockDuration: ${AUTH_LOCK_DURATION:15m}
+  rateLimitMultiplier: ${AUTH_RATE_LIMIT_MULTIPLIER:1} # scales every per-IP limit
+  smtp:
+    host: ${SMTP_HOST:mailpit}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    from: ${SMTP_FROM:SlotDemo <noreply@slotdemo.local>}
+    timeout: ${SMTP_TIMEOUT:10s}
 
 log:
   level: ${LOG_LEVEL:info}

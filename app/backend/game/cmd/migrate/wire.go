@@ -47,4 +47,3 @@ func provideObjects(db db.Objects, cmder cmder.Objects) obj.Objects {
 func provideGormProducer(mysql db.MysqlDB) migrator.GormProducerFunc {
 	return mysql.Client
 }
-

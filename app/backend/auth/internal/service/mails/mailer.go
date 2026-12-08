@@ -1,0 +1,108 @@
+// Package mails sends the auth service's emails over SMTP (Mailpit in development).
+package mails
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"mime"
+	"net"
+	"net/mail"
+	"net/smtp"
+	"strconv"
+	"time"
+
+	"slotdemo/auth/internal/config"
+
+	"github.com/cockroachdb/errors"
+	"github.com/google/wire"
+	"go.uber.org/zap"
+)
+
+var ProvideSet = wire.NewSet(NewMailer, wire.Bind(new(Sender), new(*SMTPMailer)))
+
+type Sender interface {
+	SendVerifyCode(ctx context.Context, to, code string, ttl time.Duration) error
+	SendResetCode(ctx context.Context, to, code string, ttl time.Duration) error
+	SendAlreadyRegistered(ctx context.Context, to string) error
+}
+
+type SMTPMailer struct {
+	cfg    config.SMTPConfig
+	logger *zap.Logger
+}
+
+func NewMailer(cfg *config.Config, logger *zap.Logger) *SMTPMailer {
+	return &SMTPMailer{cfg: cfg.SMTP, logger: logger.Named("mailer")}
+}
+
+func (m *SMTPMailer) SendVerifyCode(ctx context.Context, to, code string, ttl time.Duration) error {
+	return m.send(ctx, to, "SlotDemo 驗證碼 / Verification code",
+		fmt.Sprintf("您的註冊驗證碼：%s\n%d 分鐘內有效。\n\nYour verification code: %s\nIt expires in %d minutes.\n",
+			code, int(ttl.Minutes()), code, int(ttl.Minutes())))
+}
+
+func (m *SMTPMailer) SendResetCode(ctx context.Context, to, code string, ttl time.Duration) error {
+	return m.send(ctx, to, "SlotDemo 重設密碼 / Password reset",
+		fmt.Sprintf("您的重設密碼驗證碼：%s\n%d 分鐘內有效。若非本人操作請忽略此信。\n\nYour password reset code: %s\nIt expires in %d minutes. Ignore this mail if you did not ask for it.\n",
+			code, int(ttl.Minutes()), code, int(ttl.Minutes())))
+}
+
+func (m *SMTPMailer) SendAlreadyRegistered(ctx context.Context, to string) error {
+	return m.send(ctx, to, "SlotDemo 帳號已存在 / Account already exists",
+		"有人嘗試以此 Email 註冊，但帳號已經存在。如需登入請使用「忘記密碼」。\n\n"+
+			"Someone tried to register with this email, but the account already exists. Use \"forgot password\" if you cannot log in.\n")
+}
+
+func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	addr := net.JoinHostPort(m.cfg.Host, strconv.Itoa(m.cfg.Port))
+	conn, err := net.DialTimeout("tcp", addr, m.cfg.Timeout)
+	if err != nil {
+		return errors.Wrapf(err, "dial smtp %s", addr)
+	}
+	_ = conn.SetDeadline(time.Now().Add(m.cfg.Timeout))
+	c, err := smtp.NewClient(conn, m.cfg.Host)
+	if err != nil {
+		conn.Close()
+		return errors.WithStack(err)
+	}
+	defer c.Close()
+
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(nil); err != nil {
+			return errors.WithStack(err)
+		}
+	}
+	if m.cfg.Username != "" {
+		if err := c.Auth(smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, m.cfg.Host)); err != nil {
+			return errors.WithStack(err)
+		}
+	}
+	from, err := mail.ParseAddress(m.cfg.From)
+	if err != nil {
+		return errors.Wrapf(err, "invalid smtp from %q", m.cfg.From)
+	}
+	if err := c.Mail(from.Address); err != nil {
+		return errors.WithStack(err)
+	}
+	if err := c.Rcpt(to); err != nil {
+		return errors.WithStack(err)
+	}
+	w, err := c.Data()
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	var msg bytes.Buffer
+	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n", from.String(), to, mime.QEncoding.Encode("UTF-8", subject))
+	fmt.Fprintf(&msg, "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s", body)
+	if _, err := w.Write(msg.Bytes()); err != nil {
+		return errors.WithStack(err)
+	}
+	if err := w.Close(); err != nil {
+		return errors.WithStack(err)
+	}
+	return errors.WithStack(c.Quit())
+}

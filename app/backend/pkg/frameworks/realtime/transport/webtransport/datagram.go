@@ -1,8 +1,8 @@
 package webtransport
 
 import (
-	"slotdemo/pkg/frameworks/realtime/transport"
 	"context"
+	"slotdemo/pkg/frameworks/realtime/transport"
 
 	"github.com/cockroachdb/errors"
 	"github.com/quic-go/quic-go"

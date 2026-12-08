@@ -1,0 +1,185 @@
+package handler
+
+import (
+	"net/http"
+
+	"slotdemo/auth/internal/config"
+	"slotdemo/auth/internal/service/accounts"
+	"slotdemo/auth/internal/service/sessions"
+	"slotdemo/pkg/server/httpx"
+
+	"github.com/gin-gonic/gin"
+)
+
+type authController struct {
+	accounts *accounts.Service
+	sessions *sessions.Service
+	limits   limits
+}
+
+func NewAuthController(cfg *config.Config, a *accounts.Service, s *sessions.Service, l *httpx.RateLimiter) *authController {
+	return &authController{accounts: a, sessions: s, limits: newLimits(cfg, l)}
+}
+
+func (ctrl *authController) Register(rg *gin.RouterGroup) {
+	g := rg.Group("/api/auth/v1")
+	g.POST("/register", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.register))
+	g.POST("/register/verify", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.verify))
+	g.POST("/register/resend", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.resend))
+	g.POST("/login", ctrl.limits.byIP("login", limitLogin), httpx.Handle(ctrl.login))
+	g.POST("/login/mfa", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.loginMFA))
+	g.POST("/token/refresh", ctrl.limits.byIP("refresh", limitRefresh), httpx.Handle(ctrl.refresh))
+	g.POST("/logout", ctrl.limits.byIP("refresh", limitRefresh), httpx.Handle(ctrl.logout))
+	g.POST("/password/forgot", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.forgot))
+	g.POST("/password/reset", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.reset))
+}
+
+var accepted = gin.H{"status": "accepted"}
+
+type registerReq struct {
+	Email    string `json:"email" binding:"required,max=254"`
+	Password string `json:"password" binding:"required,max=128"`
+	Nickname string `json:"nickname" binding:"required,max=64"`
+}
+
+func (ctrl *authController) register(c *gin.Context) error {
+	var req registerReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if err := ctrl.accounts.Register(c.Request.Context(), req.Email, req.Password, req.Nickname); err != nil {
+		return err
+	}
+	httpx.Status(c, http.StatusAccepted, accepted)
+	return nil
+}
+
+type verifyReq struct {
+	Email    string `json:"email" binding:"required,max=254"`
+	Password string `json:"password" binding:"required,max=128"`
+	Code     string `json:"code" binding:"required,len=6,numeric"`
+}
+
+func (ctrl *authController) verify(c *gin.Context) error {
+	var req verifyReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	pair, err := ctrl.accounts.VerifyEmail(c.Request.Context(), req.Email, req.Password, req.Code, clientMeta(c))
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, pair)
+	return nil
+}
+
+type emailReq struct {
+	Email string `json:"email" binding:"required,max=254"`
+}
+
+func (ctrl *authController) resend(c *gin.Context) error {
+	var req emailReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if err := ctrl.accounts.ResendVerification(c.Request.Context(), req.Email); err != nil {
+		return err
+	}
+	httpx.Status(c, http.StatusAccepted, accepted)
+	return nil
+}
+
+type loginReq struct {
+	Email    string `json:"email" binding:"required,max=254"`
+	Password string `json:"password" binding:"required,max=128"`
+}
+
+func (ctrl *authController) login(c *gin.Context) error {
+	var req loginReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	res, err := ctrl.sessions.Login(c.Request.Context(), req.Email, req.Password, clientMeta(c))
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, res)
+	return nil
+}
+
+type mfaReq struct {
+	MfaToken string `json:"mfa_token" binding:"required,max=64"`
+	Code     string `json:"code" binding:"required,len=6,numeric"`
+}
+
+func (ctrl *authController) loginMFA(c *gin.Context) error {
+	var req mfaReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	pair, err := ctrl.sessions.LoginMFA(c.Request.Context(), req.MfaToken, req.Code, clientMeta(c))
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, pair)
+	return nil
+}
+
+type refreshReq struct {
+	RefreshToken string `json:"refresh_token" binding:"required,max=128"`
+}
+
+func (ctrl *authController) refresh(c *gin.Context) error {
+	var req refreshReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	pair, err := ctrl.sessions.Refresh(c.Request.Context(), req.RefreshToken, clientMeta(c))
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, pair)
+	return nil
+}
+
+func (ctrl *authController) logout(c *gin.Context) error {
+	var req refreshReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if err := ctrl.sessions.Logout(c.Request.Context(), req.RefreshToken); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}
+
+func (ctrl *authController) forgot(c *gin.Context) error {
+	var req emailReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if err := ctrl.accounts.ForgotPassword(c.Request.Context(), req.Email); err != nil {
+		return err
+	}
+	httpx.Status(c, http.StatusAccepted, accepted)
+	return nil
+}
+
+type resetReq struct {
+	Email       string `json:"email" binding:"required,max=254"`
+	Code        string `json:"code" binding:"required,len=6,numeric"`
+	NewPassword string `json:"new_password" binding:"required,max=128"`
+}
+
+func (ctrl *authController) reset(c *gin.Context) error {
+	var req resetReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if err := ctrl.accounts.ResetPassword(c.Request.Context(), req.Email, req.Code, req.NewPassword); err != nil {
+		return err
+	}
+	c.Status(http.StatusNoContent)
+	return nil
+}

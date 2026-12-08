@@ -9,9 +9,12 @@ import (
 
 var ProvideSet = wire.NewSet(
 	health.NewController,
+	NewAuthController,
+	NewMeController,
+	NewInternalController,
 	ProvideHttpRouters,
 )
 
-func ProvideHttpRouters(h *health.Controller) https.RouterRegistries {
-	return https.RouterRegistries{h}
+func ProvideHttpRouters(h *health.Controller, a *authController, m *meController, i *internalController) https.RouterRegistries {
+	return https.RouterRegistries{h, a, m, i}
 }

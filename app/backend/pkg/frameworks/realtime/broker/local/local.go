@@ -2,8 +2,8 @@
 package local
 
 import (
-	"slotdemo/pkg/frameworks/realtime/broker"
 	"context"
+	"slotdemo/pkg/frameworks/realtime/broker"
 )
 
 const Name = "local"

@@ -24,17 +24,17 @@ Public (prefix `/api/auth/v1`):
 | Method | Path | Description |
 |---|---|---|
 | POST | `/register` | Register and send a verification code |
-| POST | `/register/verify` | Verify the email; returns tokens on success |
+| POST | `/register/verify` | Verify the email with the code **and the password**; returns tokens on success |
 | POST | `/register/resend` | Resend the code (60-second cooldown) |
-| POST | `/login` | Log in; for TOTP users returns `mfa_required` and a short-lived `mfa_token` |
+| POST | `/login` | Log in. Returns `{mfa_required: false, tokens}`, or for TOTP users `{mfa_required: true, mfa_token}` (short-lived) |
 | POST | `/login/mfa` | Complete login with `mfa_token` + a TOTP code |
 | POST | `/token/refresh` | Exchange a refresh token for a new token pair (rotation) |
-| POST | `/logout` | Revoke the current refresh token family |
+| POST | `/logout` | Revoke the current refresh token family (204) |
 | POST | `/password/forgot` | Send a password reset code |
-| POST | `/password/reset` | Reset the password with the code |
+| POST | `/password/reset` | Reset the password with the code (204) |
 | GET | `/me` | Profile (login required) |
 | PATCH | `/me` | Change nickname |
-| POST | `/me/password` | Change password (requires the old password) |
+| POST | `/me/password` | Change password (requires the old password); signs out every session and returns a new token pair |
 | POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI |
 | POST | `/me/totp/enable` | Enable TOTP after confirming one code |
 | POST | `/me/totp/disable` | Disable TOTP after entering a code |
@@ -59,15 +59,18 @@ Client                 auth                       Redis            Mailpit/SMTP
   │                     ├─ SET auth:verify:{email} ─►│ (hash, 10 min)   │
   │                     ├──────────── send mail ────────────────────────►│
   │◄──── 202 ───────────┤                           │                  │
-  │ POST /register/verify (email, code)             │                  │
+  │ POST /register/verify (email, password, code)   │                  │
   ├────────────────────►│ compare hash, attempts ≤ 5│                  │
+  │                     │ check password, delete code                  │
   │                     │ status=active, issue tokens                  │
   │◄── 200 {tokens} ────┤                           │                  │
 ```
 
+Registering a pending email again replaces its password and nickname, so a player who mistyped can start over. Verification therefore also checks the **current** password: otherwise whoever registered last could have the mailbox owner activate an account with a password the owner never chose (account takeover / pre-hijacking). A wrong password counts as an attempt on the code but does not use it up.
+
 ### Login (with TOTP)
 
-1. `POST /login`: verify the password (Argon2id). Five consecutive failures lock the account for 15 minutes.
+1. `POST /login`: verify the password (Argon2id). Five consecutive failures lock the account for 15 minutes. While locked, every attempt (even with the right password) gets the same `401 InvalidCredentials` as an unknown email, so a lockout does not reveal that the email is registered; the login log records `locked`.
 2. TOTP not enabled → return tokens directly.
 3. TOTP enabled → return `{mfa_required: true, mfa_token}` (5 minutes, single use, stored in Redis).
 4. `POST /login/mfa`: verify the TOTP code (one time step of drift allowed either way; used steps are recorded to prevent replay) → return tokens.
@@ -116,8 +119,9 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `auth:verify_cd:{purpose}:{email}` | Resend cooldown | 60 seconds |
 | `auth:mfa:{mfa_token}` | Pending second step | 5 minutes |
 | `auth:totp_used:{uid}:{step}` | TOTP replay protection | 90 seconds |
+| `auth:totp_fail:{uid}` | TOTP attempts since the last success (counted before checking, so concurrent requests cannot bypass the limit) | 15 minutes from the first attempt |
 | `auth:tv:{uid}` | Token version | none |
-| `auth:rl:{scope}:{key}` | Rate limits (IP / email) | per rule |
+| `auth:rl:{scope}:{key}` | Rate limits (per IP or per player) | per rule |
 
 ## Rate limits
 
@@ -125,7 +129,23 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 |---|---|
 | `/register`, `/password/forgot` | 10 per IP per hour |
 | `/login` | 20 per IP per minute; 5 consecutive failures per account lock it for 15 minutes |
-| `/register/verify`, `/login/mfa` | At most 5 attempts per code / mfa_token |
+| `/register/verify`, `/login/mfa`, `/password/reset` | 30 per IP per minute; at most 5 attempts per code / mfa_token |
+| `/token/refresh`, `/logout` | 60 per IP per minute |
+| `/me/password`, `/me/totp/*` | 10 per player per minute |
+| Any TOTP check (`/login/mfa`, `/me/totp/enable`, `/me/totp/disable`) | 5 consecutive wrong codes per player block TOTP checks for 15 minutes (`429`) |
+
+`auth.rateLimitMultiplier` scales every rate limit above, per IP and per player alike (not the account lockout or the TOTP failure limit). It is 1 by default (the values above); the development stacks (docker-compose, `go run`) use 20 so repeated test runs are not throttled.
+
+`/register`, `/register/resend` and `/password/forgot` answer `202 {"status":"accepted"}` whether or not the email exists.
+
+## Keys and secrets
+
+Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKeyFile` (base64 AES-256 key) and `internalTokenFile`. In development `task keys:generate` creates them in `<repo>/.secrets/` (git-ignored), mounted at `/secrets` in containers; in Kubernetes they come from a Secret.
+
+## Tests
+
+- Unit tests: `pkg/security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `pkg/authx` (expiry, token version, audience, foreign keys, `alg=none`), `pkg/server/httpx`.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), password change/reset and the internal ban flow.
 
 ## Email
 

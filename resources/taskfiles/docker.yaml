@@ -78,6 +78,7 @@ tasks:
   up:
     desc: Start the full stack (runs migrations first)
     dir: "{{.DOCKER_COMPOSE_DIR}}"
+    deps: [":keys:generate"]
     cmds:
       - "{{.COMPOSE}} up -d"
 

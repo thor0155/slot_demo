@@ -18,6 +18,10 @@ x-backend-build: &backend-build
     BUILD_COMMIT: ${BUILD_COMMIT:-unknown}
     BUILD_BRANCH: ${BUILD_BRANCH:-unknown}
 
+# Development secrets from `task keys:generate` (<repo>/.secrets), mounted
+# read-only where the services expect them. Kubernetes mounts a Secret instead.
+x-secrets-volume: &secrets-volume ../.secrets:/secrets:ro
+
 x-backend-env: &backend-env
   LOG_LEVEL: ${LOG_LEVEL:-debug}
   GIN_MODE: ${GIN_MODE:-debug}
@@ -117,10 +121,13 @@ services:
       <<: *backend-env
       POD_NAME: auth
       DB_MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
+      AUTH_RATE_LIMIT_MULTIPLIER: ${AUTH_RATE_LIMIT_MULTIPLIER:-20} # development only
+    volumes: [*secrets-volume]
     ports: ["8081:8080"]
     depends_on:
       auth-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+      mailpit: { condition: service_started }
 
   game:
     image: slot-game-server:${TAG:-latest}
@@ -132,6 +139,7 @@ services:
       <<: *backend-env
       POD_NAME: game
       DB_MYSQL_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
+    volumes: [*secrets-volume]
     ports: ["8082:8080", "8083:8081"]
     depends_on:
       game-migrate: { condition: service_completed_successfully }
@@ -148,6 +156,7 @@ services:
       <<: *backend-env
       POD_NAME: admin
       DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+    volumes: [*secrets-volume]
     ports: ["8084:8080", "8085:8081"]
     depends_on:
       admin-migrate: { condition: service_completed_successfully }

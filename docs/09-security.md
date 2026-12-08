@@ -8,11 +8,11 @@ A summary of the security measures across systems; see each service's document f
 
 | Item | Approach |
 |---|---|
-| Password hashing | Argon2id (m=64MB, t=3, p=2), a unique salt per password |
+| Password hashing | Argon2id with the OWASP baseline (m=19 MiB, t=2, p=1), a unique salt per password; unknown accounts cost the same time as wrong passwords |
 | Password rules | At least 8 characters, with letters and digits |
-| Email verification | 6-digit code, valid for 10 minutes, stored only as a hash, at most 5 attempts |
-| Two-factor authentication | TOTP (RFC 6238): optional for players, mandatory for admins; secrets encrypted with AES-256-GCM; replay protection |
-| Login protection | 5 consecutive failures lock the account for 15 minutes; per-IP rate limits; login history |
+| Email verification | 6-digit code, valid for 10 minutes, stored only as a hash, at most 5 attempts; activation also requires the account's current password, so re-registering a pending email cannot plant someone else's password |
+| Two-factor authentication | TOTP (RFC 6238): optional for players, mandatory for admins; secrets encrypted with AES-256-GCM; replay protection; 5 consecutive wrong codes per user block TOTP checks for 15 minutes |
+| Login protection | 5 consecutive failures lock the account for 15 minutes (a locked account answers like an unknown email); per-IP rate limits, plus per-player limits on password change and TOTP endpoints (the client IP comes from the TCP peer unless the proxy is listed in `trustedProxies`, so `X-Forwarded-For` cannot be spoofed); login history |
 | Account enumeration | Forgot password and resend code return the same response for unknown emails |
 
 ## Tokens
@@ -22,7 +22,7 @@ A summary of the security measures across systems; see each service's document f
 | Signing | Ed25519 (EdDSA); players and admins use different keys and `aud` values |
 | Access token | 15 minutes |
 | Refresh token | 7 days, rotated on every use; reuse detection revokes the whole family; only hashes are stored |
-| Immediate revocation | `token_version` kept in Redis, incremented on ban or password reset |
+| Immediate revocation | `token_version` kept in Redis, incremented on ban or password change/reset; the store only ever raises a version, so a login racing a ban cannot revive old tokens |
 
 ## Between services
 
