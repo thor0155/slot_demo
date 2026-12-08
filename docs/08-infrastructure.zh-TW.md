@@ -1,0 +1,129 @@
+# 08 基礎設施
+
+[English](08-infrastructure.md) | 繁體中文
+
+## 本機開發的兩種方式
+
+### A. 全部用 docker-compose
+
+```bash
+task docker:build      # 建置三個後端服務、migrate、admin-web、game-client 映像
+task docker:up         # 啟動基礎設施 + 執行 migrate + 啟動所有服務
+task docker:logs
+task docker:down
+```
+
+### B. 基礎設施用 compose，服務用 `go run`（開發後端時建議）
+
+```bash
+task docker:infra      # 只啟動 MySQL / Redis / NATS / Mailpit（不開放 port）
+task docker:forward    # 把基礎設施轉發到 127.0.0.1（類似 kubectl port-forward）
+task auth:migrate && task auth:run
+task game:migrate && task game:run
+task admin:migrate && task admin:run
+task admin-web:dev
+```
+
+用完以 `task docker:forward:stop` 關閉轉發。
+
+`go run` 時讀取各服務的 `configs/*.local.yaml`（連到轉發後的 `127.0.0.1` port）；容器內讀取 `configs/*.yaml`（連到 compose 服務名稱）。任何設定都可以用環境變數覆寫（`${VAR:default}`）。
+
+## docker-compose 組成
+
+| 服務 | 映像 | 說明 |
+|---|---|---|
+| `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`，各服務使用自己的帳號 |
+| `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`）區隔 |
+| `nats` | nats:2 | 事件匯流排與 realtime broker |
+| `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
+| `auth-migrate` / `game-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
+| `auth` / `game` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
+| `game-client` | nginx + Cocos web build | `http://localhost:5173` |
+| `admin-web` | nginx + React build | `http://localhost:5174` |
+
+## 存取基礎設施
+
+基礎設施容器**不對本機開放任何 port**（Mailpit Web UI 除外，只綁 127.0.0.1），存取方式與 Kubernetes 一致：
+
+| 方式 | 指令 | 用途 |
+|---|---|---|
+| exec | `task docker:mysql -- game_db`、`task docker:redis` | 進入資料庫 shell |
+| port-forward | `task docker:forward` / `task docker:forward:stop` | 本機 `go run`、GUI 工具連線 |
+
+`docker:forward` 會在 compose 網路上為每個基礎設施啟動一個暫時的 socat 容器（`slot-fwd-*`），只綁定 `127.0.0.1`：
+
+| 目標 | 本機 port | 環境變數 |
+|---|---|---|
+| mysql:3306 | 13306 | `MYSQL_HOST_PORT` |
+| redis:6379 | 16379 | `REDIS_HOST_PORT` |
+| nats:4222 | 14222 | `NATS_HOST_PORT` |
+| mailpit:1025（SMTP） | 11025 | `SMTP_HOST_PORT` |
+
+## Go Workspace
+
+```
+app/backend/
+├── go.work        use ./pkg ./auth ./game ./admin
+├── pkg/go.mod     module slotdemo/pkg
+├── auth/go.mod    module slotdemo/auth（require slotdemo/pkg + replace ../pkg）
+├── game/go.mod
+└── admin/go.mod
+```
+
+- 開發時 `go.work` 讓修改 `pkg` 立即生效。
+- 各服務 `go.mod` 另外以 `replace slotdemo/pkg => ../pkg` 指向本地，確保 `go mod tidy` 與 Docker 建置（`GOWORK=off`）都能正常運作。
+- Docker 建置的 context 是 `app/backend`，Dockerfile 只複製 `pkg/` 和該服務目錄。
+
+## 設定與機密
+
+| 類型 | 本機 | Kubernetes |
+|---|---|---|
+| 一般設定 | `configs/*.yaml` + 環境變數 | ConfigMap |
+| 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret） | 根目錄 `.env`（不進版控，提供 `.env.example`） | Secret |
+
+開發用的 JWT 金鑰對以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）。
+
+## 可觀測性
+
+- 結構化日誌：zap，JSON 格式，含 `request_id`、`user_id`。
+- 健康檢查：`/healthz`（存活）、`/readyz`（依賴就緒）、`/livez`。
+
+## Kubernetes（後續階段）
+
+沿用 `k8s_training` 的 Kustomize 結構：
+
+```
+deploy/
+├── bootstrap/   cert-manager ClusterIssuer、Certificate
+├── data/        MySQL / Redis / NATS（local overlay 使用 operator）
+├── migration/   各服務的 migration Job
+└── app/
+    ├── base/{auth,game,admin,game-client,admin-web,gateway}
+    └── overlays/local
+```
+
+Gateway（Envoy Gateway，HTTPRoute）：
+
+| Host | Path | Backend |
+|---|---|---|
+| `game.<domain>` | `/api/auth` | auth:8080 |
+| `game.<domain>` | `/api/game` | game:8080 |
+| `game.<domain>` | `/ws` | game:8081（WebSocket upgrade） |
+| `game.<domain>` | `/` | game-client:80 |
+| `admin.<domain>` | `/api/admin` | admin:8080 |
+| `admin.<domain>` | `/ws` | admin:8081 |
+| `admin.<domain>` | `/` | admin-web:80 |
+
+`/internal` 不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，並可加上 NetworkPolicy 限制只有 admin 能存取 auth/game 的內部 API。
+
+## CI（GitHub Actions，後續階段）
+
+| Workflow | 內容 |
+|---|---|
+| `backend.yml` | 各服務 `go vet`、`go test`（含 RTP 模擬）、wire 檢查、建置映像 |
+| `admin-web.yml` | lint、type check、build |
+| `release.yml` | tag 時建置並推送映像 |
+
+不包含映像簽章（cosign/sigstore）。
+
+已建立：`claude.yml`（在 issue 或 PR 留言 `@claude`）與 `claude-code-review.yml`（PR 自動 review），說明見 [github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md)。

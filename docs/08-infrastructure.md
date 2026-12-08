@@ -1,0 +1,129 @@
+# 08 Infrastructure
+
+English | [繁體中文](08-infrastructure.zh-TW.md)
+
+## Two ways to develop locally
+
+### A. Everything in docker-compose
+
+```bash
+task docker:build      # build the three backend services, migrate, admin-web and game-client images
+task docker:up         # start infra + run migrations + start every service
+task docker:logs
+task docker:down
+```
+
+### B. Infra in compose, services with `go run` (recommended for backend work)
+
+```bash
+task docker:infra      # start MySQL / Redis / NATS / Mailpit only (no published ports)
+task docker:forward    # forward infra to 127.0.0.1 (like kubectl port-forward)
+task auth:migrate && task auth:run
+task game:migrate && task game:run
+task admin:migrate && task admin:run
+task admin-web:dev
+```
+
+Close the forwards with `task docker:forward:stop` when you are done.
+
+With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwarded `127.0.0.1` ports); in a container it reads `configs/*.yaml` (pointing at compose service names). Any setting can be overridden by an environment variable (`${VAR:default}`).
+
+## docker-compose services
+
+| Service | Image | Description |
+|---|---|---|
+| `mysql` | mysql:8.4 | Creates `auth_db`, `game_db` and `admin_db` on first start; each service uses its own account |
+| `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`) |
+| `nats` | nats:2 | Event bus and realtime broker |
+| `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
+| `auth-migrate` / `game-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
+| `auth` / `game` / `admin` | per-service server images | Start after their migration completes |
+| `game-client` | nginx + Cocos web build | `http://localhost:5173` |
+| `admin-web` | nginx + React build | `http://localhost:5174` |
+
+## Reaching the data stores
+
+The data store containers **publish no ports** to the host (except the Mailpit web UI, bound to 127.0.0.1). Access works the same way as in Kubernetes:
+
+| Method | Command | Used for |
+|---|---|---|
+| exec | `task docker:mysql -- game_db`, `task docker:redis` | A database shell |
+| port-forward | `task docker:forward` / `task docker:forward:stop` | Local `go run`, GUI tools |
+
+`docker:forward` starts a throwaway socat container (`slot-fwd-*`) on the compose network for each data store, bound to `127.0.0.1` only:
+
+| Target | Host port | Environment variable |
+|---|---|---|
+| mysql:3306 | 13306 | `MYSQL_HOST_PORT` |
+| redis:6379 | 16379 | `REDIS_HOST_PORT` |
+| nats:4222 | 14222 | `NATS_HOST_PORT` |
+| mailpit:1025 (SMTP) | 11025 | `SMTP_HOST_PORT` |
+
+## Go workspace
+
+```
+app/backend/
+├── go.work        use ./pkg ./auth ./game ./admin
+├── pkg/go.mod     module slotdemo/pkg
+├── auth/go.mod    module slotdemo/auth (require slotdemo/pkg + replace ../pkg)
+├── game/go.mod
+└── admin/go.mod
+```
+
+- In development, `go.work` makes changes to `pkg` take effect immediately.
+- Each service's `go.mod` also has `replace slotdemo/pkg => ../pkg`, so `go mod tidy` and Docker builds (`GOWORK=off`) work too.
+- The Docker build context is `app/backend`; the Dockerfile copies only `pkg/` and the one service directory.
+
+## Configuration and secrets
+
+| Kind | Local | Kubernetes |
+|---|---|---|
+| General settings | `configs/*.yaml` + environment variables | ConfigMap |
+| Secrets (DB passwords, JWT private keys, TOTP encryption key, internal token, payment secret) | Root `.env` (not committed; `.env.example` is provided) | Secret |
+
+Development JWT key pairs are generated into `.secrets/` (git-ignored) by `task keys:generate`.
+
+## Observability
+
+- Structured logs: zap, JSON, with `request_id` and `user_id`.
+- Health checks: `/healthz` (alive), `/readyz` (dependencies ready), `/livez`.
+
+## Kubernetes (later phase)
+
+Follows the Kustomize layout of `k8s_training`:
+
+```
+deploy/
+├── bootstrap/   cert-manager ClusterIssuer, Certificate
+├── data/        MySQL / Redis / NATS (the local overlay uses operators)
+├── migration/   a migration Job per service
+└── app/
+    ├── base/{auth,game,admin,game-client,admin-web,gateway}
+    └── overlays/local
+```
+
+Gateway (Envoy Gateway, HTTPRoute):
+
+| Host | Path | Backend |
+|---|---|---|
+| `game.<domain>` | `/api/auth` | auth:8080 |
+| `game.<domain>` | `/api/game` | game:8080 |
+| `game.<domain>` | `/ws` | game:8081 (WebSocket upgrade) |
+| `game.<domain>` | `/` | game-client:80 |
+| `admin.<domain>` | `/api/admin` | admin:8080 |
+| `admin.<domain>` | `/ws` | admin:8081 |
+| `admin.<domain>` | `/` | admin-web:80 |
+
+`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs of auth and game to callers from admin.
+
+## CI (GitHub Actions, later phase)
+
+| Workflow | Contents |
+|---|---|
+| `backend.yml` | Per service: `go vet`, `go test` (including the RTP simulation), wire check, image build |
+| `admin-web.yml` | Lint, type check, build |
+| `release.yml` | Build and push images on tags |
+
+Image signing (cosign/sigstore) is not included.
+
+Already in place: `claude.yml` (mention `@claude` in an issue or PR) and `claude-code-review.yml` (automatic PR review). See [github-actions-guide.md](github-actions-guide.md).

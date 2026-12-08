@@ -1,0 +1,22 @@
+# Code owners: a pull request that touches a matching path requests a review
+# from these owners. The last matching pattern wins.
+#
+# Owners are only *required* to approve when branch protection on main has
+# "Require review from Code Owners" turned on (GitHub: Settings > Branches).
+
+# Default owner for everything.
+* @thor0155
+
+# Rules and automation that decide what gets merged. Keep these explicit even
+# if the default owner changes, so they always need the maintainer's approval.
+/CODEOWNERS                       @thor0155
+/.github/                         @thor0155
+/docs/code-review-guidelines.md   @thor0155
+
+# Money and game math: wallet, ledger, slot model, payments.
+/app/backend/game/                @thor0155
+
+# Deployment and secrets handling.
+/app/docker-compose.yaml          @thor0155
+/resources/taskfiles/             @thor0155
+/taskfile.yaml                    @thor0155

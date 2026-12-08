@@ -1,0 +1,27 @@
+components:
+  db:
+    mysql:
+      active: ${DB_MYSQL_ACTIVE:true}
+      host: ${DB_MYSQL_HOST:mysql}
+      port: ${DB_MYSQL_PORT:3306}
+      user: ${DB_MYSQL_USER:auth}
+      password: ${DB_MYSQL_PASSWORD:}
+      dbname: ${DB_MYSQL_DBNAME:auth_db}
+      charset: "utf8mb4"
+      parseTime: ${DB_MYSQL_PARSE_TIME:true}
+      loc: ${DB_MYSQL_LOC:UTC}
+      maxOpenConns: ${DB_MYSQL_MAX_OPEN_CONNS:16}
+      maxIdleConns: ${DB_MYSQL_MAX_IDLE_CONNS:4}
+      connMaxLifetime: ${DB_MYSQL_CONN_MAX_LIFETIME:300s}
+      connMaxIdleTime: ${DB_MYSQL_CONN_MAX_IDLE_TIME:60s}
+      timeout: ${DB_MYSQL_TIMEOUT:5s}
+      readTimeout: ${DB_MYSQL_READ_TIMEOUT:10s}
+      writeTimeout: ${DB_MYSQL_WRITE_TIMEOUT:10s}
+      debug: ${DB_MYSQL_DEBUG:}
+
+servers:
+  cmder:
+    enableReadEvalPrintLoop: ${CMDER_ENABLE_READ_EVAL_PRINT_LOOP}
+
+log:
+  level: ${LOG_LEVEL:info}

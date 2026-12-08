@@ -1,0 +1,38 @@
+version: "3"
+
+tasks:
+  wire:ensure:
+    desc: Install wire if not already installed
+    status:
+      - which wire
+    cmds:
+      - go install github.com/google/wire/cmd/wire@v0.7.0
+
+  wire:
+    desc: Generate wire code for every service
+    cmds:
+      - task: :auth:wire
+      - task: :game:wire
+      - task: :admin:wire
+
+  test:
+    desc: Run tests of pkg and every service
+    deps: [wire]
+    dir: "{{.BACKEND_DIR}}"
+    cmds:
+      - go test ./pkg/... ./auth/... ./game/... ./admin/... {{.CLI_ARGS}}
+
+  vet:
+    desc: go vet every module
+    deps: [wire]
+    dir: "{{.BACKEND_DIR}}"
+    cmds:
+      - go vet ./pkg/... ./auth/... ./game/... ./admin/...
+
+  tidy:
+    desc: go mod tidy for pkg and every service
+    cmds:
+      - cmd: cd {{.BACKEND_DIR}}/pkg && GOWORK=off go mod tidy
+      - task: :auth:tidy
+      - task: :game:tidy
+      - task: :admin:tidy

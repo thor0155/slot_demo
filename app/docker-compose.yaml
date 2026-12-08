@@ -1,0 +1,158 @@
+# Slot Demo — local full stack.
+#   task docker:infra     # data stores only
+#   task docker:forward   # port-forward data stores to 127.0.0.1 (for `go run`)
+#   task docker:up        # everything
+# Data stores publish no ports: reach them with `task docker:mysql|redis`
+# (docker exec) or `task docker:forward`.
+# Secrets default to development values; override them in the root .env.
+
+name: slot-demo
+
+x-backend-build: &backend-build
+  context: ./backend
+  dockerfile: Dockerfile
+  args: &backend-build-args
+    ENV_NAME: ${APP_ENV_NAME:-production}
+    BUILD_VERSION: ${BUILD_VERSION:-v0.0.0}
+    BUILD_DATE: ${BUILD_DATE:-unknown}
+    BUILD_COMMIT: ${BUILD_COMMIT:-unknown}
+    BUILD_BRANCH: ${BUILD_BRANCH:-unknown}
+
+x-backend-env: &backend-env
+  LOG_LEVEL: ${LOG_LEVEL:-debug}
+  GIN_MODE: ${GIN_MODE:-debug}
+  HTTP_CORS_ENABLED: "true"
+
+services:
+  # ---------------------------------------------------------------- infra
+  mysql:
+    image: mysql:8.4
+    profiles: [infra, app]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev_pw}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
+      GAME_DB_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+      TZ: UTC
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infra/mysql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    profiles: [infra, app]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nats:
+    image: nats:2-alpine
+    profiles: [infra, app]
+    command: ["-m", "8222"] # 8222: monitoring endpoint
+
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: [infra, app]
+    # Only the web UI (to read verification mails), on loopback. SMTP stays internal.
+    ports: ["127.0.0.1:8025:8025"]
+
+  # ---------------------------------------------------------------- migrations
+  auth-migrate:
+    image: slot-auth-migrate:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: auth, CMD: migrate }
+    command: ["migrate"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: "no"
+
+  game-migrate:
+    image: slot-game-migrate:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: game, CMD: migrate }
+    command: ["migrate"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_MYSQL_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: "no"
+
+  admin-migrate:
+    image: slot-admin-migrate:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: admin, CMD: migrate }
+    command: ["migrate"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: "no"
+
+  # ---------------------------------------------------------------- services
+  auth:
+    image: slot-auth-server:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: auth, CMD: server }
+    environment:
+      <<: *backend-env
+      POD_NAME: auth
+      DB_MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
+    ports: ["8081:8080"]
+    depends_on:
+      auth-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  game:
+    image: slot-game-server:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: game, CMD: server }
+    environment:
+      <<: *backend-env
+      POD_NAME: game
+      DB_MYSQL_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
+    ports: ["8082:8080", "8083:8081"]
+    depends_on:
+      game-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      nats: { condition: service_started }
+
+  admin:
+    image: slot-admin-server:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: admin, CMD: server }
+    environment:
+      <<: *backend-env
+      POD_NAME: admin
+      DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+    ports: ["8084:8080", "8085:8081"]
+    depends_on:
+      admin-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      nats: { condition: service_started }
+
+volumes:
+  mysql-data:

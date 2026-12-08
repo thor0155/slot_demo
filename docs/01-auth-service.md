@@ -1,0 +1,133 @@
+# 01 Auth service (auth)
+
+English | [繁體中文](01-auth-service.zh-TW.md)
+
+Owns the whole lifecycle of a player's identity: registration → email verification → login (with optional TOTP) → issuing, rotating and revoking tokens. Other services only **verify** tokens; they never call back to auth.
+
+## Features
+
+| Feature | Description |
+|---|---|
+| Registration | Email + password + nickname. Creates a `pending` account and sends a 6-digit verification code |
+| Email verification | On success the account becomes `active` and the player is logged in (tokens are returned) |
+| Login | Email + password; if TOTP is enabled, a second step is required |
+| TOTP two-factor authentication | RFC 6238 (Google Authenticator and similar), optional for players |
+| Tokens | Access token (15 minutes) + refresh token (7 days, rotated) |
+| Forgot password | Reset the password with an email code; all tokens are revoked afterwards |
+| Profile | View/change nickname, change password |
+| Account status | `pending` / `active` / `banned` (set by admin through the internal API) |
+
+## API
+
+Public (prefix `/api/auth/v1`):
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/register` | Register and send a verification code |
+| POST | `/register/verify` | Verify the email; returns tokens on success |
+| POST | `/register/resend` | Resend the code (60-second cooldown) |
+| POST | `/login` | Log in; for TOTP users returns `mfa_required` and a short-lived `mfa_token` |
+| POST | `/login/mfa` | Complete login with `mfa_token` + a TOTP code |
+| POST | `/token/refresh` | Exchange a refresh token for a new token pair (rotation) |
+| POST | `/logout` | Revoke the current refresh token family |
+| POST | `/password/forgot` | Send a password reset code |
+| POST | `/password/reset` | Reset the password with the code |
+| GET | `/me` | Profile (login required) |
+| PATCH | `/me` | Change nickname |
+| POST | `/me/password` | Change password (requires the old password) |
+| POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI |
+| POST | `/me/totp/enable` | Enable TOTP after confirming one code |
+| POST | `/me/totp/disable` | Disable TOTP after entering a code |
+
+Internal (prefix `/internal/v1`, for admin only):
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/users` | Member list (keyword, status, paging) |
+| GET | `/users/:id` | Member details (including recent logins) |
+| PUT | `/users/:id/status` | Ban/unban. Banning increments `token_version` and revokes all refresh tokens |
+
+## Flows
+
+### Registration and verification
+
+```
+Client                 auth                       Redis            Mailpit/SMTP
+  │ POST /register      │                           │                  │
+  ├────────────────────►│ create users(status=pending)                 │
+  │                     │ generate 6-digit code     │                  │
+  │                     ├─ SET auth:verify:{email} ─►│ (hash, 10 min)   │
+  │                     ├──────────── send mail ────────────────────────►│
+  │◄──── 202 ───────────┤                           │                  │
+  │ POST /register/verify (email, code)             │                  │
+  ├────────────────────►│ compare hash, attempts ≤ 5│                  │
+  │                     │ status=active, issue tokens                  │
+  │◄── 200 {tokens} ────┤                           │                  │
+```
+
+### Login (with TOTP)
+
+1. `POST /login`: verify the password (Argon2id). Five consecutive failures lock the account for 15 minutes.
+2. TOTP not enabled → return tokens directly.
+3. TOTP enabled → return `{mfa_required: true, mfa_token}` (5 minutes, single use, stored in Redis).
+4. `POST /login/mfa`: verify the TOTP code (one time step of drift allowed either way; used steps are recorded to prevent replay) → return tokens.
+
+### Refresh token rotation and reuse detection
+
+- Every refresh invalidates the old token and issues a new one in the same `family_id`.
+- If an **already invalidated** refresh token arrives (a sign it may have been stolen), the whole family is revoked immediately and the player must log in again.
+- The database stores only the SHA-256 hash of refresh tokens.
+
+## Token design
+
+The access token is a JWT signed with **Ed25519 (EdDSA)**:
+
+```json
+{
+  "iss": "slotdemo-auth",
+  "aud": "player",
+  "sub": "1234567890",
+  "tv": 3,
+  "jti": "01J…",
+  "iat": 1765180800,
+  "exp": 1765181700
+}
+```
+
+- auth holds the private key; game holds only the public key and verifies on its own, without calling auth.
+- `tv` (token version): incremented on ban or password reset and written to Redis `auth:tv:{uid}`. Verifiers compare the claim with the Redis value and reject on mismatch, so even access tokens stop working immediately.
+- Admin tokens are issued by the admin service with a **different key** and `aud: admin`, fully isolated from players.
+
+## Tables (auth_db)
+
+| Table | Main columns |
+|---|---|
+| `users` | id, email (unique), password_hash, nickname, status, totp_secret_enc, totp_enabled, token_version, failed_login_count, locked_until, last_login_at, last_login_ip, created_at |
+| `refresh_tokens` | id, user_id, family_id, token_hash (unique), expires_at, revoked_at, replaced_by, user_agent, ip, created_at |
+| `login_logs` | id, user_id, ip, user_agent, result (success/bad_password/locked/mfa_failed), created_at |
+
+- `totp_secret_enc`: encrypted with AES-256-GCM; the key comes from an environment variable.
+
+## Redis keys
+
+| Key | Purpose | TTL |
+|---|---|---|
+| `auth:verify:{purpose}:{email}` | Code hash and attempt count (purpose: register / reset) | 10 minutes |
+| `auth:verify_cd:{purpose}:{email}` | Resend cooldown | 60 seconds |
+| `auth:mfa:{mfa_token}` | Pending second step | 5 minutes |
+| `auth:totp_used:{uid}:{step}` | TOTP replay protection | 90 seconds |
+| `auth:tv:{uid}` | Token version | none |
+| `auth:rl:{scope}:{key}` | Rate limits (IP / email) | per rule |
+
+## Rate limits
+
+| Endpoint | Limit |
+|---|---|
+| `/register`, `/password/forgot` | 10 per IP per hour |
+| `/login` | 20 per IP per minute; 5 consecutive failures per account lock it for 15 minutes |
+| `/register/verify`, `/login/mfa` | At most 5 attempts per code / mfa_token |
+
+## Email
+
+- In development, mail goes to **Mailpit** (view it at `http://127.0.0.1:8025`).
+- Switching to a real mail service only needs SMTP settings; no code changes.

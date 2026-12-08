@@ -1,0 +1,37 @@
+version: "3"
+
+dotenv:
+  - .env
+
+vars:
+  APP_DIR: app
+  BACKEND_DIR: "{{.APP_DIR}}/backend"
+  DOCKER_COMPOSE_DIR: "{{.APP_DIR}}"
+  BUILD_VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "v0.0.0"
+  BUILD_DATE:
+    sh: date +%Y%m%d%H%M
+  BUILD_COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo "unknown"
+  BUILD_BRANCH:
+    sh: git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown"
+
+includes:
+  backend:
+    taskfile: ./resources/taskfiles/backend.yaml
+  auth:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: auth }
+  game:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: game }
+  admin:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: admin }
+  docker:
+    taskfile: ./resources/taskfiles/docker.yaml
+
+tasks:
+  default:
+    cmds:
+      - task --list
