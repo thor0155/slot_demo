@@ -119,7 +119,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `auth:verify_cd:{purpose}:{email}` | 重寄冷卻 | 60 秒 |
 | `auth:mfa:{mfa_token}` | 第二步驟暫存 | 5 分鐘 |
 | `auth:totp_used:{uid}:{step}` | TOTP 防重放 | 90 秒 |
-| `auth:totp_fail:{uid}` | TOTP 連續錯誤次數 | 從第一次錯誤起 15 分鐘 |
+| `auth:totp_fail:{uid}` | 上次成功以來的 TOTP 嘗試次數（比對前先計數，並發請求也無法繞過上限） | 從第一次嘗試起 15 分鐘 |
 | `auth:tv:{uid}` | token version | 不過期 |
 | `auth:rl:{scope}:{key}` | 速率限制（每 IP 或每位玩家） | 依規則 |
 
@@ -134,7 +134,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `/me/password`、`/me/totp/*` | 每位玩家每分鐘 10 次 |
 | 所有 TOTP 驗證（`/login/mfa`、`/me/totp/enable`、`/me/totp/disable`） | 每位玩家連續錯 5 次，15 分鐘內拒絕所有 TOTP 驗證（`429`） |
 
-`auth.rateLimitMultiplier` 會把所有 IP 限制乘上倍數。預設為 1（即上表數值）；開發環境（docker-compose、`go run`）設為 20，避免重複跑測試時被擋。
+`auth.rateLimitMultiplier` 會把上表所有速率限制乘上倍數，包含每 IP 與每位玩家的限制（不影響帳號鎖定與 TOTP 錯誤次數上限）。預設為 1（即上表數值）；開發環境（docker-compose、`go run`）設為 20，避免重複跑測試時被擋。
 
 `/register`、`/register/resend`、`/password/forgot` 不論 Email 是否存在，都回傳 `202 {"status":"accepted"}`。
 

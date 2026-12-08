@@ -119,7 +119,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `auth:verify_cd:{purpose}:{email}` | Resend cooldown | 60 seconds |
 | `auth:mfa:{mfa_token}` | Pending second step | 5 minutes |
 | `auth:totp_used:{uid}:{step}` | TOTP replay protection | 90 seconds |
-| `auth:totp_fail:{uid}` | Consecutive wrong TOTP codes | 15 minutes from the first failure |
+| `auth:totp_fail:{uid}` | TOTP attempts since the last success (counted before checking, so concurrent requests cannot bypass the limit) | 15 minutes from the first attempt |
 | `auth:tv:{uid}` | Token version | none |
 | `auth:rl:{scope}:{key}` | Rate limits (per IP or per player) | per rule |
 
@@ -134,7 +134,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `/me/password`, `/me/totp/*` | 10 per player per minute |
 | Any TOTP check (`/login/mfa`, `/me/totp/enable`, `/me/totp/disable`) | 5 consecutive wrong codes per player block TOTP checks for 15 minutes (`429`) |
 
-`auth.rateLimitMultiplier` scales every per-IP limit. It is 1 by default (the values above); the development stacks (docker-compose, `go run`) use 20 so repeated test runs are not throttled.
+`auth.rateLimitMultiplier` scales every rate limit above, per IP and per player alike (not the account lockout or the TOTP failure limit). It is 1 by default (the values above); the development stacks (docker-compose, `go run`) use 20 so repeated test runs are not throttled.
 
 `/register`, `/register/resend` and `/password/forgot` answer `202 {"status":"accepted"}` whether or not the email exists.
 

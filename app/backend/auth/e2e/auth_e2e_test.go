@@ -18,6 +18,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -308,6 +309,39 @@ func TestTOTPFailureLimit(t *testing.T) {
 	}
 	// at the limit even the right code is refused
 	expect(t, call(t, "POST", "/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step + 1)}, bearer(access)), 429, "TooManyRequests")
+}
+
+// The TOTP failure limit must hold for concurrent requests too: only the first
+// five attempts may reach the code comparison.
+func TestTOTPFailureLimitConcurrent(t *testing.T) {
+	email, pw := uniqueEmail("totprace"), "Passw0rd!"
+	access := registerAndVerify(t, email, pw)["access_token"].(string)
+
+	setup := call(t, "POST", "/api/auth/v1/me/totp/setup", nil, bearer(access))
+	expect(t, setup, 200, "")
+	secret := setup.Data["secret"].(string)
+	step := security.TOTPStep(time.Now())
+	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	expect(t, call(t, "POST", "/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, bearer(access)), 200, "")
+
+	const n = 30
+	results := make(chan resp, n)
+	var start sync.WaitGroup
+	start.Add(1)
+	for i := 0; i < n; i++ {
+		go func() {
+			start.Wait()
+			results <- call(t, "POST", "/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step + 10)}, bearer(access))
+		}()
+	}
+	start.Done()
+	counts := map[string]int{}
+	for i := 0; i < n; i++ {
+		counts[(<-results).Error.Code]++
+	}
+	if counts["InvalidOTP"] != 5 || counts["TooManyRequests"] != n-5 {
+		t.Fatalf("want 5 InvalidOTP and %d TooManyRequests, got %v", n-5, counts)
+	}
 }
 
 func TestChangeAndResetPassword(t *testing.T) {
