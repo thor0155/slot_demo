@@ -1,0 +1,354 @@
+// Package accounts implements registration, email verification, password
+// reset, profile and TOTP management for players.
+package accounts
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"slotdemo/auth/internal/config"
+	"slotdemo/auth/internal/dao/loginlogd"
+	"slotdemo/auth/internal/dao/userd"
+	"slotdemo/auth/internal/model"
+	"slotdemo/auth/internal/model/entity"
+	"slotdemo/auth/internal/service/codes"
+	"slotdemo/auth/internal/service/infra"
+	"slotdemo/auth/internal/service/mails"
+	"slotdemo/auth/internal/service/mfa"
+	"slotdemo/auth/internal/service/tokens"
+	"slotdemo/pkg/frameworks/db"
+	"slotdemo/pkg/frameworks/errorx"
+	"slotdemo/pkg/security"
+
+	"github.com/cockroachdb/errors"
+	mysqldriver "github.com/go-sql-driver/mysql"
+	"github.com/google/wire"
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+var ProvideSet = wire.NewSet(NewService)
+
+type Service struct {
+	cfg    *config.Config
+	mysql  db.MysqlDB
+	redis  func() redis.UniversalClient
+	users  userd.UserDao
+	logs   loginlogd.LoginLogDao
+	codes  *codes.Store
+	mailer mails.Sender
+	tokens *tokens.Service
+	mfa    *mfa.Guard
+	logger *zap.Logger
+}
+
+func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, users userd.UserDao, logs loginlogd.LoginLogDao,
+	codeStore *codes.Store, mailer mails.Sender, tokenSvc *tokens.Service, guard *mfa.Guard, logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, codes: codeStore,
+		mailer: mailer, tokens: tokenSvc, mfa: guard, logger: logger.Named("accounts")}
+}
+
+func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
+
+// ------------------------------------------------------------------ registration
+
+// Register creates or refreshes a pending account and mails a code. The
+// response is the same whether or not the email is already registered, so
+// the endpoint cannot be used to discover accounts.
+func (s *Service) Register(ctx context.Context, email, password, nickname string) error {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	if nickname, err = NormalizeNickname(nickname); err != nil {
+		return err
+	}
+	if err := CheckPassword(password); err != nil {
+		return err
+	}
+	hash, err := security.HashPassword(password)
+	if err != nil {
+		return err
+	}
+
+	u, err := s.users.FindByEmail(s.db(ctx), email)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		u = &entity.User{Email: email, PasswordHash: hash, Nickname: nickname, Status: entity.UserStatusPending, TokenVersion: 1}
+		if err := s.users.Create(s.db(ctx), u); err != nil {
+			if !isDuplicate(err) {
+				return err
+			}
+			// registered concurrently: fall through as an existing account
+			if u, err = s.users.FindByEmail(s.db(ctx), email); err != nil || u == nil {
+				return err
+			}
+		}
+	} else if u.Status == entity.UserStatusPending {
+		if err := s.users.Update(s.db(ctx), u.ID, map[string]any{"password_hash": hash, "nickname": nickname}); err != nil {
+			return err
+		}
+	}
+
+	if u.Status != entity.UserStatusPending {
+		if ok, err := s.codes.TakeCooldown(ctx, codes.PurposeNotice, email); err != nil || !ok {
+			return err
+		}
+		return s.mailer.SendAlreadyRegistered(ctx, email)
+	}
+	return s.sendCode(ctx, codes.PurposeRegister, email)
+}
+
+func (s *Service) sendCode(ctx context.Context, p codes.Purpose, email string) error {
+	ok, err := s.codes.TakeCooldown(ctx, p, email)
+	if err != nil || !ok {
+		return err // in cooldown: the previous code is still valid
+	}
+	code, err := s.codes.Issue(ctx, p, email)
+	if err != nil {
+		return err
+	}
+	if p == codes.PurposeReset {
+		return s.mailer.SendResetCode(ctx, email, code, s.cfg.VerifyCodeTTL)
+	}
+	return s.mailer.SendVerifyCode(ctx, email, code, s.cfg.VerifyCodeTTL)
+}
+
+// ResendVerification mails a new code to a pending account; silent otherwise.
+func (s *Service) ResendVerification(ctx context.Context, email string) error {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	u, err := s.users.FindByEmail(s.db(ctx), email)
+	if err != nil || u == nil || u.Status != entity.UserStatusPending {
+		return err
+	}
+	return s.sendCode(ctx, codes.PurposeRegister, email)
+}
+
+// VerifyEmail activates a pending account and logs the player in.
+func (s *Service) VerifyEmail(ctx context.Context, email, code string, meta model.ClientMeta) (*model.TokenPair, error) {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.codes.Verify(ctx, codes.PurposeRegister, email, code); err != nil {
+		return nil, err
+	}
+	var pair *model.TokenPair
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		u, err := s.users.FindByEmail(tx, email)
+		if err != nil {
+			return err
+		}
+		if u == nil || u.Status != entity.UserStatusPending {
+			return errorx.InvalidOTPError
+		}
+		now := time.Now()
+		u.Status, u.LastLoginAt, u.LastLoginIP = entity.UserStatusActive, &now, meta.IP
+		if err := s.users.Update(tx, u.ID, map[string]any{"status": u.Status, "last_login_at": now, "last_login_ip": meta.IP}); err != nil {
+			return err
+		}
+		if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: entity.LoginResultSuccess}); err != nil {
+			return err
+		}
+		pair, err = s.tokens.Issue(ctx, tx, u, meta)
+		return err
+	})
+	return pair, err
+}
+
+// ------------------------------------------------------------------ password reset
+
+// ForgotPassword mails a reset code to an active account; silent otherwise.
+func (s *Service) ForgotPassword(ctx context.Context, email string) error {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	u, err := s.users.FindByEmail(s.db(ctx), email)
+	if err != nil || u == nil || u.Status != entity.UserStatusActive {
+		return err
+	}
+	return s.sendCode(ctx, codes.PurposeReset, email)
+}
+
+// ResetPassword sets a new password and revokes every session of the account.
+func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword string) error {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	if err := CheckPassword(newPassword); err != nil {
+		return err
+	}
+	if err := s.codes.Verify(ctx, codes.PurposeReset, email, code); err != nil {
+		return err
+	}
+	hash, err := security.HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	var userID uint64
+	var tv uint32
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		u, err := s.users.FindByEmail(tx, email)
+		if err != nil {
+			return err
+		}
+		if u == nil {
+			return errorx.InvalidOTPError
+		}
+		userID = u.ID
+		if err := s.users.Update(tx, u.ID, map[string]any{"password_hash": hash, "failed_login_count": 0, "locked_until": nil}); err != nil {
+			return err
+		}
+		tv, err = s.tokens.RevokeAll(tx, u.ID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return s.tokens.PublishVersion(ctx, userID, tv)
+}
+
+// ------------------------------------------------------------------ profile
+
+func (s *Service) mustUser(ctx context.Context, userID uint64) (*entity.User, error) {
+	u, err := s.users.FindByID(s.db(ctx), userID)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
+		return nil, errorx.UnauthorizedError
+	}
+	return u, nil
+}
+
+func (s *Service) Me(ctx context.Context, userID uint64) (*model.UserView, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return model.NewUserView(u), nil
+}
+
+func (s *Service) UpdateNickname(ctx context.Context, userID uint64, nickname string) (*model.UserView, error) {
+	nickname, err := NormalizeNickname(nickname)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.users.Update(s.db(ctx), userID, map[string]any{"nickname": nickname}); err != nil {
+		return nil, err
+	}
+	return s.Me(ctx, userID)
+}
+
+// ChangePassword requires the current password, signs out every other session
+// and returns a fresh token pair for the caller.
+func (s *Service) ChangePassword(ctx context.Context, userID uint64, oldPassword, newPassword string, meta model.ClientMeta) (*model.TokenPair, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if ok, err := security.VerifyPassword(u.PasswordHash, oldPassword); err != nil || !ok {
+		return nil, errorx.InvalidPasswordError
+	}
+	if err := CheckPassword(newPassword); err != nil {
+		return nil, err
+	}
+	hash, err := security.HashPassword(newPassword)
+	if err != nil {
+		return nil, err
+	}
+	var pair *model.TokenPair
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.users.Update(tx, u.ID, map[string]any{"password_hash": hash}); err != nil {
+			return err
+		}
+		tv, err := s.tokens.RevokeAll(tx, u.ID)
+		if err != nil {
+			return err
+		}
+		u.TokenVersion = tv
+		pair, err = s.tokens.Issue(ctx, tx, u, meta) // also publishes the new version
+		return err
+	})
+	return pair, err
+}
+
+// ------------------------------------------------------------------ TOTP
+
+func totpSetupKey(userID uint64) string {
+	return infra.RedisPrefix + "totp_setup:" + strconv.FormatUint(userID, 10)
+}
+
+// SetupTOTP creates a pending secret (10 minutes) that EnableTOTP confirms.
+func (s *Service) SetupTOTP(ctx context.Context, userID uint64) (*model.TOTPSetup, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.TotpEnabled {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "totp already enabled")
+	}
+	secret, err := security.NewTOTPSecret()
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := s.mfa.Seal(secret)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.redis().Set(ctx, totpSetupKey(userID), sealed, 10*time.Minute).Err(); err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return &model.TOTPSetup{Secret: secret, OtpauthURI: security.TOTPURI(s.cfg.TOTPIssuer, u.Email, secret)}, nil
+}
+
+func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*model.UserView, error) {
+	sealed, err := s.redis().Get(ctx, totpSetupKey(userID)).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "no pending totp setup")
+	}
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	if err := s.mfa.VerifySealed(ctx, userID, sealed, code); err != nil {
+		return nil, err
+	}
+	if err := s.users.Update(s.db(ctx), userID, map[string]any{"totp_secret_enc": sealed, "totp_enabled": true}); err != nil {
+		return nil, err
+	}
+	s.redis().Del(ctx, totpSetupKey(userID))
+	return s.Me(ctx, userID)
+}
+
+func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code string) (*model.UserView, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !u.TotpEnabled {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "totp not enabled")
+	}
+	if err := s.mfa.VerifySealed(ctx, userID, u.TotpSecretEnc, code); err != nil {
+		return nil, err
+	}
+	if err := s.users.Update(s.db(ctx), userID, map[string]any{"totp_secret_enc": nil, "totp_enabled": false}); err != nil {
+		return nil, err
+	}
+	return s.Me(ctx, userID)
+}
+
+// ------------------------------------------------------------------ helpers
+
+func isDuplicate(err error) bool {
+	var me *mysqldriver.MySQLError
+	return errors.As(err, &me) && me.Number == 1062
+}

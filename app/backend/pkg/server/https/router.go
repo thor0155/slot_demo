@@ -27,7 +27,13 @@ func ConvGinEngineToHandler(g *gin.Engine) http.Handler {
 func NewGinRouter(log *zap.Logger, cfg *HttpServerConfig, routerRegistries RouterRegistries) *gin.Engine {
 
 	r := gin.New()
+	// Without this gin trusts every proxy and X-Forwarded-For can fake the
+	// client IP, which would defeat per-IP rate limits.
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Error("invalid trusted proxies", zap.Error(err))
+	}
 	r.Use(gin.Recovery())
+	r.Use(securityHeaders)
 	r.Use(requestid.New())
 	r.Use(ginzap.GinzapWithConfig(log, &ginzap.Config{
 		TimeFormat: time.RFC3339,
@@ -74,4 +80,12 @@ func NewGinRouter(log *zap.Logger, cfg *HttpServerConfig, routerRegistries Route
 	}
 
 	return r
+}
+
+func securityHeaders(c *gin.Context) {
+	h := c.Writer.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	c.Next()
 }

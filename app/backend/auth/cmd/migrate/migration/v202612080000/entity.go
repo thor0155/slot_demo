@@ -17,7 +17,7 @@ type User struct {
 	FailedLoginCount uint32 `gorm:"not null;default:0"`
 	LockedUntil      *time.Time
 	LastLoginAt      *time.Time
-	LastLoginIP      string `gorm:"size:45"`
+	LastLoginIP      string    `gorm:"size:45"`
 	CreatedAt        time.Time `gorm:"not null;index"`
 	UpdatedAt        time.Time `gorm:"not null"`
 }

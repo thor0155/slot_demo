@@ -15,5 +15,16 @@ servers:
     cors:
       enabled: ${HTTP_CORS_ENABLED:true}
 
+auth:
+  rateLimitMultiplier: ${AUTH_RATE_LIMIT_MULTIPLIER:20}
+  # <repo>/.secrets, created by `task keys:generate`
+  jwtPrivateKeyFile: ${AUTH_JWT_PRIVATE_KEY_FILE:../../../.secrets/auth-jwt.key}
+  jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:../../../.secrets/auth-jwt.pub}
+  totpKeyFile: ${AUTH_TOTP_KEY_FILE:../../../.secrets/totp.key}
+  internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
+  smtp:
+    host: ${SMTP_HOST:127.0.0.1}
+    port: ${SMTP_PORT:11025}
+
 log:
   level: debug

@@ -8,13 +8,13 @@
 package websocket
 
 import (
-	"slotdemo/pkg/frameworks/realtime/transport"
-	"slotdemo/pkg/frameworks/utils"
 	"context"
 	"fmt"
 	"net"
 	"net/http"
 	"slices"
+	"slotdemo/pkg/frameworks/realtime/transport"
+	"slotdemo/pkg/frameworks/utils"
 	"sync/atomic"
 	"time"
 

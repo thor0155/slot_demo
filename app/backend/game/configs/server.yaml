@@ -55,6 +55,8 @@ servers:
       allowOrigins: ${HTTP_CORS_ALLOW_ORIGINS}
       exposeHeaders: ${HTTP_CORS_EXPOSE_HEADERS:X-Request-Id}
       allowCredentials: ${HTTP_CORS_ALLOW_CREDENTIALS:true}
+    # proxies allowed to set X-Forwarded-For (comma separated IPs/CIDRs); empty = none
+    trustedProxies: ${HTTP_TRUSTED_PROXIES:}
 
 log:
   level: ${LOG_LEVEL:info}

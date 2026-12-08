@@ -1,0 +1,125 @@
+package handler
+
+import (
+	"slotdemo/auth/internal/service/accounts"
+	"slotdemo/pkg/authx"
+	"slotdemo/pkg/server/httpx"
+
+	"github.com/gin-gonic/gin"
+)
+
+type meController struct {
+	accounts *accounts.Service
+	verifier *authx.Verifier
+}
+
+func NewMeController(a *accounts.Service, v *authx.Verifier) *meController {
+	return &meController{accounts: a, verifier: v}
+}
+
+func (ctrl *meController) Register(rg *gin.RouterGroup) {
+	g := rg.Group("/api/auth/v1/me", httpx.RequireAuth(ctrl.verifier))
+	g.GET("", httpx.Handle(ctrl.get))
+	g.PATCH("", httpx.Handle(ctrl.update))
+	g.POST("/password", httpx.Handle(ctrl.changePassword))
+	g.POST("/totp/setup", httpx.Handle(ctrl.totpSetup))
+	g.POST("/totp/enable", httpx.Handle(ctrl.totpEnable))
+	g.POST("/totp/disable", httpx.Handle(ctrl.totpDisable))
+}
+
+func (ctrl *meController) get(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	v, err := ctrl.accounts.Me(c.Request.Context(), uid)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}
+
+type updateMeReq struct {
+	Nickname string `json:"nickname" binding:"required,max=64"`
+}
+
+func (ctrl *meController) update(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req updateMeReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	v, err := ctrl.accounts.UpdateNickname(c.Request.Context(), uid, req.Nickname)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}
+
+type changePasswordReq struct {
+	OldPassword string `json:"old_password" binding:"required,max=128"`
+	NewPassword string `json:"new_password" binding:"required,max=128"`
+}
+
+func (ctrl *meController) changePassword(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req changePasswordReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	pair, err := ctrl.accounts.ChangePassword(c.Request.Context(), uid, req.OldPassword, req.NewPassword, clientMeta(c))
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, pair)
+	return nil
+}
+
+func (ctrl *meController) totpSetup(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	setup, err := ctrl.accounts.SetupTOTP(c.Request.Context(), uid)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, setup)
+	return nil
+}
+
+type codeReq struct {
+	Code string `json:"code" binding:"required,len=6,numeric"`
+}
+
+func (ctrl *meController) totpEnable(c *gin.Context) error  { return ctrl.totpChange(c, true) }
+func (ctrl *meController) totpDisable(c *gin.Context) error { return ctrl.totpChange(c, false) }
+
+func (ctrl *meController) totpChange(c *gin.Context, enable bool) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req codeReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	change := ctrl.accounts.DisableTOTP
+	if enable {
+		change = ctrl.accounts.EnableTOTP
+	}
+	v, err := change(c.Request.Context(), uid, req.Code)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}

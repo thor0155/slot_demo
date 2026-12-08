@@ -26,15 +26,15 @@
 | POST | `/register` | 註冊並寄送驗證碼 |
 | POST | `/register/verify` | 驗證 Email，成功即回傳 Token |
 | POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
-| POST | `/login` | 登入；啟用 TOTP 者回傳 `mfa_required` 與短效 `mfa_token` |
+| POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效） |
 | POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼完成登入 |
 | POST | `/token/refresh` | 以 Refresh Token 換新一組 Token（輪替） |
-| POST | `/logout` | 撤銷目前的 Refresh Token 家族 |
+| POST | `/logout` | 撤銷目前的 Refresh Token 家族（204） |
 | POST | `/password/forgot` | 寄送重設密碼驗證碼 |
-| POST | `/password/reset` | 以驗證碼重設密碼 |
+| POST | `/password/reset` | 以驗證碼重設密碼（204） |
 | GET | `/me` | 個人資料（需登入） |
 | PATCH | `/me` | 修改暱稱 |
-| POST | `/me/password` | 修改密碼（需舊密碼） |
+| POST | `/me/password` | 修改密碼（需舊密碼）；登出所有裝置並回傳新的 Token |
 | POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI |
 | POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用 |
 | POST | `/me/totp/disable` | 輸入 TOTP 碼後停用 |
@@ -125,7 +125,21 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 |---|---|
 | `/register`、`/password/forgot` | 每 IP 每小時 10 次 |
 | `/login` | 每 IP 每分鐘 20 次；每帳號連續失敗 5 次鎖 15 分鐘 |
-| `/register/verify`、`/login/mfa` | 每個驗證碼/mfa_token 最多 5 次 |
+| `/register/verify`、`/login/mfa`、`/password/reset` | 每 IP 每分鐘 30 次；每個驗證碼/mfa_token 最多 5 次 |
+| `/token/refresh`、`/logout` | 每 IP 每分鐘 60 次 |
+
+`auth.rateLimitMultiplier` 會把所有 IP 限制乘上倍數。預設為 1（即上表數值）；開發環境（docker-compose、`go run`）設為 20，避免重複跑測試時被擋。
+
+`/register`、`/register/resend`、`/password/forgot` 不論 Email 是否存在，都回傳 `202 {"status":"accepted"}`。
+
+## 金鑰與機密
+
+都從檔案讀取：`jwtPrivateKeyFile` / `jwtPublicKeyFile`（Ed25519 PEM）、`totpKeyFile`（base64 的 AES-256 金鑰）、`internalTokenFile`。開發環境由 `task keys:generate` 產生在 `<repo>/.secrets/`（不進版控），容器內掛載在 `/secrets`；Kubernetes 則來自 Secret。
+
+## 測試
+
+- 單元測試：`pkg/security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`pkg/authx`（過期、token version、audience、外部金鑰、`alg=none`）、`pkg/server/httpx`。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、TOTP（含重放）、修改/重設密碼、內部封鎖流程。
 
 ## Email
 

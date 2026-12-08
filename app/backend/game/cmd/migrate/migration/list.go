@@ -11,4 +11,3 @@ func GetGormMigrations() []*gormigrate.Migration {
 		v202612080000.GormMigration,
 	}
 }
-

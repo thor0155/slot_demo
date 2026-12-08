@@ -1,11 +1,11 @@
 package websocket
 
 import (
-	"slotdemo/pkg/frameworks/realtime/transport"
 	"context"
 	"errors"
 	"io"
 	"net"
+	"slotdemo/pkg/frameworks/realtime/transport"
 
 	cerrors "github.com/cockroachdb/errors"
 	"github.com/coder/websocket"

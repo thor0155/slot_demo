@@ -1,12 +1,12 @@
 package webtransport
 
 import (
-	"slotdemo/pkg/frameworks/realtime/transport"
-	"slotdemo/pkg/frameworks/utils/nettool"
 	"context"
 	"encoding/binary"
 	"io"
 	"net"
+	"slotdemo/pkg/frameworks/realtime/transport"
+	"slotdemo/pkg/frameworks/utils/nettool"
 	"time"
 
 	"github.com/cockroachdb/errors"

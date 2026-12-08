@@ -1,0 +1,62 @@
+// Package config holds the auth service settings (key "auth" in configs/server*.yaml).
+package config
+
+import (
+	"time"
+
+	"slotdemo/pkg/frameworks/config"
+)
+
+type Config struct {
+	Issuer     string        `mapstructure:"issuer"`
+	AccessTTL  time.Duration `mapstructure:"accessTTL"`
+	RefreshTTL time.Duration `mapstructure:"refreshTTL"`
+
+	JWTPrivateKeyFile string `mapstructure:"jwtPrivateKeyFile"`
+	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
+	TOTPKeyFile       string `mapstructure:"totpKeyFile"`
+	TOTPIssuer        string `mapstructure:"totpIssuer"`
+	InternalTokenFile string `mapstructure:"internalTokenFile"`
+
+	VerifyCodeTTL    time.Duration `mapstructure:"verifyCodeTTL"`
+	ResendCooldown   time.Duration `mapstructure:"resendCooldown"`
+	MaxCodeAttempts  int64         `mapstructure:"maxCodeAttempts"`
+	MfaTokenTTL      time.Duration `mapstructure:"mfaTokenTTL"`
+	LoginMaxFailures uint32        `mapstructure:"loginMaxFailures"`
+	LockDuration     time.Duration `mapstructure:"lockDuration"`
+	// RateLimitMultiplier scales every per-IP rate limit (1 = production values).
+	// Development stacks raise it so repeated test runs are not throttled.
+	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
+
+	SMTP SMTPConfig `mapstructure:"smtp"`
+}
+
+type SMTPConfig struct {
+	Host     string        `mapstructure:"host"`
+	Port     int           `mapstructure:"port"`
+	Username string        `mapstructure:"username"`
+	Password string        `mapstructure:"password"`
+	From     string        `mapstructure:"from"`
+	Timeout  time.Duration `mapstructure:"timeout"`
+}
+
+func NewConfig(helper config.ConfigHelper) (*Config, error) {
+	cfg := Config{
+		Issuer:              "slotdemo-auth",
+		AccessTTL:           15 * time.Minute,
+		RefreshTTL:          7 * 24 * time.Hour,
+		TOTPIssuer:          "SlotDemo",
+		VerifyCodeTTL:       10 * time.Minute,
+		ResendCooldown:      60 * time.Second,
+		MaxCodeAttempts:     5,
+		MfaTokenTTL:         5 * time.Minute,
+		LoginMaxFailures:    5,
+		LockDuration:        15 * time.Minute,
+		RateLimitMultiplier: 1,
+		SMTP:                SMTPConfig{Timeout: 10 * time.Second},
+	}
+	if err := helper.UnmarshalKey("auth", &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}

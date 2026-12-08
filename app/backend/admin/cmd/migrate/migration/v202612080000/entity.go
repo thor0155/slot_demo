@@ -4,20 +4,20 @@ package v202612080000
 import "time"
 
 type AdminUser struct {
-	ID            uint64 `gorm:"primaryKey;autoIncrement"`
-	Email         string `gorm:"size:254;not null;uniqueIndex"`
-	PasswordHash  string `gorm:"size:255;not null"`
-	Name          string `gorm:"size:32;not null"`
-	Role          string `gorm:"size:16;not null"` // super_admin / operator / viewer
-	TotpSecretEnc []byte `gorm:"type:varbinary(255)"`
-	TotpEnabled   bool   `gorm:"not null;default:false"`
-	Status        string `gorm:"size:16;not null"` // active / disabled
-	TokenVersion  uint32 `gorm:"not null;default:1"`
+	ID               uint64 `gorm:"primaryKey;autoIncrement"`
+	Email            string `gorm:"size:254;not null;uniqueIndex"`
+	PasswordHash     string `gorm:"size:255;not null"`
+	Name             string `gorm:"size:32;not null"`
+	Role             string `gorm:"size:16;not null"` // super_admin / operator / viewer
+	TotpSecretEnc    []byte `gorm:"type:varbinary(255)"`
+	TotpEnabled      bool   `gorm:"not null;default:false"`
+	Status           string `gorm:"size:16;not null"` // active / disabled
+	TokenVersion     uint32 `gorm:"not null;default:1"`
 	FailedLoginCount uint32 `gorm:"not null;default:0"`
-	LockedUntil   *time.Time
-	LastLoginAt   *time.Time
-	CreatedAt     time.Time `gorm:"not null"`
-	UpdatedAt     time.Time `gorm:"not null"`
+	LockedUntil      *time.Time
+	LastLoginAt      *time.Time
+	CreatedAt        time.Time `gorm:"not null"`
+	UpdatedAt        time.Time `gorm:"not null"`
 }
 
 func (*AdminUser) TableName() string { return "admin_users" }
@@ -38,15 +38,15 @@ type AdminRefreshToken struct {
 func (*AdminRefreshToken) TableName() string { return "admin_refresh_tokens" }
 
 type AuditLog struct {
-	ID         uint64  `gorm:"primaryKey;autoIncrement"`
-	AdminID    uint64  `gorm:"not null;index"`
-	Action     string  `gorm:"size:64;not null;index"`
-	TargetType string  `gorm:"size:32;not null"`
-	TargetID   string  `gorm:"size:64;not null;index"`
-	Before     *string `gorm:"type:json"`
-	After      *string `gorm:"type:json"`
-	Reason     string  `gorm:"size:255"`
-	IP         string  `gorm:"size:45"`
+	ID         uint64    `gorm:"primaryKey;autoIncrement"`
+	AdminID    uint64    `gorm:"not null;index"`
+	Action     string    `gorm:"size:64;not null;index"`
+	TargetType string    `gorm:"size:32;not null"`
+	TargetID   string    `gorm:"size:64;not null;index"`
+	Before     *string   `gorm:"type:json"`
+	After      *string   `gorm:"type:json"`
+	Reason     string    `gorm:"size:255"`
+	IP         string    `gorm:"size:45"`
 	CreatedAt  time.Time `gorm:"not null;index"`
 }
 

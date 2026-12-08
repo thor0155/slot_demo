@@ -26,15 +26,15 @@ Public (prefix `/api/auth/v1`):
 | POST | `/register` | Register and send a verification code |
 | POST | `/register/verify` | Verify the email; returns tokens on success |
 | POST | `/register/resend` | Resend the code (60-second cooldown) |
-| POST | `/login` | Log in; for TOTP users returns `mfa_required` and a short-lived `mfa_token` |
+| POST | `/login` | Log in. Returns `{mfa_required: false, tokens}`, or for TOTP users `{mfa_required: true, mfa_token}` (short-lived) |
 | POST | `/login/mfa` | Complete login with `mfa_token` + a TOTP code |
 | POST | `/token/refresh` | Exchange a refresh token for a new token pair (rotation) |
-| POST | `/logout` | Revoke the current refresh token family |
+| POST | `/logout` | Revoke the current refresh token family (204) |
 | POST | `/password/forgot` | Send a password reset code |
-| POST | `/password/reset` | Reset the password with the code |
+| POST | `/password/reset` | Reset the password with the code (204) |
 | GET | `/me` | Profile (login required) |
 | PATCH | `/me` | Change nickname |
-| POST | `/me/password` | Change password (requires the old password) |
+| POST | `/me/password` | Change password (requires the old password); signs out every session and returns a new token pair |
 | POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI |
 | POST | `/me/totp/enable` | Enable TOTP after confirming one code |
 | POST | `/me/totp/disable` | Disable TOTP after entering a code |
@@ -125,7 +125,21 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 |---|---|
 | `/register`, `/password/forgot` | 10 per IP per hour |
 | `/login` | 20 per IP per minute; 5 consecutive failures per account lock it for 15 minutes |
-| `/register/verify`, `/login/mfa` | At most 5 attempts per code / mfa_token |
+| `/register/verify`, `/login/mfa`, `/password/reset` | 30 per IP per minute; at most 5 attempts per code / mfa_token |
+| `/token/refresh`, `/logout` | 60 per IP per minute |
+
+`auth.rateLimitMultiplier` scales every per-IP limit. It is 1 by default (the values above); the development stacks (docker-compose, `go run`) use 20 so repeated test runs are not throttled.
+
+`/register`, `/register/resend` and `/password/forgot` answer `202 {"status":"accepted"}` whether or not the email exists.
+
+## Keys and secrets
+
+Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKeyFile` (base64 AES-256 key) and `internalTokenFile`. In development `task keys:generate` creates them in `<repo>/.secrets/` (git-ignored), mounted at `/secrets` in containers; in Kubernetes they come from a Secret.
+
+## Tests
+
+- Unit tests: `pkg/security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `pkg/authx` (expiry, token version, audience, foreign keys, `alg=none`), `pkg/server/httpx`.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, TOTP (including replay), password change/reset and the internal ban flow.
 
 ## Email
 

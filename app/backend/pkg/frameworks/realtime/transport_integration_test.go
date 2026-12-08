@@ -1,16 +1,16 @@
 package realtime
 
 import (
-	localbroker "slotdemo/pkg/frameworks/realtime/broker/local"
-	localpresence "slotdemo/pkg/frameworks/realtime/presence/local"
-	"slotdemo/pkg/frameworks/realtime/transport"
-	"slotdemo/pkg/frameworks/realtime/transport/websocket"
-	"slotdemo/pkg/frameworks/realtime/transport/webtransport"
 	"context"
 	"crypto/tls"
 	"encoding/binary"
 	"fmt"
 	"net"
+	localbroker "slotdemo/pkg/frameworks/realtime/broker/local"
+	localpresence "slotdemo/pkg/frameworks/realtime/presence/local"
+	"slotdemo/pkg/frameworks/realtime/transport"
+	"slotdemo/pkg/frameworks/realtime/transport/websocket"
+	"slotdemo/pkg/frameworks/realtime/transport/webtransport"
 	"testing"
 	"time"
 

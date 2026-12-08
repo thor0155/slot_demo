@@ -1,0 +1,79 @@
+// Command keygen creates the development secrets under a directory (default
+// ../../.secrets relative to app/backend, i.e. <repo>/.secrets). Existing files
+// are kept, so it is safe to run repeatedly. Never use these in production.
+//
+//	go run ./pkg/cmd/keygen -dir ../../.secrets
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	dir := flag.String("dir", "../../.secrets", "output directory")
+	flag.Parse()
+	must(os.MkdirAll(*dir, 0o700))
+
+	for _, name := range []string{"auth-jwt", "admin-jwt"} {
+		ed25519Pair(*dir, name)
+	}
+	randomSecret(*dir, "totp.key", 32)       // AES-256-GCM key for TOTP secrets
+	randomSecret(*dir, "internal.token", 32) // service-to-service shared secret
+	randomSecret(*dir, "payment-mock.key", 32)
+	fmt.Println("secrets ready in", *dir)
+}
+
+func ed25519Pair(dir, name string) {
+	priv := filepath.Join(dir, name+".key")
+	pub := filepath.Join(dir, name+".pub")
+	if exists(priv) && exists(pub) {
+		return
+	}
+	pk, sk, err := ed25519.GenerateKey(rand.Reader)
+	must(err)
+	skDER, err := x509.MarshalPKCS8PrivateKey(sk)
+	must(err)
+	pkDER, err := x509.MarshalPKIXPublicKey(pk)
+	must(err)
+	write(priv, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: skDER}))
+	write(pub, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pkDER}))
+	fmt.Println("created", priv, pub)
+}
+
+func randomSecret(dir, name string, n int) {
+	path := filepath.Join(dir, name)
+	if exists(path) {
+		return
+	}
+	b := make([]byte, n)
+	_, err := rand.Read(b)
+	must(err)
+	write(path, []byte(base64.StdEncoding.EncodeToString(b)+"\n"))
+	fmt.Println("created", path)
+}
+
+func write(path string, data []byte) {
+	// 0644: containers run as a non-root user and must read the mounted files.
+	// These are development secrets only.
+	must(os.WriteFile(path, data, 0o644))
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

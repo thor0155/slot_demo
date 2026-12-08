@@ -2,8 +2,8 @@
 package local
 
 import (
-	"slotdemo/pkg/frameworks/realtime/presence"
 	"context"
+	"slotdemo/pkg/frameworks/realtime/presence"
 	"sync"
 )
 

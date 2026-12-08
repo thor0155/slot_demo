@@ -17,7 +17,7 @@ tasks:
   run:
     desc: Run the service server locally (configs/server.local.yaml)
     dir: "{{.SERVICE_DIR}}"
-    deps: [wire]
+    deps: [wire, ":keys:generate"]
     cmds:
       - go run ./cmd/server
 
@@ -49,6 +49,12 @@ tasks:
     deps: [wire]
     cmds:
       - go test ./... {{.CLI_ARGS}}
+
+  e2e:
+    desc: "End-to-end tests against the running stack (task docker:up first)"
+    dir: "{{.SERVICE_DIR}}"
+    cmds:
+      - go test -tags e2e -count=1 ./e2e/... {{.CLI_ARGS}}
 
   tidy:
     desc: go mod tidy for the service
