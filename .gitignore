@@ -1,0 +1,26 @@
+# secrets
+.env
+.secrets/
+*.pem
+*.key
+
+# go
+**/wire_gen.go
+bin/
+
+# node / builds
+node_modules/
+dist/
+
+# cocos
+app/game-client/library/
+app/game-client/temp/
+app/game-client/local/
+app/game-client/build/
+app/game-client/profiles/
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

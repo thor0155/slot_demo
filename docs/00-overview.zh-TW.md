@@ -1,0 +1,130 @@
+# 00 系統總覽
+
+[English](00-overview.md) | 繁體中文
+
+## 目標
+
+以 `k8s_training` 的工程骨架（Go + wire DI + lifecycle、realtime 框架、docker-compose、Kustomize）為基礎，建構一套完整的 Slot 遊戲平台示範：
+
+- **遊戲客戶端**：Cocos Creator 網頁遊戲，包含遊戲平台（大廳）、Slot 玩法與會員中心。
+- **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。
+- **後端**：Go 微服務，拆成 `auth`、`game`、`admin` 三個服務。
+
+## 架構
+
+```
+   ┌───────────────────────────┐            ┌──────────────────────┐
+   │ Cocos 遊戲客戶端 (web)      │            │ React 管理後台         │
+   │ 大廳 / Slot / 會員中心       │            │ 會員 / 下注 / 錢包 / 監控 │
+   └──────┬──────────────┬──────┘            └────┬────────────┬────┘
+     HTTPS│REST      WS  │                   HTTPS│REST     WS │
+          ▼              ▼                        ▼            ▼
+   ┌─────────────────────────── Gateway（compose：直連；K8s：Envoy Gateway）──────┐
+   │ /api/auth/*  → auth    /api/game/*, /ws → game    /api/admin/*, /ws → admin │
+   └──────────────────────────────────────────────────────────────────────────────┘
+        │                       │                                   │
+   ┌────▼──────┐  internal  ┌───▼─────────────────┐   internal   ┌──▼────────────┐
+   │ auth      │◄───────────┤ game                │◄─────────────┤ admin         │
+   │ 註冊/登入   │            │ Slot 引擎 / 錢包(擁有者) │              │ 管理員/會員管理  │
+   │ OTP/JWT   │            │ 局紀錄 / 金流 / WS 推播  │              │ 錢包調整/監控    │
+   └────┬──────┘            └───┬──────────┬──────┘              └──┬─────────┬──┘
+        │                       │ outbox   │ publish                 │subscribe│
+        │                       │          └────────► NATS ──────────┘         │
+   ┌────▼────┐ ┌──────────┐ ┌────▼────┐                            ┌─────────▼┐
+   │ MySQL   │ │ Redis     │ │ MySQL   │                            │ MySQL    │
+   │ auth_db │ │（共用實例， │ │ game_db │                            │ admin_db │
+   └─────────┘ │  key 前綴） │ └─────────┘                            └──────────┘
+               └──────────┘
+```
+
+## 服務切分與職責
+
+| 服務 | 職責 | 擁有的資料 |
+|---|---|---|
+| **auth** | 玩家註冊、Email 驗證、登入、TOTP、Token 簽發與撤銷、個人資料 | `auth_db`：users、refresh_tokens、login_logs |
+| **game** | Slot 數學引擎、錢包（唯一寫入者）、帳變流水、局紀錄、金流訂單、玩家 WebSocket | `game_db`：wallets、wallet_ledger、rounds、player_game_state、payment_orders、outbox、settings |
+| **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 game）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
+
+### 核心原則
+
+1. **資料擁有權**：每個服務只讀寫自己的資料庫；跨服務一律透過 API 或事件，不跨庫查詢。
+2. **錢包只有一個寫入者**：所有餘額變動（下注、派彩、儲值、管理員調整）都在 game 服務的單一 MySQL 交易中完成，並寫入帳變流水。
+3. **伺服器權威**：Slot 結果只在伺服器端以 `crypto/rand` 產生；客戶端只負責呈現。
+4. **金額一律整數**：以「分」（1/100 點）為單位的 `int64`，不使用浮點數。
+
+## 通訊方式
+
+| 類型 | 用途 | 技術 |
+|---|---|---|
+| 客戶端 → 服務 | 一般請求（登入、查詢、儲值） | HTTPS REST/JSON |
+| 客戶端 ⇄ game | Spin、餘額推播、踢線 | WebSocket（realtime 框架，二進位 frame + msgpack） |
+| 後台 ⇄ admin | 即時監控推送 | WebSocket（realtime 框架） |
+| 服務 → 服務（同步） | admin 查會員、調錢包；game 查玩家狀態 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
+| 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 以 transactional outbox 發布） |
+
+> 為何客戶端不用 WebTransport：Cocos Creator 官方只提供 HTTP 與 WebSocket，原生平台不支援 WebTransport，Slot 也屬於請求/回應型、對延遲不敏感的玩法。realtime 框架仍保留 WebTransport 實作，只是設定為 `websocket`。
+
+## Port 規劃
+
+| 元件 | 本機 `go run` | 容器內 | compose 對外 |
+|---|---|---|---|
+| auth HTTP | 8081 | 8080 | 8081 |
+| game HTTP | 8082 | 8080 | 8082 |
+| game WebSocket | 8083 | 8081 | 8083 |
+| admin HTTP | 8084 | 8080 | 8084 |
+| admin WebSocket | 8085 | 8081 | 8085 |
+| game-client（Cocos web build，nginx） | 7456（Cocos 預覽） | 80 | 5173 |
+| admin-web（React） | 5174（Vite） | 80 | 5174 |
+| MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025（`task docker:forward` 轉發，僅 127.0.0.1） | 3306 / 6379 / 4222 / 1025 | **不對外開放** |
+| Mailpit Web（開發用收信） | — | 8025 | 127.0.0.1:8025 |
+
+> 基礎設施在 compose 中不開放 port，只能用 `docker exec`（`task docker:mysql`、`task docker:redis`）或 `task docker:forward`（類似 `kubectl port-forward`）存取。轉發的本機 port 刻意錯開預設值，避免與其他本機環境衝突，可在 `.env` 調整。
+
+## 路由前綴規則
+
+- 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
+- **內部 API** 固定在 `/internal/v1/*`，Gateway 永遠不轉送此前綴，並額外驗證 `X-Internal-Token`。
+- 健康檢查：`/healthz`、`/readyz`、`/livez`。
+
+## 目錄結構
+
+```
+slot_demo/
+├── app/
+│   ├── backend/
+│   │   ├── go.work            # 串連下列 module
+│   │   ├── pkg/               # 共用：frameworks（config/db/obj/realtime…）、server、auth token、內部 client
+│   │   ├── auth/              # cmd/{server,migrate}、configs、internal/{handler,service,dao,model}
+│   │   ├── game/              # 同上 + internal/slot（數學引擎）
+│   │   └── admin/
+│   ├── game-client/           # Cocos Creator 3.8 專案
+│   ├── admin-web/             # React + Vite
+│   └── docker-compose.yaml
+├── deploy/                    # Kustomize（後續階段）
+├── docs/                      # 本文件
+└── resources/taskfiles/       # Task 子任務
+```
+
+## 為什麼不用 MongoDB
+
+`k8s_training` 用 MongoDB 存聊天訊息；本專案的局紀錄、帳變都需要和錢包在同一個交易中寫入，因此全部放在 MySQL。局紀錄以 `rounds` 資料表（含結果 JSON 與索引）作為查詢來源，即時統計使用 Redis。若日後下注量大到需要分析型儲存，再以 outbox 事件把局紀錄同步到 ClickHouse 等系統。`pkg` 框架仍保留 MongoDB 支援。
+
+## 技術選型
+
+| 層 | 技術 |
+|---|---|
+| 後端 | Go 1.26、Gin、google/wire、GORM（MySQL）、go-redis v9、nats.go、Viper |
+| 遊戲客戶端 | Cocos Creator 3.8（TypeScript）、@msgpack/msgpack |
+| 管理後台 | React 19、TypeScript、Vite、Ant Design、TanStack Query、Zustand、ECharts |
+| 資料 | MySQL 8.4、Redis 7、NATS 2 |
+| 部署 | Docker Compose → Kubernetes（Kustomize、Envoy Gateway）、GitHub Actions |
+| 任務 | Task（`taskfile.yaml`） |
+
+## 開發階段
+
+1. 後端骨架 + docker-compose（三服務健康檢查可跑）
+2. auth 服務
+3. game 服務（Slot 引擎 + RTP 模擬 → 錢包 → Spin → 推播 → Mock 金流）
+4. Cocos 遊戲客戶端
+5. admin 服務 + React 管理後台
+6. Kubernetes + GitHub Actions

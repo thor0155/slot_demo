@@ -1,0 +1,60 @@
+components:
+  db:
+    redis:
+      active: ${DB_REDIS_ACTIVE:true}
+      mode: ${DB_REDIS_MODE:single} # single / cluster / sentinel
+      endpoints:
+      - ${DB_REDIS_ENDPOINTS:redis:6379}
+      username: ${DB_REDIS_USER:}
+      password: ${DB_REDIS_PASSWORD:}
+      db: ${DB_REDIS_DB:}
+      masterName: ${DB_REDIS_MASTER_NAME:mymaster}
+      maxRetries: ${DB_REDIS_MAX_RETRIES:3}
+      poolSize: ${DB_REDIS_POOL_SIZE:20}
+      minIdleConns: ${DB_REDIS_MIN_IDLE_CONNS:5}
+      poolTimeout: ${DB_REDIS_POOL_TIMEOUT:30s}
+
+    mysql:
+      active: ${DB_MYSQL_ACTIVE:true}
+      host: ${DB_MYSQL_HOST:mysql}
+      port: ${DB_MYSQL_PORT:3306}
+      user: ${DB_MYSQL_USER:game}
+      password: ${DB_MYSQL_PASSWORD:}
+      dbname: ${DB_MYSQL_DBNAME:game_db}
+      charset: "utf8mb4"
+      parseTime: ${DB_MYSQL_PARSE_TIME:true}
+      loc: ${DB_MYSQL_LOC:UTC}
+      maxOpenConns: ${DB_MYSQL_MAX_OPEN_CONNS:16}
+      maxIdleConns: ${DB_MYSQL_MAX_IDLE_CONNS:4}
+      connMaxLifetime: ${DB_MYSQL_CONN_MAX_LIFETIME:300s}
+      connMaxIdleTime: ${DB_MYSQL_CONN_MAX_IDLE_TIME:60s}
+      timeout: ${DB_MYSQL_TIMEOUT:5s}
+      readTimeout: ${DB_MYSQL_READ_TIMEOUT:10s}
+      writeTimeout: ${DB_MYSQL_WRITE_TIMEOUT:10s}
+      debug: ${DB_MYSQL_DEBUG:}
+
+  mq:
+    nats:
+      active: ${MQ_NATS_ACTIVE:true}
+      urls: ${MQ_NATS_URLS:nats://nats:4222} # 多個以逗號分隔
+      name: ${POD_NAME:game}
+      username: ${MQ_NATS_USERNAME:}
+      password: ${MQ_NATS_PASSWORD:}
+      token: ${MQ_NATS_TOKEN:}
+      maxReconnects: ${MQ_NATS_MAX_RECONNECTS:-1} # -1 表示無限重連
+      reconnectWait: ${MQ_NATS_RECONNECT_WAIT:2s}
+      connectTimeout: ${MQ_NATS_CONNECT_TIMEOUT:2s}
+      drainTimeout: ${MQ_NATS_DRAIN_TIMEOUT:5s}
+
+servers:
+  http-server:
+    host: ${HTTP_SERVER_HOST}
+    port: ${HTTP_SERVER_PORT:8080}
+    cors:
+      enabled: ${HTTP_CORS_ENABLED:}
+      allowOrigins: ${HTTP_CORS_ALLOW_ORIGINS}
+      exposeHeaders: ${HTTP_CORS_EXPOSE_HEADERS:X-Request-Id}
+      allowCredentials: ${HTTP_CORS_ALLOW_CREDENTIALS:true}
+
+log:
+  level: ${LOG_LEVEL:info}

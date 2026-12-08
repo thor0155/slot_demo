@@ -1,0 +1,133 @@
+# 01 認證服務（auth）
+
+[English](01-auth-service.md) | 繁體中文
+
+負責玩家身分的完整生命週期：註冊 → Email 驗證 → 登入（可選 TOTP）→ Token 簽發、輪替與撤銷。其他服務只**驗證** Token，不回頭呼叫 auth。
+
+## 功能
+
+| 功能 | 說明 |
+|---|---|
+| 註冊 | Email + 密碼 + 暱稱，建立 `pending` 帳號並寄送 6 位數驗證碼 |
+| Email 驗證 | 驗證成功後帳號轉為 `active`，並直接登入（回傳 Token） |
+| 登入 | Email + 密碼；若啟用 TOTP，需再完成第二步驟 |
+| TOTP 兩步驟驗證 | RFC 6238（Google Authenticator 等），玩家可選擇啟用 |
+| Token | Access Token（15 分鐘）+ Refresh Token（7 天，輪替） |
+| 忘記密碼 | Email 驗證碼重設密碼，重設後撤銷所有 Token |
+| 個人資料 | 查詢/修改暱稱、修改密碼 |
+| 帳號狀態 | `pending` / `active` / `banned`（由 admin 透過內部 API 設定） |
+
+## API
+
+公開（前綴 `/api/auth/v1`）：
+
+| Method | Path | 說明 |
+|---|---|---|
+| POST | `/register` | 註冊並寄送驗證碼 |
+| POST | `/register/verify` | 驗證 Email，成功即回傳 Token |
+| POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
+| POST | `/login` | 登入；啟用 TOTP 者回傳 `mfa_required` 與短效 `mfa_token` |
+| POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼完成登入 |
+| POST | `/token/refresh` | 以 Refresh Token 換新一組 Token（輪替） |
+| POST | `/logout` | 撤銷目前的 Refresh Token 家族 |
+| POST | `/password/forgot` | 寄送重設密碼驗證碼 |
+| POST | `/password/reset` | 以驗證碼重設密碼 |
+| GET | `/me` | 個人資料（需登入） |
+| PATCH | `/me` | 修改暱稱 |
+| POST | `/me/password` | 修改密碼（需舊密碼） |
+| POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI |
+| POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用 |
+| POST | `/me/totp/disable` | 輸入 TOTP 碼後停用 |
+
+內部（前綴 `/internal/v1`，僅供 admin 使用）：
+
+| Method | Path | 說明 |
+|---|---|---|
+| GET | `/users` | 會員列表（關鍵字、狀態、分頁） |
+| GET | `/users/:id` | 會員詳情（含最近登入紀錄） |
+| PUT | `/users/:id/status` | 封鎖/解封；封鎖時遞增 `token_version` 並撤銷所有 Refresh Token |
+
+## 流程
+
+### 註冊與驗證
+
+```
+Client                 auth                       Redis            Mailpit/SMTP
+  │ POST /register      │                           │                  │
+  ├────────────────────►│ 建立 users(status=pending) │                  │
+  │                     │ 產生 6 位數驗證碼            │                  │
+  │                     ├─ SET auth:verify:{email} ─►│ (hash, 10 分鐘)   │
+  │                     ├──────────── 寄信 ─────────────────────────────►│
+  │◄──── 202 ───────────┤                           │                  │
+  │ POST /register/verify (email, code)             │                  │
+  ├────────────────────►│ 比對 hash、嘗試次數 ≤ 5      │                  │
+  │                     │ status=active，簽發 Token   │                  │
+  │◄── 200 {tokens} ────┤                           │                  │
+```
+
+### 登入（含 TOTP）
+
+1. `POST /login`：驗證密碼（Argon2id）。失敗累計 5 次鎖定 15 分鐘。
+2. 未啟用 TOTP → 直接回傳 Token。
+3. 已啟用 → 回傳 `{mfa_required: true, mfa_token}`（5 分鐘、單次使用，存 Redis）。
+4. `POST /login/mfa`：驗證 TOTP（允許前後 1 個時間窗，並記錄已用過的時間窗以防重放）→ 回傳 Token。
+
+### Refresh Token 輪替與重用偵測
+
+- 每次 refresh 都會作廢舊 Token、簽發新 Token，同屬一個 `family_id`。
+- 若收到**已作廢**的 Refresh Token（代表可能被竊），立即撤銷整個 family，強制重新登入。
+- 資料庫只儲存 Refresh Token 的 SHA-256 雜湊。
+
+## Token 設計
+
+Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
+
+```json
+{
+  "iss": "slotdemo-auth",
+  "aud": "player",
+  "sub": "1234567890",
+  "tv": 3,
+  "jti": "01J…",
+  "iat": 1765180800,
+  "exp": 1765181700
+}
+```
+
+- auth 持有私鑰；game 只持有公鑰，可獨立驗證，不需每次呼叫 auth。
+- `tv`（token version）：封鎖帳號、重設密碼時遞增，並寫入 Redis `auth:tv:{uid}`。驗證端比對 claim 與 Redis 值，不一致即拒絕，讓 Access Token 也能立即失效。
+- 管理員 Token 由 admin 服務以**另一把金鑰**簽發，`aud` 為 `admin`，與玩家完全隔離。
+
+## 資料表（auth_db）
+
+| 資料表 | 主要欄位 |
+|---|---|
+| `users` | id、email（unique）、password_hash、nickname、status、totp_secret_enc、totp_enabled、token_version、failed_login_count、locked_until、last_login_at、last_login_ip、created_at |
+| `refresh_tokens` | id、user_id、family_id、token_hash（unique）、expires_at、revoked_at、replaced_by、user_agent、ip、created_at |
+| `login_logs` | id、user_id、ip、user_agent、result（success/bad_password/locked/mfa_failed）、created_at |
+
+- `totp_secret_enc`：以 AES-256-GCM 加密後儲存，金鑰來自環境變數。
+
+## Redis Key
+
+| Key | 用途 | TTL |
+|---|---|---|
+| `auth:verify:{purpose}:{email}` | 驗證碼雜湊與嘗試次數（purpose：register / reset） | 10 分鐘 |
+| `auth:verify_cd:{purpose}:{email}` | 重寄冷卻 | 60 秒 |
+| `auth:mfa:{mfa_token}` | 第二步驟暫存 | 5 分鐘 |
+| `auth:totp_used:{uid}:{step}` | TOTP 防重放 | 90 秒 |
+| `auth:tv:{uid}` | token version | 不過期 |
+| `auth:rl:{scope}:{key}` | 速率限制（IP / Email） | 依規則 |
+
+## 速率限制
+
+| 端點 | 限制 |
+|---|---|
+| `/register`、`/password/forgot` | 每 IP 每小時 10 次 |
+| `/login` | 每 IP 每分鐘 20 次；每帳號連續失敗 5 次鎖 15 分鐘 |
+| `/register/verify`、`/login/mfa` | 每個驗證碼/mfa_token 最多 5 次 |
+
+## Email
+
+- 開發環境以 **Mailpit** 收信（`http://127.0.0.1:8025` 檢視）。
+- 透過 SMTP 設定切換至真實寄信服務，程式碼不需修改。

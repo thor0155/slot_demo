@@ -1,0 +1,62 @@
+# 09 Security design
+
+English | [繁體中文](09-security.zh-TW.md)
+
+A summary of the security measures across systems; see each service's document for details.
+
+## Authentication
+
+| Item | Approach |
+|---|---|
+| Password hashing | Argon2id (m=64MB, t=3, p=2), a unique salt per password |
+| Password rules | At least 8 characters, with letters and digits |
+| Email verification | 6-digit code, valid for 10 minutes, stored only as a hash, at most 5 attempts |
+| Two-factor authentication | TOTP (RFC 6238): optional for players, mandatory for admins; secrets encrypted with AES-256-GCM; replay protection |
+| Login protection | 5 consecutive failures lock the account for 15 minutes; per-IP rate limits; login history |
+| Account enumeration | Forgot password and resend code return the same response for unknown emails |
+
+## Tokens
+
+| Item | Approach |
+|---|---|
+| Signing | Ed25519 (EdDSA); players and admins use different keys and `aud` values |
+| Access token | 15 minutes |
+| Refresh token | 7 days, rotated on every use; reuse detection revokes the whole family; only hashes are stored |
+| Immediate revocation | `token_version` kept in Redis, incremented on ban or password reset |
+
+## Between services
+
+| Item | Approach |
+|---|---|
+| Internal APIs | `/internal/v1/*` never goes through the gateway; requires `X-Internal-Token` (compared in constant time) |
+| K8s | NetworkPolicy restricts callers; secrets live in Secrets |
+| Events | NATS is reachable only inside the cluster; can add username/password |
+
+## Game and wallet
+
+| Risk | Countermeasure |
+|---|---|
+| Tampered outcomes | Outcomes are generated only on the server with `crypto/rand`; the client only presents them |
+| Double debit/credit | Unique indexes on `req_id` and `idempotency_key`; a retry returns the original result |
+| Concurrent races | Wallet row `SELECT … FOR UPDATE`; one spin at a time per player (Redis lock) |
+| Floating point errors | Money is always int64 (cents) |
+| Accounting audit | The ledger is append-only and can rebuild balances; every round is fully recorded |
+| Script abuse | Minimum spin interval; one connection per player |
+| Forged top-ups | Credit only on the server-side callback; HMAC signature, amount check, idempotent state machine |
+
+## Admin web
+
+| Item | Approach |
+|---|---|
+| Permissions | RBAC, checked by the backend on every request; hiding buttons in the frontend is only for usability |
+| Audit | Every write records the operator, before/after values, reason and IP |
+| Large adjustments | Above a threshold, super_admin is required |
+| Token storage | Access token in memory; refresh token in an HttpOnly + Secure + SameSite=Strict cookie |
+
+## General web security
+
+- All input is validated against a schema (gin binding + validator); database queries are always parameterized (GORM).
+- CORS allows only configured origins.
+- Response headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`; nginx sets a CSP.
+- Error responses do not leak internals (stack traces go only to logs).
+- Secrets are never committed: `.env` and `.secrets/` are in `.gitignore`; only `.env.example` is provided.

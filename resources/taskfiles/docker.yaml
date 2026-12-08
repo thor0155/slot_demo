@@ -1,0 +1,107 @@
+version: "3"
+
+vars:
+  COMPOSE: docker compose --profile app
+  # compose project "slot-demo" -> default network name
+  NETWORK: slot-demo_default
+  SOCAT_IMAGE: alpine/socat:latest
+
+tasks:
+  infra:
+    desc: Start data stores only (MySQL / Redis / NATS / Mailpit); no ports are published
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose --profile infra up -d --wait
+
+  # -------------------------------------------------------------------------
+  # port-forward: like `kubectl port-forward`. Each forward is a throwaway
+  # socat container on the compose network, bound to 127.0.0.1 only.
+  # Host ports follow MYSQL_HOST_PORT etc. (see .env.example).
+  # -------------------------------------------------------------------------
+  forward:
+    desc: Port-forward all data stores to 127.0.0.1 (for `go run`); stop with docker:forward:stop
+    cmds:
+      - task: _forward
+        vars: { NAME: mysql, TARGET: "mysql:3306", HOST_PORT: "${MYSQL_HOST_PORT:-13306}" }
+      - task: _forward
+        vars: { NAME: redis, TARGET: "redis:6379", HOST_PORT: "${REDIS_HOST_PORT:-16379}" }
+      - task: _forward
+        vars: { NAME: nats, TARGET: "nats:4222", HOST_PORT: "${NATS_HOST_PORT:-14222}" }
+      - task: _forward
+        vars: { NAME: smtp, TARGET: "mailpit:1025", HOST_PORT: "${SMTP_HOST_PORT:-11025}" }
+      - docker ps --filter "name=slot-fwd-" --format "table {{"{{"}}.Names{{"}}"}}	{{"{{"}}.Ports{{"}}"}}"
+
+  forward:stop:
+    desc: Stop all port-forwards
+    cmds:
+      - for: [mysql, redis, nats, smtp]
+        cmd: docker rm -f slot-fwd-{{.ITEM}} >/dev/null 2>&1 || true
+
+  _forward:
+    internal: true
+    status:
+      - docker ps --filter "name=^slot-fwd-{{.NAME}}$" --format x | grep -q x
+    cmds:
+      - >-
+        docker run -d --rm --name slot-fwd-{{.NAME}} --network {{.NETWORK}}
+        -p 127.0.0.1:{{.HOST_PORT}}:9000 {{.SOCAT_IMAGE}}
+        TCP-LISTEN:9000,fork,reuseaddr TCP:{{.TARGET}} >/dev/null
+
+  # -------------------------------------------------------------------------
+  # exec shells into the data stores
+  # -------------------------------------------------------------------------
+  mysql:
+    desc: "MySQL shell as root, e.g. task docker:mysql -- game_db"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    interactive: true
+    cmds:
+      - docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" {{.CLI_ARGS}}'
+
+  redis:
+    desc: redis-cli
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    interactive: true
+    cmds:
+      - docker compose exec redis redis-cli {{.CLI_ARGS}}
+
+  build:
+    desc: Build all images
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    env:
+      BUILD_VERSION: "{{.BUILD_VERSION}}"
+      BUILD_DATE: "{{.BUILD_DATE}}"
+      BUILD_COMMIT: "{{.BUILD_COMMIT}}"
+      BUILD_BRANCH: "{{.BUILD_BRANCH}}"
+    cmds:
+      - "{{.COMPOSE}} build"
+
+  up:
+    desc: Start the full stack (runs migrations first)
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} up -d"
+
+  down:
+    desc: Stop the stack (keeps volumes)
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} down"
+
+  reset:
+    desc: Stop the stack and DELETE all data volumes
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    prompt: This deletes all local MySQL data. Continue?
+    cmds:
+      - "{{.COMPOSE}} down -v"
+
+  ps:
+    desc: Show running containers
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} ps"
+
+  logs:
+    desc: "Follow logs, e.g. task docker:logs -- game"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - "{{.COMPOSE}} logs -f {{.CLI_ARGS}}"

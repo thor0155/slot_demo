@@ -1,0 +1,76 @@
+# 03 金流（虛擬點數儲值）
+
+[English](03-payment.md) | 繁體中文
+
+> 本專案**不處理真實金錢**。金流模組以介面抽象，目前只實作 `mock` provider，流程比照業界金流（建立訂單 → 跳轉付款頁 → 非同步回呼 → 驗簽 → 冪等入帳），日後可新增其他 provider 的沙箱實作。
+
+金流模組位於 **game 服務**，因為入帳必須和錢包在同一個交易內完成。
+
+## 儲值方案
+
+由設定檔提供，例如：
+
+| 方案 | 價格（模擬 TWD） | 獲得點數 |
+|---|---|---|
+| `pack_100` | 100 | 1,000 |
+| `pack_500` | 500 | 5,500 |
+| `pack_1000` | 1,000 | 12,000 |
+
+## 流程
+
+```
+Cocos Client           game（payments）                 Mock 付款頁（game 提供）
+   │ POST /payments {pack}  │                               │
+   ├───────────────────────►│ 建立 payment_orders(pending)   │
+   │◄── {order_id, pay_url} ┤                               │
+   │ window.open(pay_url) ──────────────────────────────────►│ 顯示訂單、[付款成功] [付款失敗]
+   │                        │◄── POST /payments/mock/notify ─┤ （伺服器端模擬金流商回呼，HMAC 簽章）
+   │                        │ 1. 驗證簽章與金額                │
+   │                        │ 2. 交易：訂單 FOR UPDATE          │
+   │                        │    pending → paid               │
+   │                        │    錢包 deposit 帳變              │
+   │                        │    （idempotency = order_id）    │
+   │                        │ 3. 回應 "1|OK"                   │
+   │◄─ WS BalanceUpdate ────┤                               │
+   │ GET /payments/:id（輪詢備援）                             │
+```
+
+## 重點設計
+
+| 要點 | 做法 |
+|---|---|
+| 簽章 | 回呼參數依 key 排序後以 HMAC-SHA256（provider secret）簽章；驗簽失敗直接拒絕 |
+| 金額核對 | 回呼金額必須與訂單金額一致 |
+| 冪等 | 訂單狀態轉換只允許 `pending → paid/failed`；重複回呼直接回 `1|OK` 不重複入帳 |
+| 一致性 | 訂單狀態與錢包入帳在同一個 MySQL 交易 |
+| 逾時 | 30 分鐘未付款的訂單由背景工作標記為 `expired` |
+| 不信任前端 | 客戶端「付款完成」只觸發查詢，入帳只認伺服器端回呼 |
+
+## Provider 介面
+
+```go
+type Provider interface {
+    Name() string
+    // 建立付款，回傳讓使用者跳轉的 URL
+    CreatePayment(ctx context.Context, order *Order) (payURL string, err error)
+    // 解析並驗證回呼，回傳訂單號、金額、是否成功
+    ParseNotify(r *http.Request) (*Notify, error)
+    // 回呼成功時應回傳給金流商的內容
+    AckBody() string
+}
+```
+
+## API（前綴 `/api/game/v1`）
+
+| Method | Path | 說明 |
+|---|---|---|
+| GET | `/payments/packs` | 儲值方案 |
+| POST | `/payments` | 建立訂單（需玩家 Token） |
+| GET | `/payments/:id` | 查詢訂單狀態 |
+| GET | `/payments` | 我的儲值紀錄 |
+| GET | `/payments/mock/checkout/:id` | Mock 付款頁（HTML） |
+| POST | `/payments/mock/notify` | Mock 回呼（模擬金流商伺服器呼叫） |
+
+## 資料表 `payment_orders`（game_db）
+
+id、user_id、pack_code、amount（價格）、credits（點數，單位：分）、status（pending/paid/failed/expired）、provider、provider_trade_no、paid_at、created_at、updated_at。

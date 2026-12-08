@@ -1,0 +1,6 @@
+**/.git
+**/bin
+**/wire_gen.go
+Dockerfile*
+.dockerignore
+.vscode

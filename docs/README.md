@@ -1,0 +1,29 @@
+# Slot Demo system documentation
+
+English | [繁體中文](README.zh-TW.md)
+
+This directory describes each subsystem of Slot Demo: what it is responsible for, where its boundaries are, and why it is designed the way it is. There is one document per system; reading them in order is recommended.
+
+| Document | Contents |
+|---|---|
+| [00-overview.md](00-overview.md) | System overview: architecture, service split, data ownership, communication, ports |
+| [01-auth-service.md](01-auth-service.md) | Auth service: registration, email verification, login, TOTP two-factor authentication, JWT |
+| [02-game-service.md](02-game-service.md) | Game service: slot engine, wallet and ledger, round records, realtime push |
+| [03-payment.md](03-payment.md) | Payments: virtual credit top-ups, mock payment flow, callback signature checks and idempotent crediting |
+| [04-admin-service.md](04-admin-service.md) | Admin service: admin accounts and roles, member management, wallet adjustments, live monitoring |
+| [05-game-client.md](05-game-client.md) | Game client (Cocos Creator): lobby, slot, member center |
+| [06-admin-web.md](06-admin-web.md) | Admin web (React) |
+| [07-protocol.md](07-protocol.md) | API conventions and the WebSocket realtime protocol |
+| [08-infrastructure.md](08-infrastructure.md) | Infrastructure: docker-compose, data stores, Kubernetes and CI plans |
+| [09-security.md](09-security.md) | Security design summary |
+
+Development process:
+
+| Document | Contents |
+|---|---|
+| [code-review-guidelines.md](code-review-guidelines.md) | Code review guidelines, shared by people and Claude; CI reads them from the base branch |
+| [github-actions-guide.md](github-actions-guide.md) | GitHub Actions and the Claude Code workflows ([繁體中文](github-actions-guide.zh-TW.md)) |
+
+> This project is a technical demo that uses **virtual credits** only. No real money is involved; payments implement a mock flow only (see [03-payment.md](03-payment.md)).
+
+Each document exists in English (`*.md`) and Traditional Chinese (`*.zh-TW.md`). When you change one, update the other in the same change.

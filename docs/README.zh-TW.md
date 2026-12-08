@@ -1,0 +1,27 @@
+# Slot Demo 系統文件
+
+[English](README.md) | 繁體中文
+
+本目錄說明 Slot Demo 各子系統的職責、邊界與設計決策。每個系統一份文件，建議依序閱讀。
+
+| 文件 | 內容 |
+|---|---|
+| [00-overview.zh-TW.md](00-overview.zh-TW.md) | 系統總覽：架構圖、服務切分、資料擁有權、通訊方式、Port 規劃 |
+| [01-auth-service.zh-TW.md](01-auth-service.zh-TW.md) | 認證服務：註冊、Email 驗證、登入、TOTP 兩步驟驗證、JWT |
+| [02-game-service.zh-TW.md](02-game-service.zh-TW.md) | 遊戲服務：Slot 引擎、錢包與帳變、局紀錄、即時推播 |
+| [03-payment.zh-TW.md](03-payment.zh-TW.md) | 金流：虛擬點數儲值、Mock 金流流程、回呼驗簽與冪等入帳 |
+| [04-admin-service.zh-TW.md](04-admin-service.zh-TW.md) | 管理員服務：管理員帳號與權限、會員管理、錢包調整、即時監控 |
+| [05-game-client.zh-TW.md](05-game-client.zh-TW.md) | 遊戲客戶端（Cocos Creator）：大廳、Slot、會員中心 |
+| [06-admin-web.zh-TW.md](06-admin-web.zh-TW.md) | 管理後台（React） |
+| [07-protocol.zh-TW.md](07-protocol.zh-TW.md) | API 慣例與 WebSocket 即時協定 |
+| [08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md) | 基礎設施：docker-compose、資料庫、Kubernetes 與 CI 規劃 |
+| [09-security.zh-TW.md](09-security.zh-TW.md) | 安全設計總整理 |
+
+開發流程：
+
+| 文件 | 內容 |
+|---|---|
+| [code-review-guidelines.md](code-review-guidelines.md) | Code review 規範（人與 Claude 共用，CI 從 base branch 讀取） |
+| [github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md) | GitHub Actions 與 Claude Code workflow 說明（[English](github-actions-guide.md)） |
+
+> 本專案為**虛擬點數**的技術示範，不涉及真實金錢；金流僅實作 Mock 流程（見 [03-payment.zh-TW.md](03-payment.zh-TW.md)）。

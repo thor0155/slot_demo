@@ -1,0 +1,58 @@
+# Tasks for one backend service; included once per service with vars.SERVICE.
+#   task auth:run   task game:migrate   task admin:test
+version: "3"
+
+vars:
+  SERVICE_DIR: "{{.BACKEND_DIR}}/{{.SERVICE}}"
+
+tasks:
+  wire:
+    desc: Generate wire code for the service
+    dir: "{{.SERVICE_DIR}}"
+    deps: [":backend:wire:ensure"]
+    sources: ["cmd/**/wire.go", "internal/**/*.go", "../pkg/**/*.go"]
+    cmds:
+      - wire ./cmd/...
+
+  run:
+    desc: Run the service server locally (configs/server.local.yaml)
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go run ./cmd/server
+
+  migrate:
+    desc: Run all migrations of the service locally (up)
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go run ./cmd/migrate migrate
+
+  migrate:gorm:
+    desc: "Run gorm migration, e.g. task auth:migrate:gorm -- --rollback"
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go run ./cmd/migrate migrate gorm {{.CLI_ARGS}}
+
+  build:
+    desc: Build the service binaries into bin/
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go build -o bin/server ./cmd/server
+      - go build -o bin/migrate ./cmd/migrate
+
+  test:
+    desc: Run the service tests
+    dir: "{{.SERVICE_DIR}}"
+    deps: [wire]
+    cmds:
+      - go test ./... {{.CLI_ARGS}}
+
+  tidy:
+    desc: go mod tidy for the service
+    dir: "{{.SERVICE_DIR}}"
+    env: { GOWORK: "off" }
+    cmds:
+      - go mod tidy

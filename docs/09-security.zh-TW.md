@@ -1,0 +1,62 @@
+# 09 安全設計
+
+[English](09-security.md) | 繁體中文
+
+整理各系統的安全措施，細節見各服務文件。
+
+## 身分驗證
+
+| 項目 | 做法 |
+|---|---|
+| 密碼雜湊 | Argon2id（m=64MB, t=3, p=2），每筆獨立 salt |
+| 密碼規則 | 至少 8 字元，需包含字母與數字 |
+| Email 驗證 | 6 位數驗證碼，10 分鐘有效，只存雜湊，最多嘗試 5 次 |
+| 兩步驟驗證 | TOTP（RFC 6238）：玩家可選、管理員強制；secret 以 AES-256-GCM 加密儲存；防重放 |
+| 登入保護 | 連續失敗 5 次鎖 15 分鐘；IP 速率限制；登入紀錄 |
+| 帳號列舉防護 | 忘記密碼、重寄驗證碼對不存在的 Email 也回傳相同結果 |
+
+## Token
+
+| 項目 | 做法 |
+|---|---|
+| 簽章 | Ed25519（EdDSA）；玩家與管理員使用不同金鑰與 `aud` |
+| Access Token | 15 分鐘 |
+| Refresh Token | 7 天，每次使用即輪替；重用偵測會撤銷整個家族；資料庫只存雜湊 |
+| 立即失效 | `token_version` 存 Redis，封鎖或重設密碼時遞增 |
+
+## 服務間
+
+| 項目 | 做法 |
+|---|---|
+| 內部 API | `/internal/v1/*` 不經 Gateway；需要 `X-Internal-Token`（以常數時間比對） |
+| K8s | NetworkPolicy 限制來源；機密放 Secret |
+| 事件 | NATS 只在叢集內部；可加帳號密碼 |
+
+## 遊戲與錢包
+
+| 風險 | 對策 |
+|---|---|
+| 竄改結果 | 結果只在伺服器端以 `crypto/rand` 產生，客戶端只負責呈現 |
+| 重複扣款/派彩 | `req_id`、`idempotency_key` 唯一索引，重送時回傳原結果 |
+| 並發競爭 | 錢包列 `SELECT … FOR UPDATE`；每位玩家同時只能有一個 spin（Redis 鎖） |
+| 浮點誤差 | 金額一律使用 int64（分） |
+| 帳務稽核 | 帳變流水只新增不修改，可重建餘額；每局完整紀錄 |
+| 腳本濫用 | spin 最小間隔、每位玩家只允許一條連線 |
+| 偽造儲值 | 入帳只認伺服器端回呼；HMAC 驗簽、金額核對、狀態機冪等 |
+
+## 管理後台
+
+| 項目 | 做法 |
+|---|---|
+| 權限 | RBAC，後端逐一檢查；前端隱藏按鈕只為使用體驗 |
+| 稽核 | 所有寫入操作記錄操作者、前後值、原因、IP |
+| 大額調整 | 超過門檻需要 super_admin |
+| Token 儲存 | Access Token 存記憶體，Refresh Token 使用 HttpOnly + Secure + SameSite=Strict Cookie |
+
+## 一般 Web 安全
+
+- 所有輸入以結構驗證（gin binding + validator）；資料庫查詢一律參數化（GORM）。
+- CORS 只允許設定的來源。
+- 回應標頭：`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`；nginx 設定 CSP。
+- 錯誤回應不洩漏內部細節（stack trace 只寫日誌）。
+- 機密不進版控：`.env`、`.secrets/` 列入 `.gitignore`，只提供 `.env.example`。

@@ -1,2 +1,71 @@
 # slot_demo
-Demonstrating the gameplay of a slot machine
+
+Demonstrating the gameplay of a slot machine.
+
+A slot game platform demo, built on the engineering skeleton of `k8s_training`:
+
+- **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
+- **Admin web**: React back office (members, wallets, bets, live monitoring)
+- **Backend**: Go microservices: `auth`, `game`, `admin`, plus a shared `pkg` module joined by `go.work`
+
+> Virtual credits only. No real money is involved; payments use a mock provider.
+
+System design documents live in [docs/](docs/README.md) ([繁體中文](docs/README.zh-TW.md)), one file per system.
+
+## Status
+
+| Phase | Scope | State |
+|---|---|---|
+| 1 | Backend skeleton, migrations, docker-compose | ✅ done |
+| 2 | auth service | ⏳ |
+| 3 | game service (slot engine, wallet, spin, mock payment) | ⏳ |
+| 4 | Cocos game client | ⏳ |
+| 5 | admin service + React admin web | ⏳ |
+| 6 | Kubernetes + GitHub Actions | ⏳ |
+
+## Prerequisites
+
+- Go 1.26+, [Task](https://taskfile.dev/) 3.x, Docker with Compose
+- Node.js 22 LTS (admin web)
+- Cocos Creator 3.8 LTS via Cocos Dashboard (game client)
+
+## Quick start
+
+```bash
+cp .env.example .env          # optional: development defaults are built in
+
+# A. everything in containers
+task docker:build
+task docker:up                # infra -> migrations -> auth / game / admin
+curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084)
+
+# B. infra in containers, services with go run
+task docker:infra
+task docker:forward           # port-forward data stores to 127.0.0.1
+task auth:migrate && task auth:run
+task game:migrate && task game:run
+task admin:migrate && task admin:run
+```
+
+Run `task --list` for every task.
+
+| Endpoint | URL |
+|---|---|
+| auth / game / admin HTTP | http://localhost:8081 / 8082 / 8084 |
+| game / admin WebSocket | ws://localhost:8083 / 8085 |
+| Mailpit (dev mail inbox) | http://127.0.0.1:8025 |
+| MySQL / Redis / NATS / SMTP (`task docker:forward` only) | 127.0.0.1: 13306 / 16379 / 14222 / 11025 |
+
+Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exec) or
+`task docker:forward` (like `kubectl port-forward`, loopback only).
+
+## Layout
+
+```
+app/
+├── backend/          go.work + pkg/ auth/ game/ admin/ (one shared Dockerfile)
+├── infra/            data store init scripts
+└── docker-compose.yaml
+docs/                 system design, one file per system
+resources/taskfiles/  Task includes
+```
