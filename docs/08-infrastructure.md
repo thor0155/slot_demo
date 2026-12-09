@@ -93,7 +93,7 @@ app/backend/
 └── admin/go.mod
 ```
 
-- `frameworks` is generic and knows nothing about this project: config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes) and httpx (response envelope, error mapping, bearer auth, rate limits). It is meant to become its own repository later.
+- `frameworks` is generic and knows nothing about this project: config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes), httpx (response envelope, error mapping, bearer auth, rate limits) and ticker (a periodic background job as a lifecycle server). It is meant to become its own repository later.
 - `pkg` holds this project's shared rules: `apierr` (slot platform error codes and their HTTP status), `platform` (token audiences) and `cmd/keygen`.
 - In development, `go.work` makes changes to `frameworks` and `pkg` take effect immediately.
 - The `go.mod` files also have `replace` directives pointing at the local directories, so `go mod tidy` and Docker builds (`GOWORK=off`) work too. Once `frameworks` has its own repository, drop its `replace` and require a tagged version.

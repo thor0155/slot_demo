@@ -10,12 +10,12 @@ import (
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/outboxd"
-	"slotdemo/game/internal/service/ticker"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/thor0155/frameworks/db"
 	"github.com/thor0155/frameworks/mq"
+	"github.com/thor0155/frameworks/ticker"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )

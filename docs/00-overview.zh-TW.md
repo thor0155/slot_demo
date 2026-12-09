@@ -130,6 +130,7 @@ slot_demo/
 1. 後端骨架 + docker-compose（三服務健康檢查可跑）
 2. auth 服務
 3. game 服務（Slot 引擎 + RTP 模擬 → 錢包 → Spin → 推播 → Mock 金流）
+   - **3.5** payment 服務：從 game 拆出（訂單、Mock 金流商、回呼、過期處理）；付款成功後透過 game 的內部入帳 API 加點，失敗會重試直到成功
 4. Cocos 遊戲客戶端
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions

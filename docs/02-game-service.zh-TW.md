@@ -162,12 +162,13 @@ sequenceDiagram
 
 WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。
 
-內部（前綴 `/internal/v1`，僅供 admin）：
+內部（前綴 `/internal/v1`，供 admin 與 payment 服務使用，需帶 `X-Internal-Token`）：
 
 | Method | Path | 說明 |
 |---|---|---|
 | GET | `/wallets/:uid` | 錢包餘額 |
 | POST | `/wallets/:uid/adjust` | 管理員加減款（amount、reason、idempotency_key、operator） |
+| POST | `/wallets/:uid/deposit` | 為已付款的儲值訂單入帳（order_id、amount 以分為單位、remark）。以 `deposit:{order_id}` 冪等：重送會回傳第一次的帳變，不會重複加點或推播；同一訂單但玩家或金額不同回 409。供 payment 服務使用（階段 3.5） |
 | GET | `/ledger` | 帳變查詢（可跨玩家） |
 | GET | `/rounds` | 下注查詢（可跨玩家；user_id、game_code、min_win、日期區間） |
 | GET | `/rounds/:id` | 單局詳情 |

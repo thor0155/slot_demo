@@ -345,6 +345,86 @@ func notify(t *testing.T, orderID string, amount int64, status, key string) (int
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
+// The payment service credits paid orders through this endpoint and retries
+// until it gets an answer, so an order is credited exactly once.
+func TestInternalDeposit(t *testing.T) {
+	p := newPlayer(t)
+	w, _ := login(t, p)
+	h := internal(t)
+	before := balance(t, p)
+	url := gameURL + "/internal/v1/wallets/" + p.ID + "/deposit"
+	order := "e2e" + itoa(time.Now().UnixNano())
+	body := map[string]any{"order_id": order, "amount": 5500 * credit, "remark": "pack_500"}
+
+	// concurrent retries of the same order: one credit, the same entry for all
+	const n = 8
+	ids := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := call(t, "POST", url, body, h)
+			if r.Status != 200 {
+				ids <- "status " + itoa(int64(r.Status)) + " " + string(r.raw)
+				return
+			}
+			var e struct{ ID string }
+			r.into(t, &e)
+			ids <- e.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	first := ""
+	for id := range ids {
+		if first == "" {
+			first = id
+		}
+		if id != first || strings.HasPrefix(id, "status") {
+			t.Fatalf("deposit retries got different answers: %q vs %q", first, id)
+		}
+	}
+	if got := balance(t, p); got != before+5500*credit {
+		t.Fatalf("balance %d, want %d", got, before+5500*credit)
+	}
+	var upd struct {
+		Reason string `msgpack:"reason"`
+	}
+	w.expectMsg(tBalanceUpdate, &upd)
+	if upd.Reason != "deposit" {
+		t.Fatalf("push reason %q", upd.Reason)
+	}
+
+	r := call(t, "GET", gameURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
+	var entries []struct {
+		ID      string
+		Amount  int64
+		RefType string `json:"ref_type"`
+		RefID   string `json:"ref_id"`
+		Remark  string
+	}
+	r.into(t, &entries)
+	if len(entries) != 1 || entries[0].ID != first || entries[0].RefType != "payment" || entries[0].RefID != order || entries[0].Remark != "pack_500" {
+		t.Fatalf("deposit ledger: %s", r.raw)
+	}
+
+	// the same order with another amount or another player is a conflict
+	body["amount"] = 1 * credit
+	expect(t, call(t, "POST", url, body, h), 409, "Conflict")
+	other := newPlayer(t)
+	body["amount"] = 5500 * credit
+	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+other.ID+"/deposit", body, h), 409, "Conflict")
+	if balance(t, other) != 10000*credit {
+		t.Fatal("conflicting deposit credited the other player")
+	}
+
+	// bad requests, and the internal token is required
+	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h), 400, "InvalidRequest")
+	expect(t, call(t, "POST", url, map[string]any{"order_id": "not valid!", "amount": credit}, h), 400, "InvalidRequest")
+	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "y", "amount": credit}, nil), 403, "Forbidden")
+}
+
 func TestInternalAdminAPI(t *testing.T) {
 	p := newPlayer(t)
 	w, _ := login(t, p)

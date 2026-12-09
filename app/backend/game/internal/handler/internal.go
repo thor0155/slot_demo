@@ -17,8 +17,9 @@ import (
 	"github.com/thor0155/frameworks/httpx"
 )
 
-// internalController serves /internal/v1 for the admin service. The gateway
-// never routes /internal; the shared token is a second line of defence.
+// internalController serves /internal/v1 for the admin and payment services.
+// The gateway never routes /internal; the shared token is a second line of
+// defence.
 type internalController struct {
 	wallets  *wallets.Service
 	rounds   *rounds.Service
@@ -35,6 +36,7 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/internal/v1", httpx.RequireInternalToken(string(ctrl.token)))
 	g.GET("/wallets/:uid", httpx.Handle(ctrl.wallet))
 	g.POST("/wallets/:uid/adjust", httpx.Handle(ctrl.adjust))
+	g.POST("/wallets/:uid/deposit", httpx.Handle(ctrl.deposit))
 	g.GET("/ledger", httpx.Handle(ctrl.ledger))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
 	g.GET("/rounds/:id", httpx.Handle(ctrl.getRound))
@@ -76,6 +78,32 @@ func (ctrl *internalController) adjust(c *gin.Context) error {
 	}
 	e, err := ctrl.wallets.Adjust(c.Request.Context(), wallets.AdjustInput{
 		UserID: uid, Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey, Operator: req.Operator})
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, e)
+	return nil
+}
+
+type depositReq struct {
+	OrderID string `json:"order_id" binding:"required,alphanum,max=40"`
+	Amount  int64  `json:"amount" binding:"required,gt=0"` // cents
+	Remark  string `json:"remark" binding:"max=255"`
+}
+
+// deposit credits a paid top-up order; the payment service retries it until it
+// gets an answer, and a retry returns the first entry (see wallets.Deposit).
+func (ctrl *internalController) deposit(c *gin.Context) error {
+	uid, err := pathID(c, "uid")
+	if err != nil {
+		return err
+	}
+	var req depositReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	e, err := ctrl.wallets.Deposit(c.Request.Context(), wallets.DepositInput{
+		UserID: uid, OrderID: req.OrderID, Amount: req.Amount, Remark: req.Remark})
 	if err != nil {
 		return err
 	}
