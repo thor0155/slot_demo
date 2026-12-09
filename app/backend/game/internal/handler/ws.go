@@ -8,10 +8,10 @@ import (
 	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/spins"
 	"slotdemo/game/internal/service/wallets"
-	"slotdemo/pkg/authx"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/frameworks/realtime"
 
+	"github.com/thor0155/frameworks/authx"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/realtime"
 	"github.com/vmihailenco/msgpack/v5"
 	"go.uber.org/zap"
 )

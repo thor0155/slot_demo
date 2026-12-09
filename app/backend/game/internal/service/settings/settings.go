@@ -12,11 +12,11 @@ import (
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/settingd"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
 )
 
 var ProvideSet = wire.NewSet(NewService)

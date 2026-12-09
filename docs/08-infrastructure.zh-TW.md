@@ -85,16 +85,19 @@ cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot 數學模�
 
 ```
 app/backend/
-├── go.work        use ./pkg ./auth ./game ./admin
-├── pkg/go.mod     module slotdemo/pkg
-├── auth/go.mod    module slotdemo/auth（require slotdemo/pkg + replace ../pkg）
+├── go.work            use ./frameworks ./pkg ./auth ./game ./admin
+├── frameworks/go.mod  module github.com/thor0155/frameworks
+├── pkg/go.mod         module slotdemo/pkg（require frameworks + replace ../frameworks）
+├── auth/go.mod        module slotdemo/auth（require frameworks 與 pkg，各有 replace）
 ├── game/go.mod
 └── admin/go.mod
 ```
 
-- 開發時 `go.work` 讓修改 `pkg` 立即生效。
-- 各服務 `go.mod` 另外以 `replace slotdemo/pkg => ../pkg` 指向本地，確保 `go mod tidy` 與 Docker 建置（`GOWORK=off`）都能正常運作。
-- Docker 建置的 context 是 `app/backend`，Dockerfile 只複製 `pkg/` 和該服務目錄。
+- `frameworks` 是通用程式庫，不含任何本專案的規則：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）與 httpx（回應格式、錯誤對應、Bearer 驗證、限流）。日後會獨立成自己的 repo。
+- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）與 `cmd/keygen`。
+- 開發時 `go.work` 讓修改 `frameworks` 與 `pkg` 立即生效。
+- `go.mod` 另外以 `replace` 指向本地目錄，確保 `go mod tidy` 與 Docker 建置（`GOWORK=off`）都能正常運作。等 `frameworks` 有自己的 repo 後，移除它的 `replace`，改為 require 已標記的版本。
+- Docker 建置的 context 是 `app/backend`，Dockerfile 只複製 `frameworks/`、`pkg/` 和該服務目錄。
 
 ## 設定與機密
 

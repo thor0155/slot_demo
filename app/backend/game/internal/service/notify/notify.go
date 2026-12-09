@@ -8,9 +8,9 @@ import (
 	"strconv"
 
 	"slotdemo/game/internal/protocol"
-	"slotdemo/pkg/frameworks/realtime"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/realtime"
 	"github.com/vmihailenco/msgpack/v5"
 	"go.uber.org/zap"
 )

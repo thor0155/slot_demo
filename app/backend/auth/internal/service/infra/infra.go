@@ -5,12 +5,13 @@ package infra
 
 import (
 	"slotdemo/auth/internal/config"
-	"slotdemo/pkg/authx"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/security"
-	"slotdemo/pkg/server/httpx"
+	"slotdemo/pkg/platform"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/authx"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/frameworks/security"
 )
 
 // Redis key prefix of the auth service.
@@ -37,7 +38,7 @@ func ProvideIssuer(cfg *config.Config) (*authx.Issuer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return authx.NewIssuer(key, cfg.Issuer, authx.AudiencePlayer, cfg.AccessTTL), nil
+	return authx.NewIssuer(key, cfg.Issuer, platform.AudiencePlayer, cfg.AccessTTL), nil
 }
 
 func ProvideVerifier(cfg *config.Config, store authx.TokenVersionStore) (*authx.Verifier, error) {
@@ -45,7 +46,7 @@ func ProvideVerifier(cfg *config.Config, store authx.TokenVersionStore) (*authx.
 	if err != nil {
 		return nil, err
 	}
-	return authx.NewVerifier(key, cfg.Issuer, authx.AudiencePlayer, store), nil
+	return authx.NewVerifier(key, cfg.Issuer, platform.AudiencePlayer, store), nil
 }
 
 func ProvideSecretBox(cfg *config.Config) (*security.SecretBox, error) {
@@ -53,7 +54,7 @@ func ProvideSecretBox(cfg *config.Config) (*security.SecretBox, error) {
 }
 
 func ProvideInternalToken(cfg *config.Config) (InternalToken, error) {
-	t, err := httpx.ReadSecretFile(cfg.InternalTokenFile)
+	t, err := security.ReadSecretFile(cfg.InternalTokenFile)
 	return InternalToken(t), err
 }
 

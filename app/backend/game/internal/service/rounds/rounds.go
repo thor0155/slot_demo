@@ -8,10 +8,10 @@ import (
 
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/model"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
 )
 
 var ProvideSet = wire.NewSet(NewService)

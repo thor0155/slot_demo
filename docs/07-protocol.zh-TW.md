@@ -24,7 +24,7 @@
 { "error": { "code": "InvalidOTP", "message": "invalid otp", "request_id": "..." } }
 ```
 
-- `code` 為穩定的錯誤碼（定義在 `pkg/frameworks/errorx`），客戶端依 `code` 判斷，不依 `message`。
+- `code` 為穩定的錯誤碼（通用錯誤碼定義在 `frameworks/errorx`，平台業務錯誤碼在 `pkg/apierr`），客戶端依 `code` 判斷，不依 `message`。
 - 每個回應都有 `X-Request-Id` 標頭，方便對照伺服器日誌。
 
 ### 慣例

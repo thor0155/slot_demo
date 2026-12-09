@@ -6,7 +6,7 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
 - **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
 - **Admin web**: React back office (members, wallets, bets, live monitoring)
-- **Backend**: Go microservices: `auth`, `game`, `admin`, plus a shared `pkg` module joined by `go.work`
+- **Backend**: Go microservices: `auth`, `game`, `admin`, plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
 
 > Virtual credits only. No real money is involved; payments use a mock provider.
 
@@ -65,7 +65,7 @@ Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exe
 
 ```
 app/
-├── backend/          go.work + pkg/ auth/ game/ admin/ (one shared Dockerfile)
+├── backend/          go.work + frameworks/ pkg/ auth/ game/ admin/ (one shared Dockerfile)
 ├── infra/            data store init scripts
 └── docker-compose.yaml
 docs/                 system design, one file per system

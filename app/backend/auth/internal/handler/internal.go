@@ -6,10 +6,10 @@ import (
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/members"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 // internalController serves /internal/v1 for the admin service. The gateway

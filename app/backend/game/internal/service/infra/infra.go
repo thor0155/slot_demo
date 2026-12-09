@@ -4,11 +4,13 @@ package infra
 
 import (
 	"slotdemo/game/internal/config"
-	"slotdemo/pkg/authx"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/server/httpx"
+	"slotdemo/pkg/platform"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/authx"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/frameworks/security"
 )
 
 // RedisPrefix is the Redis key prefix of the game service.
@@ -37,11 +39,11 @@ func ProvideVerifier(cfg *config.Config, store authx.TokenVersionStore) (*authx.
 	if err != nil {
 		return nil, err
 	}
-	return authx.NewVerifier(key, cfg.AuthIssuer, authx.AudiencePlayer, store), nil
+	return authx.NewVerifier(key, cfg.AuthIssuer, platform.AudiencePlayer, store), nil
 }
 
 func ProvideInternalToken(cfg *config.Config) (InternalToken, error) {
-	t, err := httpx.ReadSecretFile(cfg.InternalTokenFile)
+	t, err := security.ReadSecretFile(cfg.InternalTokenFile)
 	return InternalToken(t), err
 }
 

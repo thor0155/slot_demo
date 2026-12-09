@@ -13,8 +13,9 @@ import (
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/model/entity"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/server/httpx"
+
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 )
 
 // MockName is the provider name stored on orders.
@@ -29,7 +30,7 @@ type MockProvider struct {
 }
 
 func NewMockProvider(cfg *config.Config) (*MockProvider, error) {
-	s, err := httpx.ReadSecretFile(cfg.Payment.MockSecretFile)
+	s, err := security.ReadSecretFile(cfg.Payment.MockSecretFile)
 	if err != nil {
 		return nil, err
 	}

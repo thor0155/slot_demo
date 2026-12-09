@@ -6,8 +6,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
+	"slotdemo/pkg/apierr"
+
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 )
 
 // NormalizeEmail lowercases and validates a bare address (no display name).
@@ -36,7 +38,7 @@ func NormalizeNickname(s string) (string, error) {
 
 func CheckPassword(pw string) error {
 	if !security.ValidatePasswordPolicy(pw) {
-		return errorx.Errorf(errorx.ErrorCodeWeakPassword, "password must be 8-128 characters with letters and digits")
+		return errorx.Errorf(apierr.CodeWeakPassword, "password must be 8-128 characters with letters and digits")
 	}
 	return nil
 }

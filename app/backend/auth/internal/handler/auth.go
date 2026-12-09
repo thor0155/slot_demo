@@ -6,9 +6,9 @@ import (
 	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/accounts"
 	"slotdemo/auth/internal/service/sessions"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 type authController struct {

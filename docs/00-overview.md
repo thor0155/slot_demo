@@ -96,7 +96,8 @@ slot_demo/
 ├── app/
 │   ├── backend/
 │   │   ├── go.work            # joins the modules below
-│   │   ├── pkg/               # shared: frameworks (config/db/obj/realtime…), server, auth tokens, internal clients
+│   │   ├── frameworks/        # generic library: config/db/obj/realtime, http server, JWT, security
+│   │   ├── pkg/               # this project's shared rules: error codes, token audiences, keygen
 │   │   ├── auth/              # cmd/{server,migrate}, configs, internal/{handler,service,dao,model}
 │   │   ├── game/              # same, plus internal/slot (math engine)
 │   │   └── admin/
@@ -110,7 +111,7 @@ slot_demo/
 
 ## Why no MongoDB
 
-`k8s_training` stores chat messages in MongoDB. In this project, round records and ledger entries must be written in the same transaction as the wallet, so everything lives in MySQL. The `rounds` table (with the result JSON and indexes) is the source for round history, and live statistics use Redis. If bet volume ever grows to need analytical storage, round records can be synced to a system such as ClickHouse through outbox events. The `pkg` framework still supports MongoDB.
+`k8s_training` stores chat messages in MongoDB. In this project, round records and ledger entries must be written in the same transaction as the wallet, so everything lives in MySQL. The `rounds` table (with the result JSON and indexes) is the source for round history, and live statistics use Redis. If bet volume ever grows to need analytical storage, round records can be synced to a system such as ClickHouse through outbox events. The `frameworks` module still supports MongoDB.
 
 ## Technology choices
 

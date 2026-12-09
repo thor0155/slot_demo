@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"slotdemo/pkg/security"
+	"github.com/thor0155/frameworks/security"
 )
 
 var (

@@ -1,8 +1,7 @@
 package main
 
 import (
-	"slotdemo/pkg/frameworks/config"
-
+	"github.com/thor0155/frameworks/config"
 	"go.uber.org/zap"
 )
 

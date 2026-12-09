@@ -10,7 +10,7 @@ tasks:
     desc: Generate wire code for the service
     dir: "{{.SERVICE_DIR}}"
     deps: [":backend:wire:ensure"]
-    sources: ["cmd/**/wire.go", "internal/**/*.go", "../pkg/**/*.go"]
+    sources: ["cmd/**/wire.go", "internal/**/*.go", "../pkg/**/*.go", "../frameworks/**/*.go"]
     cmds:
       - wire ./cmd/...
 

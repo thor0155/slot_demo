@@ -9,12 +9,12 @@ import (
 	"slotdemo/auth/internal/handler"
 	"slotdemo/auth/internal/server"
 	"slotdemo/auth/internal/service"
-	"slotdemo/pkg/frameworks/config"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/logger"
-	"slotdemo/pkg/frameworks/obj"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/config"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/logger"
+	"github.com/thor0155/frameworks/obj"
 	"go.uber.org/zap"
 )
 

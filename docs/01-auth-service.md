@@ -144,7 +144,7 @@ Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKe
 
 ## Tests
 
-- Unit tests: `pkg/security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `pkg/authx` (expiry, token version, audience, foreign keys, `alg=none`), `pkg/server/httpx`.
+- Unit tests: `frameworks/security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `frameworks/authx` (expiry, token version, audience, foreign keys, `alg=none`), `frameworks/httpx`.
 - End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), password change/reset and the internal ban flow.
 
 ## Email

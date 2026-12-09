@@ -12,12 +12,12 @@ import (
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
-	"slotdemo/pkg/authx"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/authx"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
