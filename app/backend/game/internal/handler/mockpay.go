@@ -11,7 +11,6 @@ import (
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/model/entity"
 	"slotdemo/game/internal/service/payments"
-	"slotdemo/pkg/frameworks/errorx"
 	"slotdemo/pkg/security"
 	"slotdemo/pkg/server/httpx"
 
@@ -132,11 +131,10 @@ func (ctrl *mockPayController) notify(c *gin.Context) {
 		err = ctrl.payments.HandleNotify(c.Request.Context(), n)
 	}
 	if err != nil {
-		code := http.StatusBadRequest
-		if errorx.GetCode(err) == errorx.ErrorCodeForbidden {
-			code = http.StatusForbidden
-		}
-		c.String(code, "0|"+errorx.GetCode(err))
+		// 4xx: the callback itself is wrong; 5xx: our fault, so a real
+		// provider retries it later.
+		status, code := httpx.StatusOf(c, err)
+		c.String(status, "0|"+code)
 		return
 	}
 	c.String(http.StatusOK, ctrl.payments.Provider().AckBody())

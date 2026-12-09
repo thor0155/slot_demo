@@ -6,12 +6,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -43,6 +45,39 @@ func TestWalletSignupBonusAndGameConfig(t *testing.T) {
 	}
 	expect(t, call(t, "GET", gameURL+"/api/game/v1/lobby", nil, bearer(p.Access)), 200, "")
 	expect(t, call(t, "GET", gameURL+"/api/game/v1/wallet", nil, nil), 401, "Unauthorized")
+}
+
+// A new player's first requests often arrive together (lobby + WS hello).
+// Creating the wallet must not deadlock, and the signup bonus is paid once.
+func TestWalletConcurrentFirstUse(t *testing.T) {
+	p := newPlayer(t)
+	const n = 16
+	errs := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := call(t, "GET", gameURL+"/api/game/v1/wallet", nil, bearer(p.Access))
+			if r.Status != 200 {
+				errs <- fmt.Sprintf("%d %s", r.Status, r.raw)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Errorf("first wallet access failed: %s", e)
+	}
+	if got := balance(t, p); got != 10000*credit {
+		t.Fatalf("balance %d", got)
+	}
+	r := call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, bearer(p.Access))
+	var entries []struct{ Type string }
+	r.into(t, &entries)
+	if len(entries) != 1 {
+		t.Fatalf("want one signup entry, got %s", r.raw)
+	}
 }
 
 func TestSpinOverWebSocket(t *testing.T) {
@@ -212,6 +247,9 @@ func TestMockPayment(t *testing.T) {
 	}
 	if code, _ := notify(t, order.ID, order.Amount+1, "success", ""); code != 400 {
 		t.Fatalf("amount mismatch: %d", code)
+	}
+	if code, body := notify(t, "999999999999", order.Amount, "success", ""); code != 404 || body != "0|NotFound" {
+		t.Fatalf("unknown order: %d %s", code, body)
 	}
 	if balance(t, p) != before {
 		t.Fatal("rejected callbacks must not credit")

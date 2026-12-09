@@ -70,18 +70,28 @@ func Error(c *gin.Context, err error) {
 		err = errorx.Errorf(errorx.ErrorCodeInvalidRequest, validationMessage(ve))
 	}
 
-	code := errorx.GetCode(err)
-	status, known := statusByCode[code]
+	status, code := StatusOf(c, err)
 	msg := err.Error()
-	if !known {
-		status, code, msg = http.StatusInternalServerError, errorx.ErrorCodeFailure, "internal error"
-		_ = c.Error(err) // logged by the request logger with its stack
+	if code == errorx.ErrorCodeFailure {
+		msg = "internal error"
 	}
 	c.AbortWithStatusJSON(status, gin.H{"error": errorBody{
 		Code:      code,
 		Message:   msg,
 		RequestID: requestid.Get(c),
 	}})
+}
+
+// StatusOf maps err to its HTTP status and error code, for handlers that
+// write their own body (e.g. a payment callback). An error without a known
+// code is internal: 500 and Failure, and the error goes to the request log.
+func StatusOf(c *gin.Context, err error) (int, errorx.ErrorCode) {
+	code := errorx.GetCode(err)
+	if status, ok := statusByCode[code]; ok {
+		return status, code
+	}
+	_ = c.Error(err) // logged by the request logger with its stack
+	return http.StatusInternalServerError, errorx.ErrorCodeFailure
 }
 
 func validationMessage(ve validator.ValidationErrors) string {

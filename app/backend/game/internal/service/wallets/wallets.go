@@ -51,18 +51,23 @@ type Change struct {
 
 // Lock returns the player's wallet locked FOR UPDATE, creating it with the
 // signup bonus on first use.
+//
+// Insert first, then lock: a SELECT ... FOR UPDATE on a missing row takes a
+// gap lock under REPEATABLE READ, and two such transactions deadlock on their
+// INSERTs. An insert that hits the existing row locks it instead, so a
+// concurrent first use waits for the creator to commit.
 func (s *Service) Lock(tx *gorm.DB, userID uint64) (*entity.Wallet, error) {
-	w, err := s.dao.FindForUpdate(tx, userID)
-	if err != nil || w != nil {
-		return w, err
-	}
 	now := time.Now()
 	created, err := s.dao.CreateIfMissing(tx, &entity.Wallet{UserID: userID, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
 		return nil, err
 	}
-	if w, err = s.dao.FindForUpdate(tx, userID); err != nil {
+	w, err := s.dao.FindForUpdate(tx, userID)
+	if err != nil {
 		return nil, err
+	}
+	if w == nil {
+		return nil, errorx.NotFoundError
 	}
 	if created && s.signupBonus > 0 {
 		uid := strconv.FormatUint(userID, 10)
