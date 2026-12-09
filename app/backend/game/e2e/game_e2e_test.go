@@ -419,6 +419,28 @@ func TestInternalDeposit(t *testing.T) {
 		t.Fatal("conflicting deposit credited the other player")
 	}
 
+	// The payment service numbers its orders independently, so its order N
+	// must not be mistaken for game's legacy order N (credited under
+	// deposit:{id}): same player, same amount, still credited.
+	r = call(t, "POST", gameURL+"/api/game/v1/payments", map[string]any{"pack": "pack_100"}, bearer(p.Access))
+	expect(t, r, 201, "")
+	var legacy struct {
+		ID      string
+		Amount  int64
+		Credits int64
+	}
+	r.into(t, &legacy)
+	if code, _ := notify(t, legacy.ID, legacy.Amount, "success", ""); code != 200 {
+		t.Fatalf("legacy notify: %d", code)
+	}
+	w.expectMsg(tBalanceUpdate, nil)
+	mid := balance(t, p)
+	r = call(t, "POST", url, map[string]any{"order_id": legacy.ID, "amount": legacy.Credits}, h)
+	expect(t, r, 200, "")
+	if got := balance(t, p); got != mid+legacy.Credits {
+		t.Fatalf("payment order %s collided with legacy order: balance %d, want %d", legacy.ID, got, mid+legacy.Credits)
+	}
+
 	// bad requests, and the internal token is required
 	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h), 400, "InvalidRequest")
 	expect(t, call(t, "POST", url, map[string]any{"order_id": "not valid!", "amount": credit}, h), 400, "InvalidRequest")

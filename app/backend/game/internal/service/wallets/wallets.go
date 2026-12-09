@@ -146,15 +146,19 @@ type DepositInput struct {
 	Remark  string
 }
 
-// Deposit credits a paid order once. The idempotency key is the order ID, so
-// the payment service may retry until it gets an answer: a retry returns the
-// first entry without crediting or pushing again, and the same order with a
-// different player or amount is a conflict.
+// Deposit credits a paid order of the payment service once. The idempotency
+// key is the order ID, so the payment service may retry until it gets an
+// answer: a retry returns the first entry without crediting or pushing again,
+// and the same order with a different player or amount is a conflict.
+//
+// The key prefix is "payment:", not the "deposit:" of game's own (legacy)
+// orders: the payment service numbers its orders independently, and its
+// order N must not be mistaken for an already credited legacy order N.
 func (s *Service) Deposit(ctx context.Context, in DepositInput) (*model.LedgerView, error) {
 	if in.Amount <= 0 {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must be positive")
 	}
-	key := "deposit:" + in.OrderID
+	key := "payment:" + in.OrderID
 	var entry *entity.LedgerEntry
 	fresh := false
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
