@@ -6,6 +6,13 @@ English | [繁體中文](03-payment.zh-TW.md)
 
 The payment module lives in the **game service**, because crediting must happen in the same transaction as the wallet.
 
+> **Migrating (roadmap 3.5).** Payments are moving to their own **payment service** (port 8086, database `payment_db`). It runs alongside game's payment endpoints until they are removed in the next step, when this page is rewritten. What changes:
+>
+> - Endpoints move to `/api/payment/v1`: `GET /packs`, `POST /orders`, `GET /orders`, `GET /orders/:id`. The mock provider moves to `/api/payment/v1/mock/checkout/:id` and `/api/payment/v1/mock/notify`.
+> - Crediting can no longer share the wallet's transaction. The callback marks the order `paid` and is acknowledged. The payment service then calls game's `POST /internal/v1/wallets/:uid/deposit`, which is idempotent on the order ID, and marks the order `credited`.
+> - Statuses: `pending → paid → credited`, or `failed` / `expired`.
+> - If game cannot be reached, the order stays `paid` and the `payment-credit-worker` retries it. The wait starts at 1s and doubles, up to 5 minutes. The attempt count and last error are stored on the order.
+
 ## Top-up packs
 
 Defined in configuration, for example:

@@ -6,6 +6,13 @@
 
 金流模組位於 **game 服務**，因為入帳必須和錢包在同一個交易內完成。
 
+> **遷移中（roadmap 3.5）。** 金流正在移到獨立的 **payment 服務**（port 8086，資料庫 `payment_db`）。在下一步移除 game 的金流端點之前，兩者會同時運作；屆時本頁會改寫。主要變更：
+>
+> - 端點移到 `/api/payment/v1`：`GET /packs`、`POST /orders`、`GET /orders`、`GET /orders/:id`。mock provider 移到 `/api/payment/v1/mock/checkout/:id` 和 `/api/payment/v1/mock/notify`。
+> - 入帳無法再和錢包共用同一個交易。回呼把訂單標記為 `paid` 後就確認收到，接著 payment 服務呼叫 game 的 `POST /internal/v1/wallets/:uid/deposit`（以訂單 ID 冪等），再把訂單標記為 `credited`。
+> - 狀態：`pending → paid → credited`，或 `failed` / `expired`。
+> - 連不上 game 時，訂單維持 `paid`，由 `payment-credit-worker` 重試；等待時間從 1 秒開始倍增，最長 5 分鐘。嘗試次數和最後一次錯誤會記錄在訂單上。
+
 ## 儲值方案
 
 由設定檔提供，例如：
