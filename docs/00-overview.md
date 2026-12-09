@@ -130,6 +130,7 @@ slot_demo/
 1. Backend skeleton + docker-compose (health checks of all three services run)
 2. auth service
 3. game service (slot engine + RTP simulation → wallet → spin → push → mock payments)
+   - **3.5** payment service: split out of game (orders, mock provider, callbacks, expiry); credits paid orders through game's internal deposit API, retrying until it succeeds
 4. Cocos game client
 5. admin service + React admin web
 6. Kubernetes + GitHub Actions

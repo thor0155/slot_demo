@@ -250,21 +250,43 @@ func (w *wsConn) send(typ byte, payload any) {
 
 func (w *wsConn) read() message {
 	w.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	m, _ := w.readWithin(10 * time.Second)
+	return m
+}
+
+// readWithin reads one message, giving up after d (timedOut). A timed-out
+// read closes the connection (coder/websocket), so it must be the last read.
+func (w *wsConn) readWithin(d time.Duration) (m message, timedOut bool) {
+	w.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	_, data, err := w.c.Read(ctx)
 	if err != nil {
-		return message{Closed: true, CloseReason: err.Error()}
+		return message{Closed: true, CloseReason: err.Error()}, ctx.Err() != nil
 	}
-	m, err := transport.DecodeFrame(data, 1<<20)
+	f, err := transport.DecodeFrame(data, 1<<20)
 	if err != nil {
 		w.t.Fatalf("decode frame: %v", err)
 	}
-	if transport.IsControl(m) {
-		_, reason, _ := transport.DecodeCloseNotice(m)
-		return message{Closed: true, CloseReason: reason}
+	if transport.IsControl(f) {
+		_, reason, _ := transport.DecodeCloseNotice(f)
+		return message{Closed: true, CloseReason: reason}, false
 	}
-	return message{Type: m.Type, Payload: m.Payload}
+	return message{Type: f.Type, Payload: f.Payload}, false
+}
+
+// expectNoMsg fails if any message arrives within d. It ends the connection,
+// so call it last.
+func (w *wsConn) expectNoMsg(d time.Duration) {
+	w.t.Helper()
+	m, timedOut := w.readWithin(d)
+	if timedOut {
+		return
+	}
+	if m.Closed {
+		w.t.Fatalf("want no message, connection closed: %s", m.CloseReason)
+	}
+	w.t.Fatalf("want no message, got type %d", m.Type)
 }
 
 // expectMsg reads until a message of type typ arrives (skipping balance

@@ -138,6 +138,57 @@ func (s *Service) Ledger(ctx context.Context, f walletd.LedgerFilter) ([]*model.
 	return views, total, nil
 }
 
+// DepositInput credits a paid top-up order (called by the payment service).
+type DepositInput struct {
+	UserID  uint64
+	OrderID string
+	Amount  int64 // cents, > 0
+	Remark  string
+}
+
+// Deposit credits a paid order of the payment service once. The idempotency
+// key is the order ID, so the payment service may retry until it gets an
+// answer: a retry returns the first entry without crediting or pushing again,
+// and the same order with a different player or amount is a conflict.
+//
+// The key prefix is "payment:", not the "deposit:" of game's own (legacy)
+// orders: the payment service numbers its orders independently, and its
+// order N must not be mistaken for an already credited legacy order N.
+func (s *Service) Deposit(ctx context.Context, in DepositInput) (*model.LedgerView, error) {
+	if in.Amount <= 0 {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must be positive")
+	}
+	key := "payment:" + in.OrderID
+	var entry *entity.LedgerEntry
+	fresh := false
+	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		w, err := s.Lock(tx, in.UserID)
+		if err != nil {
+			return err
+		}
+		// checked under the wallet lock, so two concurrent retries cannot both apply
+		if entry, err = s.dao.FindEntryByKey(tx, key); err != nil || entry != nil {
+			return err
+		}
+		entry, err = s.Apply(tx, w, Change{
+			Type: entity.LedgerDeposit, Amount: in.Amount, RefType: entity.RefPayment, RefID: in.OrderID,
+			IdempotencyKey: key, Remark: in.Remark,
+		})
+		fresh = err == nil
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if entry.UserID != in.UserID || entry.Amount != in.Amount {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "order already credited with another player or amount")
+	}
+	if fresh {
+		s.notifier.Balance(ctx, in.UserID, entry.BalanceAfter, protocol.ReasonDeposit, in.OrderID)
+	}
+	return model.NewLedgerView(entry), nil
+}
+
 // AdjustInput is an admin credit (positive) or debit (negative).
 type AdjustInput struct {
 	UserID         uint64

@@ -345,6 +345,123 @@ func notify(t *testing.T, orderID string, amount int64, status, key string) (int
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
+// The payment service credits paid orders through this endpoint and retries
+// until it gets an answer, so an order is credited exactly once.
+func TestInternalDeposit(t *testing.T) {
+	p := newPlayer(t)
+	w, _ := login(t, p)
+	h := internal(t)
+	before := balance(t, p)
+	url := gameURL + "/internal/v1/wallets/" + p.ID + "/deposit"
+	order := "e2e" + itoa(time.Now().UnixNano())
+	body := map[string]any{"order_id": order, "amount": 5500 * credit, "remark": "pack_500"}
+
+	// concurrent retries of the same order: one credit, the same entry for all
+	const n = 8
+	ids := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := call(t, "POST", url, body, h)
+			if r.Status != 200 {
+				ids <- "status " + itoa(int64(r.Status)) + " " + string(r.raw)
+				return
+			}
+			var e struct{ ID string }
+			r.into(t, &e)
+			ids <- e.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+	first := ""
+	for id := range ids {
+		if first == "" {
+			first = id
+		}
+		if id != first || strings.HasPrefix(id, "status") {
+			t.Fatalf("deposit retries got different answers: %q vs %q", first, id)
+		}
+	}
+	if got := balance(t, p); got != before+5500*credit {
+		t.Fatalf("balance %d, want %d", got, before+5500*credit)
+	}
+	// one push for the order; a duplicate from a retry would be read below in
+	// place of the legacy order's push and fail its ref check
+	type push struct {
+		Balance int64  `msgpack:"balance"`
+		Reason  string `msgpack:"reason"`
+		RefID   string `msgpack:"ref_id"`
+	}
+	var upd push
+	w.expectMsg(tBalanceUpdate, &upd)
+	if upd.Reason != "deposit" || upd.RefID != order || upd.Balance != before+5500*credit {
+		t.Fatalf("deposit push %+v", upd)
+	}
+
+	r := call(t, "GET", gameURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
+	var entries []struct {
+		ID      string
+		Amount  int64
+		RefType string `json:"ref_type"`
+		RefID   string `json:"ref_id"`
+		Remark  string
+	}
+	r.into(t, &entries)
+	if len(entries) != 1 || entries[0].ID != first || entries[0].RefType != "payment" || entries[0].RefID != order || entries[0].Remark != "pack_500" {
+		t.Fatalf("deposit ledger: %s", r.raw)
+	}
+
+	// the same order with another amount or another player is a conflict
+	body["amount"] = 1 * credit
+	expect(t, call(t, "POST", url, body, h), 409, "Conflict")
+	other := newPlayer(t)
+	body["amount"] = 5500 * credit
+	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+other.ID+"/deposit", body, h), 409, "Conflict")
+	if balance(t, other) != 10000*credit {
+		t.Fatal("conflicting deposit credited the other player")
+	}
+
+	// The payment service numbers its orders independently, so its order N
+	// must not be mistaken for game's legacy order N (credited under
+	// deposit:{id}): same player, same amount, still credited.
+	r = call(t, "POST", gameURL+"/api/game/v1/payments", map[string]any{"pack": "pack_100"}, bearer(p.Access))
+	expect(t, r, 201, "")
+	var legacy struct {
+		ID      string
+		Amount  int64
+		Credits int64
+	}
+	r.into(t, &legacy)
+	mid := balance(t, p) + legacy.Credits
+	if code, _ := notify(t, legacy.ID, legacy.Amount, "success", ""); code != 200 {
+		t.Fatalf("legacy notify: %d", code)
+	}
+	w.expectMsg(tBalanceUpdate, &upd)
+	if upd.RefID != legacy.ID || upd.Balance != mid {
+		t.Fatalf("want the legacy order's push, got %+v (a duplicate deposit push?)", upd)
+	}
+	r = call(t, "POST", url, map[string]any{"order_id": legacy.ID, "amount": legacy.Credits}, h)
+	expect(t, r, 200, "")
+	if got := balance(t, p); got != mid+legacy.Credits {
+		t.Fatalf("payment order %s collided with legacy order: balance %d, want %d", legacy.ID, got, mid+legacy.Credits)
+	}
+	w.expectMsg(tBalanceUpdate, &upd)
+	if upd.Reason != "deposit" || upd.RefID != legacy.ID || upd.Balance != mid+legacy.Credits {
+		t.Fatalf("payment deposit push %+v", upd)
+	}
+
+	// bad requests, and the internal token is required
+	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h), 400, "InvalidRequest")
+	expect(t, call(t, "POST", url, map[string]any{"order_id": "not valid!", "amount": credit}, h), 400, "InvalidRequest")
+	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "y", "amount": credit}, nil), 403, "Forbidden")
+
+	// conflicts and rejected requests pushed nothing (ends the connection)
+	w.expectNoMsg(500 * time.Millisecond)
+}
+
 func TestInternalAdminAPI(t *testing.T) {
 	p := newPlayer(t)
 	w, _ := login(t, p)

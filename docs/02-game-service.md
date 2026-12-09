@@ -162,12 +162,13 @@ Public (prefix `/api/game/v1`, player token required):
 
 WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the access token): see [07-protocol.md](07-protocol.md).
 
-Internal (prefix `/internal/v1`, for admin only):
+Internal (prefix `/internal/v1`, for the admin and payment services; requires `X-Internal-Token`):
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/wallets/:uid` | Wallet balance |
 | POST | `/wallets/:uid/adjust` | Admin credit/debit (amount, reason, idempotency_key, operator) |
+| POST | `/wallets/:uid/deposit` | Credit a paid top-up order (order_id, amount in cents, remark). Idempotent on `payment:{order_id}`: a retry returns the first entry without crediting or pushing again; the same order with another player or amount is 409. The prefix differs from the `deposit:{id}` of game's own legacy orders, because the payment service numbers its orders independently. For the payment service (phase 3.5) |
 | GET | `/ledger` | Ledger search (across players) |
 | GET | `/rounds` | Bet search (across players; user_id, game_code, min_win, date range) |
 | GET | `/rounds/:id` | Round details |
