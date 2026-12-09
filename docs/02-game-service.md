@@ -27,13 +27,13 @@ The platform offers **one** slot game, using the most popular mechanic combinati
 | Grid | 6 reels × 5 rows (30 cells) |
 | Winning | 8 or more identical symbols **anywhere** on the grid win; no paylines, position does not matter |
 | Regular symbols | Low (4 crystals): `CRYSTAL_BLUE` `CRYSTAL_GREEN` `CRYSTAL_PURPLE` `CRYSTAL_RED`; high (5): `PLANET` `COMET` `ROCKET` `UFO` `STAR` |
-| SCATTER (black hole) | In the base game, 4/5/6+ scatters trigger 10 free spins and pay 3× / 5× / 100× the total bet; during free spins, 3+ scatters add 5 more spins |
-| Multiplier symbol (energy orb) | Appears at random with a value of ×2 to ×100 (decreasing weights). After all cascades of a spin finish, if there is a win, all multipliers on the grid are **summed** and applied to the spin's total win |
+| SCATTER (black hole) | Counted on the final grid of a spin. In the base game, 4/5/6+ scatters trigger 10 free spins and pay 3× / 5× / 100× the total bet; during free spins, 3+ scatters add 5 more spins (and pay nothing) |
+| Multiplier symbol (energy orb) | Appears at random with a value of ×2 to ×100 (decreasing weights). Orbs are never removed by a tumble. After all cascades of a spin finish, if the tumbles won anything, all orbs on the grid are **summed** and applied to the tumble win (not to the scatter pay) |
 | Tumble | Winning symbols disappear, symbols above fall down, and empty cells are refilled from the top; evaluation repeats until there are no new wins. The whole cascade sequence is **one round** |
 | Free spins | No charge, same bet as the triggering spin; the multiplier **accumulates across spins** (on each winning free spin, that spin's multipliers are added to the accumulated multiplier, which is then applied to that spin's win) |
 | Bet | The player picks the total bet; options come from configuration (default 1, 2, 5, 10, 20, 50, 100 credits) |
 | Target RTP | About 96% (verified by simulation, see below), high volatility |
-| Max win per round | 5000 × total bet (when reached, the round and any remaining free spins end immediately) |
+| Max win | 5000 × total bet per paid spin, or per free spin feature including the spin that triggered it (when reached, the win is capped and any remaining free spins end immediately) |
 
 ### Paytable (multiplier × total bet)
 
@@ -53,11 +53,26 @@ The platform offers **one** slot game, using the most popular mechanic combinati
 
 ### Math model
 
-- Each reel has a **reel strip**; the base game and free spins use different strips. Refill symbols continue from the same strip. Multiplier values have their own weight table.
-- All random numbers come from `crypto/rand`.
-- The `slot` package is pure: `Spin(model, rng, bet, state) → Result`, so tests can inject a fixed RNG (for example a fixed grid to check cascade and multiplier maths).
-- The result contains the complete cascade sequence (wins, removed positions and refill symbols of each step); the client just plays it back without computing anything.
-- **RTP simulation test**: `go test ./internal/slot -run TestRTP` plays 10 million rounds (including free spins), asserts that RTP is within 95.5%–96.5%, and reports hit rate, free spin trigger rate, average cascades, top multiplier and similar statistics.
+- Each cell (including refills after a tumble) is drawn from a **weight table**; the base game and free spins use different tables. This is equivalent to virtual reel strips and easier to tune. Free spins have fewer distinct symbols (more tumbles) and more orbs, which feed the accumulating multiplier. Orb values have their own weight table.
+- All random numbers come from `crypto/rand` (rejection sampling, so every value is equally likely). Simulations use a seeded PCG generator instead.
+- The `slot` package is pure: `Model.Spin(rng, bet, state) → Result`, no I/O. Tests settle fixed grids through the same code to check tumbles, multipliers, scatters, retriggers and the max-win cap.
+- The result contains the complete cascade sequence (wins, removed positions, the cells that fell into each reel, and the grid after each step); the client just plays it back without computing anything.
+- **Cell encoding**: grids are arrays of 30 cells, reel-major (`pos = reel*5 + row`, row 0 at the top). A cell is a symbol id 1–10 (`CRYSTAL_BLUE` = 1 … `STAR` = 9, `SCATTER` = 10) or a multiplier orb encoded as `1000 + value`. `GET /games/:code` returns the symbol table.
+- `slot/model.go` is authoritative for the paytable and weights.
+
+### Measured figures (100 million paid spins, `go run ./cmd/rtpsim -rounds 100000000`)
+
+| Figure | Value |
+|---|---|
+| RTP | **96.28%** (standard error about 0.11%) |
+| from paid spins / from free spins | 61.4% / 34.9% |
+| Hit rate (paid spins with any win) | 36.5% |
+| Free spins | 1 in 382 paid spins |
+| Average tumbles per spin | 0.60 |
+| Top win in the run | 3,629× |
+
+- **`TestRTP`** (`go test ./internal/slot -run TestRTP`, skipped with `-short`) plays 10 million paid spins with fixed seeds and asserts the target band 95.5%–96.5%, widened by 3 standard errors: a high-volatility game still has about ±0.34% standard error at 10 million rounds, so a fixed ±0.5% would fail correct models by chance. `SLOT_RTP_ROUNDS` changes the count.
+- **`cmd/rtpsim`** runs the model in parallel for tuning and prints RTP with its standard error, hit rate, trigger rate, average tumbles, top win and top multiplier.
 
 ## Wallet
 
@@ -85,18 +100,25 @@ Client ──WS SpinRequest{req_id, bet}──► game
   2. Read player_game_state (in free spins or not)
   3. slot.Spin() produces the result
   4. MySQL transaction:
-       - wallet FOR UPDATE
-       - base round: debit the total bet (bet entry, idempotency = req_id)
-       - win > 0: credit the win (payout entry)
-       - write rounds (summary + result JSON)
-       - update player_game_state (free spins left, accumulated win)
-       - write outbox (round.settled event)
-  5. Reply SpinResult{round_id, grid, cascades, multiplier, total_win, balance, free_spin}
-  6. Outbox worker: publish NATS `game.round.settled`
+       - player_game_state FOR UPDATE (created if missing), then wallet FOR UPDATE
+         (created with the signup bonus on first use)
+       - check req_id again under the locks
+       - paid spin: the bet must be an allowed option and affordable
+       - write rounds (summary + result JSON; bet = amount charged, 0 for free spins)
+       - paid spin: debit the bet (bet entry, idempotency key bet:{uid}:{req_id})
+       - win > 0: credit the win (payout entry, win:{uid}:{req_id})
+       - update player_game_state (free spins left, bet, feature win, accumulated multiplier)
+       - write outbox (round.settled, plus wallet.changed per ledger entry)
+  5. Reply SpinResult (see 07-protocol.md)
+  6. Outbox worker: publish to NATS
 ```
 
-- A retry with the same `req_id` returns the existing round result (idempotent).
-- A player may have only one WebSocket connection at a time; a new connection kicks the old one.
+- A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
+- During free spins the requested bet is ignored: the spin is free and uses the bet that triggered the feature.
+- Lock order is always state → wallet (payments and admin adjustments lock only the wallet), so the transactions cannot deadlock.
+- A WebSocket outlives the 15-minute access token, so before every spin the session's token version is compared with auth's current one (`auth:tv:{uid}` in Redis): a banned player, or one who changed their password, gets `InvalidToken` and is disconnected.
+- A player may have only one WebSocket connection at a time; a new connection kicks the old one (`Kicked{duplicate_login}`).
+- Settings (bet options, maintenance) live in the `settings` table, editable through the internal API, cached for 2 seconds; config provides the defaults. In maintenance mode spins fail with `Maintenance`.
 
 ### Other tables
 
@@ -115,7 +137,7 @@ Public (prefix `/api/game/v1`, player token required):
 | Method | Path | Description |
 |---|---|---|
 | GET | `/lobby` | Lobby info: game list, announcements, balance |
-| GET | `/games/:code` | Game config: bet options, paytable (for the client's help screen) |
+| GET | `/games/:code` | Game config: bet options, symbols with pays (hundredths of the total bet), orb values, scatter pays, cell encoding |
 | GET | `/wallet` | Balance |
 | GET | `/wallet/ledger` | Ledger (paging, type, date range) |
 | GET | `/rounds` | Bet history (paging, date range) |
@@ -131,17 +153,23 @@ Internal (prefix `/internal/v1`, for admin only):
 | GET | `/wallets/:uid` | Wallet balance |
 | POST | `/wallets/:uid/adjust` | Admin credit/debit (amount, reason, idempotency_key, operator) |
 | GET | `/ledger` | Ledger search (across players) |
-| GET | `/rounds` | Bet search (across players) |
-| GET | `/stats/summary` | Total bets, total wins, rounds and players for a time range |
+| GET | `/rounds` | Bet search (across players; user_id, game_code, min_win, date range) |
+| GET | `/rounds/:id` | Round details |
+| GET | `/stats/summary` | Rounds, players, total bet, total win, GGR, RTP, free spins and biggest win for a time range (default: last 24 hours) |
 | GET | `/players/online` | Online players (realtime presence) |
-| POST | `/players/:uid/kick` | Kick a player |
-| GET/PUT | `/settings` | Bet options, maintenance mode |
+| POST | `/players/:uid/kick` | Kick a player (optional reason: banned / maintenance / admin) |
+| GET/PUT | `/settings` | Bet options (cents, ascending whole credits), maintenance mode |
 
 ## NATS events
 
 | Subject | When | Payload |
 |---|---|---|
-| `game.round.settled` | Every settled round | round_id, user_id, game_code, bet, win, is_free_spin, created_at |
-| `game.wallet.changed` | Every ledger entry | user_id, type, amount, balance_after, ref_id |
+| `game.round.settled` | Every settled round | round_id, user_id, game_code, bet, win, multiplier, is_free_spin, created_at |
+| `game.wallet.changed` | Every ledger entry | ledger_id, user_id, type, amount, balance_after, ref_id, created_at |
 
-Events are published through a **transactional outbox**: written to `outbox` in the same transaction as the business data and sent by a background worker, so "data written means event sent" (at least once). Consumers must deduplicate by round_id / ledger id.
+Events are published through a **transactional outbox**: written to `outbox` in the same transaction as the business data and sent by a background worker, so "data written means event sent" (at least once). The worker locks pending rows with `FOR UPDATE SKIP LOCKED`, so several replicas can run it, and marks them published only after NATS has flushed them. Consumers must deduplicate by round_id / ledger_id.
+
+## Tests
+
+- Unit: `internal/slot` (fixed-grid tests and `TestRTP`).
+- End-to-end: `task game:e2e` against a running stack: wallet and signup bonus, spins over WebSocket (idempotent retry, history, ledger, invalid requests), handshake rejection, latest-login-wins, revoked tokens, mock payments (forged/mismatched/repeated callbacks), the internal admin API and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.

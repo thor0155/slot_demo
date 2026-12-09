@@ -28,6 +28,28 @@ task admin-web:dev
 
 `go run` 時讀取各服務的 `configs/*.local.yaml`（連到轉發後的 `127.0.0.1` port）；容器內讀取 `configs/*.yaml`（連到 compose 服務名稱）。任何設定都可以用環境變數覆寫（`${VAR:default}`）。
 
+### 服務連接埠
+
+| 服務 | compose（本機） | `go run` |
+|---|---|---|
+| auth HTTP | 8081 | 8081 |
+| game HTTP | 8082 | 8082 |
+| game WebSocket `/ws` | 8083 | 8083 |
+| admin HTTP / WebSocket | 8084 / 8085 | — |
+
+開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER` 與 `GAME_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`GAME_PUBLIC_BASE_URL`（預設 `http://localhost:8082`）是瀏覽器連到 game 服務的位址，mock 付款頁的連結由它組成。
+
+### 測試
+
+```bash
+task backend:test                 # 所有模組的單元測試（TestRTP 跑 1,000 萬次 spin，約 20 秒）
+task auth:e2e                     # 端對端，對執行中的 stack 測試
+task game:e2e
+NATS_URL=nats://127.0.0.1:14222 task game:e2e   # 一併檢查 outbox 事件（需先 task docker:forward）
+E2E_LONG=1 task game:e2e          # 一併完整玩一輪 Free Spin
+cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot 數學模擬
+```
+
 ## docker-compose 組成
 
 | 服務 | 映像 | 說明 |

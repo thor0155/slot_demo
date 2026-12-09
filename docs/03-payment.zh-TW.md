@@ -45,6 +45,8 @@ Cocos Client           game（payments）                 Mock 付款頁（game 
 | 一致性 | 訂單狀態與錢包入帳在同一個 MySQL 交易 |
 | 逾時 | 30 分鐘未付款的訂單由背景工作標記為 `expired` |
 | 不信任前端 | 客戶端「付款完成」只觸發查詢，入帳只認伺服器端回呼 |
+| 付款頁連結 | `pay_url` 帶有 `t`（訂單編號的 HMAC）：少了它付款頁回 403，無法靠猜訂單編號替別人付款或讓訂單失敗 |
+| 回呼回應 | 接受時（含重複回呼）回 `1|OK`；簽章錯誤回 403、欄位錯誤或金額不符回 400、訂單不存在回 404，內部錯誤回 500（金流商應稍後重試）；其他錯誤碼的 HTTP status 與玩家 API 相同。內容皆為 `0|<code>` |
 
 ## Provider 介面
 
@@ -68,8 +70,11 @@ type Provider interface {
 | POST | `/payments` | 建立訂單（需玩家 Token） |
 | GET | `/payments/:id` | 查詢訂單狀態 |
 | GET | `/payments` | 我的儲值紀錄 |
-| GET | `/payments/mock/checkout/:id` | Mock 付款頁（HTML） |
-| POST | `/payments/mock/notify` | Mock 回呼（模擬金流商伺服器呼叫） |
+| GET | `/payments/mock/checkout/:id?t=…` | Mock 付款頁（HTML），有［付款］／［失敗］按鈕 |
+| POST | `/payments/mock/checkout/:id` | 付款頁的按鈕：由 mock 金流商簽章回呼，走與 `/notify` 相同的驗證流程，完成後導回付款頁 |
+| POST | `/payments/mock/notify` | Mock 回呼（模擬金流商伺服器呼叫）；表單欄位 order_id、amount、status（success/fail）、trade_no、sig |
+
+API 中方案與訂單的 credits 和其他金額一樣以「分」為單位；`price` / `amount` 為（模擬的）新台幣。建立訂單每位玩家每分鐘最多 10 次；mock 頁面每 IP 每分鐘 60 次。
 
 ## 資料表 `payment_orders`（game_db）
 

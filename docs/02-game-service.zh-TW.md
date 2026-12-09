@@ -27,13 +27,13 @@ game/internal/
 | 盤面 | 6 輪 × 5 列（30 格） |
 | 中獎方式 | **任意位置**出現 8 個以上相同符號即中獎，不需要連線，也不分位置 |
 | 一般符號 | 低分（4 種水晶）：`CRYSTAL_BLUE` `CRYSTAL_GREEN` `CRYSTAL_PURPLE` `CRYSTAL_RED`；高分（5 種）：`PLANET` `COMET` `ROCKET` `UFO` `STAR` |
-| SCATTER（黑洞） | 一般遊戲出現 4/5/6 個以上：觸發 10 次 Free Spin，並給予總注 ×3 / ×5 / ×100 的分散獎金；Free Spin 中出現 3 個以上：再加 5 次 |
-| 倍數符號（能量球） | 隨機出現，數值 ×2 ~ ×100（權重遞減）。一次 spin 的所有消除結束後，若有中獎，將盤面上所有倍數**加總**後乘上本次總贏分 |
+| SCATTER（黑洞） | 以一次 spin 的最終盤面計算。一般遊戲出現 4/5/6 個以上：觸發 10 次 Free Spin，並給予總注 ×3 / ×5 / ×100 的分散獎金；Free Spin 中出現 3 個以上：再加 5 次（不派彩） |
+| 倍數符號（能量球） | 隨機出現，數值 ×2 ~ ×100（權重遞減），消除時不會被移除。一次 spin 的所有消除結束後，若消除有中獎，將盤面上所有倍數**加總**後乘上消除贏分（不乘 Scatter 獎金） |
 | 消除掉落 | 中獎符號消失，上方符號落下，空格由上方補入新符號；重複判定直到沒有新的中獎。整串消除屬於**同一局** |
 | Free Spin | 不扣款、沿用觸發時的下注額；倍數**跨局累積**（每次 Free Spin 中獎時，把本次出現的倍數加入累積倍數，再乘上本次贏分） |
 | 下注 | 直接選總注，選項由設定檔提供（預設 1、2、5、10、20、50、100 點） |
 | 目標 RTP | 約 96%（以模擬驗證，見下方），屬於高波動 |
-| 單局最高派彩 | 總注 × 5000（達上限時立即結束該局與剩餘 Free Spin） |
+| 最高派彩 | 每次付費 spin，或每輪 Free Spin（含觸發的那一局）合計最高總注 × 5000（達上限時贏分封頂，並立即結束剩餘 Free Spin） |
 
 ### 賠率表（倍數 × 總注）
 
@@ -53,11 +53,26 @@ game/internal/
 
 ### 數學模型
 
-- 每輪各有一條**捲軸條（reel strip）**，一般遊戲與 Free Spin 使用不同的捲軸條；補入的新符號從同一條捲軸條接續取得。倍數符號的數值另有權重表。
-- 所有隨機數以 `crypto/rand` 產生。
-- `slot` 套件為純函式：`Spin(model, rng, bet, state) → Result`，可注入固定 RNG 做單元測試（例如固定盤面驗證消除與倍數計算）。
-- 結果包含完整的消除過程（每一次消除的中獎、移除位置、補入符號），客戶端照著播放即可，不需要自行計算。
-- **RTP 模擬測試**：`go test ./internal/slot -run TestRTP` 跑 1,000 萬局（含 Free Spin），斷言 RTP 落在 95.5%~96.5%，並輸出命中率、Free Spin 觸發率、平均消除次數、最大倍數等統計。
+- 每一格（包含消除後補入的格子）都從**權重表**抽出；一般遊戲與 Free Spin 使用不同的權重表。效果等同虛擬捲軸條，但更容易調參。Free Spin 的符號種類更集中（消除更多）、能量球更多，用來累積倍數。能量球的數值另有權重表。
+- 所有隨機數以 `crypto/rand` 產生（拒絕取樣，確保每個值機率相同）。模擬則改用固定 seed 的 PCG 產生器。
+- `slot` 套件為純函式：`Model.Spin(rng, bet, state) → Result`，不做任何 I/O。測試用同一段程式結算固定盤面，驗證消除、倍數、Scatter、再觸發與最高派彩上限。
+- 結果包含完整的消除過程（每一步的中獎、移除位置、各輪掉入的新格子、該步之後的盤面），客戶端照著播放即可，不需要自行計算。
+- **格子編碼**：盤面是 30 格的陣列，以輪為主序（`pos = reel*5 + row`，row 0 在最上方）。格子值 1–10 為符號 id（`CRYSTAL_BLUE` = 1 … `STAR` = 9，`SCATTER` = 10），能量球編碼為 `1000 + 倍數`。`GET /games/:code` 會回傳符號表。
+- 賠率表與權重以 `slot/model.go` 為準。
+
+### 實測數據（1 億次付費 spin，`go run ./cmd/rtpsim -rounds 100000000`）
+
+| 項目 | 數值 |
+|---|---|
+| RTP | **96.28%**（標準誤約 0.11%） |
+| 付費 spin / Free Spin 貢獻 | 61.4% / 34.9% |
+| 中獎率（有任何贏分的付費 spin） | 36.5% |
+| Free Spin 觸發 | 每 382 次付費 spin 一次 |
+| 每次 spin 平均消除次數 | 0.60 |
+| 該次模擬最高贏分 | 3,629 倍 |
+
+- **`TestRTP`**（`go test ./internal/slot -run TestRTP`，加 `-short` 會略過）以固定 seed 跑 1,000 萬次付費 spin，斷言 RTP 落在目標區間 95.5%~96.5%，並再放寬 3 倍標準誤：高波動遊戲即使跑 1,000 萬局，標準誤仍約 ±0.34%，固定 ±0.5% 會讓正確的模型偶爾失敗。可用 `SLOT_RTP_ROUNDS` 調整局數。
+- **`cmd/rtpsim`** 平行執行模型供調參，輸出 RTP 與標準誤、中獎率、觸發率、平均消除次數、最高贏分與最高倍數。
 
 ## 錢包
 
@@ -85,18 +100,25 @@ Client ──WS SpinRequest{req_id, bet}──► game
   2. 讀取 player_game_state（是否在 Free Spin 中）
   3. slot.Spin() 產生結果
   4. MySQL 交易：
-       - 錢包 FOR UPDATE
-       - 一般局：扣總注（bet 帳變，idempotency = req_id）
-       - 派彩 > 0：加派彩（payout 帳變）
-       - 寫 rounds（局摘要 + 結果 JSON）
-       - 更新 player_game_state（Free Spin 剩餘次數、累計獎金）
-       - 寫 outbox（round.settled 事件）
-  5. 回覆 SpinResult{round_id, grid, cascades, multiplier, total_win, balance, free_spin}
-  6. outbox worker：發布 NATS `game.round.settled`
+       - player_game_state FOR UPDATE（不存在則建立），再鎖錢包 FOR UPDATE
+         （第一次使用時建立並發放體驗金）
+       - 在鎖內再次確認 req_id
+       - 付費 spin：bet 必須是允許的選項，且餘額足夠
+       - 寫 rounds（局摘要 + 結果 JSON；bet 為實際扣款金額，Free Spin 為 0）
+       - 付費 spin：扣總注（bet 帳變，冪等鍵 bet:{uid}:{req_id}）
+       - 派彩 > 0：加派彩（payout 帳變，win:{uid}:{req_id}）
+       - 更新 player_game_state（Free Spin 剩餘次數、注額、本輪累計贏分、累積倍數）
+       - 寫 outbox（round.settled，以及每筆帳變的 wallet.changed）
+  5. 回覆 SpinResult（見 07-protocol.md）
+  6. outbox worker：發布到 NATS
 ```
 
-- 同一個 `req_id` 重送：直接回傳既有的局結果（冪等）。
-- 同一玩家同時只允許一條 WebSocket 連線；新連線會踢掉舊連線。
+- 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。
+- Free Spin 期間忽略請求中的 bet：不扣款，沿用觸發時的注額。
+- 加鎖順序固定為 state → 錢包（儲值與管理員加減款只鎖錢包），因此交易之間不會死鎖。
+- WebSocket 連線會比 15 分鐘的 Access Token 活得久，因此每次 spin 前都會比對連線的 token version 與 auth 目前的版本（Redis `auth:tv:{uid}`）：被封鎖或改過密碼的玩家會收到 `InvalidToken` 並被斷線。
+- 同一玩家同時只允許一條 WebSocket 連線；新連線會踢掉舊連線（`Kicked{duplicate_login}`）。
+- 設定（下注選項、維護模式）存在 `settings` 資料表，可透過內部 API 修改，快取 2 秒；預設值來自設定檔。維護模式下 spin 會回 `Maintenance`。
 
 ### 其他資料表
 
@@ -115,7 +137,7 @@ Client ──WS SpinRequest{req_id, bet}──► game
 | Method | Path | 說明 |
 |---|---|---|
 | GET | `/lobby` | 大廳資訊：遊戲列表、公告、餘額 |
-| GET | `/games/:code` | 遊戲設定：下注選項、賠率表（給客戶端顯示說明） |
+| GET | `/games/:code` | 遊戲設定：下注選項、符號與賠率（單位為總注的百分之一）、能量球數值、Scatter 獎金、格子編碼 |
 | GET | `/wallet` | 餘額 |
 | GET | `/wallet/ledger` | 帳變流水（分頁、類型、日期區間） |
 | GET | `/rounds` | 下注紀錄（分頁、日期區間） |
@@ -131,17 +153,23 @@ WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手
 | GET | `/wallets/:uid` | 錢包餘額 |
 | POST | `/wallets/:uid/adjust` | 管理員加減款（amount、reason、idempotency_key、operator） |
 | GET | `/ledger` | 帳變查詢（可跨玩家） |
-| GET | `/rounds` | 下注查詢（可跨玩家） |
-| GET | `/stats/summary` | 指定區間的下注總額、派彩總額、局數、玩家數 |
+| GET | `/rounds` | 下注查詢（可跨玩家；user_id、game_code、min_win、日期區間） |
+| GET | `/rounds/:id` | 單局詳情 |
+| GET | `/stats/summary` | 指定區間的局數、玩家數、下注總額、派彩總額、GGR、RTP、Free Spin 局數、最大單局贏分（預設最近 24 小時） |
 | GET | `/players/online` | 線上玩家（realtime presence） |
-| POST | `/players/:uid/kick` | 踢線 |
-| GET/PUT | `/settings` | 下注選項、維護模式 |
+| POST | `/players/:uid/kick` | 踢線（可選原因：banned / maintenance / admin） |
+| GET/PUT | `/settings` | 下注選項（分，遞增的整數點數）、維護模式 |
 
 ## NATS 事件
 
 | Subject | 時機 | Payload |
 |---|---|---|
-| `game.round.settled` | 每局結算 | round_id、user_id、game_code、bet、win、is_free_spin、created_at |
-| `game.wallet.changed` | 每次帳變 | user_id、type、amount、balance_after、ref_id |
+| `game.round.settled` | 每局結算 | round_id、user_id、game_code、bet、win、multiplier、is_free_spin、created_at |
+| `game.wallet.changed` | 每次帳變 | ledger_id、user_id、type、amount、balance_after、ref_id、created_at |
 
-事件透過 **transactional outbox** 發布：與業務資料同一交易寫入 `outbox`，由背景 worker 發送，確保「資料已寫入就一定會發事件」（至少一次）。消費端須以 round_id / ledger id 去重。
+事件透過 **transactional outbox** 發布：與業務資料同一交易寫入 `outbox`，由背景 worker 發送，確保「資料已寫入就一定會發事件」（至少一次）。worker 以 `FOR UPDATE SKIP LOCKED` 鎖定待發送的資料列，因此可以多個副本同時執行；NATS flush 成功後才標記為已發送。消費端須以 round_id / ledger_id 去重。
+
+## 測試
+
+- 單元測試：`internal/slot`（固定盤面測試與 `TestRTP`）。
+- 端對端：`task game:e2e`，對執行中的 stack 測試：錢包與體驗金、透過 WebSocket spin（冪等重送、紀錄、帳變、無效請求）、握手拒絕、最新登入優先、已撤銷的 Token、mock 金流（偽造／金額不符／重複回呼）、內部 admin API、維護模式。設定 `NATS_URL=nats://127.0.0.1:14222`（先執行 `task docker:forward`）會一併檢查 outbox 事件；`E2E_LONG=1` 會完整玩一輪 Free Spin。

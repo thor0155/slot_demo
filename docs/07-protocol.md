@@ -66,25 +66,36 @@ Client                                  game
   │── Hello {token, client_version} ───►│ verify token (signature, aud, tv)
   │                                     │ player already connected → kick the old connection
   │◄── Welcome {user, balance, state} ──│ state: free spins left etc.
+  │                                     │ (bad Hello → Error, then close)
   │── Ping ─────────────────────────────►│ (every 15 seconds)
   │◄── Pong ────────────────────────────│
   │── SpinRequest {req_id, game, bet} ──►│
   │◄── SpinResult {...} ────────────────│
   │◄── BalanceUpdate {balance, reason} ─│ (pushed on top-ups and admin adjustments)
-  │◄── Kicked {reason} ─────────────────│ (duplicate login, banned, maintenance)
+  │◄── Kicked {reason} ─────────────────│ (duplicate login, banned, maintenance, admin)
 ```
 
-### Game opcodes (game `/ws`)
+### Game messages (game `/ws`)
 
-| Direction | Type | Payload |
-|---|---|---|
-| C→S | `Hello` | token, client_version |
-| S→C | `Welcome` | user_id, nickname, balance, games_state |
-| C→S | `SpinRequest` | req_id, game_code, bet |
-| S→C | `SpinResult` | req_id, round_id, grid (initial 6×5 grid), cascades[] (each step: wins[] (symbol, count, amount, positions), removed[], drops[] (refill symbols per reel), grid_after), multipliers[] (position, value), multiplier_total, base_win, scatter_win, total_win, balance, free_spin (triggered, added, left, total_win, accumulated_multiplier) |
-| S→C | `BalanceUpdate` | balance, reason (deposit / admin_adjust), ref_id |
-| S→C | `Kicked` | reason (duplicate_login / banned / maintenance) |
-| S→C | `Error` | code, message, req_id |
+Each WebSocket binary message is one frame: a 9-byte header (magic `0x5754`, version 1, type, flags, payload length u32 big-endian) followed by a msgpack payload. Type numbers are fixed; the client must match `internal/protocol/protocol.go`.
+
+| Type | Direction | Name | Payload |
+|---|---|---|---|
+| 1 | C→S | `Hello` | token, client_version |
+| 2 | S→C | `Welcome` | user_id, balance, games_state[] (game_code, free_spins_left, free_spin_bet, free_spin_total_win, free_spin_multiplier), server_time (unix ms) |
+| 3 | C→S | `Ping` | (empty) |
+| 4 | S→C | `Pong` | (empty) |
+| 10 | C→S | `SpinRequest` | req_id (8–40 chars of `[A-Za-z0-9_-]`, reuse it to retry), game_code, bet (cents; ignored during free spins) |
+| 11 | S→C | `SpinResult` | req_id, round_id, bet, is_free_spin, grid (30 cells, see the cell encoding in 02-game-service.md), cascades[] (each step: wins[] (symbol, count, amount, positions), removed[], drops[] (new cells per reel, top to bottom), grid_after), multipliers[] (pos, value: orbs on the final grid), multiplier_total (applied; 0 = none), base_win, scatter_win, total_win, scatters, max_win, free_spin (triggered, added, left, total_win, accumulated_multiplier; set when the spin was free or triggered the feature), balance |
+| 20 | S→C | `BalanceUpdate` | balance, reason (deposit / admin_adjust), ref_id |
+| 30 | S→C | `Kicked` | reason (duplicate_login / banned / maintenance / admin) |
+| 99 | S→C | `Error` | code, message, req_id |
+
+- **Handshake**: the first message must be `Hello` with a valid player access token. Otherwise the server sends `Error` (`InvalidRequest`, `InvalidToken`, `TokenExpired`, …) and closes the connection with the close notice "handshake rejected". The handshake times out after 10 seconds.
+- **Spin errors** (`InvalidRequest`, `InsufficientBalance`, `Maintenance`, `Conflict` for a spin already in progress) come back as `Error` with the `req_id`; the connection stays open.
+- **Revoked token**: if the player was banned or changed their password since the handshake, a spin gets `Error{InvalidToken}` and the connection closes. The client should refresh its token and reconnect.
+- **Kicked**: after `Kicked` the server closes the connection (close code `CloseNormal`). The client must not reconnect on its own; show the reason instead, or two tabs would keep kicking each other.
+- **Delivery**: `BalanceUpdate` and `Kicked` are at most once. On reconnect, re-read the balance (`Welcome` or `GET /wallet`) and the order status over HTTP.
 
 ### Admin web opcodes (admin `/ws`)
 

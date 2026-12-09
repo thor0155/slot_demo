@@ -58,5 +58,43 @@ servers:
     # proxies allowed to set X-Forwarded-For (comma separated IPs/CIDRs); empty = none
     trustedProxies: ${HTTP_TRUSTED_PROXIES:}
 
+  # player WebSocket (docs/07-protocol.md); its own port, separate from http-server
+  realtime:
+    transport: websocket
+    node-id: ${POD_NAME:}
+    websocket:
+      host: ${REALTIME_WEBSOCKET_HOST}
+      port: ${REALTIME_WEBSOCKET_PORT:8081}
+      path: ${REALTIME_WEBSOCKET_PATH:/ws}
+      allowed-origins: ${REALTIME_WEBSOCKET_ALLOWED_ORIGINS:*}
+      max-message-size: ${REALTIME_WEBSOCKET_MAX_MESSAGE_SIZE:65536} # bytes
+    session:
+      send-queue-size: ${REALTIME_SESSION_SEND_QUEUE_SIZE:64}
+      max-streams: 1
+      handshake-timeout: ${REALTIME_SESSION_HANDSHAKE_TIMEOUT:10s}
+      close-timeout: ${REALTIME_SESSION_CLOSE_TIMEOUT:3s}
+    broker:
+      driver: ${REALTIME_BROKER_DRIVER:nats} # shares components.mq.nats
+      prefix: ${REALTIME_BROKER_PREFIX:slot-game}
+    presence:
+      driver: ${REALTIME_PRESENCE_DRIVER:redis} # shares components.db.redis
+      prefix: ${REALTIME_PRESENCE_PREFIX:game:rt}
+      ttl: ${REALTIME_PRESENCE_TTL:30s}
+      heartbeat: ${REALTIME_PRESENCE_HEARTBEAT:10s}
+
+game:
+  authIssuer: ${AUTH_ISSUER:slotdemo-auth}
+  # secrets are files (mounted Secret / .secrets in development)
+  jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:/secrets/auth-jwt.pub}
+  internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
+  signupBonus: ${GAME_SIGNUP_BONUS:10000} # credits
+  spinLockTTL: ${GAME_SPIN_LOCK_TTL:10s}
+  outboxInterval: ${GAME_OUTBOX_INTERVAL:500ms}
+  rateLimitMultiplier: ${GAME_RATE_LIMIT_MULTIPLIER:1}
+  payment:
+    publicBaseURL: ${GAME_PUBLIC_BASE_URL:http://localhost:8082} # where browsers reach this service
+    mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:/secrets/payment-mock.key}
+    orderTTL: ${PAYMENT_ORDER_TTL:30m}
+
 log:
   level: ${LOG_LEVEL:info}
