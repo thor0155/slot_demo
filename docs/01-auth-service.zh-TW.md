@@ -51,19 +51,23 @@
 
 ### 註冊與驗證
 
-```
-Client                 auth                       Redis            Mailpit/SMTP
-  │ POST /register      │                           │                  │
-  ├────────────────────►│ 建立 users(status=pending) │                  │
-  │                     │ 產生 6 位數驗證碼            │                  │
-  │                     ├─ SET auth:verify:{email} ─►│ (hash, 10 分鐘)   │
-  │                     ├──────────── 寄信 ─────────────────────────────►│
-  │◄──── 202 ───────────┤                           │                  │
-  │ POST /register/verify (email, password, code)   │                  │
-  ├────────────────────►│ 比對 hash、嘗試次數 ≤ 5      │                  │
-  │                     │ 比對密碼、刪除驗證碼          │                  │
-  │                     │ status=active，簽發 Token   │                  │
-  │◄── 200 {tokens} ────┤                           │                  │
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant M as Mailpit/SMTP
+    C->>A: POST /register
+    A->>A: 建立 users（status=pending）<br/>產生 6 位數驗證碼
+    A->>R: SET auth:verify:{email}（hash，10 分鐘）
+    A->>M: 寄信
+    A-->>C: 202
+    C->>A: POST /register/verify（email、password、code）
+    A->>R: 比對 hash，嘗試次數 ≤ 5
+    A->>A: 比對密碼
+    A->>R: 刪除驗證碼
+    A->>A: status=active，簽發 Token
+    A-->>C: 200 {tokens}
 ```
 
 對尚未驗證的 Email 再次註冊，會覆蓋密碼與暱稱，讓打錯資料的玩家可以重來。因此驗證時也必須比對**目前的**密碼：否則最後一個註冊的人，可以讓信箱擁有者啟用一個不是自己設定密碼的帳號（帳號接管／pre-hijacking）。密碼錯誤算一次驗證碼嘗試，但不會讓驗證碼失效。

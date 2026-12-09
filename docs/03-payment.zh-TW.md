@@ -18,21 +18,28 @@
 
 ## 流程
 
-```
-Cocos Client           game（payments）                 Mock 付款頁（game 提供）
-   │ POST /payments {pack}  │                               │
-   ├───────────────────────►│ 建立 payment_orders(pending)   │
-   │◄── {order_id, pay_url} ┤                               │
-   │ window.open(pay_url) ──────────────────────────────────►│ 顯示訂單、[付款成功] [付款失敗]
-   │                        │◄── POST /payments/mock/notify ─┤ （伺服器端模擬金流商回呼，HMAC 簽章）
-   │                        │ 1. 驗證簽章與金額                │
-   │                        │ 2. 交易：訂單 FOR UPDATE          │
-   │                        │    pending → paid               │
-   │                        │    錢包 deposit 帳變              │
-   │                        │    （idempotency = order_id）    │
-   │                        │ 3. 回應 "1|OK"                   │
-   │◄─ WS BalanceUpdate ────┤                               │
-   │ GET /payments/:id（輪詢備援）                             │
+```mermaid
+sequenceDiagram
+    participant C as Cocos Client
+    participant G as game（payments）
+    participant P as Mock 付款頁（game 提供）
+    C->>G: POST /payments {pack}
+    G->>G: 建立 payment_orders（pending）
+    G-->>C: {order_id, pay_url}
+    C->>P: window.open(pay_url)
+    P->>P: 顯示訂單、[付款成功] [付款失敗]
+    P->>G: POST /payments/mock/notify（伺服器端模擬金流商回呼，HMAC 簽章）
+    G->>G: 1. 驗證簽章與金額
+    rect rgba(128, 128, 128, 0.12)
+        Note over G: 2. 同一個交易
+        G->>G: 訂單 FOR UPDATE，pending → paid
+        G->>G: 錢包 deposit 帳變（idempotency = order_id）
+    end
+    G-->>P: 3. 回應 1|OK
+    G-->>C: WS BalanceUpdate
+    opt 輪詢備援
+        C->>G: GET /payments/:id
+    end
 ```
 
 ## 重點設計

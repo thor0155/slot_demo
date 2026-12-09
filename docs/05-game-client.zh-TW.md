@@ -42,13 +42,17 @@ app/game-client/
 
 ## 畫面流程
 
-```
-啟動 ─► 有有效 Token？ ─否─► Login ─► (MFA) ─┐
-            │                Register ─► VerifyEmail ─┤
-            是                                        ▼
-            └───────────────────────────────────► Lobby ─┬─► Slot（cosmic-cascade）
-                                                         ├─► MemberCenter
-                                                         └─► Deposit（Mock 付款）
+```mermaid
+flowchart LR
+    start(["啟動"]) --> valid{"有有效 Token？"}
+    valid -- 是 --> lobby["Lobby"]
+    valid -- 否 --> login["Login"]
+    login -- "已啟用 TOTP" --> mfa["MFA"] --> lobby
+    login --> lobby
+    login -.->|沒有帳號| register["Register"] --> verify["VerifyEmail"] --> lobby
+    lobby --> slot["Slot（cosmic-cascade）"]
+    lobby --> member["MemberCenter"]
+    lobby --> deposit["Deposit（Mock 付款）"]
 ```
 
 ## Slot 畫面

@@ -94,23 +94,39 @@ game/internal/
 
 ## Spin 流程
 
-```
-Client ──WS SpinRequest{req_id, bet}──► game
-  1. 驗證：已登入、bet 合法、該玩家無進行中的 spin（Redis 鎖）
-  2. 讀取 player_game_state（是否在 Free Spin 中）
-  3. slot.Spin() 產生結果
-  4. MySQL 交易：
-       - player_game_state FOR UPDATE（不存在則建立），再鎖錢包 FOR UPDATE
-         （第一次使用時建立並發放體驗金）
-       - 在鎖內再次確認 req_id
-       - 付費 spin：bet 必須是允許的選項，且餘額足夠
-       - 寫 rounds（局摘要 + 結果 JSON；bet 為實際扣款金額，Free Spin 為 0）
-       - 付費 spin：扣總注（bet 帳變，冪等鍵 bet:{uid}:{req_id}）
-       - 派彩 > 0：加派彩（payout 帳變，win:{uid}:{req_id}）
-       - 更新 player_game_state（Free Spin 剩餘次數、注額、本輪累計贏分、累積倍數）
-       - 寫 outbox（round.settled，以及每筆帳變的 wallet.changed）
-  5. 回覆 SpinResult（見 07-protocol.md）
-  6. outbox worker：發布到 NATS
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as game
+    participant R as Redis
+    participant DB as MySQL
+    participant N as NATS
+    C->>G: WS SpinRequest {req_id, bet}
+    G->>G: 驗證 req_id 與遊戲
+    G->>DB: 這個 req_id 是否已有局紀錄？
+    alt 已玩過的重送
+        G-->>C: 回傳已存的那局 SpinResult
+    else 維護中
+        G-->>C: Error{Maintenance}
+    else 新的 spin
+        G->>R: spin 鎖（同一玩家同時只能一個 spin）
+        rect rgba(128, 128, 128, 0.12)
+            Note over G,DB: 同一個 MySQL 交易
+            G->>DB: player_game_state FOR UPDATE（不存在則建立）
+            G->>DB: 錢包 FOR UPDATE（第一次使用時建立並發放體驗金）
+            G->>DB: 在鎖內再次確認 req_id
+            G->>G: 付費 spin：bet 必須是允許的選項，且餘額足夠
+            G->>G: slot.Spin() 產生結果
+            G->>DB: 寫 rounds（局摘要 + 結果 JSON，bet 為實際扣款金額，Free Spin 為 0）
+            G->>DB: 付費 spin：扣總注（bet 帳變，冪等鍵 bet:{uid}:{req_id}）
+            G->>DB: 派彩 > 0：加派彩（payout 帳變，冪等鍵 win:{uid}:{req_id}）
+            G->>DB: 更新 player_game_state（Free Spin 剩餘次數、注額、本輪累計贏分、累積倍數）
+            G->>DB: 寫 outbox（round.settled，以及每筆帳變的 wallet.changed）
+        end
+        G->>R: 釋放鎖
+        G-->>C: SpinResult（見 07-protocol.md）
+        G-)N: outbox worker 在背景發布事件
+    end
 ```
 
 - 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。

@@ -12,9 +12,9 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
 System design documents live in [docs/](docs/README.md) ([繁體中文](docs/README.zh-TW.md)), one file per system.
 
-## Status
+## Roadmap
 
-| Phase | Scope | State |
+| Phase | Scope | Status |
 |---|---|---|
 | 1 | Backend skeleton, migrations, docker-compose | ✅ done |
 | 2 | auth service | ✅ done |

@@ -12,29 +12,33 @@
 
 ## 架構
 
-```
-   ┌───────────────────────────┐            ┌──────────────────────┐
-   │ Cocos 遊戲客戶端 (web)      │            │ React 管理後台         │
-   │ 大廳 / Slot / 會員中心       │            │ 會員 / 下注 / 錢包 / 監控 │
-   └──────┬──────────────┬──────┘            └────┬────────────┬────┘
-     HTTPS│REST      WS  │                   HTTPS│REST     WS │
-          ▼              ▼                        ▼            ▼
-   ┌─────────────────────────── Gateway（compose：直連；K8s：Envoy Gateway）──────┐
-   │ /api/auth/*  → auth    /api/game/*, /ws → game    /api/admin/*, /ws → admin │
-   └──────────────────────────────────────────────────────────────────────────────┘
-        │                       │                                   │
-   ┌────▼──────┐  internal  ┌───▼─────────────────┐   internal   ┌──▼────────────┐
-   │ auth      │◄───────────┤ game                │◄─────────────┤ admin         │
-   │ 註冊/登入   │            │ Slot 引擎 / 錢包(擁有者) │              │ 管理員/會員管理  │
-   │ OTP/JWT   │            │ 局紀錄 / 金流 / WS 推播  │              │ 錢包調整/監控    │
-   └────┬──────┘            └───┬──────────┬──────┘              └──┬─────────┬──┘
-        │                       │ outbox   │ publish                 │subscribe│
-        │                       │          └────────► NATS ──────────┘         │
-   ┌────▼────┐ ┌──────────┐ ┌────▼────┐                            ┌─────────▼┐
-   │ MySQL   │ │ Redis     │ │ MySQL   │                            │ MySQL    │
-   │ auth_db │ │（共用實例， │ │ game_db │                            │ admin_db │
-   └─────────┘ │  key 前綴） │ └─────────┘                            └──────────┘
-               └──────────┘
+```mermaid
+flowchart TB
+    client["Cocos 遊戲客戶端 (web)<br/>大廳 / Slot / 會員中心"]
+    adminweb["React 管理後台<br/>會員 / 下注 / 錢包 / 監控"]
+    gw["Gateway<br/>compose：直連 · K8s：Envoy Gateway"]
+    auth["auth<br/>註冊 / 登入<br/>OTP / JWT"]
+    game["game<br/>Slot 引擎 / 錢包（擁有者）<br/>局紀錄 / 金流 / WS 推播"]
+    admin["admin<br/>管理員 / 會員管理<br/>錢包調整 / 監控"]
+    nats[["NATS"]]
+    authdb[("MySQL<br/>auth_db")]
+    gamedb[("MySQL<br/>game_db")]
+    admindb[("MySQL<br/>admin_db")]
+    redis[("Redis<br/>共用實例，key 前綴區分")]
+
+    client -- "HTTPS REST / WS" --> gw
+    adminweb -- "HTTPS REST / WS" --> gw
+    gw -- "/api/auth/*" --> auth
+    gw -- "/api/game/*, /ws" --> game
+    gw -- "/api/admin/*, /ws" --> admin
+    game -- internal --> auth
+    admin -- internal --> game
+    game -- "outbox → publish" --> nats
+    nats -- subscribe --> admin
+    auth --> authdb
+    game --> gamedb
+    admin --> admindb
+    auth & game & admin --> redis
 ```
 
 ## 服務切分與職責
