@@ -1,0 +1,9 @@
+components:
+  db:
+    mysql:
+      host: ${DB_MYSQL_HOST:127.0.0.1}
+      port: ${DB_MYSQL_PORT:13306}
+      password: ${DB_MYSQL_PASSWORD:payment_dev_pw}
+
+log:
+  level: debug

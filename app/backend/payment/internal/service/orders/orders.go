@@ -1,0 +1,218 @@
+// Package orders sells virtual credit packs through a payment provider
+// (docs/03-payment.md). Only a verified provider callback marks an order
+// paid; the game service then credits the wallet. That credit crosses
+// services, so it cannot share the order's transaction: a paid order is
+// retried (sync first, then by the credit worker) until game confirms it,
+// and game's deposit is idempotent on the order ID.
+package orders
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"slotdemo/payment/internal/config"
+	"slotdemo/payment/internal/dao/orderd"
+	"slotdemo/payment/internal/model"
+	"slotdemo/payment/internal/model/entity"
+	"slotdemo/payment/internal/service/gameclient"
+
+	"github.com/google/wire"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+var ProvideSet = wire.NewSet(
+	NewMockProvider,
+	wire.Bind(new(Provider), new(*MockProvider)),
+	NewService,
+	NewCreditWorker,
+	NewExpiryWorker,
+)
+
+// creditBatch is how many paid orders one credit worker tick handles.
+const creditBatch = 20
+
+// maxBackoff caps the wait between credit attempts of one order.
+const maxBackoff = 5 * time.Minute
+
+type Service struct {
+	cfg      *config.Config
+	mysql    db.MysqlDB
+	dao      orderd.OrderDao
+	provider Provider
+	wallets  gameclient.Wallets
+	logger   *zap.Logger
+	now      func() time.Time
+}
+
+func NewService(cfg *config.Config, mysql db.MysqlDB, dao orderd.OrderDao, p Provider, w gameclient.Wallets, logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, mysql: mysql, dao: dao, provider: p, wallets: w, logger: logger.Named("orders"), now: time.Now}
+}
+
+func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
+
+func (s *Service) Provider() Provider { return s.provider }
+
+func (s *Service) Packs() []model.PackView {
+	out := make([]model.PackView, len(s.cfg.Packs))
+	for i, p := range s.cfg.Packs {
+		out[i] = model.PackView{Code: p.Code, Price: p.Price, Credits: p.Credits * config.CreditCents}
+	}
+	return out
+}
+
+// Create opens a pending order and returns it with the provider's pay URL.
+func (s *Service) Create(ctx context.Context, userID uint64, packCode string) (*model.OrderView, error) {
+	pack, ok := s.cfg.FindPack(packCode)
+	if !ok {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "unknown pack")
+	}
+	now := s.now()
+	o := &entity.PaymentOrder{UserID: userID, PackCode: pack.Code, Amount: pack.Price, Credits: pack.Credits * config.CreditCents,
+		Status: entity.OrderPending, Provider: s.provider.Name(), CreatedAt: now, UpdatedAt: now}
+	if err := s.dao.Create(s.db(ctx), o); err != nil {
+		return nil, err
+	}
+	url, err := s.provider.CreatePayment(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	v := model.NewOrderView(o)
+	v.PayURL = url
+	return v, nil
+}
+
+// Get returns an order; with ownerID set, other players' orders are not found.
+func (s *Service) Get(ctx context.Context, id, ownerID uint64) (*model.OrderView, error) {
+	o, err := s.dao.FindByID(s.db(ctx), id)
+	if err != nil {
+		return nil, err
+	}
+	if o == nil || (ownerID != 0 && o.UserID != ownerID) {
+		return nil, errorx.NotFoundError
+	}
+	return model.NewOrderView(o), nil
+}
+
+// Order returns the raw order (for the mock checkout page).
+func (s *Service) Order(ctx context.Context, id uint64) (*entity.PaymentOrder, error) {
+	o, err := s.dao.FindByID(s.db(ctx), id)
+	if err == nil && o == nil {
+		err = errorx.NotFoundError
+	}
+	return o, err
+}
+
+func (s *Service) List(ctx context.Context, userID uint64, offset, limit int) ([]*model.OrderView, int64, error) {
+	list, total, err := s.dao.ListByUser(s.db(ctx), userID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	views := make([]*model.OrderView, len(list))
+	for i, o := range list {
+		views[i] = model.NewOrderView(o)
+	}
+	return views, total, nil
+}
+
+// HandleNotify applies a verified callback. Only pending orders change; a
+// repeated callback is accepted without changing anything. A successful
+// payment is credited right away; if game cannot be reached the order stays
+// paid and the credit worker retries it. The callback is acknowledged either
+// way: crediting is our job, not the provider's.
+func (s *Service) HandleNotify(ctx context.Context, n *Notify) error {
+	var paid *entity.PaymentOrder
+	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		o, err := s.dao.FindForUpdate(tx, n.OrderID)
+		if err != nil {
+			return err
+		}
+		if o == nil {
+			return errorx.NotFoundError
+		}
+		if n.Amount != o.Amount {
+			return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount mismatch")
+		}
+		if o.Status != entity.OrderPending {
+			return nil // already settled (or expired): acknowledge, change nothing
+		}
+		if !n.Success {
+			return s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderFailed, "provider_trade_no": n.TradeNo})
+		}
+		now := s.now()
+		// the lease keeps the credit worker off this order while we try now
+		lease := now.Add(s.lease())
+		if err := s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderPaid, "provider_trade_no": n.TradeNo,
+			"paid_at": now, "next_credit_at": lease}); err != nil {
+			return err
+		}
+		o.Status, o.PaidAt, o.NextCreditAt = entity.OrderPaid, &now, &lease
+		paid = o
+		return nil
+	})
+	if err != nil || paid == nil {
+		return err
+	}
+	// not tied to the caller: a provider that hangs up must not cancel it
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.CreditTimeout)
+	defer cancel()
+	s.credit(cctx, paid)
+	return nil
+}
+
+// CreditDue credits the paid orders whose next attempt is due (credit worker).
+func (s *Service) CreditDue(ctx context.Context) {
+	list, err := s.dao.ClaimDue(s.db(ctx), s.now(), s.lease(), creditBatch)
+	if err != nil {
+		s.logger.Warn("claim paid orders", zap.Error(err))
+		return
+	}
+	for _, o := range list {
+		if ctx.Err() != nil {
+			return // shutting down; the lease expires and the order is retried
+		}
+		s.credit(ctx, o)
+	}
+}
+
+// credit asks game to credit o once and records the outcome.
+func (s *Service) credit(ctx context.Context, o *entity.PaymentOrder) {
+	id := strconv.FormatUint(o.ID, 10)
+	err := s.wallets.Deposit(ctx, o.UserID, id, o.Credits, o.PackCode)
+	// record with a fresh context: the outcome must be saved even when ctx
+	// has run out (e.g. game answered just before the timeout)
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err == nil {
+		if _, err := s.dao.MarkCredited(s.db(rctx), o.ID, s.now()); err != nil {
+			// credited in game but not marked here: the worker retries, and
+			// game answers the retry with the first entry
+			s.logger.Warn("mark order credited", zap.String("order", id), zap.Error(err))
+		}
+		return
+	}
+	attempts := o.CreditAttempts + 1
+	next := s.now().Add(Backoff(attempts))
+	s.logger.Warn("credit order", zap.String("order", id), zap.Int("attempts", attempts), zap.Time("next", next), zap.Error(err))
+	if rerr := s.dao.RecordCreditFailure(s.db(rctx), o.ID, attempts, next, err.Error()); rerr != nil {
+		s.logger.Warn("record credit failure", zap.String("order", id), zap.Error(rerr))
+	}
+}
+
+// lease is how long a claimed order is left alone: longer than one call.
+func (s *Service) lease() time.Duration { return 2*s.cfg.CreditTimeout + time.Second }
+
+// Backoff is the wait after the n-th failed credit attempt: 1s, 2s, 4s, …
+// capped at 5 minutes.
+func Backoff(n int) time.Duration {
+	if n < 1 {
+		n = 1
+	}
+	if n > 20 {
+		return maxBackoff
+	}
+	return min(time.Second<<(n-1), maxBackoff)
+}

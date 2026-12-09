@@ -37,6 +37,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
       GAME_DB_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
       ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
       TZ: UTC
     volumes:
       - mysql-data:/var/lib/mysql
@@ -110,6 +111,20 @@ services:
       mysql: { condition: service_healthy }
     restart: "no"
 
+  payment-migrate:
+    image: slot-payment-migrate:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: payment, CMD: migrate }
+    command: ["migrate"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: "no"
+
   # ---------------------------------------------------------------- services
   auth:
     image: slot-auth-server:${TAG:-latest}
@@ -164,6 +179,26 @@ services:
       admin-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       nats: { condition: service_started }
+
+  payment:
+    image: slot-payment-server:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: payment, CMD: server }
+    environment:
+      <<: *backend-env
+      POD_NAME: payment
+      DB_MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
+      PAYMENT_RATE_LIMIT_MULTIPLIER: ${PAYMENT_RATE_LIMIT_MULTIPLIER:-20}
+      PAYMENT_PUBLIC_BASE_URL: ${PAYMENT_PUBLIC_BASE_URL:-http://localhost:8086}
+      GAME_INTERNAL_URL: http://game:8080
+    volumes: [*secrets-volume]
+    ports: ["8086:8080"]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      game: { condition: service_started }
 
 volumes:
   mysql-data:

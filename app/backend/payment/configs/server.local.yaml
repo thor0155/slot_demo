@@ -1,0 +1,27 @@
+# go run 時覆寫：連到 `task docker:forward` 轉發到本機的基礎設施
+components:
+  db:
+    redis:
+      endpoints:
+      - ${DB_REDIS_ENDPOINTS:127.0.0.1:16379}
+    mysql:
+      host: ${DB_MYSQL_HOST:127.0.0.1}
+      port: ${DB_MYSQL_PORT:13306}
+      password: ${DB_MYSQL_PASSWORD:payment_dev_pw}
+
+servers:
+  http-server:
+    port: ${HTTP_SERVER_PORT:8086}
+    cors:
+      enabled: ${HTTP_CORS_ENABLED:true}
+
+payment:
+  rateLimitMultiplier: ${PAYMENT_RATE_LIMIT_MULTIPLIER:20}
+  gameInternalURL: ${GAME_INTERNAL_URL:http://127.0.0.1:8082} # game via `task game:run`
+  # <repo>/.secrets, created by `task keys:generate`
+  jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:../../../.secrets/auth-jwt.pub}
+  internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
+  mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:../../../.secrets/payment-mock.key}
+
+log:
+  level: debug

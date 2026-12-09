@@ -4,6 +4,7 @@ use (
 	./admin
 	./auth
 	./game
+	./payment
 	./frameworks
 	./pkg
 )

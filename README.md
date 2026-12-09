@@ -37,10 +37,11 @@ cp .env.example .env          # optional: development defaults are built in
 
 # A. everything in containers
 task docker:build
-task docker:up                # keys -> infra -> migrations -> auth / game / admin
-curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084)
+task docker:up                # keys -> infra -> migrations -> auth / game / admin / payment
+curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084, payment: 8086)
 task auth:e2e                 # end-to-end tests of the auth service
 task game:e2e                 # end-to-end tests of the game service
+task payment:e2e              # end-to-end tests of the payment service
 
 # B. infra in containers, services with go run
 task docker:infra
@@ -48,13 +49,17 @@ task docker:forward           # port-forward data stores to 127.0.0.1
 task auth:migrate && task auth:run
 task game:migrate && task game:run
 task admin:migrate && task admin:run
+task payment:migrate && task payment:run
 ```
+
+A MySQL volume created before a service's database existed: `task docker:mysql:init`
+re-runs the (idempotent) init script that creates the databases and users.
 
 Run `task --list` for every task.
 
 | Endpoint | URL |
 |---|---|
-| auth / game / admin HTTP | http://localhost:8081 / 8082 / 8084 |
+| auth / game / admin / payment HTTP | http://localhost:8081 / 8082 / 8084 / 8086 |
 | game / admin WebSocket | ws://localhost:8083 / 8085 |
 | Mailpit (dev mail inbox) | http://127.0.0.1:8025 |
 | MySQL / Redis / NATS / SMTP (`task docker:forward` only) | 127.0.0.1: 13306 / 16379 / 14222 / 11025 |

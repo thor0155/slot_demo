@@ -1,0 +1,120 @@
+// Package orderd reads and writes payment orders.
+package orderd
+
+import (
+	"strings"
+	"time"
+
+	"slotdemo/payment/internal/model/entity"
+
+	"github.com/cockroachdb/errors"
+	"github.com/google/wire"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var ProvideSet = wire.NewSet(NewOrderDao)
+
+type OrderDao interface {
+	Create(db *gorm.DB, o *entity.PaymentOrder) error
+	FindByID(db *gorm.DB, id uint64) (*entity.PaymentOrder, error)
+	FindForUpdate(tx *gorm.DB, id uint64) (*entity.PaymentOrder, error)
+	Update(tx *gorm.DB, id uint64, values map[string]any) error
+	ListByUser(db *gorm.DB, userID uint64, offset, limit int) ([]*entity.PaymentOrder, int64, error)
+	// ExpirePending marks pending orders created before cutoff as expired.
+	ExpirePending(db *gorm.DB, cutoff time.Time) (int64, error)
+	// ClaimDue returns up to limit paid orders due for a credit attempt and
+	// pushes their next attempt lease into the future, so another worker
+	// (or replica) skips them while this one calls game.
+	ClaimDue(db *gorm.DB, now time.Time, lease time.Duration, limit int) ([]*entity.PaymentOrder, error)
+	// MarkCredited moves a paid order to credited; false if it was not paid.
+	MarkCredited(db *gorm.DB, id uint64, at time.Time) (bool, error)
+	// RecordCreditFailure keeps the order paid and schedules the next attempt.
+	RecordCreditFailure(db *gorm.DB, id uint64, attempts int, next time.Time, msg string) error
+}
+
+type orderDao struct{}
+
+func NewOrderDao() OrderDao { return &orderDao{} }
+
+func take(q *gorm.DB) (*entity.PaymentOrder, error) {
+	var o entity.PaymentOrder
+	err := q.Take(&o).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return &o, nil
+}
+
+func (*orderDao) Create(db *gorm.DB, o *entity.PaymentOrder) error {
+	return errors.WithStack(db.Create(o).Error)
+}
+
+func (*orderDao) FindByID(db *gorm.DB, id uint64) (*entity.PaymentOrder, error) {
+	return take(db.Where("id = ?", id))
+}
+
+func (*orderDao) FindForUpdate(tx *gorm.DB, id uint64) (*entity.PaymentOrder, error) {
+	return take(tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id))
+}
+
+func (*orderDao) Update(tx *gorm.DB, id uint64, values map[string]any) error {
+	values["updated_at"] = time.Now()
+	return errors.WithStack(tx.Model(&entity.PaymentOrder{}).Where("id = ?", id).Updates(values).Error)
+}
+
+func (*orderDao) ListByUser(db *gorm.DB, userID uint64, offset, limit int) ([]*entity.PaymentOrder, int64, error) {
+	q := db.Model(&entity.PaymentOrder{}).Where("user_id = ?", userID)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, errors.WithStack(err)
+	}
+	var list []*entity.PaymentOrder
+	err := q.Order("id DESC").Offset(offset).Limit(limit).Find(&list).Error
+	return list, total, errors.WithStack(err)
+}
+
+func (*orderDao) ExpirePending(db *gorm.DB, cutoff time.Time) (int64, error) {
+	res := db.Model(&entity.PaymentOrder{}).
+		Where("status = ? AND created_at < ?", entity.OrderPending, cutoff).
+		Updates(map[string]any{"status": entity.OrderExpired, "updated_at": time.Now()})
+	return res.RowsAffected, errors.WithStack(res.Error)
+}
+
+func (*orderDao) ClaimDue(db *gorm.DB, now time.Time, lease time.Duration, limit int) ([]*entity.PaymentOrder, error) {
+	var list []*entity.PaymentOrder
+	err := db.Transaction(func(tx *gorm.DB) error {
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("status = ? AND (next_credit_at IS NULL OR next_credit_at <= ?)", entity.OrderPaid, now).
+			Order("id").Limit(limit).Find(&list).Error
+		if err != nil || len(list) == 0 {
+			return errors.WithStack(err)
+		}
+		ids := make([]uint64, len(list))
+		for i, o := range list {
+			ids[i] = o.ID
+		}
+		return errors.WithStack(tx.Model(&entity.PaymentOrder{}).Where("id IN ?", ids).
+			Updates(map[string]any{"next_credit_at": now.Add(lease), "updated_at": now}).Error)
+	})
+	return list, err
+}
+
+func (*orderDao) MarkCredited(db *gorm.DB, id uint64, at time.Time) (bool, error) {
+	res := db.Model(&entity.PaymentOrder{}).Where("id = ? AND status = ?", id, entity.OrderPaid).
+		Updates(map[string]any{"status": entity.OrderCredited, "credited_at": at, "next_credit_at": nil,
+			"credit_error": "", "updated_at": at})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*orderDao) RecordCreditFailure(db *gorm.DB, id uint64, attempts int, next time.Time, msg string) error {
+	if len(msg) > 255 {
+		msg = strings.ToValidUTF8(msg[:255], "")
+	}
+	return errors.WithStack(db.Model(&entity.PaymentOrder{}).Where("id = ? AND status = ?", id, entity.OrderPaid).
+		Updates(map[string]any{"credit_attempts": attempts, "next_credit_at": next, "credit_error": msg,
+			"updated_at": time.Now()}).Error)
+}
