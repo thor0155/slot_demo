@@ -46,7 +46,7 @@ Cocos client           game (payments)                  Mock payment page (serve
 | Expiry | Orders unpaid after 30 minutes are marked `expired` by a background job |
 | Don't trust the client | The client's "payment finished" only triggers a query; crediting happens only on the server-side callback |
 | Checkout link | `pay_url` carries `t`, an HMAC of the order ID: without it the checkout page answers 403, so nobody can pay or fail another player's order by guessing IDs |
-| Notify answers | `1|OK` when accepted (including repeats); `0|<code>` with 403 for a bad signature, 400 for bad fields or an amount mismatch, 404 for an unknown order |
+| Notify answers | `1|OK` when accepted (including repeats); `0|<code>` with 403 for a bad signature, 400 for bad fields or an amount mismatch, 404 for an unknown order, 500 for an internal error (the provider should retry). Any other error code gets the same HTTP status as in the player API |
 
 ## Provider interface
 
