@@ -13,11 +13,11 @@ import (
 	"slotdemo/game/internal/service/spins"
 	"slotdemo/game/internal/service/wallets"
 	"slotdemo/game/internal/slot"
-	"slotdemo/pkg/authx"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/authx"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 var limitCreateOrder = httpx.Limit{Max: 10, Window: time.Minute}

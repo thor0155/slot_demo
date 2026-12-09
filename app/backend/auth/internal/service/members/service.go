@@ -9,10 +9,10 @@ import (
 	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
 	"slotdemo/auth/internal/service/tokens"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
 	"gorm.io/gorm"
 )
 

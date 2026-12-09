@@ -11,10 +11,10 @@ import (
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/model/entity"
 	"slotdemo/game/internal/service/payments"
-	"slotdemo/pkg/security"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/frameworks/security"
 )
 
 var limitCheckout = httpx.Limit{Max: 60, Window: time.Minute}

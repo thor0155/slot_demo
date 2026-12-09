@@ -10,13 +10,13 @@ import (
 
 	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/infra"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
+	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/security"
 )
 
 type Purpose string
@@ -86,7 +86,7 @@ return redis.call("HGET", KEYS[1], "h")`)
 
 // Check counts an attempt and reports whether code matches, leaving the code in
 // place so the caller can run further checks before Consume. Returns
-// errorx.InvalidOTPError on a mismatch or when no code is left.
+// apierr.InvalidOTPError on a mismatch or when no code is left.
 func (s *Store) Check(ctx context.Context, p Purpose, email, code string) error {
 	stored, err := verifyScript.Run(ctx, s.client(), []string{codeKey(p, email)}, s.maxAttempts).Text()
 	if err != nil {
@@ -94,7 +94,7 @@ func (s *Store) Check(ctx context.Context, p Purpose, email, code string) error 
 	}
 	want := digest(p, email, code)
 	if stored == "" || subtle.ConstantTimeCompare([]byte(stored), []byte(want)) != 1 {
-		return errorx.InvalidOTPError
+		return apierr.InvalidOTPError
 	}
 	return nil
 }
@@ -104,7 +104,7 @@ func (s *Store) Consume(ctx context.Context, p Purpose, email string) error {
 	return errors.WithStack(s.client().Del(ctx, codeKey(p, email)).Err())
 }
 
-// Verify checks and consumes the code; returns errorx.InvalidOTPError otherwise.
+// Verify checks and consumes the code; returns apierr.InvalidOTPError otherwise.
 func (s *Store) Verify(ctx context.Context, p Purpose, email, code string) error {
 	if err := s.Check(ctx, p, email, code); err != nil {
 		return err

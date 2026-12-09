@@ -10,13 +10,14 @@ import (
 
 	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/infra"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
+	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 )
 
 var ProvideSet = wire.NewSet(NewGuard)
@@ -49,7 +50,7 @@ local n = redis.call("INCR", KEYS[1])
 if n == 1 then redis.call("PEXPIRE", KEYS[1], ARGV[1]) end
 return n`)
 
-// Verify checks code against secret. It returns errorx.InvalidOTPError for a
+// Verify checks code against secret. It returns apierr.InvalidOTPError for a
 // wrong or replayed code and errorx.TooManyRequestsError once the user has
 // reached the failure limit.
 //
@@ -74,7 +75,7 @@ func (g *Guard) Verify(ctx context.Context, userID uint64, secret, code string) 
 func (g *Guard) check(ctx context.Context, userID uint64, secret, code string) error {
 	step, ok := security.VerifyTOTP(secret, code, time.Now())
 	if !ok {
-		return errorx.InvalidOTPError
+		return apierr.InvalidOTPError
 	}
 	key := fmt.Sprintf("%stotp_used:%d:%d", infra.RedisPrefix, userID, step)
 	fresh, err := g.client().SetNX(ctx, key, 1, 3*security.TOTPPeriod*time.Second).Result()
@@ -82,7 +83,7 @@ func (g *Guard) check(ctx context.Context, userID uint64, secret, code string) e
 		return errors.WithStack(err)
 	}
 	if !fresh {
-		return errorx.InvalidOTPError
+		return apierr.InvalidOTPError
 	}
 	return nil
 }

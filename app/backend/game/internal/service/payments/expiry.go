@@ -7,8 +7,8 @@ import (
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/paymentd"
 	"slotdemo/game/internal/service/ticker"
-	"slotdemo/pkg/frameworks/db"
 
+	"github.com/thor0155/frameworks/db"
 	"go.uber.org/zap"
 )
 

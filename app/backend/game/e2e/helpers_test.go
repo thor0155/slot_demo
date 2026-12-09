@@ -25,9 +25,8 @@ import (
 	"testing"
 	"time"
 
-	"slotdemo/pkg/frameworks/realtime/transport"
-
 	"github.com/coder/websocket"
+	"github.com/thor0155/frameworks/realtime/transport"
 	"github.com/vmihailenco/msgpack/v5"
 )
 

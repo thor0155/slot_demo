@@ -1,0 +1,53 @@
+// Package apierr holds the error codes of the slot platform on top of the
+// generic ones in frameworks/errorx, and maps each to its HTTP status.
+// Clients branch on the code, never on the message (see docs/07-protocol.md).
+package apierr
+
+import (
+	"net/http"
+
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/httpx"
+)
+
+const (
+	CodeInvalidPassword     errorx.ErrorCode = "InvalidPassword"
+	CodeInvalidCredentials  errorx.ErrorCode = "InvalidCredentials"
+	CodeInvalidOTP          errorx.ErrorCode = "InvalidOTP"
+	CodeMfaRequired         errorx.ErrorCode = "MfaRequired"
+	CodeEmailNotVerified    errorx.ErrorCode = "EmailNotVerified"
+	CodeAccountLocked       errorx.ErrorCode = "AccountLocked"
+	CodeAccountBanned       errorx.ErrorCode = "AccountBanned"
+	CodeWeakPassword        errorx.ErrorCode = "WeakPassword"
+	CodeInsufficientBalance errorx.ErrorCode = "InsufficientBalance"
+	CodeMaintenance         errorx.ErrorCode = "Maintenance"
+)
+
+var (
+	InvalidPasswordError     = errorx.NewCodeError(CodeInvalidPassword, "invalid password")
+	InvalidCredentialsError  = errorx.NewCodeError(CodeInvalidCredentials, "invalid email or password")
+	InvalidOTPError          = errorx.NewCodeError(CodeInvalidOTP, "invalid otp")
+	MfaRequiredError         = errorx.NewCodeError(CodeMfaRequired, "mfa required")
+	EmailNotVerifiedError    = errorx.NewCodeError(CodeEmailNotVerified, "email not verified")
+	AccountLockedError       = errorx.NewCodeError(CodeAccountLocked, "account temporarily locked")
+	AccountBannedError       = errorx.NewCodeError(CodeAccountBanned, "account banned")
+	InsufficientBalanceError = errorx.NewCodeError(CodeInsufficientBalance, "insufficient balance")
+	MaintenanceError         = errorx.NewCodeError(CodeMaintenance, "under maintenance")
+)
+
+func init() {
+	for code, status := range map[errorx.ErrorCode]int{
+		CodeInvalidPassword:     http.StatusBadRequest,
+		CodeInvalidOTP:          http.StatusBadRequest,
+		CodeWeakPassword:        http.StatusBadRequest,
+		CodeInvalidCredentials:  http.StatusUnauthorized,
+		CodeMfaRequired:         http.StatusUnauthorized,
+		CodeEmailNotVerified:    http.StatusForbidden,
+		CodeAccountBanned:       http.StatusForbidden,
+		CodeInsufficientBalance: http.StatusConflict,
+		CodeAccountLocked:       http.StatusLocked,
+		CodeMaintenance:         http.StatusServiceUnavailable,
+	} {
+		httpx.RegisterStatus(code, status)
+	}
+}

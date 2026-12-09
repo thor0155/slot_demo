@@ -1,15 +1,12 @@
 package handler
 
 import (
-	"slotdemo/pkg/frameworks/realtime"
-	"slotdemo/pkg/server/health"
-	"slotdemo/pkg/server/https"
-
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/httpserver"
+	"github.com/thor0155/frameworks/realtime"
 )
 
 var ProvideSet = wire.NewSet(
-	health.NewController,
 	NewPlayerController,
 	NewMockPayController,
 	NewInternalController,
@@ -18,8 +15,8 @@ var ProvideSet = wire.NewSet(
 	ProvideRealtimeHandlers,
 )
 
-func ProvideHttpRouters(h *health.Controller, p *playerController, m *mockPayController, i *internalController) https.RouterRegistries {
-	return https.RouterRegistries{h, p, m, i}
+func ProvideHttpRouters(p *playerController, m *mockPayController, i *internalController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{p, m, i}
 }
 
 func ProvideRealtimeHandlers(ws *wsHandler) realtime.HandlerRegistrars {

@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"slotdemo/auth/internal/config"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 // Rate limits (see docs/01-auth-service.md), scaled by auth.rateLimitMultiplier.

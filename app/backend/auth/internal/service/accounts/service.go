@@ -17,14 +17,15 @@ import (
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/mfa"
 	"slotdemo/auth/internal/service/tokens"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
+	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -153,14 +154,14 @@ func (s *Service) VerifyEmail(ctx context.Context, email, password, code string,
 			return err
 		}
 		if u == nil || u.Status != entity.UserStatusPending {
-			return errorx.InvalidOTPError
+			return apierr.InvalidOTPError
 		}
 		ok, err := security.VerifyPassword(u.PasswordHash, password)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			return errorx.InvalidOTPError
+			return apierr.InvalidOTPError
 		}
 		if err := s.codes.Consume(ctx, codes.PurposeRegister, email); err != nil {
 			return err
@@ -218,7 +219,7 @@ func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword st
 			return err
 		}
 		if u == nil {
-			return errorx.InvalidOTPError
+			return apierr.InvalidOTPError
 		}
 		userID = u.ID
 		if err := s.users.Update(tx, u.ID, map[string]any{"password_hash": hash, "failed_login_count": 0, "locked_until": nil}); err != nil {
@@ -273,7 +274,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID uint64, oldPassword
 		return nil, err
 	}
 	if ok, err := security.VerifyPassword(u.PasswordHash, oldPassword); err != nil || !ok {
-		return nil, errorx.InvalidPasswordError
+		return nil, apierr.InvalidPasswordError
 	}
 	if err := CheckPassword(newPassword); err != nil {
 		return nil, err

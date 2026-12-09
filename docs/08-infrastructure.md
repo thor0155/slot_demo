@@ -85,16 +85,19 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 
 ```
 app/backend/
-├── go.work        use ./pkg ./auth ./game ./admin
-├── pkg/go.mod     module slotdemo/pkg
-├── auth/go.mod    module slotdemo/auth (require slotdemo/pkg + replace ../pkg)
+├── go.work            use ./frameworks ./pkg ./auth ./game ./admin
+├── frameworks/go.mod  module github.com/thor0155/frameworks
+├── pkg/go.mod         module slotdemo/pkg (require frameworks + replace ../frameworks)
+├── auth/go.mod        module slotdemo/auth (require frameworks and pkg, each with a replace)
 ├── game/go.mod
 └── admin/go.mod
 ```
 
-- In development, `go.work` makes changes to `pkg` take effect immediately.
-- Each service's `go.mod` also has `replace slotdemo/pkg => ../pkg`, so `go mod tidy` and Docker builds (`GOWORK=off`) work too.
-- The Docker build context is `app/backend`; the Dockerfile copies only `pkg/` and the one service directory.
+- `frameworks` is generic and knows nothing about this project: config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes) and httpx (response envelope, error mapping, bearer auth, rate limits). It is meant to become its own repository later.
+- `pkg` holds this project's shared rules: `apierr` (slot platform error codes and their HTTP status), `platform` (token audiences) and `cmd/keygen`.
+- In development, `go.work` makes changes to `frameworks` and `pkg` take effect immediately.
+- The `go.mod` files also have `replace` directives pointing at the local directories, so `go mod tidy` and Docker builds (`GOWORK=off`) work too. Once `frameworks` has its own repository, drop its `replace` and require a tagged version.
+- The Docker build context is `app/backend`; the Dockerfile copies only `frameworks/`, `pkg/` and the one service directory.
 
 ## Configuration and secrets
 

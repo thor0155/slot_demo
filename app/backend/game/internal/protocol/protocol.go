@@ -5,7 +5,8 @@ package protocol
 
 import (
 	"slotdemo/game/internal/slot"
-	"slotdemo/pkg/frameworks/realtime"
+
+	"github.com/thor0155/frameworks/realtime"
 )
 
 // Message types. Never renumber: clients depend on them.

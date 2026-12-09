@@ -144,7 +144,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 
 ## 測試
 
-- 單元測試：`pkg/security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`pkg/authx`（過期、token version、audience、外部金鑰、`alg=none`）、`pkg/server/httpx`。
+- 單元測試：`frameworks/security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`frameworks/authx`（過期、token version、audience、外部金鑰、`alg=none`）、`frameworks/httpx`。
 - 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、修改/重設密碼、內部封鎖流程。
 
 ## Email

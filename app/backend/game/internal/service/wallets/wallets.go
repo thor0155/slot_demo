@@ -15,10 +15,11 @@ import (
 	"slotdemo/game/internal/protocol"
 	"slotdemo/game/internal/service/events"
 	"slotdemo/game/internal/service/notify"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
+	"slotdemo/pkg/apierr"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
 	"gorm.io/gorm"
 )
 
@@ -87,7 +88,7 @@ func (s *Service) Lock(tx *gorm.DB, userID uint64) (*entity.Wallet, error) {
 func (s *Service) Apply(tx *gorm.DB, w *entity.Wallet, c Change) (*entity.LedgerEntry, error) {
 	balance := w.Balance + c.Amount
 	if balance < 0 {
-		return nil, errorx.InsufficientBalanceError
+		return nil, apierr.InsufficientBalanceError
 	}
 	if err := s.dao.UpdateBalance(tx, w.UserID, balance); err != nil {
 		return nil, err

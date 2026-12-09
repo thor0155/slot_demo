@@ -19,13 +19,14 @@ import (
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/wallets"
 	"slotdemo/game/internal/slot"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
+	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 	"gorm.io/gorm"
 )
 
@@ -76,7 +77,7 @@ func (s *Service) Spin(ctx context.Context, userID uint64, req protocol.SpinRequ
 		return nil, err
 	}
 	if set.Maintenance {
-		return nil, errorx.MaintenanceError
+		return nil, apierr.MaintenanceError
 	}
 
 	unlock, err := s.lock(ctx, userID)
@@ -113,7 +114,7 @@ func (s *Service) Spin(ctx context.Context, userID uint64, req protocol.SpinRequ
 				return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "bet not allowed")
 			}
 			if w.Balance < req.Bet {
-				return errorx.InsufficientBalanceError
+				return apierr.InsufficientBalanceError
 			}
 			charge = req.Bet
 		}

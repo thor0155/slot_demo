@@ -5,10 +5,10 @@ import (
 	"time"
 
 	"slotdemo/game/internal/config"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 func pathID(c *gin.Context, name string) (uint64, error) {

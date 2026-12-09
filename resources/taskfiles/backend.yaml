@@ -16,22 +16,23 @@ tasks:
       - task: :admin:wire
 
   test:
-    desc: Run tests of pkg and every service
+    desc: Run tests of frameworks, pkg and every service
     deps: [wire]
     dir: "{{.BACKEND_DIR}}"
     cmds:
-      - go test ./pkg/... ./auth/... ./game/... ./admin/... {{.CLI_ARGS}}
+      - go test ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/... {{.CLI_ARGS}}
 
   vet:
     desc: go vet every module
     deps: [wire]
     dir: "{{.BACKEND_DIR}}"
     cmds:
-      - go vet ./pkg/... ./auth/... ./game/... ./admin/...
+      - go vet ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/...
 
   tidy:
-    desc: go mod tidy for pkg and every service
+    desc: go mod tidy for frameworks, pkg and every service
     cmds:
+      - cmd: cd {{.BACKEND_DIR}}/frameworks && GOWORK=off go mod tidy
       - cmd: cd {{.BACKEND_DIR}}/pkg && GOWORK=off go mod tidy
       - task: :auth:tidy
       - task: :game:tidy

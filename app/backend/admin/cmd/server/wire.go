@@ -6,13 +6,13 @@ package main
 import (
 	"slotdemo/admin/internal/handler"
 	"slotdemo/admin/internal/server"
-	"slotdemo/pkg/frameworks/config"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/logger"
-	"slotdemo/pkg/frameworks/mq"
-	"slotdemo/pkg/frameworks/obj"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/config"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/logger"
+	"github.com/thor0155/frameworks/mq"
+	"github.com/thor0155/frameworks/obj"
 	"go.uber.org/zap"
 )
 

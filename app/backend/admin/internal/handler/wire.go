@@ -1,17 +1,14 @@
 package handler
 
 import (
-	"slotdemo/pkg/server/health"
-	"slotdemo/pkg/server/https"
-
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/httpserver"
 )
 
 var ProvideSet = wire.NewSet(
-	health.NewController,
 	ProvideHttpRouters,
 )
 
-func ProvideHttpRouters(h *health.Controller) https.RouterRegistries {
-	return https.RouterRegistries{h}
+func ProvideHttpRouters() httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{}
 }

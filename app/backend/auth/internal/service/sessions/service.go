@@ -16,13 +16,14 @@ import (
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mfa"
 	"slotdemo/auth/internal/service/tokens"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/security"
+	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/security"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -61,7 +62,7 @@ func (s *Service) log(ctx context.Context, u *entity.User, meta model.ClientMeta
 func (s *Service) Login(ctx context.Context, email, password string, meta model.ClientMeta) (*model.LoginResult, error) {
 	email, err := accounts.NormalizeEmail(email)
 	if err != nil {
-		return nil, errorx.InvalidCredentialsError
+		return nil, apierr.InvalidCredentialsError
 	}
 	u, err := s.users.FindByEmail(s.db(ctx), email)
 	if err != nil {
@@ -69,7 +70,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 	}
 	if u == nil {
 		security.BurnPasswordCheck(password)
-		return nil, errorx.InvalidCredentialsError
+		return nil, apierr.InvalidCredentialsError
 	}
 	if u.LockedUntil != nil && time.Now().Before(*u.LockedUntil) {
 		// Answer exactly like an unknown email (same error, same Argon2id
@@ -77,7 +78,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		// The real reason goes to the login log only.
 		security.BurnPasswordCheck(password)
 		s.log(ctx, u, meta, entity.LoginResultLocked)
-		return nil, errorx.InvalidCredentialsError
+		return nil, apierr.InvalidCredentialsError
 	}
 	ok, err := security.VerifyPassword(u.PasswordHash, password)
 	if err != nil {
@@ -88,13 +89,13 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		if err := s.recordFailure(ctx, u.ID); err != nil {
 			return nil, err
 		}
-		return nil, errorx.InvalidCredentialsError
+		return nil, apierr.InvalidCredentialsError
 	}
 	switch u.Status {
 	case entity.UserStatusPending:
-		return nil, errorx.EmailNotVerifiedError
+		return nil, apierr.EmailNotVerifiedError
 	case entity.UserStatusBanned:
-		return nil, errorx.AccountBannedError
+		return nil, apierr.AccountBannedError
 	}
 
 	if u.TotpEnabled {

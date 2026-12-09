@@ -3,10 +3,10 @@ package handler
 import (
 	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/accounts"
-	"slotdemo/pkg/authx"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/authx"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 type meController struct {

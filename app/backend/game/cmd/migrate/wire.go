@@ -5,14 +5,14 @@ package main
 
 import (
 	"slotdemo/game/cmd/migrate/migration"
-	"slotdemo/pkg/frameworks/cmder"
-	"slotdemo/pkg/frameworks/config"
-	"slotdemo/pkg/frameworks/db"
-	"slotdemo/pkg/frameworks/logger"
-	"slotdemo/pkg/frameworks/migrator"
-	"slotdemo/pkg/frameworks/obj"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/cmder"
+	"github.com/thor0155/frameworks/config"
+	"github.com/thor0155/frameworks/db"
+	"github.com/thor0155/frameworks/logger"
+	"github.com/thor0155/frameworks/migrator"
+	"github.com/thor0155/frameworks/obj"
 	"go.uber.org/zap"
 )
 

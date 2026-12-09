@@ -4,7 +4,7 @@ package config
 import (
 	"time"
 
-	"slotdemo/pkg/frameworks/config"
+	"github.com/thor0155/frameworks/config"
 )
 
 type Config struct {

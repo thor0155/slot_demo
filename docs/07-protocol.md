@@ -24,7 +24,7 @@ Failure (HTTP status 4xx/5xx):
 { "error": { "code": "InvalidOTP", "message": "invalid otp", "request_id": "..." } }
 ```
 
-- `code` is a stable error code (defined in `pkg/frameworks/errorx`). Clients branch on `code`, never on `message`.
+- `code` is a stable error code (generic codes in `frameworks/errorx`, slot platform codes in `pkg/apierr`). Clients branch on `code`, never on `message`.
 - Every response carries an `X-Request-Id` header for matching server logs.
 
 ### Conventions

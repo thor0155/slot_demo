@@ -11,10 +11,10 @@ import (
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/wallets"
-	"slotdemo/pkg/frameworks/errorx"
-	"slotdemo/pkg/server/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/frameworks/httpx"
 )
 
 // internalController serves /internal/v1 for the admin service. The gateway
