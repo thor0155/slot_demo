@@ -28,6 +28,9 @@ includes:
   admin:
     taskfile: ./resources/taskfiles/service.yaml
     vars: { SERVICE: admin }
+  payment:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: payment }
   docker:
     taskfile: ./resources/taskfiles/docker.yaml
 

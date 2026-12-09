@@ -14,20 +14,21 @@ tasks:
       - task: :auth:wire
       - task: :game:wire
       - task: :admin:wire
+      - task: :payment:wire
 
   test:
     desc: Run tests of frameworks, pkg and every service
     deps: [wire]
     dir: "{{.BACKEND_DIR}}"
     cmds:
-      - go test ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/... {{.CLI_ARGS}}
+      - go test ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/... ./payment/... {{.CLI_ARGS}}
 
   vet:
     desc: go vet every module
     deps: [wire]
     dir: "{{.BACKEND_DIR}}"
     cmds:
-      - go vet ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/...
+      - go vet ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/... ./payment/...
 
   tidy:
     desc: go mod tidy for frameworks, pkg and every service
@@ -37,3 +38,4 @@ tasks:
       - task: :auth:tidy
       - task: :game:tidy
       - task: :admin:tidy
+      - task: :payment:tidy

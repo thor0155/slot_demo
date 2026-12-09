@@ -57,6 +57,12 @@ tasks:
     cmds:
       - docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" {{.CLI_ARGS}}'
 
+  mysql:init:
+    desc: "Re-run the MySQL init script (idempotent): creates databases and users added since the volume was created"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose exec mysql bash /docker-entrypoint-initdb.d/01-init-databases.sh
+
   redis:
     desc: redis-cli
     dir: "{{.DOCKER_COMPOSE_DIR}}"
