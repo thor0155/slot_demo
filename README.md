@@ -18,7 +18,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 |---|---|---|
 | 1 | Backend skeleton, migrations, docker-compose | ✅ done |
 | 2 | auth service | ✅ done |
-| 3 | game service (slot engine, wallet, spin, mock payment) | ⏳ |
+| 3 | game service (slot engine, wallet, spin, mock payment) | ✅ done |
 | 4 | Cocos game client | ⏳ |
 | 5 | admin service + React admin web | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |
@@ -39,6 +39,7 @@ task docker:build
 task docker:up                # keys -> infra -> migrations -> auth / game / admin
 curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084)
 task auth:e2e                 # end-to-end tests of the auth service
+task game:e2e                 # end-to-end tests of the game service
 
 # B. infra in containers, services with go run
 task docker:infra

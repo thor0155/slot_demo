@@ -28,6 +28,28 @@ Close the forwards with `task docker:forward:stop` when you are done.
 
 With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwarded `127.0.0.1` ports); in a container it reads `configs/*.yaml` (pointing at compose service names). Any setting can be overridden by an environment variable (`${VAR:default}`).
 
+### Service ports
+
+| Service | compose (host) | `go run` |
+|---|---|---|
+| auth HTTP | 8081 | 8081 |
+| game HTTP | 8082 | 8082 |
+| game WebSocket `/ws` | 8083 | 8083 |
+| admin HTTP / WebSocket | 8084 / 8085 | — |
+
+The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER` and `GAME_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `GAME_PUBLIC_BASE_URL` (default `http://localhost:8082`) is where browsers reach the game service; the mock checkout links are built from it.
+
+### Tests
+
+```bash
+task backend:test                 # unit tests of every module (TestRTP plays 10M spins, ~20 s)
+task auth:e2e                     # end-to-end, against a running stack
+task game:e2e
+NATS_URL=nats://127.0.0.1:14222 task game:e2e   # also checks outbox events (needs task docker:forward)
+E2E_LONG=1 task game:e2e          # also plays a free spin feature through
+cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simulation
+```
+
 ## docker-compose services
 
 | Service | Image | Description |

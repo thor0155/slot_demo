@@ -4,8 +4,11 @@
 package main
 
 import (
+	gameconfig "slotdemo/game/internal/config"
+	"slotdemo/game/internal/dao"
 	"slotdemo/game/internal/handler"
 	"slotdemo/game/internal/server"
+	"slotdemo/game/internal/service"
 	"slotdemo/pkg/frameworks/config"
 	"slotdemo/pkg/frameworks/db"
 	"slotdemo/pkg/frameworks/logger"
@@ -25,7 +28,10 @@ func GenLogger(configHelper config.ConfigHelper) (*zap.Logger, error) {
 
 func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Lifecycle, error) {
 	wire.Build(
+		gameconfig.NewConfig,
 		handler.ProvideSet,
+		service.ProvideSet,
+		dao.ProvideSet,
 		server.ProvideSet,
 		db.ProvideSet,
 		mq.ProvideSet,

@@ -37,12 +37,14 @@ A summary of the security measures across systems; see each service's document f
 | Risk | Countermeasure |
 |---|---|
 | Tampered outcomes | Outcomes are generated only on the server with `crypto/rand`; the client only presents them |
-| Double debit/credit | Unique indexes on `req_id` and `idempotency_key`; a retry returns the original result |
-| Concurrent races | Wallet row `SELECT … FOR UPDATE`; one spin at a time per player (Redis lock) |
+| Double debit/credit | Unique indexes on `req_id` (namespaced per player) and `idempotency_key`; a retry returns the original result |
+| Concurrent races | Player state and wallet rows `SELECT … FOR UPDATE` in a fixed order (no deadlocks); one spin at a time per player (Redis lock, released only by its owner) |
 | Floating point errors | Money is always int64 (cents) |
 | Accounting audit | The ledger is append-only and can rebuild balances; every round is fully recorded |
-| Script abuse | Minimum spin interval; one connection per player |
-| Forged top-ups | Credit only on the server-side callback; HMAC signature, amount check, idempotent state machine |
+| Script abuse | One spin at a time and one connection per player (no minimum spin interval yet) |
+| Unauthenticated sockets | The first WebSocket message must be a valid `Hello`; anything else closes the connection (handshake rejected) |
+| Long-lived sockets after a ban | Before every spin the session's token version is checked against auth's; a banned player, or one who changed their password, is disconnected |
+| Forged top-ups | Credit only on the server-side callback; HMAC signature, amount check, idempotent state machine; the mock checkout link carries an HMAC of the order ID, so other players' orders cannot be paid or failed by guessing IDs |
 
 ## Admin web
 

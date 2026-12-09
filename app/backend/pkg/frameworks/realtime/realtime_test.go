@@ -755,7 +755,7 @@ func TestDatagramUnsupported(t *testing.T) {
 }
 
 func TestConfigDecode(t *testing.T) {
-	helper, err := config.NewConfigHelper("../../../configs", "server")
+	helper, err := config.NewConfigHelper("testdata", "server")
 	require.NoError(t, err)
 	cfg, err := ProvideConfig(helper)
 	require.NoError(t, err)

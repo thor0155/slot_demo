@@ -45,6 +45,8 @@ Cocos client           game (payments)                  Mock payment page (serve
 | Consistency | Order status and wallet credit are in the same MySQL transaction |
 | Expiry | Orders unpaid after 30 minutes are marked `expired` by a background job |
 | Don't trust the client | The client's "payment finished" only triggers a query; crediting happens only on the server-side callback |
+| Checkout link | `pay_url` carries `t`, an HMAC of the order ID: without it the checkout page answers 403, so nobody can pay or fail another player's order by guessing IDs |
+| Notify answers | `1|OK` when accepted (including repeats); `0|<code>` with 403 for a bad signature, 400 for bad fields or an amount mismatch, 404 for an unknown order |
 
 ## Provider interface
 
@@ -68,8 +70,11 @@ type Provider interface {
 | POST | `/payments` | Create an order (player token required) |
 | GET | `/payments/:id` | Order status |
 | GET | `/payments` | My top-up history |
-| GET | `/payments/mock/checkout/:id` | Mock payment page (HTML) |
-| POST | `/payments/mock/notify` | Mock callback (simulates the provider's server calling us) |
+| GET | `/payments/mock/checkout/:id?t=…` | Mock payment page (HTML) with [Pay] / [Fail] |
+| POST | `/payments/mock/checkout/:id` | The page's buttons: the mock provider signs a callback and delivers it through the same verification as `/notify`, then redirects back to the page |
+| POST | `/payments/mock/notify` | Mock callback (simulates the provider's server calling us); form fields order_id, amount, status (success/fail), trade_no, sig |
+
+Pack credits and order credits in the API are in cents, like every amount; `price` / `amount` are in (simulated) TWD. Creating orders is limited to 10 per player per minute; the mock pages to 60 per IP per minute.
 
 ## Table `payment_orders` (game_db)
 

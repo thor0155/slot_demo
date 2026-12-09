@@ -66,25 +66,36 @@ Client                                  game
   │── Hello {token, client_version} ───►│ 驗證 Token（簽章、aud、tv）
   │                                     │ 同一玩家已有連線 → 踢掉舊連線
   │◄── Welcome {user, balance, state} ──│ state：Free Spin 剩餘次數等
+  │                                     │（Hello 不合法 → Error 後關閉）
   │── Ping ─────────────────────────────►│（每 15 秒）
   │◄── Pong ────────────────────────────│
   │── SpinRequest {req_id, game, bet} ──►│
   │◄── SpinResult {...} ────────────────│
   │◄── BalanceUpdate {balance, reason} ─│（儲值、管理員調整時主動推送）
-  │◄── Kicked {reason} ─────────────────│（重複登入、被封鎖、維護）
+  │◄── Kicked {reason} ─────────────────│（重複登入、被封鎖、維護、管理員）
 ```
 
-### 遊戲 Opcode（game `/ws`）
+### 遊戲訊息（game `/ws`）
 
-| 方向 | 類型 | Payload |
-|---|---|---|
-| C→S | `Hello` | token、client_version |
-| S→C | `Welcome` | user_id、nickname、balance、games_state |
-| C→S | `SpinRequest` | req_id、game_code、bet |
-| S→C | `SpinResult` | req_id、round_id、grid（6×5 初始盤面）、cascades[]（每一步：wins[]（symbol、count、amount、positions）、removed[]、drops[]（各輪補入的符號）、grid_after）、multipliers[]（position、value）、multiplier_total、base_win、scatter_win、total_win、balance、free_spin（triggered、added、left、total_win、accumulated_multiplier） |
-| S→C | `BalanceUpdate` | balance、reason（deposit / admin_adjust）、ref_id |
-| S→C | `Kicked` | reason（duplicate_login / banned / maintenance） |
-| S→C | `Error` | code、message、req_id |
+每一則 WebSocket 二進位訊息就是一個 frame：9 bytes 的 header（magic `0x5754`、版本 1、type、flags、payload 長度 u32 big-endian），後面接 msgpack payload。type 編號固定不變，客戶端必須與 `internal/protocol/protocol.go` 一致。
+
+| Type | 方向 | 名稱 | Payload |
+|---|---|---|---|
+| 1 | C→S | `Hello` | token、client_version |
+| 2 | S→C | `Welcome` | user_id、balance、games_state[]（game_code、free_spins_left、free_spin_bet、free_spin_total_win、free_spin_multiplier）、server_time（unix 毫秒） |
+| 3 | C→S | `Ping` | （空） |
+| 4 | S→C | `Pong` | （空） |
+| 10 | C→S | `SpinRequest` | req_id（8–40 個 `[A-Za-z0-9_-]` 字元，重送時沿用）、game_code、bet（分；Free Spin 期間忽略） |
+| 11 | S→C | `SpinResult` | req_id、round_id、bet、is_free_spin、grid（30 格，格子編碼見 02-game-service.md）、cascades[]（每一步：wins[]（symbol、count、amount、positions）、removed[]、drops[]（各輪掉入的新格子，由上而下）、grid_after）、multipliers[]（pos、value：最終盤面上的能量球）、multiplier_total（實際套用的倍數；0 表示沒有）、base_win、scatter_win、total_win、scatters、max_win、free_spin（triggered、added、left、total_win、accumulated_multiplier；免費局或觸發 Free Spin 時才有）、balance |
+| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / admin_adjust）、ref_id |
+| 30 | S→C | `Kicked` | reason（duplicate_login / banned / maintenance / admin） |
+| 99 | S→C | `Error` | code、message、req_id |
+
+- **握手**：第一則訊息必須是帶有效玩家 Access Token 的 `Hello`。否則伺服器會送出 `Error`（`InvalidRequest`、`InvalidToken`、`TokenExpired` 等），並以關閉通知「handshake rejected」關閉連線。握手逾時為 10 秒。
+- **Spin 錯誤**（`InvalidRequest`、`InsufficientBalance`、`Maintenance`、spin 進行中的 `Conflict`）以帶 `req_id` 的 `Error` 回覆，連線不會中斷。
+- **Token 已撤銷**：玩家在握手後被封鎖或改了密碼，下一次 spin 會收到 `Error{InvalidToken}` 並被斷線。客戶端應更新 Token 後重新連線。
+- **Kicked**：收到 `Kicked` 後伺服器會關閉連線（close code `CloseNormal`）。客戶端不可自動重連，應顯示原因，否則兩個分頁會互相踢來踢去。
+- **送達保證**：`BalanceUpdate` 與 `Kicked` 最多送達一次。重新連線後請重新取得餘額（`Welcome` 或 `GET /wallet`），並透過 HTTP 查詢訂單狀態。
 
 ### 管理後台 Opcode（admin `/ws`）
 
