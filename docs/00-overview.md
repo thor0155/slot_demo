@@ -12,32 +12,33 @@ Build a complete slot game platform demo on top of the engineering skeleton of `
 
 ## Architecture
 
-```
-   ┌───────────────────────────┐            ┌──────────────────────────┐
-   │ Cocos game client (web)    │            │ React admin web           │
-   │ lobby / slot / member      │            │ members / bets / wallets  │
-   │ center                     │            │ / monitoring              │
-   └──────┬──────────────┬──────┘            └────┬────────────┬────────┘
-     HTTPS│REST      WS  │                   HTTPS│REST     WS │
-          ▼              ▼                        ▼            ▼
-   ┌──────────────── Gateway (compose: direct; K8s: Envoy Gateway) ──────────────┐
-   │ /api/auth/*  → auth    /api/game/*, /ws → game    /api/admin/*, /ws → admin │
-   └──────────────────────────────────────────────────────────────────────────────┘
-        │                       │                                   │
-   ┌────▼──────┐  internal  ┌───▼─────────────────┐   internal   ┌──▼────────────┐
-   │ auth      │◄───────────┤ game                │◄─────────────┤ admin         │
-   │ register/ │            │ slot engine / wallet│              │ admins /      │
-   │ login     │            │ (owner) / rounds /  │              │ members /     │
-   │ OTP/JWT   │            │ payments / WS push  │              │ wallet adjust │
-   └────┬──────┘            └───┬──────────┬──────┘              └──┬─────────┬──┘
-        │                       │ outbox   │ publish                 │subscribe│
-        │                       │          └────────► NATS ──────────┘         │
-   ┌────▼────┐ ┌──────────┐ ┌────▼────┐                            ┌─────────▼┐
-   │ MySQL   │ │ Redis    │ │ MySQL   │                            │ MySQL    │
-   │ auth_db │ │ (shared, │ │ game_db │                            │ admin_db │
-   └─────────┘ │ key      │ └─────────┘                            └──────────┘
-               │ prefixes)│
-               └──────────┘
+```mermaid
+flowchart TB
+    client["Cocos game client (web)<br/>lobby / slot / member center"]
+    adminweb["React admin web<br/>members / bets / wallets / monitoring"]
+    gw["Gateway<br/>compose: direct · K8s: Envoy Gateway"]
+    auth["auth<br/>register / login<br/>OTP / JWT"]
+    game["game<br/>slot engine / wallet (owner)<br/>rounds / payments / WS push"]
+    admin["admin<br/>admins / members<br/>wallet adjust / monitoring"]
+    nats[["NATS"]]
+    authdb[("MySQL<br/>auth_db")]
+    gamedb[("MySQL<br/>game_db")]
+    admindb[("MySQL<br/>admin_db")]
+    redis[("Redis<br/>shared, key prefixes")]
+
+    client -- "HTTPS REST / WS" --> gw
+    adminweb -- "HTTPS REST / WS" --> gw
+    gw -- "/api/auth/*" --> auth
+    gw -- "/api/game/*, /ws" --> game
+    gw -- "/api/admin/*, /ws" --> admin
+    game -- internal --> auth
+    admin -- internal --> game
+    game -- "outbox → publish" --> nats
+    nats -- subscribe --> admin
+    auth --> authdb
+    game --> gamedb
+    admin --> admindb
+    auth & game & admin --> redis
 ```
 
 ## Services and responsibilities

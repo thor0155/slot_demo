@@ -60,19 +60,28 @@ Uses the realtime framework and binary frame format of `k8s_training` (header + 
 
 ### Connection flow
 
-```
-Client                                  game
-  │── WS connect /ws ──────────────────►│
-  │── Hello {token, client_version} ───►│ verify token (signature, aud, tv)
-  │                                     │ player already connected → kick the old connection
-  │◄── Welcome {user, balance, state} ──│ state: free spins left etc.
-  │                                     │ (bad Hello → Error, then close)
-  │── Ping ─────────────────────────────►│ (every 15 seconds)
-  │◄── Pong ────────────────────────────│
-  │── SpinRequest {req_id, game, bet} ──►│
-  │◄── SpinResult {...} ────────────────│
-  │◄── BalanceUpdate {balance, reason} ─│ (pushed on top-ups and admin adjustments)
-  │◄── Kicked {reason} ─────────────────│ (duplicate login, banned, maintenance, admin)
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant G as game
+    C->>G: WS connect /ws
+    C->>G: Hello {token, client_version}
+    G->>G: verify the token (signature, aud, tv)
+    alt bad Hello
+        G-->>C: Error, then close ("handshake rejected")
+    else valid
+        G->>G: player already connected → kick the old connection
+        G-->>C: Welcome {user, balance, state}
+        Note right of G: state: free spins left etc.
+    end
+    loop every 15 seconds
+        C->>G: Ping
+        G-->>C: Pong
+    end
+    C->>G: SpinRequest {req_id, game, bet}
+    G-->>C: SpinResult {...}
+    G--)C: BalanceUpdate {balance, reason} (pushed on top-ups and admin adjustments)
+    G--)C: Kicked {reason} (duplicate login, banned, maintenance, admin)
 ```
 
 ### Game messages (game `/ws`)

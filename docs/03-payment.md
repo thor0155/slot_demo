@@ -18,21 +18,28 @@ Defined in configuration, for example:
 
 ## Flow
 
-```
-Cocos client           game (payments)                  Mock payment page (served by game)
-   │ POST /payments {pack}  │                               │
-   ├───────────────────────►│ create payment_orders(pending) │
-   │◄── {order_id, pay_url} ┤                               │
-   │ window.open(pay_url) ──────────────────────────────────►│ shows the order, [Pay] [Fail]
-   │                        │◄── POST /payments/mock/notify ─┤ (server-side simulated provider callback, HMAC signed)
-   │                        │ 1. verify signature and amount │
-   │                        │ 2. transaction: order FOR UPDATE
-   │                        │    pending → paid              │
-   │                        │    wallet deposit entry        │
-   │                        │    (idempotency = order_id)    │
-   │                        │ 3. respond "1|OK"              │
-   │◄─ WS BalanceUpdate ────┤                               │
-   │ GET /payments/:id (polling fallback)                    │
+```mermaid
+sequenceDiagram
+    participant C as Cocos client
+    participant G as game (payments)
+    participant P as Mock payment page (served by game)
+    C->>G: POST /payments {pack}
+    G->>G: create payment_orders (pending)
+    G-->>C: {order_id, pay_url}
+    C->>P: window.open(pay_url)
+    P->>P: shows the order, [Pay] [Fail]
+    P->>G: POST /payments/mock/notify (server-side simulated provider callback, HMAC signed)
+    G->>G: 1. verify the signature and amount
+    rect rgba(128, 128, 128, 0.12)
+        Note over G: 2. one transaction
+        G->>G: order FOR UPDATE, pending → paid
+        G->>G: wallet deposit entry (idempotency = order_id)
+    end
+    G-->>P: 3. respond 1|OK
+    G-->>C: WS BalanceUpdate
+    opt polling fallback
+        C->>G: GET /payments/:id
+    end
 ```
 
 ## Key design points

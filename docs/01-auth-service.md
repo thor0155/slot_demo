@@ -51,19 +51,23 @@ Internal (prefix `/internal/v1`, for admin only):
 
 ### Registration and verification
 
-```
-Client                 auth                       Redis            Mailpit/SMTP
-  │ POST /register      │                           │                  │
-  ├────────────────────►│ create users(status=pending)                 │
-  │                     │ generate 6-digit code     │                  │
-  │                     ├─ SET auth:verify:{email} ─►│ (hash, 10 min)   │
-  │                     ├──────────── send mail ────────────────────────►│
-  │◄──── 202 ───────────┤                           │                  │
-  │ POST /register/verify (email, password, code)   │                  │
-  ├────────────────────►│ compare hash, attempts ≤ 5│                  │
-  │                     │ check password, delete code                  │
-  │                     │ status=active, issue tokens                  │
-  │◄── 200 {tokens} ────┤                           │                  │
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant M as Mailpit/SMTP
+    C->>A: POST /register
+    A->>A: create users (status=pending)<br/>generate a 6-digit code
+    A->>R: SET auth:verify:{email} (hash, 10 min)
+    A->>M: send mail
+    A-->>C: 202
+    C->>A: POST /register/verify (email, password, code)
+    A->>R: compare the hash, attempts ≤ 5
+    A->>A: check the password
+    A->>R: delete the code
+    A->>A: status=active, issue tokens
+    A-->>C: 200 {tokens}
 ```
 
 Registering a pending email again replaces its password and nickname, so a player who mistyped can start over. Verification therefore also checks the **current** password: otherwise whoever registered last could have the mailbox owner activate an account with a password the owner never chose (account takeover / pre-hijacking). A wrong password counts as an attempt on the code but does not use it up.

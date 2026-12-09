@@ -42,13 +42,17 @@ app/game-client/
 
 ## Screen flow
 
-```
-start ─► valid token? ─no─► Login ─► (MFA) ─┐
-            │               Register ─► VerifyEmail ─┤
-           yes                                       ▼
-            └──────────────────────────────────► Lobby ─┬─► Slot (cosmic-cascade)
-                                                        ├─► MemberCenter
-                                                        └─► Deposit (mock payment)
+```mermaid
+flowchart LR
+    start(["start"]) --> valid{"valid token?"}
+    valid -- yes --> lobby["Lobby"]
+    valid -- no --> login["Login"]
+    login -- "TOTP enabled" --> mfa["MFA"] --> lobby
+    login --> lobby
+    login -.->|no account| register["Register"] --> verify["VerifyEmail"] --> lobby
+    lobby --> slot["Slot (cosmic-cascade)"]
+    lobby --> member["MemberCenter"]
+    lobby --> deposit["Deposit (mock payment)"]
 ```
 
 ## Slot screen

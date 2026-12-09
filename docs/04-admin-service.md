@@ -37,14 +37,13 @@ Every write (ban, wallet adjustment, settings change, admin account change) is w
 
 ## Live monitoring
 
-```
-game ──outbox──► NATS game.round.settled ──► admin (monitor subscriber)
-                                              │ 1. update per-minute statistics in Redis
-                                              │    admin:stat:{yyyymmddHHMM} → bet/win/rounds
-                                              │    admin:stat:players:{yyyymmdd} → HyperLogLog
-                                              │ 2. big wins (win ≥ total bet × 50) go to the live feed
-                                              ▼
-                                   admin realtime hub ──WS──► React dashboard
+```mermaid
+flowchart LR
+    game["game"] -- outbox --> nats[["NATS<br/>game.round.settled"]]
+    nats --> mon["admin<br/>monitor subscriber"]
+    mon -- "per-minute statistics" --> redis[("Redis<br/>admin:stat:{yyyymmddHHMM} → bet/win/rounds<br/>admin:stat:players:{yyyymmdd} → HyperLogLog")]
+    mon -- "big wins (win ≥ total bet × 50) to the live feed" --> hub["admin realtime hub"]
+    hub -- WS --> dash["React dashboard"]
 ```
 
 The dashboard shows:

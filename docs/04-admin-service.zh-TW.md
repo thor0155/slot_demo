@@ -37,14 +37,13 @@
 
 ## 即時監控
 
-```
-game ──outbox──► NATS game.round.settled ──► admin（monitor 訂閱者）
-                                              │ 1. 更新 Redis 分鐘桶統計
-                                              │    admin:stat:{yyyymmddHHMM} → bet/win/rounds
-                                              │    admin:stat:players:{yyyymmdd} → HyperLogLog
-                                              │ 2. 大獎（win ≥ 總注 × 50）加入即時動態
-                                              ▼
-                                   admin realtime Hub ──WS──► React 儀表板
+```mermaid
+flowchart LR
+    game["game"] -- outbox --> nats[["NATS<br/>game.round.settled"]]
+    nats --> mon["admin<br/>monitor 訂閱者"]
+    mon -- "更新分鐘桶統計" --> redis[("Redis<br/>admin:stat:{yyyymmddHHMM} → bet/win/rounds<br/>admin:stat:players:{yyyymmdd} → HyperLogLog")]
+    mon -- "大獎（win ≥ 總注 × 50）加入即時動態" --> hub["admin realtime Hub"]
+    hub -- WS --> dash["React 儀表板"]
 ```
 
 儀表板內容：
