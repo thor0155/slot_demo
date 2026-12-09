@@ -388,12 +388,17 @@ func TestInternalDeposit(t *testing.T) {
 	if got := balance(t, p); got != before+5500*credit {
 		t.Fatalf("balance %d, want %d", got, before+5500*credit)
 	}
-	var upd struct {
-		Reason string `msgpack:"reason"`
+	// one push for the order; a duplicate from a retry would be read below in
+	// place of the legacy order's push and fail its ref check
+	type push struct {
+		Balance int64  `msgpack:"balance"`
+		Reason  string `msgpack:"reason"`
+		RefID   string `msgpack:"ref_id"`
 	}
+	var upd push
 	w.expectMsg(tBalanceUpdate, &upd)
-	if upd.Reason != "deposit" {
-		t.Fatalf("push reason %q", upd.Reason)
+	if upd.Reason != "deposit" || upd.RefID != order || upd.Balance != before+5500*credit {
+		t.Fatalf("deposit push %+v", upd)
 	}
 
 	r := call(t, "GET", gameURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
@@ -430,21 +435,31 @@ func TestInternalDeposit(t *testing.T) {
 		Credits int64
 	}
 	r.into(t, &legacy)
+	mid := balance(t, p) + legacy.Credits
 	if code, _ := notify(t, legacy.ID, legacy.Amount, "success", ""); code != 200 {
 		t.Fatalf("legacy notify: %d", code)
 	}
-	w.expectMsg(tBalanceUpdate, nil)
-	mid := balance(t, p)
+	w.expectMsg(tBalanceUpdate, &upd)
+	if upd.RefID != legacy.ID || upd.Balance != mid {
+		t.Fatalf("want the legacy order's push, got %+v (a duplicate deposit push?)", upd)
+	}
 	r = call(t, "POST", url, map[string]any{"order_id": legacy.ID, "amount": legacy.Credits}, h)
 	expect(t, r, 200, "")
 	if got := balance(t, p); got != mid+legacy.Credits {
 		t.Fatalf("payment order %s collided with legacy order: balance %d, want %d", legacy.ID, got, mid+legacy.Credits)
+	}
+	w.expectMsg(tBalanceUpdate, &upd)
+	if upd.Reason != "deposit" || upd.RefID != legacy.ID || upd.Balance != mid+legacy.Credits {
+		t.Fatalf("payment deposit push %+v", upd)
 	}
 
 	// bad requests, and the internal token is required
 	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h), 400, "InvalidRequest")
 	expect(t, call(t, "POST", url, map[string]any{"order_id": "not valid!", "amount": credit}, h), 400, "InvalidRequest")
 	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "y", "amount": credit}, nil), 403, "Forbidden")
+
+	// conflicts and rejected requests pushed nothing (ends the connection)
+	w.expectNoMsg(500 * time.Millisecond)
 }
 
 func TestInternalAdminAPI(t *testing.T) {
