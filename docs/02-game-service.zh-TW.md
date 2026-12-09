@@ -106,25 +106,27 @@ sequenceDiagram
     G->>DB: 這個 req_id 是否已有局紀錄？
     alt 已玩過的重送
         G-->>C: 回傳已存的那局 SpinResult
+    else 維護中
+        G-->>C: Error{Maintenance}
+    else 新的 spin
+        G->>R: spin 鎖（同一玩家同時只能一個 spin）
+        rect rgba(128, 128, 128, 0.12)
+            Note over G,DB: 同一個 MySQL 交易
+            G->>DB: player_game_state FOR UPDATE（不存在則建立）
+            G->>DB: 錢包 FOR UPDATE（第一次使用時建立並發放體驗金）
+            G->>DB: 在鎖內再次確認 req_id
+            G->>G: 付費 spin：bet 必須是允許的選項，且餘額足夠
+            G->>G: slot.Spin() 產生結果
+            G->>DB: 寫 rounds（局摘要 + 結果 JSON，bet 為實際扣款金額，Free Spin 為 0）
+            G->>DB: 付費 spin：扣總注（bet 帳變，冪等鍵 bet:{uid}:{req_id}）
+            G->>DB: 派彩 > 0：加派彩（payout 帳變，冪等鍵 win:{uid}:{req_id}）
+            G->>DB: 更新 player_game_state（Free Spin 剩餘次數、注額、本輪累計贏分、累積倍數）
+            G->>DB: 寫 outbox（round.settled，以及每筆帳變的 wallet.changed）
+        end
+        G->>R: 釋放鎖
+        G-->>C: SpinResult（見 07-protocol.md）
+        G-)N: outbox worker 在背景發布事件
     end
-    G->>G: 維護中 → Error{Maintenance}
-    G->>R: spin 鎖（同一玩家同時只能一個 spin）
-    rect rgba(128, 128, 128, 0.12)
-        Note over G,DB: 同一個 MySQL 交易
-        G->>DB: player_game_state FOR UPDATE（不存在則建立）
-        G->>DB: 錢包 FOR UPDATE（第一次使用時建立並發放體驗金）
-        G->>DB: 在鎖內再次確認 req_id
-        G->>G: 付費 spin：bet 必須是允許的選項，且餘額足夠
-        G->>G: slot.Spin() 產生結果
-        G->>DB: 寫 rounds（局摘要 + 結果 JSON，bet 為實際扣款金額，Free Spin 為 0）
-        G->>DB: 付費 spin：扣總注（bet 帳變，冪等鍵 bet:{uid}:{req_id}）
-        G->>DB: 派彩 > 0：加派彩（payout 帳變，冪等鍵 win:{uid}:{req_id}）
-        G->>DB: 更新 player_game_state（Free Spin 剩餘次數、注額、本輪累計贏分、累積倍數）
-        G->>DB: 寫 outbox（round.settled，以及每筆帳變的 wallet.changed）
-    end
-    G->>R: 釋放鎖
-    G-->>C: SpinResult（見 07-protocol.md）
-    G-)N: outbox worker 在背景發布事件
 ```
 
 - 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。

@@ -73,15 +73,15 @@ sequenceDiagram
         G->>G: player already connected → kick the old connection
         G-->>C: Welcome {user, balance, state}
         Note right of G: state: free spins left etc.
+        loop every 15 seconds
+            C->>G: Ping
+            G-->>C: Pong
+        end
+        C->>G: SpinRequest {req_id, game, bet}
+        G-->>C: SpinResult {...}
+        G--)C: BalanceUpdate {balance, reason} (pushed on top-ups and admin adjustments)
+        G--)C: Kicked {reason} (duplicate login, banned, maintenance, admin)
     end
-    loop every 15 seconds
-        C->>G: Ping
-        G-->>C: Pong
-    end
-    C->>G: SpinRequest {req_id, game, bet}
-    G-->>C: SpinResult {...}
-    G--)C: BalanceUpdate {balance, reason} (pushed on top-ups and admin adjustments)
-    G--)C: Kicked {reason} (duplicate login, banned, maintenance, admin)
 ```
 
 ### Game messages (game `/ws`)

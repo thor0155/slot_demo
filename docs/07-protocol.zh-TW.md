@@ -73,15 +73,15 @@ sequenceDiagram
         G->>G: 同一玩家已有連線 → 踢掉舊連線
         G-->>C: Welcome {user, balance, state}
         Note right of G: state：Free Spin 剩餘次數等
+        loop 每 15 秒
+            C->>G: Ping
+            G-->>C: Pong
+        end
+        C->>G: SpinRequest {req_id, game, bet}
+        G-->>C: SpinResult {...}
+        G--)C: BalanceUpdate {balance, reason}（儲值、管理員調整時主動推送）
+        G--)C: Kicked {reason}（重複登入、被封鎖、維護、管理員）
     end
-    loop 每 15 秒
-        C->>G: Ping
-        G-->>C: Pong
-    end
-    C->>G: SpinRequest {req_id, game, bet}
-    G-->>C: SpinResult {...}
-    G--)C: BalanceUpdate {balance, reason}（儲值、管理員調整時主動推送）
-    G--)C: Kicked {reason}（重複登入、被封鎖、維護、管理員）
 ```
 
 ### 遊戲訊息（game `/ws`）

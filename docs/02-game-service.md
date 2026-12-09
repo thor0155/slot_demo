@@ -106,25 +106,27 @@ sequenceDiagram
     G->>DB: a round with this req_id already?
     alt retry of a played spin
         G-->>C: SpinResult of the stored round
+    else maintenance mode
+        G-->>C: Error{Maintenance}
+    else new spin
+        G->>R: spin lock (one spin at a time per player)
+        rect rgba(128, 128, 128, 0.12)
+            Note over G,DB: one MySQL transaction
+            G->>DB: player_game_state FOR UPDATE (created if missing)
+            G->>DB: wallet FOR UPDATE (created with the signup bonus on first use)
+            G->>DB: check req_id again under the locks
+            G->>G: paid spin: the bet must be allowed and affordable
+            G->>G: slot.Spin() produces the result
+            G->>DB: insert rounds (summary + result JSON, bet = amount charged, 0 in free spins)
+            G->>DB: paid spin: debit the bet (bet entry, key bet:{uid}:{req_id})
+            G->>DB: win > 0: credit the win (payout entry, key win:{uid}:{req_id})
+            G->>DB: update player_game_state (free spins left, bet, feature win, multiplier)
+            G->>DB: write outbox (round.settled, wallet.changed per ledger entry)
+        end
+        G->>R: release the lock
+        G-->>C: SpinResult (see 07-protocol.md)
+        G-)N: outbox worker publishes the events (in the background)
     end
-    G->>G: maintenance mode → Error{Maintenance}
-    G->>R: spin lock (one spin at a time per player)
-    rect rgba(128, 128, 128, 0.12)
-        Note over G,DB: one MySQL transaction
-        G->>DB: player_game_state FOR UPDATE (created if missing)
-        G->>DB: wallet FOR UPDATE (created with the signup bonus on first use)
-        G->>DB: check req_id again under the locks
-        G->>G: paid spin: the bet must be allowed and affordable
-        G->>G: slot.Spin() produces the result
-        G->>DB: insert rounds (summary + result JSON, bet = amount charged, 0 in free spins)
-        G->>DB: paid spin: debit the bet (bet entry, key bet:{uid}:{req_id})
-        G->>DB: win > 0: credit the win (payout entry, key win:{uid}:{req_id})
-        G->>DB: update player_game_state (free spins left, bet, feature win, multiplier)
-        G->>DB: write outbox (round.settled, wallet.changed per ledger entry)
-    end
-    G->>R: release the lock
-    G-->>C: SpinResult (see 07-protocol.md)
-    G-)N: outbox worker publishes the events (in the background)
 ```
 
 - A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
