@@ -1,9 +1,6 @@
 package server
 
 import (
-	"slotdemo/game/internal/service/outbox"
-	"slotdemo/game/internal/service/payments"
-
 	"github.com/google/wire"
 	"github.com/thor0155/frameworks/httpserver"
 	"github.com/thor0155/frameworks/obj"
@@ -18,8 +15,8 @@ var ProvideSet = wire.NewSet(
 
 type Objects obj.Objects
 
-// ProvideServerObjects: the HTTP server, the WebSocket server with its hub,
-// and the background workers.
-func ProvideServerObjects(s1 *httpserver.HttpServer, rt realtime.Objects, ob *outbox.Worker, ex *payments.ExpiryWorker) Objects {
-	return append(Objects{s1, ob, ex}, rt...)
+// ProvideServerObjects: the HTTP server and the WebSocket server with its hub.
+// Background workers come from service.Objects.
+func ProvideServerObjects(s1 *httpserver.HttpServer, rt realtime.Objects) Objects {
+	return append(Objects{s1}, rt...)
 }

@@ -13,6 +13,7 @@ import (
 	"slotdemo/game/internal/service/wallets"
 
 	"github.com/google/wire"
+	"github.com/thor0155/frameworks/obj"
 )
 
 var ProvideSet = wire.NewSet(
@@ -25,4 +26,13 @@ var ProvideSet = wire.NewSet(
 	rounds.ProvideSet,
 	payments.ProvideSet,
 	outbox.ProvideSet,
+	ProvideServiceObjects,
 )
+
+type Objects obj.Objects
+
+// ProvideServiceObjects lists the background workers the lifecycle starts
+// and stops. A worker nothing depends on is only built if it is listed here.
+func ProvideServiceObjects(ob *outbox.Worker, ex *payments.ExpiryWorker) Objects {
+	return Objects{ob, ex}
+}
