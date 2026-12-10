@@ -8,7 +8,7 @@
 
 - **遊戲客戶端**：Cocos Creator 網頁遊戲，包含遊戲平台（大廳）、Slot 玩法與會員中心。
 - **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。
-- **後端**：Go 微服務，拆成 `auth`、`game`、`admin` 三個服務。
+- **後端**：Go 微服務，拆成 `auth`、`game`、`payment`、`admin` 四個服務。
 
 ## 架構
 
@@ -18,12 +18,14 @@ flowchart TB
     adminweb["React 管理後台<br/>會員 / 下注 / 錢包 / 監控"]
     gw["Gateway<br/>compose：直連 · K8s：Envoy Gateway"]
     auth["auth<br/>註冊 / 登入<br/>OTP / JWT"]
-    game["game<br/>Slot 引擎 / 錢包（擁有者）<br/>局紀錄 / 金流 / WS 推播"]
+    game["game<br/>Slot 引擎 / 錢包（擁有者）<br/>局紀錄 / WS 推播"]
     admin["admin<br/>管理員 / 會員管理<br/>錢包調整 / 監控"]
+    payment["payment<br/>儲值訂單<br/>mock 金流商 / 入帳"]
     nats[["NATS"]]
     authdb[("MySQL<br/>auth_db")]
     gamedb[("MySQL<br/>game_db")]
     admindb[("MySQL<br/>admin_db")]
+    paymentdb[("MySQL<br/>payment_db")]
     redis[("Redis<br/>共用實例，key 前綴區分")]
 
     client -- "HTTPS REST / WS" --> gw
@@ -31,14 +33,17 @@ flowchart TB
     gw -- "/api/auth/*" --> auth
     gw -- "/api/game/*, /ws" --> game
     gw -- "/api/admin/*, /ws" --> admin
+    gw -- "/api/payment/*" --> payment
     game -- internal --> auth
     admin -- internal --> game
+    payment -- "internal 入帳" --> game
     game -- "outbox → publish" --> nats
     nats -- subscribe --> admin
     auth --> authdb
     game --> gamedb
     admin --> admindb
-    auth & game & admin --> redis
+    payment --> paymentdb
+    auth & game & payment & admin --> redis
 ```
 
 ## 服務切分與職責
@@ -46,7 +51,8 @@ flowchart TB
 | 服務 | 職責 | 擁有的資料 |
 |---|---|---|
 | **auth** | 玩家註冊、Email 驗證、登入、TOTP、Token 簽發與撤銷、個人資料 | `auth_db`：users、refresh_tokens、login_logs |
-| **game** | Slot 數學引擎、錢包（唯一寫入者）、帳變流水、局紀錄、金流訂單、玩家 WebSocket | `game_db`：wallets、wallet_ledger、rounds、player_game_state、payment_orders、outbox、settings |
+| **game** | Slot 數學引擎、錢包（唯一寫入者）、帳變流水、局紀錄、玩家 WebSocket | `game_db`：wallets、wallet_ledger、rounds、player_game_state、outbox、settings |
+| **payment** | 儲值方案與訂單、金流商（mock）與回呼、透過 game 為已付款訂單入帳並重試 | `payment_db`：payment_orders |
 | **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 game）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
 
 ### 核心原則
@@ -63,7 +69,7 @@ flowchart TB
 | 客戶端 → 服務 | 一般請求（登入、查詢、儲值） | HTTPS REST/JSON |
 | 客戶端 ⇄ game | Spin、餘額推播、踢線 | WebSocket（realtime 框架，二進位 frame + msgpack） |
 | 後台 ⇄ admin | 即時監控推送 | WebSocket（realtime 框架） |
-| 服務 → 服務（同步） | admin 查會員、調錢包；game 查玩家狀態 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
+| 服務 → 服務（同步） | admin 查會員、調錢包；game 查玩家狀態；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
 | 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 以 transactional outbox 發布） |
 
 > 為何客戶端不用 WebTransport：Cocos Creator 官方只提供 HTTP 與 WebSocket，原生平台不支援 WebTransport，Slot 也屬於請求/回應型、對延遲不敏感的玩法。realtime 框架仍保留 WebTransport 實作，只是設定為 `websocket`。
@@ -77,6 +83,7 @@ flowchart TB
 | game WebSocket | 8083 | 8081 | 8083 |
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
+| payment HTTP | 8086 | 8080 | 8086 |
 | game-client（Cocos web build，nginx） | 7456（Cocos 預覽） | 80 | 5173 |
 | admin-web（React） | 5174（Vite） | 80 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025（`task docker:forward` 轉發，僅 127.0.0.1） | 3306 / 6379 / 4222 / 1025 | **不對外開放** |
@@ -86,7 +93,7 @@ flowchart TB
 
 ## 路由前綴規則
 
-- 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
+- 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/payment/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
 - **內部 API** 固定在 `/internal/v1/*`，Gateway 永遠不轉送此前綴，並額外驗證 `X-Internal-Token`。
 - 健康檢查：`/healthz`、`/readyz`、`/livez`。
 
@@ -101,6 +108,7 @@ slot_demo/
 │   │   ├── pkg/               # 本專案共用規則：錯誤碼、token audience、keygen
 │   │   ├── auth/              # cmd/{server,migrate}、configs、internal/{handler,service,dao,model}
 │   │   ├── game/              # 同上 + internal/slot（數學引擎）
+│   │   ├── payment/           # 儲值訂單、mock 金流商
 │   │   └── admin/
 │   ├── game-client/           # Cocos Creator 3.8 專案
 │   ├── admin-web/             # React + Vite
@@ -127,7 +135,7 @@ slot_demo/
 
 ## 開發階段
 
-1. 後端骨架 + docker-compose（三服務健康檢查可跑）
+1. 後端骨架 + docker-compose（所有服務的健康檢查可跑）
 2. auth 服務
 3. game 服務（Slot 引擎 + RTP 模擬 → 錢包 → Spin → 推播 → Mock 金流）
    - **3.5** payment 服務：從 game 拆出（訂單、Mock 金流商、回呼、過期處理）；付款成功後透過 game 的內部入帳 API 加點，失敗會重試直到成功

@@ -8,15 +8,14 @@ import (
 
 var ProvideSet = wire.NewSet(
 	NewPlayerController,
-	NewMockPayController,
 	NewInternalController,
 	NewWSHandler,
 	ProvideHttpRouters,
 	ProvideRealtimeHandlers,
 )
 
-func ProvideHttpRouters(p *playerController, m *mockPayController, i *internalController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{p, m, i}
+func ProvideHttpRouters(p *playerController, i *internalController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{p, i}
 }
 
 func ProvideRealtimeHandlers(ws *wsHandler) realtime.HandlerRegistrars {

@@ -60,20 +60,3 @@ func NewRoundView(r *entity.Round, withResult bool) *RoundView {
 	}
 	return v
 }
-
-type OrderView struct {
-	ID        string     `json:"id"`
-	PackCode  string     `json:"pack_code"`
-	Amount    int64      `json:"amount"`
-	Credits   int64      `json:"credits"`
-	Status    string     `json:"status"`
-	Provider  string     `json:"provider"`
-	PayURL    string     `json:"pay_url,omitempty"` // only when created
-	PaidAt    *time.Time `json:"paid_at,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-}
-
-func NewOrderView(o *entity.PaymentOrder) *OrderView {
-	return &OrderView{ID: id(o.ID), PackCode: o.PackCode, Amount: o.Amount, Credits: o.Credits, Status: o.Status,
-		Provider: o.Provider, PaidAt: o.PaidAt, CreatedAt: o.CreatedAt}
-}

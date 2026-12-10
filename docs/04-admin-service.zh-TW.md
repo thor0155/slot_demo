@@ -28,7 +28,7 @@
 | 會員列表/詳情、封鎖/解封 | auth `/internal/v1/users*` |
 | 錢包餘額、加減款 | game `/internal/v1/wallets*` |
 | 帳變查詢、下注查詢 | game `/internal/v1/ledger`、`/internal/v1/rounds` |
-| 儲值訂單 | game `/internal/v1/payments` |
+| 儲值訂單 | payment `/internal/v1/orders`（階段 5 新增） |
 | 線上玩家、踢線 | game `/internal/v1/players*` |
 | 即時監控 | NATS `game.round.settled`、`game.wallet.changed` |
 | 稽核紀錄 | admin 自己的 `audit_logs` |

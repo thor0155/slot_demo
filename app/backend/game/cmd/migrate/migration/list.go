@@ -2,6 +2,7 @@ package migration
 
 import (
 	v202612080000 "slotdemo/game/cmd/migrate/migration/v202612080000"
+	v202612100000 "slotdemo/game/cmd/migrate/migration/v202612100000"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 )
@@ -9,5 +10,6 @@ import (
 func GetGormMigrations() []*gormigrate.Migration {
 	return []*gormigrate.Migration{
 		v202612080000.GormMigration,
+		v202612100000.GormMigration,
 	}
 }

@@ -7,7 +7,7 @@ English | [繁體中文](08-infrastructure.zh-TW.md)
 ### A. Everything in docker-compose
 
 ```bash
-task docker:build      # build the three backend services, migrate, admin-web and game-client images
+task docker:build      # build the backend services, migrate, admin-web and game-client images
 task docker:up         # start infra + run migrations + start every service
 task docker:logs
 task docker:down
@@ -21,6 +21,7 @@ task docker:forward    # forward infra to 127.0.0.1 (like kubectl port-forward)
 task auth:migrate && task auth:run
 task game:migrate && task game:run
 task admin:migrate && task admin:run
+task payment:migrate && task payment:run
 task admin-web:dev
 ```
 
@@ -36,8 +37,9 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | game HTTP | 8082 | 8082 |
 | game WebSocket `/ws` | 8083 | 8083 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
+| payment HTTP | 8086 | 8086 |
 
-The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER` and `GAME_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `GAME_PUBLIC_BASE_URL` (default `http://localhost:8082`) is where browsers reach the game service; the mock checkout links are built from it.
+The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `GAME_INTERNAL_URL` (default `http://game:8080`) is where payment credits paid orders.
 
 ### Tests
 
@@ -54,12 +56,12 @@ cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simul
 
 | Service | Image | Description |
 |---|---|---|
-| `mysql` | mysql:8.4 | Creates `auth_db`, `game_db` and `admin_db` on first start; each service uses its own account |
-| `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`) |
+| `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db` and `payment_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
+| `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`) |
 | `nats` | nats:2 | Event bus and realtime broker |
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
-| `auth-migrate` / `game-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
-| `auth` / `game` / `admin` | per-service server images | Start after their migration completes |
+| `auth-migrate` / `game-migrate` / `payment-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
+| `auth` / `game` / `payment` / `admin` | per-service server images | Start after their migration completes |
 | `game-client` | nginx + Cocos web build | `http://localhost:5173` |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
@@ -85,12 +87,13 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 
 ```
 app/backend/
-├── go.work            use ./frameworks ./pkg ./auth ./game ./admin
+├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment
 ├── frameworks/go.mod  module github.com/thor0155/frameworks
 ├── pkg/go.mod         module slotdemo/pkg (require frameworks + replace ../frameworks)
 ├── auth/go.mod        module slotdemo/auth (require frameworks and pkg, each with a replace)
 ├── game/go.mod
-└── admin/go.mod
+├── admin/go.mod
+└── payment/go.mod
 ```
 
 - `frameworks` is generic and knows nothing about this project: config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes), httpx (response envelope, error mapping, bearer auth, rate limits) and ticker (a periodic background job as a lifecycle server). It is meant to become its own repository later.
@@ -123,7 +126,7 @@ deploy/
 ├── data/        MySQL / Redis / NATS (the local overlay uses operators)
 ├── migration/   a migration Job per service
 └── app/
-    ├── base/{auth,game,admin,game-client,admin-web,gateway}
+    ├── base/{auth,game,payment,admin,game-client,admin-web,gateway}
     └── overlays/local
 ```
 
@@ -133,13 +136,14 @@ Gateway (Envoy Gateway, HTTPRoute):
 |---|---|---|
 | `game.<domain>` | `/api/auth` | auth:8080 |
 | `game.<domain>` | `/api/game` | game:8080 |
+| `game.<domain>` | `/api/payment` | payment:8080 |
 | `game.<domain>` | `/ws` | game:8081 (WebSocket upgrade) |
 | `game.<domain>` | `/` | game-client:80 |
 | `admin.<domain>` | `/api/admin` | admin:8080 |
 | `admin.<domain>` | `/ws` | admin:8081 |
 | `admin.<domain>` | `/` | admin-web:80 |
 
-`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs of auth and game to callers from admin.
+`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs of auth and game to their callers (admin, and payment for game's deposit API).
 
 ## CI (GitHub Actions, later phase)
 

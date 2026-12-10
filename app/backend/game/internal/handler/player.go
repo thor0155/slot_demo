@@ -2,12 +2,10 @@ package handler
 
 import (
 	"strconv"
-	"time"
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/dao/walletd"
-	"slotdemo/game/internal/service/payments"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
@@ -20,8 +18,6 @@ import (
 	"github.com/thor0155/frameworks/httpx"
 )
 
-var limitCreateOrder = httpx.Limit{Max: 10, Window: time.Minute}
-
 // playerController serves /api/game/v1 for signed-in players.
 type playerController struct {
 	verifier *authx.Verifier
@@ -29,13 +25,12 @@ type playerController struct {
 	rounds   *rounds.Service
 	spins    *spins.Service
 	settings *settings.Service
-	payments *payments.Service
 	limits   limits
 }
 
 func NewPlayerController(cfg *config.Config, v *authx.Verifier, w *wallets.Service, r *rounds.Service, sp *spins.Service,
-	st *settings.Service, p *payments.Service, l *httpx.RateLimiter) *playerController {
-	return &playerController{verifier: v, wallets: w, rounds: r, spins: sp, settings: st, payments: p, limits: newLimits(cfg, l)}
+	st *settings.Service, l *httpx.RateLimiter) *playerController {
+	return &playerController{verifier: v, wallets: w, rounds: r, spins: sp, settings: st, limits: newLimits(cfg, l)}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
@@ -46,10 +41,6 @@ func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g.GET("/wallet/ledger", httpx.Handle(ctrl.ledger))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
 	g.GET("/rounds/:id", httpx.Handle(ctrl.getRound))
-	g.GET("/payments/packs", httpx.Handle(ctrl.packs))
-	g.POST("/payments", ctrl.limits.bySubject("order", limitCreateOrder), httpx.Handle(ctrl.createOrder))
-	g.GET("/payments", httpx.Handle(ctrl.listOrders))
-	g.GET("/payments/:id", httpx.Handle(ctrl.getOrder))
 }
 
 type gameSummary struct {
@@ -220,66 +211,5 @@ func (ctrl *playerController) getRound(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, r)
-	return nil
-}
-
-func (ctrl *playerController) packs(c *gin.Context) error {
-	httpx.OK(c, ctrl.payments.Packs())
-	return nil
-}
-
-type createOrderReq struct {
-	Pack string `json:"pack" binding:"required,max=32"`
-}
-
-func (ctrl *playerController) createOrder(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
-	if err != nil {
-		return err
-	}
-	var req createOrderReq
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	o, err := ctrl.payments.Create(c.Request.Context(), uid, req.Pack)
-	if err != nil {
-		return err
-	}
-	httpx.Status(c, 201, o)
-	return nil
-}
-
-func (ctrl *playerController) listOrders(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
-	if err != nil {
-		return err
-	}
-	var q httpx.PageQuery
-	if err := httpx.BindQuery(c, &q); err != nil {
-		return err
-	}
-	q.Normalize()
-	list, total, err := ctrl.payments.List(c.Request.Context(), uid, q.Offset(), q.Size)
-	if err != nil {
-		return err
-	}
-	httpx.List(c, list, httpx.Page{Page: q.Page, Size: q.Size, Total: total})
-	return nil
-}
-
-func (ctrl *playerController) getOrder(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
-	if err != nil {
-		return err
-	}
-	id, err := pathID(c, "id")
-	if err != nil {
-		return err
-	}
-	o, err := ctrl.payments.Get(c.Request.Context(), id, uid)
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, o)
 	return nil
 }

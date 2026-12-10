@@ -2,7 +2,7 @@
 
 English | [繁體中文](02-game-service.zh-TW.md)
 
-The core of the platform: the slot math engine, the wallet (sole writer), round records, payment orders, and the players' WebSocket connections.
+The core of the platform: the slot math engine, the wallet (sole writer), round records, and the players' WebSocket connections. Top-up orders belong to the [payment service](03-payment.md), which credits paid orders through game's internal deposit API.
 
 ## Modules
 
@@ -12,7 +12,6 @@ game/internal/
 ├── service/
 │   ├── wallets/   wallet: get/create, ledger (the only entry point for any balance change)
 │   ├── spins/     spin flow: validate → transaction (debit bet, credit win, round record, outbox) → push
-│   ├── payments/  payment orders (see 03-payment.md)
 │   └── outbox/    background worker: outbox → NATS
 ├── handler/     HTTP (lobby, history), WebSocket (spin), internal (for admin)
 └── dao/
@@ -131,7 +130,7 @@ sequenceDiagram
 
 - A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
 - During free spins the requested bet is ignored: the spin is free and uses the bet that triggered the feature.
-- Lock order is always state → wallet (payments and admin adjustments lock only the wallet), so the transactions cannot deadlock.
+- Lock order is always state → wallet (deposits and admin adjustments lock only the wallet), so the transactions cannot deadlock.
 - A WebSocket outlives the 15-minute access token, so before every spin the session's token version is compared with auth's current one (`auth:tv:{uid}` in Redis): a banned player, or one who changed their password, gets `InvalidToken` and is disconnected.
 - A player may have only one WebSocket connection at a time; a new connection kicks the old one (`Kicked{duplicate_login}`).
 - Settings (bet options, maintenance) live in the `settings` table, editable through the internal API, cached for 2 seconds; config provides the defaults. In maintenance mode spins fail with `Maintenance`.
@@ -158,7 +157,6 @@ Public (prefix `/api/game/v1`, player token required):
 | GET | `/wallet/ledger` | Ledger (paging, type, date range) |
 | GET | `/rounds` | Bet history (paging, date range) |
 | GET | `/rounds/:id` | Round details (grid, cascades, wins) |
-| POST | `/payments` etc. | See [03-payment.md](03-payment.md) |
 
 WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the access token): see [07-protocol.md](07-protocol.md).
 
@@ -168,7 +166,7 @@ Internal (prefix `/internal/v1`, for the admin and payment services; requires `X
 |---|---|---|
 | GET | `/wallets/:uid` | Wallet balance |
 | POST | `/wallets/:uid/adjust` | Admin credit/debit (amount, reason, idempotency_key, operator) |
-| POST | `/wallets/:uid/deposit` | Credit a paid top-up order (order_id, amount in cents, remark). Idempotent on `payment:{order_id}`: a retry returns the first entry without crediting or pushing again; the same order with another player or amount is 409. The prefix differs from the `deposit:{id}` of game's own legacy orders, because the payment service numbers its orders independently. For the payment service (phase 3.5) |
+| POST | `/wallets/:uid/deposit` | Credit a paid top-up order (order_id, amount in cents, remark). Idempotent on `payment:{order_id}`: a retry returns the first entry without crediting or pushing again; the same order with another player or amount is 409. The prefix differs from the `deposit:{id}` under which game's ledger still holds the deposits of its own former orders, because the payment service numbers its orders independently. For the payment service |
 | GET | `/ledger` | Ledger search (across players) |
 | GET | `/rounds` | Bet search (across players; user_id, game_code, min_win, date range) |
 | GET | `/rounds/:id` | Round details |
@@ -189,4 +187,4 @@ Events are published through a **transactional outbox**: written to `outbox` in 
 ## Tests
 
 - Unit: `internal/slot` (fixed-grid tests and `TestRTP`).
-- End-to-end: `task game:e2e` against a running stack: wallet and signup bonus, spins over WebSocket (idempotent retry, history, ledger, invalid requests), handshake rejection, latest-login-wins, revoked tokens, mock payments (forged/mismatched/repeated callbacks), the internal admin API and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.
+- End-to-end: `task game:e2e` against a running stack: wallet and signup bonus, spins over WebSocket (idempotent retry, history, ledger, invalid requests), handshake rejection, latest-login-wins, revoked tokens, the internal deposit API (concurrent retries credit and push once, conflicts), the internal admin API and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.
