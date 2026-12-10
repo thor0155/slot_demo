@@ -1,0 +1,62 @@
+# Tasks for the Cocos game client (app/game-client).
+#   task client:test   task client:build   task client:up
+version: "3"
+
+vars:
+  CLIENT_DIR: "{{.APP_DIR}}/game-client"
+  # Cocos Creator 3.8 editor binary (installed with Cocos Dashboard)
+  COCOS_CREATOR: '{{.COCOS_CREATOR | default "C:/ProgramData/cocos/editors/Creator/3.8.4/CocosCreator.exe"}}'
+  # assets/scenes/Main.scene
+  START_SCENE: ee84b894-3327-4eb0-9586-c73467377609
+
+tasks:
+  install:
+    desc: Install the client's npm packages
+    dir: "{{.CLIENT_DIR}}"
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  test:
+    desc: Type-check and run the client unit tests (typecheck needs one editor open or build first, for temp/)
+    dir: "{{.CLIENT_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run typecheck
+      - npm test
+
+  e2e:
+    desc: Client net layer against the running stack (task docker:up first)
+    dir: "{{.CLIENT_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run test:e2e
+
+  build:
+    desc: "Build the web client with the Cocos CLI into build/web-mobile (needs a desktop session; COCOS_CREATOR overrides the editor path; -- debug=true for a debug build)"
+    dir: "{{.CLIENT_DIR}}"
+    deps: [install]
+    cmds:
+      # The Cocos CLI exits with 36 on success.
+      - mkdir -p temp
+      - >-
+        code=0;
+        "{{.COCOS_CREATOR}}" --project "$(pwd)"
+        --build "platform=web-mobile;debug=false;startScene={{.START_SCENE}};{{.CLI_ARGS}}"
+        > temp/cli-build.log 2>&1 || code=$?;
+        if [ $code -ne 36 ]; then echo "Cocos build failed (exit $code), see temp/builder/log and temp/cli-build.log"; exit 1; fi;
+        echo "built build/web-mobile"
+
+  up:
+    desc: Serve the built client with nginx at http://localhost:5173
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose --profile client up -d --build game-client
+
+  ui:
+    desc: "UI smoke test in headless Chrome against the served client (task docker:up and client:up first; CHROME_PATH, CLIENT_URL)"
+    dir: "{{.CLIENT_DIR}}"
+    deps: [install]
+    cmds:
+      - node tests/ui/cdp.mjs tests/ui/auth.flow.mjs

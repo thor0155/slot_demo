@@ -20,15 +20,15 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 2 | auth service | ✅ done |
 | 3 | game service (slot engine, wallet, spin, mock payment) | ✅ done |
 | 3.5 | payment service, split out of game (orders, mock provider, callbacks; credits the wallet through game) | ✅ done |
-| 4 | Cocos game client | ⏳ |
+| 4 | Cocos game client (4.1 sign-in screens + lobby ✅, 4.2 slot, 4.3 member center) | 🚧 |
 | 5 | admin service + React admin web | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |
 
 ## Prerequisites
 
 - Go 1.26+, [Task](https://taskfile.dev/) 3.x, Docker with Compose
-- Node.js 22 LTS (admin web)
-- Cocos Creator 3.8 LTS via Cocos Dashboard (game client)
+- Node.js 22 LTS (game client tests, admin web)
+- Cocos Creator 3.8.4 via Cocos Dashboard (game client build)
 
 ## Quick start
 
@@ -42,6 +42,11 @@ curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084, payment: 8086)
 task auth:e2e                 # end-to-end tests of the auth service
 task game:e2e                 # end-to-end tests of the game service
 task payment:e2e              # end-to-end tests of the payment service
+
+# game client (needs the stack above)
+task client:build            # Cocos CLI build (desktop session)
+task client:up               # http://localhost:5173
+task client:test && task client:e2e && task client:ui
 
 # B. infra in containers, services with go run
 task docker:infra
@@ -61,6 +66,7 @@ Run `task --list` for every task.
 |---|---|
 | auth / game / admin / payment HTTP | http://localhost:8081 / 8082 / 8084 / 8086 |
 | game / admin WebSocket | ws://localhost:8083 / 8085 |
+| Game client (`task client:up`) | http://localhost:5173 |
 | Mailpit (dev mail inbox) | http://127.0.0.1:8025 |
 | MySQL / Redis / NATS / SMTP (`task docker:forward` only) | 127.0.0.1: 13306 / 16379 / 14222 / 11025 |
 
