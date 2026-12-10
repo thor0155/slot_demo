@@ -9,7 +9,7 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 | [00-overview.md](00-overview.md) | System overview: architecture, service split, data ownership, communication, ports |
 | [01-auth-service.md](01-auth-service.md) | Auth service: registration, email verification, login, TOTP two-factor authentication, JWT |
 | [02-game-service.md](02-game-service.md) | Game service: slot engine, wallet and ledger, round records, realtime push |
-| [03-payment.md](03-payment.md) | Payments: virtual credit top-ups, mock payment flow, callback signature checks and idempotent crediting |
+| [03-payment.md](03-payment.md) | Payment service: virtual credit top-ups, mock payment flow, callback signature checks, crediting through game with retries |
 | [04-admin-service.md](04-admin-service.md) | Admin service: admin accounts and roles, member management, wallet adjustments, live monitoring |
 | [05-game-client.md](05-game-client.md) | Game client (Cocos Creator): lobby, slot, member center |
 | [06-admin-web.md](06-admin-web.md) | Admin web (React) |

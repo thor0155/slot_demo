@@ -73,30 +73,6 @@ type PlayerGameState struct {
 
 func (*PlayerGameState) TableName() string { return "player_game_state" }
 
-// Payment order statuses.
-const (
-	OrderPending = "pending"
-	OrderPaid    = "paid"
-	OrderFailed  = "failed"
-	OrderExpired = "expired"
-)
-
-type PaymentOrder struct {
-	ID              uint64 `gorm:"primaryKey"`
-	UserID          uint64
-	PackCode        string
-	Amount          int64 // price in (simulated) TWD
-	Credits         int64 // cents
-	Status          string
-	Provider        string
-	ProviderTradeNo string
-	PaidAt          *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-}
-
-func (*PaymentOrder) TableName() string { return "payment_orders" }
-
 type Outbox struct {
 	ID          uint64 `gorm:"primaryKey"`
 	Topic       string

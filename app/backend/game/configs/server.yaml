@@ -91,10 +91,6 @@ game:
   spinLockTTL: ${GAME_SPIN_LOCK_TTL:10s}
   outboxInterval: ${GAME_OUTBOX_INTERVAL:500ms}
   rateLimitMultiplier: ${GAME_RATE_LIMIT_MULTIPLIER:1}
-  payment:
-    publicBaseURL: ${GAME_PUBLIC_BASE_URL:http://localhost:8082} # where browsers reach this service
-    mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:/secrets/payment-mock.key}
-    orderTTL: ${PAYMENT_ORDER_TTL:30m}
 
 log:
   level: ${LOG_LEVEL:info}

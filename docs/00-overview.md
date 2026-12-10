@@ -8,7 +8,7 @@ Build a complete slot game platform demo on top of the engineering skeleton of `
 
 - **Game client**: a Cocos Creator web game containing the game platform (lobby), the slot game and the member center.
 - **Admin web**: React, for managing members, watching play activity and looking up bets and wallets.
-- **Backend**: Go microservices, split into three services: `auth`, `game` and `admin`.
+- **Backend**: Go microservices, split into four services: `auth`, `game`, `payment` and `admin`.
 
 ## Architecture
 
@@ -18,12 +18,14 @@ flowchart TB
     adminweb["React admin web<br/>members / bets / wallets / monitoring"]
     gw["Gateway<br/>compose: direct · K8s: Envoy Gateway"]
     auth["auth<br/>register / login<br/>OTP / JWT"]
-    game["game<br/>slot engine / wallet (owner)<br/>rounds / payments / WS push"]
+    game["game<br/>slot engine / wallet (owner)<br/>rounds / WS push"]
     admin["admin<br/>admins / members<br/>wallet adjust / monitoring"]
+    payment["payment<br/>top-up orders<br/>mock provider / crediting"]
     nats[["NATS"]]
     authdb[("MySQL<br/>auth_db")]
     gamedb[("MySQL<br/>game_db")]
     admindb[("MySQL<br/>admin_db")]
+    paymentdb[("MySQL<br/>payment_db")]
     redis[("Redis<br/>shared, key prefixes")]
 
     client -- "HTTPS REST / WS" --> gw
@@ -31,14 +33,17 @@ flowchart TB
     gw -- "/api/auth/*" --> auth
     gw -- "/api/game/*, /ws" --> game
     gw -- "/api/admin/*, /ws" --> admin
+    gw -- "/api/payment/*" --> payment
     game -- internal --> auth
     admin -- internal --> game
+    payment -- "internal deposit" --> game
     game -- "outbox → publish" --> nats
     nats -- subscribe --> admin
     auth --> authdb
     game --> gamedb
     admin --> admindb
-    auth & game & admin --> redis
+    payment --> paymentdb
+    auth & game & payment & admin --> redis
 ```
 
 ## Services and responsibilities
@@ -46,7 +51,8 @@ flowchart TB
 | Service | Responsibilities | Data it owns |
 |---|---|---|
 | **auth** | Player registration, email verification, login, TOTP, issuing and revoking tokens, profile | `auth_db`: users, refresh_tokens, login_logs |
-| **game** | Slot math engine, wallet (sole writer), ledger, round records, payment orders, player WebSocket | `game_db`: wallets, wallet_ledger, rounds, player_game_state, payment_orders, outbox, settings |
+| **game** | Slot math engine, wallet (sole writer), ledger, round records, player WebSocket | `game_db`: wallets, wallet_ledger, rounds, player_game_state, outbox, settings |
+| **payment** | Top-up packs and orders, the payment provider (mock) and its callbacks, crediting paid orders through game with retries | `payment_db`: payment_orders |
 | **admin** | Admin accounts, roles and TOTP; member management (via auth); wallet adjustments (via game); live monitoring; audit | `admin_db`: admin_users, admin_refresh_tokens, audit_logs |
 
 ### Core principles
@@ -63,7 +69,7 @@ flowchart TB
 | Client → service | Ordinary requests (login, queries, top-ups) | HTTPS REST/JSON |
 | Client ⇄ game | Spins, balance push, kicks | WebSocket (realtime framework, binary frames + msgpack) |
 | Admin web ⇄ admin | Live monitoring push | WebSocket (realtime framework) |
-| Service → service (sync) | admin looks up members and adjusts wallets; game looks up player status | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
+| Service → service (sync) | admin looks up members and adjusts wallets; game looks up player status; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
 | Service → service (async) | Round settlement and wallet change events | NATS (game publishes through a transactional outbox) |
 
 > Why the client does not use WebTransport: Cocos Creator officially provides only HTTP and WebSocket, native platforms do not support WebTransport, and a slot game is request/response and not latency-sensitive. The realtime framework keeps its WebTransport implementation; it is just configured as `websocket`.
@@ -77,6 +83,7 @@ flowchart TB
 | game WebSocket | 8083 | 8081 | 8083 |
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
+| payment HTTP | 8086 | 8080 | 8086 |
 | game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 80 | 5173 |
 | admin-web (React) | 5174 (Vite) | 80 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025 (via `task docker:forward`, 127.0.0.1 only) | 3306 / 6379 / 4222 / 1025 | **not published** |
@@ -86,7 +93,7 @@ flowchart TB
 
 ## Route prefixes
 
-- Each service's **public API carries its own prefix**: `/api/auth/v1/*`, `/api/game/v1/*`, `/api/admin/v1/*`. The gateway forwards by prefix only and **does not rewrite paths**.
+- Each service's **public API carries its own prefix**: `/api/auth/v1/*`, `/api/game/v1/*`, `/api/payment/v1/*`, `/api/admin/v1/*`. The gateway forwards by prefix only and **does not rewrite paths**.
 - **Internal APIs** live under `/internal/v1/*`. The gateway never forwards this prefix, and the services also check `X-Internal-Token`.
 - Health checks: `/healthz`, `/readyz`, `/livez`.
 
@@ -101,6 +108,7 @@ slot_demo/
 │   │   ├── pkg/               # this project's shared rules: error codes, token audiences, keygen
 │   │   ├── auth/              # cmd/{server,migrate}, configs, internal/{handler,service,dao,model}
 │   │   ├── game/              # same, plus internal/slot (math engine)
+│   │   ├── payment/           # top-up orders, mock provider
 │   │   └── admin/
 │   ├── game-client/           # Cocos Creator 3.8 project
 │   ├── admin-web/             # React + Vite
@@ -127,7 +135,7 @@ slot_demo/
 
 ## Development phases
 
-1. Backend skeleton + docker-compose (health checks of all three services run)
+1. Backend skeleton + docker-compose (health checks of all services run)
 2. auth service
 3. game service (slot engine + RTP simulation → wallet → spin → push → mock payments)
    - **3.5** payment service: split out of game (orders, mock provider, callbacks, expiry); credits paid orders through game's internal deposit API, retrying until it succeeds

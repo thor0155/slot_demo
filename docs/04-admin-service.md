@@ -28,7 +28,7 @@ Provides the API for the admin web: the admins' own account system, member manag
 | Member list/details, ban/unban | auth `/internal/v1/users*` |
 | Wallet balance, credit/debit | game `/internal/v1/wallets*` |
 | Ledger and bet queries | game `/internal/v1/ledger`, `/internal/v1/rounds` |
-| Top-up orders | game `/internal/v1/payments` |
+| Top-up orders | payment `/internal/v1/orders` (added in phase 5) |
 | Online players, kick | game `/internal/v1/players*` |
 | Live monitoring | NATS `game.round.settled`, `game.wallet.changed` |
 | Audit logs | admin's own `audit_logs` |

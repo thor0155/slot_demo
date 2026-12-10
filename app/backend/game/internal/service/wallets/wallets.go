@@ -151,9 +151,10 @@ type DepositInput struct {
 // answer: a retry returns the first entry without crediting or pushing again,
 // and the same order with a different player or amount is a conflict.
 //
-// The key prefix is "payment:", not the "deposit:" of game's own (legacy)
-// orders: the payment service numbers its orders independently, and its
-// order N must not be mistaken for an already credited legacy order N.
+// The key prefix is "payment:", not "deposit:": before the payment service,
+// game sold packs itself and its ledger still holds those deposits under
+// "deposit:{id}". The payment service numbers its orders independently, so
+// its order N must not be mistaken for an already credited old order N.
 func (s *Service) Deposit(ctx context.Context, in DepositInput) (*model.LedgerView, error) {
 	if in.Amount <= 0 {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must be positive")

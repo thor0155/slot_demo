@@ -23,26 +23,8 @@ type Config struct {
 	SpinLockTTL    time.Duration `mapstructure:"spinLockTTL"`
 	OutboxInterval time.Duration `mapstructure:"outboxInterval"`
 
-	Payment PaymentConfig `mapstructure:"payment"`
-
 	// RateLimitMultiplier scales every rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
-}
-
-type PaymentConfig struct {
-	// PublicBaseURL is where browsers reach this service; the mock checkout
-	// page URL is built from it.
-	PublicBaseURL  string        `mapstructure:"publicBaseURL"`
-	MockSecretFile string        `mapstructure:"mockSecretFile"`
-	OrderTTL       time.Duration `mapstructure:"orderTTL"`
-	Packs          []Pack        `mapstructure:"packs"`
-}
-
-// Pack is a top-up pack: Price in (simulated) TWD, Credits granted.
-type Pack struct {
-	Code    string `mapstructure:"code" json:"code"`
-	Price   int64  `mapstructure:"price" json:"price"`
-	Credits int64  `mapstructure:"credits" json:"credits"`
 }
 
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
@@ -53,28 +35,9 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		SpinLockTTL:         10 * time.Second,
 		OutboxInterval:      500 * time.Millisecond,
 		RateLimitMultiplier: 1,
-		Payment: PaymentConfig{
-			PublicBaseURL: "http://localhost:8082",
-			OrderTTL:      30 * time.Minute,
-			Packs: []Pack{
-				{Code: "pack_100", Price: 100, Credits: 1000},
-				{Code: "pack_500", Price: 500, Credits: 5500},
-				{Code: "pack_1000", Price: 1000, Credits: 12000},
-			},
-		},
 	}
 	if err := helper.UnmarshalKey("game", &cfg); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
-}
-
-// FindPack returns the pack with the given code.
-func (c *PaymentConfig) FindPack(code string) (Pack, bool) {
-	for _, p := range c.Packs {
-		if p.Code == code {
-			return p, true
-		}
-	}
-	return Pack{}, false
 }

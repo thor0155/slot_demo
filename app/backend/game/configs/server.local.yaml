@@ -27,8 +27,6 @@ game:
   # <repo>/.secrets, created by `task keys:generate`
   jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:../../../.secrets/auth-jwt.pub}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
-  payment:
-    mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:../../../.secrets/payment-mock.key}
 
 log:
   level: debug

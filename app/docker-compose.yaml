@@ -155,7 +155,6 @@ services:
       POD_NAME: game
       DB_MYSQL_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
       GAME_RATE_LIMIT_MULTIPLIER: ${GAME_RATE_LIMIT_MULTIPLIER:-20}
-      GAME_PUBLIC_BASE_URL: ${GAME_PUBLIC_BASE_URL:-http://localhost:8082}
     volumes: [*secrets-volume]
     ports: ["8082:8080", "8083:8081"]
     depends_on:

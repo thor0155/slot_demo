@@ -44,7 +44,7 @@ A summary of the security measures across systems; see each service's document f
 | Script abuse | One spin at a time and one connection per player (no minimum spin interval yet) |
 | Unauthenticated sockets | The first WebSocket message must be a valid `Hello`; anything else closes the connection (handshake rejected) |
 | Long-lived sockets after a ban | Before every spin the session's token version is checked against auth's; a banned player, or one who changed their password, is disconnected |
-| Forged top-ups | Credit only on the server-side callback; HMAC signature, amount check, idempotent state machine; the mock checkout link carries an HMAC of the order ID, so other players' orders cannot be paid or failed by guessing IDs |
+| Forged top-ups | Credit only on the server-side callback; HMAC signature, amount check, idempotent state machine; the mock checkout link carries an HMAC of the order ID, so other players' orders cannot be paid or failed by guessing IDs; the payment service credits only through game's internal deposit API, idempotent on `payment:{order_id}`, so retries never credit twice |
 
 ## Admin web
 

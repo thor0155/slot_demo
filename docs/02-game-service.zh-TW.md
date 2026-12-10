@@ -2,7 +2,7 @@
 
 [English](02-game-service.md) | 繁體中文
 
-平台的核心：Slot 數學引擎、錢包（唯一寫入者）、局紀錄、金流訂單，以及玩家的 WebSocket 連線。
+平台的核心：Slot 數學引擎、錢包（唯一寫入者）、局紀錄，以及玩家的 WebSocket 連線。儲值訂單屬於 [payment 服務](03-payment.zh-TW.md)，它透過 game 的內部入帳 API 為已付款訂單加點。
 
 ## 模組
 
@@ -12,7 +12,6 @@ game/internal/
 ├── service/
 │   ├── wallets/   錢包：取得/建立、帳變（所有餘額變動的唯一入口）
 │   ├── spins/     Spin 流程：驗證 → 交易（扣注、派彩、局紀錄、outbox）→ 推播
-│   ├── payments/  金流訂單（見 03-payment.md）
 │   └── outbox/    背景 worker：outbox → NATS
 ├── handler/     HTTP（大廳、歷史查詢）、WebSocket（spin）、internal（給 admin）
 └── dao/
@@ -131,7 +130,7 @@ sequenceDiagram
 
 - 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。
 - Free Spin 期間忽略請求中的 bet：不扣款，沿用觸發時的注額。
-- 加鎖順序固定為 state → 錢包（儲值與管理員加減款只鎖錢包），因此交易之間不會死鎖。
+- 加鎖順序固定為 state → 錢包（入帳與管理員加減款只鎖錢包），因此交易之間不會死鎖。
 - WebSocket 連線會比 15 分鐘的 Access Token 活得久，因此每次 spin 前都會比對連線的 token version 與 auth 目前的版本（Redis `auth:tv:{uid}`）：被封鎖或改過密碼的玩家會收到 `InvalidToken` 並被斷線。
 - 同一玩家同時只允許一條 WebSocket 連線；新連線會踢掉舊連線（`Kicked{duplicate_login}`）。
 - 設定（下注選項、維護模式）存在 `settings` 資料表，可透過內部 API 修改，快取 2 秒；預設值來自設定檔。維護模式下 spin 會回 `Maintenance`。
@@ -158,7 +157,6 @@ sequenceDiagram
 | GET | `/wallet/ledger` | 帳變流水（分頁、類型、日期區間） |
 | GET | `/rounds` | 下注紀錄（分頁、日期區間） |
 | GET | `/rounds/:id` | 單局詳情（盤面、消除過程、中獎） |
-| POST | `/payments` 等 | 見 [03-payment.md](03-payment.zh-TW.md) |
 
 WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。
 
@@ -168,7 +166,7 @@ WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手
 |---|---|---|
 | GET | `/wallets/:uid` | 錢包餘額 |
 | POST | `/wallets/:uid/adjust` | 管理員加減款（amount、reason、idempotency_key、operator） |
-| POST | `/wallets/:uid/deposit` | 為已付款的儲值訂單入帳（order_id、amount 以分為單位、remark）。以 `payment:{order_id}` 冪等：重送會回傳第一次的帳變，不會重複加點或推播；同一訂單但玩家或金額不同回 409。前綴刻意和 game 舊訂單的 `deposit:{id}` 不同，因為 payment 服務的訂單編號是獨立的。供 payment 服務使用（階段 3.5） |
+| POST | `/wallets/:uid/deposit` | 為已付款的儲值訂單入帳（order_id、amount 以分為單位、remark）。以 `payment:{order_id}` 冪等：重送會回傳第一次的帳變，不會重複加點或推播；同一訂單但玩家或金額不同回 409。game 的帳變流水中仍有 game 舊訂單以 `deposit:{id}` 記錄的入帳，前綴刻意和它不同，因為 payment 服務的訂單編號是獨立的。供 payment 服務使用 |
 | GET | `/ledger` | 帳變查詢（可跨玩家） |
 | GET | `/rounds` | 下注查詢（可跨玩家；user_id、game_code、min_win、日期區間） |
 | GET | `/rounds/:id` | 單局詳情 |
@@ -189,4 +187,4 @@ WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手
 ## 測試
 
 - 單元測試：`internal/slot`（固定盤面測試與 `TestRTP`）。
-- 端對端：`task game:e2e`，對執行中的 stack 測試：錢包與體驗金、透過 WebSocket spin（冪等重送、紀錄、帳變、無效請求）、握手拒絕、最新登入優先、已撤銷的 Token、mock 金流（偽造／金額不符／重複回呼）、內部 admin API、維護模式。設定 `NATS_URL=nats://127.0.0.1:14222`（先執行 `task docker:forward`）會一併檢查 outbox 事件；`E2E_LONG=1` 會完整玩一輪 Free Spin。
+- 端對端：`task game:e2e`，對執行中的 stack 測試：錢包與體驗金、透過 WebSocket spin（冪等重送、紀錄、帳變、無效請求）、握手拒絕、最新登入優先、已撤銷的 Token、內部入帳 API（並發重送只入帳和推播一次、衝突）、內部 admin API、維護模式。設定 `NATS_URL=nats://127.0.0.1:14222`（先執行 `task docker:forward`）會一併檢查 outbox 事件；`E2E_LONG=1` 會完整玩一輪 Free Spin。
