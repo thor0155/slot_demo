@@ -20,7 +20,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 2 | auth service | ✅ done |
 | 3 | game service (slot engine, wallet, spin, mock payment) | ✅ done |
 | 3.5 | payment service, split out of game (orders, mock provider, callbacks; credits the wallet through game) | ✅ done |
-| 4 | Cocos game client (4.1 sign-in screens + lobby ✅, 4.2 slot ✅, 4.3 member center) | 🚧 |
+| 4 | Cocos game client (4.1 sign-in screens + lobby, 4.2 slot, 4.3 member center and top-ups) | ✅ |
 | 5 | admin service + React admin web | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |
 

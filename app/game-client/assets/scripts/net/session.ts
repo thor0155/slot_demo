@@ -10,6 +10,8 @@ export interface UserInfo {
     nickname: string;
     status: string;
     totp_enabled: boolean;
+    last_login_at?: string;
+    created_at?: string;
 }
 
 export interface TokenPair {

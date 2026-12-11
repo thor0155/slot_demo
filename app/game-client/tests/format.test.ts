@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { credits, isEmail, isOtp, isStrongPassword, newReqId } from '../assets/scripts/core/format';
+import { credits, dateTime, groupSecret, pageCount, signedCredits, isEmail, isOtp, isStrongPassword, newReqId } from '../assets/scripts/core/format';
 import { Store } from '../assets/scripts/core/Store';
 
 test('credits formats cents', () => {
@@ -50,4 +50,24 @@ test('store notifies subscribers until they leave', () => {
     s.set({ gamesState: [{ game_code: 'g', free_spins_left: 3, free_spin_bet: 1, free_spin_total_win: 0, free_spin_multiplier: 0 }] });
     assert.equal(s.gameState('g')?.free_spins_left, 3);
     assert.equal(s.state.balance, 9);
+});
+
+test('signedCredits marks gains', () => {
+    assert.equal(signedCredits(150), '+1.50');
+    assert.equal(signedCredits(-100), '-1.00');
+    assert.equal(signedCredits(0), '0.00');
+});
+
+test('dateTime shows local minutes; bad input is empty', () => {
+    const d = new Date(2026, 11, 1, 9, 5); // local time
+    assert.equal(dateTime(d.toISOString()), '2026-12-01 09:05');
+    assert.equal(dateTime(''), '');
+    assert.equal(dateTime(undefined), '');
+    assert.equal(dateTime('nope'), '');
+});
+
+test('groupSecret and pageCount', () => {
+    assert.equal(groupSecret('JBSWY3DPEHPK3PXPAB'), 'JBSW Y3DP EHPK 3PXP AB');
+    assert.equal(pageCount(0, 20), 1);
+    assert.equal(pageCount(41, 20), 3);
 });

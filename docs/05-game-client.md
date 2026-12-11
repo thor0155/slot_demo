@@ -8,7 +8,7 @@ A web game built with **Cocos Creator 3.8 LTS** (3.8.4, TypeScript), targeting t
 |---|---|
 | Sign-in screens (login, register + email verification, TOTP step, forgot password), lobby, game socket, English / 繁體中文 | Done (phase 4.1) |
 | Slot screen: grid and tumble playback, bet, auto play, turbo, free spins, paytable | Done (phase 4.2) |
-| Member center and top-ups | Phase 4.3 |
+| Member center (profile, security with password and TOTP, wallet history, bet history with round details) and top-ups | Done (phase 4.3) |
 
 ## Approach: UI built in code
 
@@ -35,14 +35,15 @@ app/game-client/
 │       │   ├── session.ts         tokens in localStorage, single-flight refresh
 │       │   ├── ws.ts              game WebSocket: handshake, heartbeat, reconnect, spins by req_id
 │       │   └── protocol/          frame codec and message types (mirror the backend)
-│       ├── api/                   authApi, gameApi (paymentApi in 4.3)
+│       ├── api/                   authApi, gameApi, paymentApi
+│       ├── member/                orderWatch (follows a top-up order until it settles)
 │       ├── slot/                  grid geometry and tumble playback steps, SlotController (spin / auto / free spin flow)
 │       ├── ui/                    theme, widgets (label, button, input, panel)
 │       └── views/
 │           ├── auth/              LoginView, RegisterView, VerifyEmailView, MfaView, ForgotPasswordView
 │           ├── lobby/             LobbyView (balance, connection state, announcements, games)
 │           ├── slot/              SlotView (controls, free spins panel, banners, paytable), GridView, symbols
-│           └── member/            (4.3) profile, security (password, TOTP), ledger, bet history, top-up
+│           └── member/            MemberView (tabs) with Profile, Security, Ledger / Rounds (HistoryTabs) and Deposit tabs
 ├── build-templates/web-mobile/    index.ejs (loads config.js) and the default config.js
 ├── docker/                        nginx.conf, 40-generate-config.sh
 ├── tests/                         unit tests, e2e/ (net layer vs the stack), ui/ (headless Chrome)
@@ -50,7 +51,7 @@ app/game-client/
 └── settings/, package.json        Cocos project settings, npm dependencies (@msgpack/msgpack)
 ```
 
-The engine-free modules (`net/`, `slot/`, `core/format.ts`, `core/Store.ts`) import nothing from `cc`, so Node runs their tests directly.
+The engine-free modules (`net/`, `slot/`, `member/`, `core/format.ts`, `core/Store.ts`) import nothing from `cc`, so Node runs their tests directly.
 
 ## Screen flow
 
@@ -65,8 +66,8 @@ flowchart LR
     login -.->|no account| register["Register"] --> verify["VerifyEmail"] --> lobby
     login -.->|forgot password| forgot["ForgotPassword"] --> login
     lobby --> slot["Slot"]
-    lobby --> member["MemberCenter (4.3)"]
-    lobby --> deposit["Top-up (4.3)"]
+    lobby --> member["MemberCenter"]
+    lobby -->|Top up| member
 ```
 
 - A saved session opens the lobby directly; if its tokens no longer work, the first request or the socket handshake ends the session and the login screen comes back with a notice.
@@ -91,6 +92,20 @@ flowchart LR
 
 - Back to the lobby and the language switch are locked while a spin sequence runs (they rebuild the screen).
 - A spin unanswered at a disconnect is resent after the reconnect with the same `req_id`, so the screen waits for the result instead of failing.
+
+## Member center (phase 4.3)
+
+The lobby's **Member center** opens it on Profile, **Top up** on the Top up tab.
+
+| Tab | What |
+|---|---|
+| Profile | Email, status, two-step state, member since, last sign-in (`GET /me`); change the nickname (`PATCH /me`, 2–32 characters) |
+| Security | Change the password (`POST /me/password`): every other session is signed out and this one continues with the returned token pair. Two-step verification: **Set up** shows the key in groups of four for manual entry in an authenticator app (no QR code: the client draws no images), and a code enables it; when on, a code disables it |
+| Wallet history | `GET /wallet/ledger`, 10 per page, filter by type (bet, payout, top-up, signup bonus, adjustment) |
+| Bet history | `GET /rounds`, 10 per page; the round number opens `GET /rounds/:id` with the bet, win, tumbles, multiplier, black holes and the starting grid |
+| Top up | Packs from `GET /packs`. **Buy** creates an order (`POST /orders`); **Open payment page** opens its `pay_url` (the mock checkout) in a new window. A browser only opens windows from a click, so this is a button rather than a popup after the request. The tab then polls `GET /orders/:id` every 2 seconds (up to 10 minutes) until the order is credited, failed or expired, and lists the last top-ups |
+
+The balance itself comes from game's `BalanceUpdate` push after payment credits the order; App shows a toast for a top-up or an admin adjustment wherever the player is. The client never marks an order paid: only the provider's callback to the payment service does.
 
 ## Networking
 
@@ -117,9 +132,9 @@ The language follows the browser (`zh*` → 繁體中文, otherwise English) and
 
 | Command | What |
 |---|---|
-| `task client:test` | `tsc` type check (the project needs `temp/` from one editor run or build) and unit tests (Node test runner via `tsx`): frame codec, msgpack payloads, HTTP envelope and refresh, session, socket handshake / heartbeat / backoff / resend / kick / auth loss (fake WebSocket and mocked timers), formatting and validation, tumble geometry and playback steps, the slot flow (bets, auto play stops, free spins, resume, errors) with a fake presenter |
-| `task client:e2e` | The client's own `net/` code against the running stack: login and error codes, refresh rotation, `Welcome`, a spin decoded from msgpack, an idempotent retry over a second connection (which kicks the first), a rejected handshake, lobby `games_state`, game detail |
-| `task client:ui` | Headless Chrome against the served client (`?uitest=1` exposes `window.slotDemo`): register, verify with the code from Mailpit, lobby, sign out, wrong and right password, kicked by a second login, Play here, language switch. `slot.flow.mjs`: lobby → slot, paytable, bet, spin (the balance must match the server's wallet), turbo, auto play stopped early, back to the lobby. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory) |
+| `task client:test` | `tsc` type check (the project needs `temp/` from one editor run or build) and unit tests (Node test runner via `tsx`): frame codec, msgpack payloads, HTTP envelope and refresh, session, socket handshake / heartbeat / backoff / resend / kick / auth loss (fake WebSocket and mocked timers), formatting and validation, tumble geometry and playback steps, the slot flow (bets, auto play stops, free spins, resume, errors) with a fake presenter, order polling |
+| `task client:e2e` | The client's own `net/` code against the running stack: login and error codes, refresh rotation, `Welcome`, a spin decoded from msgpack, an idempotent retry over a second connection (which kicks the first), a rejected handshake, lobby `games_state`, game detail, ledger and rounds pages, round detail, nickname, TOTP setup, packs and orders |
+| `task client:ui` | Headless Chrome against the served client (`?uitest=1` exposes `window.slotDemo`): register, verify with the code from Mailpit, lobby, sign out, wrong and right password, kicked by a second login, Play here, language switch. `slot.flow.mjs`: lobby → slot, paytable, bet, spin (the balance must match the server's wallet), turbo, auto play stopped early, back to the lobby. `member.flow.mjs`: nickname, two-step verification on (codes computed from the shown key), password change, bet history and round detail, wallet history, a top-up paid through the mock checkout (toast and credited order), then sign-in with the new password and a TOTP code. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory) |
 
 ## Engine notes
 
