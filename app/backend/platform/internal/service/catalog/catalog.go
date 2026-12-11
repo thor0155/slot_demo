@@ -5,7 +5,6 @@ package catalog
 
 import (
 	"context"
-	"regexp"
 	"time"
 
 	"slotdemo/platform/internal/dao/catalogd"
@@ -20,9 +19,6 @@ import (
 )
 
 var ProvideSet = wire.NewSet(NewService)
-
-// codePattern is a game code, e.g. "cosmic-cascade" (as in round calls).
-var codePattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
 type Service struct {
 	mysql   db.MysqlDB
@@ -84,8 +80,8 @@ type GameInput struct {
 
 // PutGame adds the game or replaces its name, status and sort.
 func (s *Service) PutGame(ctx context.Context, code string, in GameInput) (*model.GameView, error) {
-	if !codePattern.MatchString(code) {
-		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: 1-32 characters of [a-z0-9-]")
+	if !entity.ValidGameCode(code) {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
 	now := time.Now()
 	g := &entity.Game{Code: code, Name: in.Name, Status: in.Status, Sort: in.Sort, CreatedAt: now, UpdatedAt: now}
