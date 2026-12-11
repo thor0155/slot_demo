@@ -6,19 +6,12 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
 - **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
 - **Admin web**: React back office (members, wallets, bets, live monitoring)
-- **Backend**: Go microservices (below), plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
-
-### Backend services
-
-| Service | Port | Database | Responsibilities | Status |
-|---|---|---|---|---|
-| `auth` | 8081 | `auth_db` | Registration with email verification, login, TOTP, JWT issuing and revocation, profile | ✅ |
-| `game` | 8082 (HTTP), 8083 (WS) | `game_db` | Slot math engine, spins over WebSocket, round records, free spins. Still owns the wallet until 4.5.2 | ✅ |
-| `payment` | 8086 | `payment_db` | Top-up packs and orders, mock payment provider and signed callbacks, crediting paid orders with retries | ✅ |
-| `platform` | 8087 | `platform_db` | Player wallet and ledger (PAM): idempotent round settlement, deposits, adjustments, `platform.wallet.changed` events. Takes over the wallet in 4.5.2, lobby and catalog in 4.5.3 | 🚧 4.5.1 |
-| `admin` | 8084 (HTTP), 8085 (WS) | `admin_db` | Admin accounts and roles, member management, wallet adjustments, live monitoring | ⏳ skeleton (phase 5) |
-
-Each service owns its database; services talk over internal HTTP (`/internal/v1`, `X-Internal-Token`) and NATS events published through an outbox. Details: [00-overview](docs/00-overview.md), [10-platform](docs/10-platform.md).
+- **Backend**: Go microservices, plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
+  - `auth`: registration, login, two-factor authentication
+  - `game`: slot engine and spins
+  - `payment`: credit top-ups (mock provider)
+  - `platform`: player wallet and ledger (being split out of game, phase 4.5)
+  - `admin`: back office API (phase 5)
 
 > Virtual credits only. No real money is involved; payments use a mock provider.
 
