@@ -8,7 +8,7 @@
 
 - **遊戲客戶端**：Cocos Creator 網頁遊戲，包含遊戲平台（大廳）、Slot 玩法與會員中心。
 - **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。
-- **後端**：Go 微服務，拆成 `auth`、`game`、`payment`、`admin` 四個服務。
+- **後端**：Go 微服務，拆成 `auth`、`platform`、`game`、`payment`、`admin` 五個服務。`platform` 於 4.5 階段從 game 拆出（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）。
 
 ## 架構
 
@@ -21,11 +21,13 @@ flowchart TB
     game["game<br/>Slot 引擎 / 錢包（擁有者）<br/>局紀錄 / WS 推播"]
     admin["admin<br/>管理員 / 會員管理<br/>錢包調整 / 監控"]
     payment["payment<br/>儲值訂單<br/>mock 金流商 / 入帳"]
+    platform["platform（4.5）<br/>錢包 / 帳變"]
     nats[["NATS"]]
     authdb[("MySQL<br/>auth_db")]
     gamedb[("MySQL<br/>game_db")]
     admindb[("MySQL<br/>admin_db")]
     paymentdb[("MySQL<br/>payment_db")]
+    platformdb[("MySQL<br/>platform_db")]
     redis[("Redis<br/>共用實例，key 前綴區分")]
 
     client -- "HTTPS REST / WS" --> gw
@@ -34,6 +36,7 @@ flowchart TB
     gw -- "/api/game/*, /ws" --> game
     gw -- "/api/admin/*, /ws" --> admin
     gw -- "/api/payment/*" --> payment
+    gw -- "/api/platform/*" --> platform
     game -- internal --> auth
     admin -- internal --> game
     payment -- "internal 入帳" --> game
@@ -43,6 +46,8 @@ flowchart TB
     game --> gamedb
     admin --> admindb
     payment --> paymentdb
+    platform --> platformdb
+    platform -- "outbox → publish" --> nats
     auth & game & payment & admin --> redis
 ```
 
@@ -52,6 +57,7 @@ flowchart TB
 |---|---|---|
 | **auth** | 玩家註冊、Email 驗證、登入、TOTP、Token 簽發與撤銷、個人資料 | `auth_db`：users、refresh_tokens、login_logs |
 | **game** | Slot 數學引擎、錢包（唯一寫入者）、帳變流水、局紀錄、玩家 WebSocket | `game_db`：wallets、wallet_ledger、rounds、player_game_state、outbox、settings |
+| **platform** | 玩家錢包與帳變（4.5 階段：結算遊戲局、儲值與調整入帳；game 與 payment 於 4.5.2 改接） | `platform_db`：wallets、wallet_ledger、outbox |
 | **payment** | 儲值方案與訂單、金流商（mock）與回呼、透過 game 為已付款訂單入帳並重試 | `payment_db`：payment_orders |
 | **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 game）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
 
@@ -84,6 +90,7 @@ flowchart TB
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
 | payment HTTP | 8086 | 8080 | 8086 |
+| platform HTTP | 8087 | 8080 | 8087 |
 | game-client（Cocos web build，nginx） | 7456（Cocos 預覽） | 80 | 5173 |
 | admin-web（React） | 5174（Vite） | 80 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025（`task docker:forward` 轉發，僅 127.0.0.1） | 3306 / 6379 / 4222 / 1025 | **不對外開放** |
@@ -93,7 +100,7 @@ flowchart TB
 
 ## 路由前綴規則
 
-- 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/payment/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
+- 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/payment/v1/*`、`/api/platform/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
 - **內部 API** 固定在 `/internal/v1/*`，Gateway 永遠不轉送此前綴，並額外驗證 `X-Internal-Token`。
 - 健康檢查：`/healthz`、`/readyz`、`/livez`。
 
@@ -109,6 +116,7 @@ slot_demo/
 │   │   ├── auth/              # cmd/{server,migrate}、configs、internal/{handler,service,dao,model}
 │   │   ├── game/              # 同上 + internal/slot（數學引擎）
 │   │   ├── payment/           # 儲值訂單、mock 金流商
+│   │   ├── platform/          # 錢包與帳變（PAM）
 │   │   └── admin/
 │   ├── game-client/           # Cocos Creator 3.8 專案
 │   ├── admin-web/             # React + Vite
@@ -143,5 +151,10 @@ slot_demo/
    - **4.1** 專案、網路（REST、WebSocket 協定）、登入相關畫面、大廳、nginx 映像
    - **4.2** Slot 畫面
    - **4.3** 會員中心與儲值
+
+   4.5. 拆出 platform（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）：錢包移出 game，game 只保留遊戲邏輯
+   - **4.5.1** platform 服務：錢包、帳變、局結算、儲值與調整入帳、NATS 事件
+   - **4.5.2** game 透過 platform 結算、payment 透過 platform 入帳、移除 game 的錢包
+   - **4.5.3** 大廳、遊戲目錄與公告移到 platform
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions

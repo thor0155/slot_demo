@@ -8,7 +8,7 @@ Build a complete slot game platform demo on top of the engineering skeleton of `
 
 - **Game client**: a Cocos Creator web game containing the game platform (lobby), the slot game and the member center.
 - **Admin web**: React, for managing members, watching play activity and looking up bets and wallets.
-- **Backend**: Go microservices, split into four services: `auth`, `game`, `payment` and `admin`.
+- **Backend**: Go microservices, split into five services: `auth`, `platform`, `game`, `payment` and `admin`. `platform` is being split out of game in phase 4.5 (see [10-platform.md](10-platform.md)).
 
 ## Architecture
 
@@ -21,11 +21,13 @@ flowchart TB
     game["game<br/>slot engine / wallet (owner)<br/>rounds / WS push"]
     admin["admin<br/>admins / members<br/>wallet adjust / monitoring"]
     payment["payment<br/>top-up orders<br/>mock provider / crediting"]
+    platform["platform (4.5)<br/>wallet / ledger"]
     nats[["NATS"]]
     authdb[("MySQL<br/>auth_db")]
     gamedb[("MySQL<br/>game_db")]
     admindb[("MySQL<br/>admin_db")]
     paymentdb[("MySQL<br/>payment_db")]
+    platformdb[("MySQL<br/>platform_db")]
     redis[("Redis<br/>shared, key prefixes")]
 
     client -- "HTTPS REST / WS" --> gw
@@ -34,6 +36,7 @@ flowchart TB
     gw -- "/api/game/*, /ws" --> game
     gw -- "/api/admin/*, /ws" --> admin
     gw -- "/api/payment/*" --> payment
+    gw -- "/api/platform/*" --> platform
     game -- internal --> auth
     admin -- internal --> game
     payment -- "internal deposit" --> game
@@ -43,6 +46,8 @@ flowchart TB
     game --> gamedb
     admin --> admindb
     payment --> paymentdb
+    platform --> platformdb
+    platform -- "outbox → publish" --> nats
     auth & game & payment & admin --> redis
 ```
 
@@ -53,6 +58,7 @@ flowchart TB
 | **auth** | Player registration, email verification, login, TOTP, issuing and revoking tokens, profile | `auth_db`: users, refresh_tokens, login_logs |
 | **game** | Slot math engine, wallet (sole writer), ledger, round records, player WebSocket | `game_db`: wallets, wallet_ledger, rounds, player_game_state, outbox, settings |
 | **payment** | Top-up packs and orders, the payment provider (mock) and its callbacks, crediting paid orders through game with retries | `payment_db`: payment_orders |
+| **platform** | Player wallet and ledger (phase 4.5: settles game rounds, credits deposits and adjustments; game and payment move over in 4.5.2) | `platform_db`: wallets, wallet_ledger, outbox |
 | **admin** | Admin accounts, roles and TOTP; member management (via auth); wallet adjustments (via game); live monitoring; audit | `admin_db`: admin_users, admin_refresh_tokens, audit_logs |
 
 ### Core principles
@@ -84,6 +90,7 @@ flowchart TB
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
 | payment HTTP | 8086 | 8080 | 8086 |
+| platform HTTP | 8087 | 8080 | 8087 |
 | game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 80 | 5173 |
 | admin-web (React) | 5174 (Vite) | 80 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025 (via `task docker:forward`, 127.0.0.1 only) | 3306 / 6379 / 4222 / 1025 | **not published** |
@@ -93,7 +100,7 @@ flowchart TB
 
 ## Route prefixes
 
-- Each service's **public API carries its own prefix**: `/api/auth/v1/*`, `/api/game/v1/*`, `/api/payment/v1/*`, `/api/admin/v1/*`. The gateway forwards by prefix only and **does not rewrite paths**.
+- Each service's **public API carries its own prefix**: `/api/auth/v1/*`, `/api/game/v1/*`, `/api/payment/v1/*`, `/api/platform/v1/*`, `/api/admin/v1/*`. The gateway forwards by prefix only and **does not rewrite paths**.
 - **Internal APIs** live under `/internal/v1/*`. The gateway never forwards this prefix, and the services also check `X-Internal-Token`.
 - Health checks: `/healthz`, `/readyz`, `/livez`.
 
@@ -109,6 +116,7 @@ slot_demo/
 │   │   ├── auth/              # cmd/{server,migrate}, configs, internal/{handler,service,dao,model}
 │   │   ├── game/              # same, plus internal/slot (math engine)
 │   │   ├── payment/           # top-up orders, mock provider
+│   │   ├── platform/          # wallet and ledger (PAM)
 │   │   └── admin/
 │   ├── game-client/           # Cocos Creator 3.8 project
 │   ├── admin-web/             # React + Vite
@@ -143,5 +151,10 @@ slot_demo/
    - **4.1** project, networking (REST, WebSocket protocol), sign-in screens, lobby, nginx image
    - **4.2** slot screen
    - **4.3** member center and top-ups
+
+   4.5. platform split (see [10-platform.md](10-platform.md)): the wallet moves out of game, which keeps game logic only
+   - **4.5.1** platform service: wallet, ledger, round settlement, deposits and adjustments, NATS events
+   - **4.5.2** game settles rounds through platform, payment credits through platform, game's wallet is removed
+   - **4.5.3** lobby, game catalog and announcements move to platform
 5. admin service + React admin web
 6. Kubernetes + GitHub Actions

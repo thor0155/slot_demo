@@ -5,6 +5,7 @@ use (
 	./auth
 	./game
 	./payment
+	./platform
 	./frameworks
 	./pkg
 )

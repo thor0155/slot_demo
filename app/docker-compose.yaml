@@ -38,6 +38,7 @@ services:
       GAME_DB_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
       ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
       TZ: UTC
     volumes:
       - mysql-data:/var/lib/mysql
@@ -125,6 +126,20 @@ services:
       mysql: { condition: service_healthy }
     restart: "no"
 
+  platform-migrate:
+    image: slot-platform-migrate:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: platform, CMD: migrate }
+    command: ["migrate"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: "no"
+
   # ---------------------------------------------------------------- services
   auth:
     image: slot-auth-server:${TAG:-latest}
@@ -198,6 +213,23 @@ services:
       payment-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       game: { condition: service_started }
+
+  platform:
+    image: slot-platform-server:${TAG:-latest}
+    profiles: [app]
+    build:
+      <<: *backend-build
+      args: { <<: *backend-build-args, SERVICE: platform, CMD: server }
+    environment:
+      <<: *backend-env
+      POD_NAME: platform
+      DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+    volumes: [*secrets-volume]
+    ports: ["8087:8080"]
+    depends_on:
+      platform-migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      nats: { condition: service_started }
 
   # ---------------------------------------------------------------- client
   # Serves the prebuilt Cocos web build (task client:build first); its own

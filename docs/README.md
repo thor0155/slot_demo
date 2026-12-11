@@ -16,6 +16,7 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 | [07-protocol.md](07-protocol.md) | API conventions and the WebSocket realtime protocol |
 | [08-infrastructure.md](08-infrastructure.md) | Infrastructure: docker-compose, data stores, Kubernetes and CI plans |
 | [09-security.md](09-security.md) | Security design summary |
+| [10-platform.md](10-platform.md) | Platform service (phase 4.5): player wallet and ledger, round settlement, seamless wallet API |
 
 Development process:
 

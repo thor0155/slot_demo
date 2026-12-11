@@ -1,0 +1,13 @@
+package migration
+
+import (
+	v202612110000 "slotdemo/platform/cmd/migrate/migration/v202612110000"
+
+	"github.com/go-gormigrate/gormigrate/v2"
+)
+
+func GetGormMigrations() []*gormigrate.Migration {
+	return []*gormigrate.Migration{
+		v202612110000.GormMigration,
+	}
+}

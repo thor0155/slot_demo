@@ -1,0 +1,122 @@
+# 10 platform 服務（玩家帳戶與錢包）
+
+[English](10-platform.md) | 繁體中文
+
+**platform 服務**（port 8087，資料庫 `platform_db`）是系統中的玩家帳戶管理端，業界稱為 PAM。它擁有玩家的點數錢包與帳變紀錄。遊戲伺服器（RGS）只保留遊戲邏輯與局紀錄：每一局都請 platform 結算，自己從不動餘額。這是賭場平台與遊戲供應商之間常用的「單一錢包（seamless wallet）」模式。
+
+> **4.5 階段進行中。** 4.5.1 中 platform 與現有服務並行運作，擁有自己的錢包；game 與 payment 仍使用 game 的錢包。4.5.2 會把它們改接 platform 並移除 game 的錢包，4.5.3 再把大廳、遊戲目錄與公告移到 platform。
+
+```mermaid
+flowchart LR
+    client["Cocos 客戶端"]
+    game["game (RGS)<br/>老虎機引擎、局紀錄"]
+    payment["payment<br/>儲值訂單"]
+    admin["admin"]
+    platform["platform (PAM)<br/>錢包、帳變"]
+    db[("MySQL<br/>platform_db")]
+    nats(["NATS"])
+    client -- "/api/platform/v1/wallet" --> platform
+    game -- "結算一局" --> platform
+    payment -- "入帳" --> platform
+    admin -- "調整" --> platform
+    platform --> db
+    platform -- "platform.wallet.changed" --> nats
+```
+
+## 錢包
+
+- 每位玩家一個錢包，第一次使用時建立並發放**註冊禮金**（`PLATFORM_SIGNUP_BONUS`，預設 10,000 點）。禮金帳變以 `signup:{user_id}` 冪等，即使第一批請求同時抵達也只發一次。
+- 金額一律是 int64 的**分**（1 點 = 100），與整個 API 一致（[07-protocol.zh-TW.md](07-protocol.zh-TW.md)）。
+- 每次異動都鎖定錢包列（`SELECT … FOR UPDATE`），並寫入一筆 `wallet_ledger`，記錄帶正負號的金額與異動後餘額。餘額不會低於零：會讓餘額變負的扣款回 `409 InsufficientBalance`，且不寫入任何資料。
+- 每筆帳變都帶唯一的**冪等鍵**，在錢包鎖內檢查。重試會回傳第一次的帳變；同一個鍵帶不同內容則回 `409 Conflict`。
+
+| 帳變類型 | 寫入者 | 冪等鍵 | 關聯 |
+|---|---|---|---|
+| `signup_bonus` | 錢包第一次使用 | `signup:{user_id}` | `wallet` |
+| `bet` | 結算 | `round:{game}:{round_id}:bet` | `round`、`{game}:{round_id}` |
+| `payout` | 結算 | `round:{game}:{round_id}:win` | `round`、`{game}:{round_id}` |
+| `deposit` | payment，已付款訂單 | `payment:{order_id}` | `payment`、`{order_id}` |
+| `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
+
+> 冪等鍵必須在整個系統中唯一，而不只是在呼叫端自己的資料庫中唯一。用單一資料庫序號（例如訂單的自增 ID）組成的鍵，只要該資料庫被重置而帳變沒有，就會撞鍵。呼叫端應傳入始終唯一的 ID，例如局的 UUID。
+
+## 結算一局
+
+`POST /internal/v1/rounds/settle`，內容 `{user_id, game_code, round_id, bet, win}`，**在同一個交易中**扣除押注並加上贏分：
+
+- 一局要嘛完整結算，要嘛完全不結算。押注付不起時贏分也不會入帳，該局也不會被記錄，之後仍可再結算。
+- 免費遊戲的 `bet` 為 0，只寫入派彩。押注 0 且贏分 0 的局不寫入任何資料，直接回傳目前餘額。
+- 以 `(game_code, round_id)` 冪等。game 以相同局 ID 重試，直到取得回應。重試回傳**第一次**的結果：相同的帳變 ID，以及該次結算後的餘額，即使餘額之後已變動。以不同玩家、押注或贏分重試則回 `409 Conflict`。
+- `game_code` 為 `[a-z0-9-]{1,32}`，`round_id` 為 `[A-Za-z0-9_-]{1,64}`。不同遊戲的相同局 ID 視為不同局。
+
+```mermaid
+sequenceDiagram
+    participant G as game
+    participant P as platform
+    G->>P: POST /internal/v1/rounds/settle {user_id, game_code, round_id, bet, win}
+    rect rgba(128, 128, 128, 0.12)
+        Note over P: 同一個交易
+        P->>P: 鎖定錢包
+        P->>P: 查詢 round:{game}:{round}:bet / :win
+        alt 已結算
+            P->>P: 與請求比對（不同則 409）
+        else 新的一局
+            P->>P: 押注帳變（餘額 - bet）、派彩帳變（餘額 + win）
+            P->>P: outbox 資料列
+        end
+    end
+    P-->>G: {balance, bet_entry_id, win_entry_id}
+```
+
+## 事件
+
+每筆帳變都在同一個交易中寫入一筆 outbox。背景工作每 `PLATFORM_OUTBOX_INTERVAL`（預設 500 ms）把它們發佈到 NATS，因此事件不會遺失，且至少發佈一次。
+
+| Subject | 內容 |
+|---|---|
+| `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
+
+4.5.2 中 game 會訂閱此 subject，把儲值與後台調整以 `BalanceUpdate` 推送到玩家的 WebSocket。結算不需推送，因為轉動結果已帶有餘額。
+
+## API
+
+玩家 API，使用 auth 發的 access token（`Authorization: Bearer`）：
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/platform/v1/wallet` | 餘額（第一次使用時建立錢包並發放註冊禮金） |
+| GET | `/api/platform/v1/wallet/ledger` | 自己的帳變，新到舊。`page`、`size`、`type`、`from`、`to` |
+
+內部 API，僅供 game、payment 與 admin 使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）：
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/internal/v1/wallets/:uid` | 玩家餘額 |
+| POST | `/internal/v1/rounds/settle` | 結算一局（見上方）。`user_id` 為字串 |
+| POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`：為已付款的儲值訂單入帳 |
+| POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`：帶正負號的人工調整 |
+| GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
+
+## 資料庫
+
+`platform_db`，使用者 `platform`：
+
+| 資料表 | 內容 |
+|---|---|
+| `wallets` | `user_id`（PK）、`balance`、時間戳記 |
+| `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
+| `outbox` | 等待發佈的事件 |
+
+## 執行與測試
+
+```bash
+task docker:up          # 包含 platform-migrate 與 platform（8087）
+task platform:e2e       # 對整個 stack 跑端對端測試
+
+# 事件測試需要在本機連到 NATS
+task docker:forward
+NATS_URL=nats://127.0.0.1:14222 task platform:e2e
+task docker:forward:stop
+```
+
+在既有的 MySQL volume 上，`task docker:mysql:init` 會建立 `platform_db` 與其使用者。請先重建 mysql 容器（`docker compose --profile app up -d mysql`），讓它取得 `PLATFORM_DB_PASSWORD`。

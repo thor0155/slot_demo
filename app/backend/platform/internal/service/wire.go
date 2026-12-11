@@ -1,0 +1,28 @@
+// Package service wires the platform service's business services.
+package service
+
+import (
+	"slotdemo/platform/internal/service/events"
+	"slotdemo/platform/internal/service/infra"
+	"slotdemo/platform/internal/service/outbox"
+	"slotdemo/platform/internal/service/wallets"
+
+	"github.com/google/wire"
+	"github.com/thor0155/frameworks/obj"
+)
+
+var ProvideSet = wire.NewSet(
+	infra.ProvideSet,
+	events.ProvideSet,
+	wallets.ProvideSet,
+	outbox.ProvideSet,
+	ProvideServiceObjects,
+)
+
+type Objects obj.Objects
+
+// ProvideServiceObjects lists the background workers the lifecycle starts
+// and stops. A worker nothing depends on is only built if it is listed here.
+func ProvideServiceObjects(ob *outbox.Worker) Objects {
+	return Objects{ob}
+}

@@ -31,6 +31,9 @@ includes:
   payment:
     taskfile: ./resources/taskfiles/service.yaml
     vars: { SERVICE: payment }
+  platform:
+    taskfile: ./resources/taskfiles/service.yaml
+    vars: { SERVICE: platform }
   docker:
     taskfile: ./resources/taskfiles/docker.yaml
   client:
