@@ -7,6 +7,9 @@
     "strict": true,
     /* The engine's own declarations do not type-check on their own. */
     "skipLibCheck": true,
+    /* The generated base uses "node" (node10), deprecated since TypeScript 6
+       (the version VS Code bundles). The Cocos build does not read this. */
+    "moduleResolution": "bundler",
     "lib": ["ES2020", "DOM"]
   },
   "include": ["assets/**/*.ts"]
