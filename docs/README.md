@@ -8,8 +8,8 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 |---|---|
 | [00-overview.md](00-overview.md) | System overview: architecture, service split, data ownership, communication, ports |
 | [01-auth-service.md](01-auth-service.md) | Auth service: registration, email verification, login, TOTP two-factor authentication, JWT |
-| [02-game-service.md](02-game-service.md) | Game service: slot engine, wallet and ledger, round records, realtime push |
-| [03-payment.md](03-payment.md) | Payment service: virtual credit top-ups, mock payment flow, callback signature checks, crediting through game with retries |
+| [02-game-service.md](02-game-service.md) | Game service: slot engine, round states against platform's wallet, round records, realtime push |
+| [03-payment.md](03-payment.md) | Payment service: virtual credit top-ups, mock payment flow, callback signature checks, crediting through platform with retries |
 | [04-admin-service.md](04-admin-service.md) | Admin service: admin accounts and roles, member management, wallet adjustments, live monitoring |
 | [05-game-client.md](05-game-client.md) | Game client (Cocos Creator): lobby, slot, member center |
 | [06-admin-web.md](06-admin-web.md) | Admin web (React) |
@@ -17,6 +17,7 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 | [08-infrastructure.md](08-infrastructure.md) | Infrastructure: docker-compose, data stores, Kubernetes and CI plans |
 | [09-security.md](09-security.md) | Security design summary |
 | [10-platform.md](10-platform.md) | Platform service (phase 4.5): player wallet and ledger, round settlement, seamless wallet API |
+| [11-platform-web.md](11-platform-web.md) | Platform web (React) and game launch (planned, phases 4.5.3 and 4.6) |
 
 Development process:
 
