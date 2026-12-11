@@ -35,7 +35,9 @@ mention it as a finding.
   cascades, multipliers, free spins). Pure functions, no I/O; its RTP is
   verified by a simulation test.
 - `app/game-client`: Cocos Creator 3.8 (TypeScript) web client. UI is built in
-  code; `net/protocol` must match the backend wire protocol.
+  code; `net/protocol` must match the backend wire protocol. The Cocos build
+  compiles with loose-mode Babel, so spreading anything but an array
+  (`[...str]`, `[...set]`, `[...map.values()]`) is a bug: use `Array.from`.
 - `app/admin-web`: React + TypeScript (strict), Vite.
 - `app/docker-compose.yaml`, `deploy/`: local stack and Kubernetes manifests.
 - `docs/`: system design, one file per system, in English (`*.md`) and

@@ -1,0 +1,15 @@
+{
+  /* Node tests of the engine-free modules (net/, core/format, core/Store). */
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["**/*.ts", "../assets/scripts/types/*.d.ts"]
+}

@@ -7,7 +7,7 @@ English | [繁體中文](08-infrastructure.zh-TW.md)
 ### A. Everything in docker-compose
 
 ```bash
-task docker:build      # build the backend services, migrate, admin-web and game-client images
+task docker:build      # build the backend service and migrate images
 task docker:up         # start infra + run migrations + start every service
 task docker:logs
 task docker:down
@@ -26,6 +26,15 @@ task admin-web:dev
 ```
 
 Close the forwards with `task docker:forward:stop` when you are done.
+
+### Game client
+
+```bash
+task client:build     # Cocos CLI build into app/game-client/build/web-mobile (needs Cocos Creator 3.8.4 and a desktop session)
+task client:up        # nginx serving the build at http://localhost:5173 (compose profile client)
+```
+
+The Cocos build cannot run in a container, so the image only copies a build made on the host. The browser calls the services on their host ports; `CLIENT_AUTH_URL`, `CLIENT_GAME_URL`, `CLIENT_PAYMENT_URL` and `CLIENT_GAME_WS_URL` override them (see [05-game-client.md](05-game-client.md)).
 
 With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwarded `127.0.0.1` ports); in a container it reads `configs/*.yaml` (pointing at compose service names). Any setting can be overridden by an environment variable (`${VAR:default}`).
 
@@ -50,6 +59,9 @@ task game:e2e
 NATS_URL=nats://127.0.0.1:14222 task game:e2e   # also checks outbox events (needs task docker:forward)
 E2E_LONG=1 task game:e2e          # also plays a free spin feature through
 cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simulation
+task client:test                 # client type check and unit tests
+task client:e2e                  # client net layer against a running stack
+task client:ui                   # client UI smoke test in headless Chrome (after task client:up)
 ```
 
 ## docker-compose services
@@ -62,7 +74,7 @@ cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simul
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
 | `auth` / `game` / `payment` / `admin` | per-service server images | Start after their migration completes |
-| `game-client` | nginx + Cocos web build | `http://localhost:5173` |
+| `game-client` | nginx + prebuilt Cocos web build | `http://localhost:5173`; profile `client` (`task client:up`) |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
 ## Reaching the data stores

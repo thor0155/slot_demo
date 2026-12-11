@@ -1,0 +1,4 @@
+# The image only needs the prebuilt web build and docker/.
+*
+!build/web-mobile/**
+!docker/**

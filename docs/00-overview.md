@@ -140,5 +140,8 @@ slot_demo/
 3. game service (slot engine + RTP simulation → wallet → spin → push → mock payments)
    - **3.5** payment service: split out of game (orders, mock provider, callbacks, expiry); credits paid orders through game's internal deposit API, retrying until it succeeds
 4. Cocos game client
+   - **4.1** project, networking (REST, WebSocket protocol), sign-in screens, lobby, nginx image
+   - **4.2** slot screen
+   - **4.3** member center and top-ups
 5. admin service + React admin web
 6. Kubernetes + GitHub Actions

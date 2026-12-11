@@ -33,6 +33,8 @@ includes:
     vars: { SERVICE: payment }
   docker:
     taskfile: ./resources/taskfiles/docker.yaml
+  client:
+    taskfile: ./resources/taskfiles/client.yaml
 
 tasks:
   default:

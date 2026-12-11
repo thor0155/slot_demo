@@ -7,7 +7,7 @@
 ### A. 全部用 docker-compose
 
 ```bash
-task docker:build      # 建置後端服務、migrate、admin-web、game-client 映像
+task docker:build      # 建置後端服務與 migrate 映像
 task docker:up         # 啟動基礎設施 + 執行 migrate + 啟動所有服務
 task docker:logs
 task docker:down
@@ -26,6 +26,15 @@ task admin-web:dev
 ```
 
 用完以 `task docker:forward:stop` 關閉轉發。
+
+### 遊戲客戶端
+
+```bash
+task client:build     # 以 Cocos CLI 建置到 app/game-client/build/web-mobile（需要 Cocos Creator 3.8.4 與桌面環境）
+task client:up        # 以 nginx 於 http://localhost:5173 提供建置結果（compose profile client）
+```
+
+Cocos 建置無法在容器中執行，因此映像只複製在主機上建置好的結果。瀏覽器以主機連接埠呼叫各服務；可用 `CLIENT_AUTH_URL`、`CLIENT_GAME_URL`、`CLIENT_PAYMENT_URL`、`CLIENT_GAME_WS_URL` 覆寫（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
 
 `go run` 時讀取各服務的 `configs/*.local.yaml`（連到轉發後的 `127.0.0.1` port）；容器內讀取 `configs/*.yaml`（連到 compose 服務名稱）。任何設定都可以用環境變數覆寫（`${VAR:default}`）。
 
@@ -50,6 +59,9 @@ task game:e2e
 NATS_URL=nats://127.0.0.1:14222 task game:e2e   # 一併檢查 outbox 事件（需先 task docker:forward）
 E2E_LONG=1 task game:e2e          # 一併完整玩一輪 Free Spin
 cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot 數學模擬
+task client:test                 # 客戶端型別檢查與單元測試
+task client:e2e                  # 客戶端 net 層對執行中的 stack 測試
+task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome（需先 task client:up）
 ```
 
 ## docker-compose 組成
@@ -62,7 +74,7 @@ cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot 數學模�
 | `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
 | `auth` / `game` / `payment` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
-| `game-client` | nginx + Cocos web build | `http://localhost:5173` |
+| `game-client` | nginx + 預先建置的 Cocos web build | `http://localhost:5173`；profile `client`（`task client:up`） |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
 ## 存取基礎設施
