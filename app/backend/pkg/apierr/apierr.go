@@ -21,32 +21,39 @@ const (
 	CodeWeakPassword        errorx.ErrorCode = "WeakPassword"
 	CodeInsufficientBalance errorx.ErrorCode = "InsufficientBalance"
 	CodeMaintenance         errorx.ErrorCode = "Maintenance"
+	// Wallet calls of a game round (platform, docs/10-platform.md).
+	CodeRoundClosed           errorx.ErrorCode = "RoundClosed"
+	CodeTransactionRolledBack errorx.ErrorCode = "TransactionRolledBack"
 )
 
 var (
-	InvalidPasswordError     = errorx.NewCodeError(CodeInvalidPassword, "invalid password")
-	InvalidCredentialsError  = errorx.NewCodeError(CodeInvalidCredentials, "invalid email or password")
-	InvalidOTPError          = errorx.NewCodeError(CodeInvalidOTP, "invalid otp")
-	MfaRequiredError         = errorx.NewCodeError(CodeMfaRequired, "mfa required")
-	EmailNotVerifiedError    = errorx.NewCodeError(CodeEmailNotVerified, "email not verified")
-	AccountLockedError       = errorx.NewCodeError(CodeAccountLocked, "account temporarily locked")
-	AccountBannedError       = errorx.NewCodeError(CodeAccountBanned, "account banned")
-	InsufficientBalanceError = errorx.NewCodeError(CodeInsufficientBalance, "insufficient balance")
-	MaintenanceError         = errorx.NewCodeError(CodeMaintenance, "under maintenance")
+	InvalidPasswordError       = errorx.NewCodeError(CodeInvalidPassword, "invalid password")
+	InvalidCredentialsError    = errorx.NewCodeError(CodeInvalidCredentials, "invalid email or password")
+	InvalidOTPError            = errorx.NewCodeError(CodeInvalidOTP, "invalid otp")
+	MfaRequiredError           = errorx.NewCodeError(CodeMfaRequired, "mfa required")
+	EmailNotVerifiedError      = errorx.NewCodeError(CodeEmailNotVerified, "email not verified")
+	AccountLockedError         = errorx.NewCodeError(CodeAccountLocked, "account temporarily locked")
+	AccountBannedError         = errorx.NewCodeError(CodeAccountBanned, "account banned")
+	InsufficientBalanceError   = errorx.NewCodeError(CodeInsufficientBalance, "insufficient balance")
+	MaintenanceError           = errorx.NewCodeError(CodeMaintenance, "under maintenance")
+	RoundClosedError           = errorx.NewCodeError(CodeRoundClosed, "round already closed")
+	TransactionRolledBackError = errorx.NewCodeError(CodeTransactionRolledBack, "transaction already rolled back")
 )
 
 func init() {
 	for code, status := range map[errorx.ErrorCode]int{
-		CodeInvalidPassword:     http.StatusBadRequest,
-		CodeInvalidOTP:          http.StatusBadRequest,
-		CodeWeakPassword:        http.StatusBadRequest,
-		CodeInvalidCredentials:  http.StatusUnauthorized,
-		CodeMfaRequired:         http.StatusUnauthorized,
-		CodeEmailNotVerified:    http.StatusForbidden,
-		CodeAccountBanned:       http.StatusForbidden,
-		CodeInsufficientBalance: http.StatusConflict,
-		CodeAccountLocked:       http.StatusLocked,
-		CodeMaintenance:         http.StatusServiceUnavailable,
+		CodeInvalidPassword:       http.StatusBadRequest,
+		CodeInvalidOTP:            http.StatusBadRequest,
+		CodeWeakPassword:          http.StatusBadRequest,
+		CodeInvalidCredentials:    http.StatusUnauthorized,
+		CodeMfaRequired:           http.StatusUnauthorized,
+		CodeEmailNotVerified:      http.StatusForbidden,
+		CodeAccountBanned:         http.StatusForbidden,
+		CodeInsufficientBalance:   http.StatusConflict,
+		CodeRoundClosed:           http.StatusConflict,
+		CodeTransactionRolledBack: http.StatusConflict,
+		CodeAccountLocked:         http.StatusLocked,
+		CodeMaintenance:           http.StatusServiceUnavailable,
 	} {
 		httpx.RegisterStatus(code, status)
 	}

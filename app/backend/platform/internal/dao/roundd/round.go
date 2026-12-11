@@ -1,0 +1,68 @@
+// Package roundd reads and writes game rounds and their transactions.
+package roundd
+
+import (
+	"slotdemo/platform/internal/dao/daoutil"
+	"slotdemo/platform/internal/model/entity"
+
+	"github.com/cockroachdb/errors"
+	"github.com/go-sql-driver/mysql"
+	"github.com/google/wire"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var ProvideSet = wire.NewSet(NewRoundDao)
+
+// ErrDuplicate is returned by AddTx when the transaction ID, or the debit a
+// rollback reverses, is already taken: by another player's call, since the
+// caller checked its own under the wallet lock.
+var ErrDuplicate = errors.New("duplicate round transaction")
+
+type RoundDao interface {
+	// CreateIfMissing inserts the round unless (game_code, round_id) exists;
+	// reports whether it inserted. An insert racing another transaction's
+	// waits for it on the unique key.
+	CreateIfMissing(tx *gorm.DB, r *entity.Round) (bool, error)
+	FindForUpdate(tx *gorm.DB, gameCode, roundID string) (*entity.Round, error)
+	Save(tx *gorm.DB, r *entity.Round) error
+	FindTx(db *gorm.DB, gameCode, txID string) (*entity.RoundTx, error)
+	// FindRollbackOf returns the rollback of the debit refTxID, if any.
+	FindRollbackOf(db *gorm.DB, gameCode, refTxID string) (*entity.RoundTx, error)
+	AddTx(tx *gorm.DB, t *entity.RoundTx) error
+}
+
+type roundDao struct{}
+
+func NewRoundDao() RoundDao { return &roundDao{} }
+
+func (*roundDao) CreateIfMissing(tx *gorm.DB, r *entity.Round) (bool, error) {
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(r)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*roundDao) FindForUpdate(tx *gorm.DB, gameCode, roundID string) (*entity.Round, error) {
+	return daoutil.Take[entity.Round](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("game_code = ? AND round_id = ?", gameCode, roundID))
+}
+
+func (*roundDao) Save(tx *gorm.DB, r *entity.Round) error {
+	return errors.WithStack(tx.Save(r).Error)
+}
+
+func (*roundDao) FindTx(db *gorm.DB, gameCode, txID string) (*entity.RoundTx, error) {
+	return daoutil.Take[entity.RoundTx](db.Where("game_code = ? AND tx_id = ?", gameCode, txID))
+}
+
+func (*roundDao) FindRollbackOf(db *gorm.DB, gameCode, refTxID string) (*entity.RoundTx, error) {
+	return daoutil.Take[entity.RoundTx](db.Where("game_code = ? AND ref_tx_id = ?", gameCode, refTxID))
+}
+
+func (*roundDao) AddTx(tx *gorm.DB, t *entity.RoundTx) error {
+	err := tx.Create(t).Error
+	var me *mysql.MySQLError
+	if errors.As(err, &me) && me.Number == 1062 {
+		return ErrDuplicate
+	}
+	return errors.WithStack(err)
+}

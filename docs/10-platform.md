@@ -4,7 +4,7 @@ English | [繁體中文](10-platform.zh-TW.md)
 
 The **platform service** (port 8087, database `platform_db`) is the player account management side of the system, the PAM in industry terms. It owns the player's credit wallet and its ledger. Game servers (RGS) keep game logic and round records only: they ask platform to settle each round and never touch the balance themselves. This is the "seamless wallet" model used between casino platforms and game providers.
 
-> **Phase 4.5 is in progress.** In 4.5.1 platform runs alongside the existing services with its own wallet. game and payment still use game's wallet. 4.5.2 moves them over and removes game's wallet, and 4.5.3 moves the lobby, catalog and announcements to platform.
+> **Phase 4.5 is in progress.** In 4.5.1 platform runs alongside the existing services with its own wallet. game and payment still use game's wallet. Debit, credit and rollback ([below](#debit-credit-and-rollback)) are in place; 4.5.2 moves game and payment over to them and removes game's wallet, and 4.5.3 moves the lobby, catalog and announcements to platform.
 
 ```mermaid
 flowchart LR
@@ -35,6 +35,7 @@ flowchart LR
 | `signup_bonus` | first use of the wallet | `signup:{user_id}` | `wallet` |
 | `bet` | settle | `round:{game}:{round_id}:bet` | `round`, `{game}:{round_id}` |
 | `payout` | settle | `round:{game}:{round_id}:win` | `round`, `{game}:{round_id}` |
+| `bet`, `payout`, `bet_rollback` | debit, credit, rollback | `roundtx:{game}:{tx_id}` | `round`, `{game}:{round_id}` |
 | `deposit` | payment, for a paid order | `payment:{order_id}` | `payment`, `{order_id}` |
 | `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
 
@@ -46,7 +47,7 @@ flowchart LR
 
 - A round is settled completely or not at all. If the bet cannot be paid, the win is not credited either, and the round is not recorded, so it can be settled later.
 - `bet` is 0 for a free spin, which writes only the payout. A round with bet 0 and win 0 writes no ledger entry.
-- Every settled round, including an empty one, is recorded in `settled_rounds`, unique on `(game_code, round_id)`, so settlement is idempotent on it. Game retries with the same round ID until it gets an answer. A retry returns the **first** answer: the same entry IDs and the balance right after that settlement, even if the balance has moved since. A retry with another player, bet or win is `409 Conflict`, and when two players race on one round ID, one settles it and the other gets `409`.
+- Every settled round, including an empty one, is recorded in `rounds`, unique on `(game_code, round_id)`, so settlement is idempotent on it. Game retries with the same round ID until it gets an answer. A retry returns the **first** answer: the same entry IDs and the balance right after that settlement, even if the balance has moved since. A retry with another player, bet or win is `409 Conflict`, and when two players race on one round ID, one settles it and the other gets `409`.
 - `game_code` is `[a-z0-9-]{1,32}`, `round_id` is `[A-Za-z0-9_-]{1,64}`. The same round ID in another game is another round.
 
 ```mermaid
@@ -57,16 +58,54 @@ sequenceDiagram
     rect rgba(128, 128, 128, 0.12)
         Note over P: one transaction
         P->>P: lock wallet
-        P->>P: insert settled_rounds, or lock the existing row
+        P->>P: insert the round, or lock the existing row
         alt already settled
             P->>P: compare with the request (409 if different)
         else new round
-            P->>P: bet entry (balance - bet), payout entry (balance + win), update settled_rounds
+            P->>P: bet entry (balance - bet), payout entry (balance + win), update the round
             P->>P: outbox rows
         end
     end
     P-->>G: {balance, bet_entry_id, win_entry_id}
 ```
+
+## Debit, credit and rollback
+
+A single settle call is enough when a round is one spin. Platform also has the three calls that game providers use in the seamless wallet model, so a round can take the bet before the result exists and pay in more than one step (bonus games, free spins). If something fails in between, the round can also undo its bet. game moves to these calls in 4.5.2. Settle stays, as a shortcut for "debit and final credit in one transaction". A round is played either with settle or with these calls, never both: mixing them on one round is `409 Conflict`.
+
+Every call carries a **transaction ID** (`tx_id`, `[A-Za-z0-9_-]{1,64}`, unique per game) as well as the round ID. A retry with the same `tx_id` returns the first answer, `{tx_id, balance, entry_id}` with the balance right after that call, and the same `tx_id` with other values is `409 Conflict`, as with settle. A round belongs to the player who opened it: a call on it for another player is `409 Conflict`.
+
+| Call | Body | Ledger entry | Notes |
+|---|---|---|---|
+| `POST /internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet` (−amount) | Opens the round if it is new. `409 InsufficientBalance` writes nothing. Refused on a closed round, and on a `tx_id` that was already rolled back |
+| `POST /internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout` (+amount, none when 0) | Never refused for balance. Opens the round if it is new (a free round has no debit). `final: true` closes the round |
+| `POST /internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback` (+amount of the debit) | Reverses one debit of an open round. Credits are never rolled back |
+
+Rules for rollback:
+
+- **Rollback before the debit arrives.** A debit can time out on game's side while it is still in flight. game then sends a rollback, which can reach platform before the debit does. Platform records the rollback anyway and answers success. When the debit arrives later with that `tx_id`, platform refuses it with `409`, so the player is never charged.
+- **Repeats.** Rolling back the same debit again returns the first answer.
+- **Closed rounds.** A rollback on a closed round is `409 RoundClosed`: once the result has been paid, the bet stands.
+
+```mermaid
+sequenceDiagram
+    participant G as game
+    participant P as platform
+    G->>P: debit {round_id, tx_id: d1, amount: bet}
+    P-->>G: balance
+    G->>G: spin, save the round
+    alt saved
+        G->>P: credit {round_id, tx_id: c1, amount: win, final: true}
+        P-->>G: balance
+    else spin or save failed, or debit timed out
+        G->>P: rollback {round_id, tx_id: r1, ref_tx_id: d1}
+        P-->>G: balance (bet refunded)
+    end
+```
+
+game (4.5.2) keeps the state of each round in its own database. A worker retries credits and rollbacks that did not get an answer, with the same `tx_id`, until platform answers. A round never stays half paid.
+
+Each call is stored in `round_transactions` with its answer. A settled round keeps its two entries there too, under the IDs `settle:{round_id}:bet` and `settle:{round_id}:win`, which callers cannot send since `:` is not allowed in a `tx_id`.
 
 ## Events
 
@@ -93,6 +132,9 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 |---|---|---|
 | GET | `/internal/v1/wallets/:uid` | A player's balance |
 | POST | `/internal/v1/rounds/settle` | Settle a round (above). `user_id` is a string |
+| POST | `/internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}`: take a bet |
+| POST | `/internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}`: pay a win, `final` closes the round |
+| POST | `/internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}`: reverse a debit |
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`: credit a paid top-up order |
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`: signed manual adjustment |
 | GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
@@ -105,7 +147,8 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 |---|---|
 | `wallets` | `user_id` (PK), `balance`, timestamps |
 | `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `operator`, `remark`, `idempotency_key` (unique), `created_at` |
-| `settled_rounds` | One row per settled round: `game_code` + `round_id` (unique), `user_id`, `bet`, `win`, `balance_after`, entry IDs |
+| `rounds` | One row per round: `game_code` + `round_id` (unique), `user_id`, `status` (`open` / `closed`), `mode` (`settle` / `tx`), net `bet`, `win`, `balance_after` |
+| `round_transactions` | One row per call: `game_code` + `tx_id` (unique), `round_id`, `user_id`, `type` (`debit` / `credit` / `rollback`), `amount`, `ref_tx_id` (unique per game), `final`, ledger entry ID, `balance_after` |
 | `outbox` | Events waiting to be published |
 
 ## Running and testing

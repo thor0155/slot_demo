@@ -57,7 +57,7 @@ flowchart TB
 |---|---|---|
 | **auth** | 玩家註冊、Email 驗證、登入、TOTP、Token 簽發與撤銷、個人資料 | `auth_db`：users、refresh_tokens、login_logs |
 | **game** | Slot 數學引擎、錢包（唯一寫入者）、帳變流水、局紀錄、玩家 WebSocket | `game_db`：wallets、wallet_ledger、rounds、player_game_state、outbox、settings |
-| **platform** | 玩家錢包與帳變（4.5 階段：結算遊戲局、儲值與調整入帳；game 與 payment 於 4.5.2 改接） | `platform_db`：wallets、wallet_ledger、settled_rounds、outbox |
+| **platform** | 玩家錢包與帳變（4.5 階段：結算遊戲局、儲值與調整入帳；game 與 payment 於 4.5.2 改接） | `platform_db`：wallets、wallet_ledger、rounds、round_transactions、outbox |
 | **payment** | 儲值方案與訂單、金流商（mock）與回呼、透過 game 為已付款訂單入帳並重試 | `payment_db`：payment_orders |
 | **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 game）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
 
@@ -153,7 +153,7 @@ slot_demo/
 
    4.5. 拆出 platform（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）：錢包移出 game，game 只保留遊戲邏輯
    - **4.5.1** platform 服務：錢包、帳變、局結算、儲值與調整入帳、NATS 事件
-   - **4.5.2** game 透過 platform 結算、payment 透過 platform 入帳、移除 game 的錢包
+   - **4.5.2** 分開的扣款與派彩呼叫、下注撤銷；game 透過 platform 結算、payment 透過 platform 入帳、移除 game 的錢包
    - **4.5.3** 大廳、遊戲目錄與公告移到 platform
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions
