@@ -81,6 +81,21 @@ test('lobby with the signup bonus', async () => {
     const lobby = await c.game.lobby();
     assert.equal(lobby.games[0].code, 'cosmic-cascade');
     assert.ok(lobby.balance > 0);
+    // field names as in Welcome (snake_case), so the lobby can show free spins left
+    assert.deepEqual(lobby.games_state, [{
+        game_code: 'cosmic-cascade', free_spins_left: 0, free_spin_bet: 0, free_spin_total_win: 0, free_spin_multiplier: 0,
+    }]);
+});
+
+test('game detail: bets and paytable for the slot screen', async () => {
+    const d = await c.game.gameDetail('cosmic-cascade');
+    assert.equal(d.reels * d.rows, 30);
+    assert.ok(d.bets.length > 0 && d.bets.every((b, i) => i === 0 || b > d.bets[i - 1]));
+    const paying = d.symbols.filter((s) => s.pays);
+    assert.equal(paying.length, 9);
+    assert.ok(paying.every((s) => s.pays!.length === 3));
+    assert.ok(d.scatter_pays['4'] > 0);
+    await assert.rejects(c.game.gameDetail('nope'), (e: unknown) => e instanceof ApiError && e.status === 404);
 });
 
 test('a rejected (not expired) access token is not refreshed; refresh rotates', async () => {

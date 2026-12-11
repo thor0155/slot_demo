@@ -14,6 +14,7 @@ export interface Nav {
     mfa(mfaToken: string): void;
     forgotPassword(email?: string): void;
     lobby(): void;
+    slot(): void;
     /** Stores the tokens, connects the game socket and opens the lobby. */
     signedIn(pair: TokenPair): void;
     logout(): void;

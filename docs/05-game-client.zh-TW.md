@@ -7,7 +7,7 @@
 | 部分 | 狀態 |
 |---|---|
 | 登入相關畫面（登入、註冊與 Email 驗證、TOTP 第二步、忘記密碼）、大廳、遊戲連線、English / 繁體中文 | 已完成（階段 4.1） |
-| Slot 畫面 | 階段 4.2 |
+| Slot 畫面：盤面與消除播放、下注、自動、快速模式、Free Spin、賠率表 | 已完成（階段 4.2） |
 | 會員中心與儲值 | 階段 4.3 |
 
 ## 開發方式：程式碼建構 UI
@@ -36,11 +36,12 @@ app/game-client/
 │       │   ├── ws.ts              遊戲 WebSocket：握手、心跳、重連、以 req_id 對應 Spin
 │       │   └── protocol/          frame 編解碼與訊息型別（與後端對應）
 │       ├── api/                   authApi、gameApi（paymentApi 於 4.3）
+│       ├── slot/                  盤面座標與消除播放步驟、SlotController（Spin／自動／Free Spin 流程）
 │       ├── ui/                    theme、widgets（label、button、input、panel）
 │       └── views/
 │           ├── auth/              LoginView、RegisterView、VerifyEmailView、MfaView、ForgotPasswordView
 │           ├── lobby/             LobbyView（餘額、連線狀態、公告、遊戲列表）
-│           ├── slot/              （4.2）SlotView、盤面、消除播放、Free Spin、賠率表
+│           ├── slot/              SlotView（操作區、Free Spin 面板、提示橫幅、賠率表）、GridView、符號
 │           └── member/            （4.3）個人資料、安全（密碼、TOTP）、帳變、下注紀錄、儲值
 ├── build-templates/web-mobile/    index.ejs（載入 config.js）與預設 config.js
 ├── docker/                        nginx.conf、40-generate-config.sh
@@ -49,7 +50,7 @@ app/game-client/
 └── settings/、package.json        Cocos 專案設定、npm 相依（@msgpack/msgpack）
 ```
 
-不依賴引擎的模組（`net/`、`core/format.ts`、`core/Store.ts`）不 import `cc`，因此可直接以 Node 執行測試。
+不依賴引擎的模組（`net/`、`slot/`、`core/format.ts`、`core/Store.ts`）不 import `cc`，因此可直接以 Node 執行測試。
 
 ## 畫面流程
 
@@ -63,7 +64,7 @@ flowchart LR
     login -- "Email 尚未驗證" --> verify
     login -.->|沒有帳號| register["Register"] --> verify["VerifyEmail"] --> lobby
     login -.->|忘記密碼| forgot["ForgotPassword"] --> login
-    lobby --> slot["Slot（4.2）"]
+    lobby --> slot["Slot"]
     lobby --> member["MemberCenter（4.3）"]
     lobby --> deposit["儲值（4.3）"]
 ```
@@ -76,16 +77,20 @@ flowchart LR
 
 | 元素 | 行為 |
 |---|---|
-| 6×5 盤面 | 收到 `SpinResult` 後，初始盤面由上方落下 |
-| 消除掉落 | 依 `cascades` 逐步播放：中獎符號高亮並消失 → 上方符號落下 → 補入新符號 → 顯示本次贏分 |
-| 倍數符號 | 能量球顯示倍數；消除結束後加總並套用 |
-| 下注 | 總注 `−`/`+` |
-| Spin / 自動 | 單次或自動 10/50/100 局；餘額不足、觸發 Free Spin、單局贏分超過門檻時自動停止 |
-| Free Spin | 顯示剩餘次數、累積倍數與累計獎金，自動進行 |
-| 快速模式 | 加快掉落與消除動畫 |
-| 賠率說明 | 由 `GET /games/:code` 取得賠率表顯示 |
+| 6×5 盤面 | 舊符號落出，結果盤面逐軸落下 |
+| 消除掉落 | 依 `cascades` 逐步播放：中獎格跳動後消失 → 上方符號落下 → 新符號由上方補入；贏分表累加每一步 |
+| 倍數球 | 金色能量球顯示倍數。本局套用倍數時能量球跳動，贏分表顯示乘上倍數後的金額；Free Spin 中倍數會累積 |
+| 黑洞 | 有 Scatter 獎金時，消除結束後黑洞跳動 |
+| 下注 | 總注 `−`/`+`，選項來自 `GET /games/:code`（由後台設定）；Spin 與 Free Spin 期間鎖定 |
+| Spin / 自動 | 單次，或自動 10/50/100 局（Spin 按鈕變成 **停止（n）**）。餘額不足、Spin 錯誤、觸發 Free Spin、單局贏分達總注 20 倍以上時自動停止 |
+| Free Spin | 觸發時顯示橫幅，接著以觸發時的總注自動進行。面板顯示剩餘次數、累積倍數與免費遊戲贏分；再觸發會增加次數；結束時以橫幅顯示總贏分。先前未完成的次數（大廳標示、`Welcome`）會在進入 Slot 時繼續 |
+| 快速模式 | 縮短動畫與每局之間的停頓 |
+| 賠率表 | 由 `GET /games/:code` 取得：目前總注的賠付、規則、Scatter 賠付、最高贏分、RTP |
 
-**伺服器權威**：客戶端不計算任何輸贏，只播放伺服器回傳的結果；餘額以伺服器回傳或推播為準。
+**伺服器權威**：客戶端不計算任何輸贏，只播放伺服器回傳的結果（`slot/grid.ts` 把 `SpinResult` 轉成動畫步驟，且一律以伺服器的 `grid_after` 為準）。`SpinResult.balance` 已包含贏分，因此畫面會先顯示扣掉贏分的餘額，直到播放完才加上；期間推播的儲值仍會立即顯示。
+
+- Spin 進行中會鎖定「回大廳」與切換語言（兩者都會重建畫面）。
+- 斷線時尚未收到結果的 Spin 會在重連後以同一個 `req_id` 重送，畫面會等待結果而不是直接失敗。
 
 ## 網路
 
@@ -112,13 +117,13 @@ Token 儲存在 `localStorage`（網頁遊戲的折衷；Access Token 短效，R
 
 | 指令 | 內容 |
 |---|---|
-| `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式與換新、session、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化與驗證 |
-| `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：登入與錯誤碼、refresh 輪替、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、握手被拒 |
-| `task client:ui` | 以 headless Chrome 操作已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：註冊、以 Mailpit 的驗證碼驗證、大廳、登出、錯誤與正確密碼、被第二次登入踢線、在此繼續、切換語言。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄） |
+| `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式與換新、session、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化與驗證、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試 |
+| `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：登入與錯誤碼、refresh 輪替、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、握手被拒、大廳的 `games_state`、遊戲設定 |
+| `task client:ui` | 以 headless Chrome 操作已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：註冊、以 Mailpit 的驗證碼驗證、大廳、登出、錯誤與正確密碼、被第二次登入踢線、在此繼續、切換語言。`slot.flow.mjs`：大廳 → Slot、賠率表、下注、Spin（餘額須與伺服器錢包一致）、快速模式、自動中途停止、回大廳。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄） |
 
 ## 引擎注意事項
 
 - **非陣列的展開**：Cocos 建置以 loose 模式的 Babel 編譯 TypeScript，`[...x]` 會變成 `[].concat(x)`，只有陣列才正確：字串、`Set` 或 iterator 會變成只有一個元素的陣列。請改用 `Array.from(x)`。Node 測試看不到這個問題，UI 測試可以。
 - **npm 套件**：Cocos 的打包器看不到 `@msgpack/msgpack` CommonJS 入口的具名匯出，因此 `messages.ts` 以路徑匯入其 ESM 版本（`@msgpack/msgpack/dist.esm/index.mjs`，型別由 `types/msgpack.d.ts` 提供）。
-- **Label**：以獨立貼圖繪製的 Label 會在整個區域顯示淡淡的方框。一般字重的 Label 使用 `CacheMode.CHAR`（共用字形圖集，沒有方框，但不支援粗體）；粗體 Label 維持預設模式。
+- **Label**：以獨立貼圖繪製的 Label 會在整個區域顯示淡淡的方框。一般字重的 Label 使用 `CacheMode.CHAR`（共用字形圖集，沒有方框，但不支援粗體）；粗體 Label 維持預設模式。`label()` 最後才設定 cache mode：改變它會立即排版，而預設的 overflow 會把節點寬度改成文字寬度，換行時就會以這個寬度為準。
 - **EditBox**：會沿用名為 `TEXT_LABEL` / `PLACEHOLDER_LABEL` 的子節點，並以左上角（anchor 0, 1）排版；`ui/widgets.ts` 先建立並設定好這兩個節點。

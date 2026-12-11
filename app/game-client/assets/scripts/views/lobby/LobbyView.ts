@@ -105,7 +105,7 @@ export class LobbyView extends View {
 
         const title = label(card, 'Cosmic Cascade', { size: FontSize.heading, bold: true, width: 340 });
         setPos(title.node, 0, -66);
-        const play = button(card, t('lobby.play'), 300, 56, () => this.ctx.views.toast(t('common.comingSoon')));
+        const play = button(card, t('lobby.play'), 300, 56, () => this.ctx.nav.slot());
         setPos(play.node, 0, -130);
 
         const badgeBox = makeNode('Badge', card, 220, 34);

@@ -21,6 +21,7 @@ import { MfaView } from './views/auth/MfaView';
 import { RegisterView } from './views/auth/RegisterView';
 import { VerifyEmailView } from './views/auth/VerifyEmailView';
 import { LobbyView } from './views/lobby/LobbyView';
+import { SlotView } from './views/slot/SlotView';
 
 const { ccclass } = _decorator;
 
@@ -84,6 +85,7 @@ export class App extends Component {
             mfa: (token) => show(() => new MfaView(ctx, token)),
             forgotPassword: (email) => show(() => new ForgotPasswordView(ctx, email)),
             lobby: () => show(() => new LobbyView(ctx)),
+            slot: () => show(() => new SlotView(ctx)),
             signedIn: (pair) => {
                 ctx.session.set(pair);
                 ctx.socket.start();
