@@ -153,7 +153,7 @@ slot_demo/
 
    4.5. platform split (see [10-platform.md](10-platform.md)): the wallet moves out of game, which keeps game logic only
    - **4.5.1** platform service: wallet, ledger, round settlement, deposits and adjustments, NATS events
-   - **4.5.2** game settles rounds through platform, payment credits through platform, game's wallet is removed
+   - **4.5.2** separate debit and credit calls and bet rollback; game settles rounds through platform, payment credits through platform, game's wallet is removed
    - **4.5.3** lobby, game catalog and announcements move to platform
 5. admin service + React admin web
 6. Kubernetes + GitHub Actions

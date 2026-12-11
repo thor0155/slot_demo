@@ -153,7 +153,7 @@ slot_demo/
 
    4.5. 拆出 platform（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）：錢包移出 game，game 只保留遊戲邏輯
    - **4.5.1** platform 服務：錢包、帳變、局結算、儲值與調整入帳、NATS 事件
-   - **4.5.2** game 透過 platform 結算、payment 透過 platform 入帳、移除 game 的錢包
+   - **4.5.2** 分開的扣款與派彩呼叫、下注撤銷；game 透過 platform 結算、payment 透過 platform 入帳、移除 game 的錢包
    - **4.5.3** 大廳、遊戲目錄與公告移到 platform
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions

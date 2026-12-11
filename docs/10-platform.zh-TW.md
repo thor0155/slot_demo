@@ -4,7 +4,7 @@
 
 **platform 服務**（port 8087，資料庫 `platform_db`）是系統中的玩家帳戶管理端，業界稱為 PAM。它擁有玩家的點數錢包與帳變紀錄。遊戲伺服器（RGS）只保留遊戲邏輯與局紀錄：每一局都請 platform 結算，自己從不動餘額。這是賭場平台與遊戲供應商之間常用的「單一錢包（seamless wallet）」模式。
 
-> **4.5 階段進行中。** 4.5.1 中 platform 與現有服務並行運作，擁有自己的錢包；game 與 payment 仍使用 game 的錢包。4.5.2 會把它們改接 platform 並移除 game 的錢包，4.5.3 再把大廳、遊戲目錄與公告移到 platform。
+> **4.5 階段進行中。** 4.5.1 中 platform 與現有服務並行運作，擁有自己的錢包；game 與 payment 仍使用 game 的錢包。4.5.2 加入扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷規劃中452)），把 game 與 payment 改接 platform 並移除 game 的錢包，4.5.3 再把大廳、遊戲目錄與公告移到 platform。
 
 ```mermaid
 flowchart LR
@@ -67,6 +67,44 @@ sequenceDiagram
     end
     P-->>G: {balance, bet_entry_id, win_entry_id}
 ```
+
+## 扣款、派彩與撤銷（規劃中，4.5.2）
+
+一局只有一次轉動時，單次結算就夠用。4.5.2 會加入遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 會改用這三個呼叫。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。
+
+每個呼叫除了局 ID，還帶有**交易 ID**（`tx_id`，在同一款遊戲內唯一）。用同一個 `tx_id` 重送會得到第一次的回應；同一個 `tx_id` 但內容不同則回 `409 Conflict`，與結算相同。
+
+| 呼叫 | Body | 帳變 | 說明 |
+|---|---|---|---|
+| `POST /internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet`（−amount） | 新的局會自動開啟。餘額不足回 `409 InsufficientBalance`，不寫入任何資料。已結束的局、以及已被撤銷的 `tx_id` 都會被拒絕 |
+| `POST /internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout`（+amount，為 0 時不寫） | 不會因餘額被拒。新的局會自動開啟（免費局沒有扣款）。`final: true` 結束這一局 |
+| `POST /internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback`（+該筆扣款金額） | 撤銷進行中局裡的一筆扣款。派彩永遠不能撤銷 |
+
+撤銷的規則：
+
+- **撤銷比扣款先到。** game 那邊的扣款可能逾時，但請求其實還在路上。game 接著送出撤銷，而撤銷可能比扣款先到達 platform。platform 仍會記錄這筆撤銷並回成功。之後帶同一個 `tx_id` 的扣款才到時，platform 會以 `409` 拒絕，玩家不會被扣錢。
+- **重複撤銷。** 對同一筆扣款再次撤銷，會得到第一次的回應。
+- **已結束的局。** 對已結束的局撤銷，回 `409 RoundClosed`：結果一旦派彩，下注就成立。
+
+```mermaid
+sequenceDiagram
+    participant G as game
+    participant P as platform
+    G->>P: debit {round_id, tx_id: d1, amount: bet}
+    P-->>G: 餘額
+    G->>G: 轉動、儲存局紀錄
+    alt 儲存成功
+        G->>P: credit {round_id, tx_id: c1, amount: win, final: true}
+        P-->>G: 餘額
+    else 轉動或儲存失敗，或扣款逾時
+        G->>P: rollback {round_id, tx_id: r1, ref_tx_id: d1}
+        P-->>G: 餘額（退回下注）
+    end
+```
+
+game 在自己的資料庫記錄每一局的狀態（`debited`、`credited`、`rolled_back`）。一個 worker 會用同一個 `tx_id` 重送沒有得到回應的派彩與撤銷，直到 platform 回應為止，所以不會有付了一半的局。
+
+資料：`settled_rounds` 改為 `rounds`（每局一列：狀態 `open` 或 `closed`、總下注、總派彩），並新增 `round_transactions`，以 `(game_code, tx_id)` 唯一，記錄每個呼叫的類型、金額、帳變與 `ref_tx_id`。新增錯誤碼：`RoundClosed`、`TransactionRolledBack`。
 
 ## 事件
 

@@ -4,7 +4,7 @@ English | [繁體中文](10-platform.zh-TW.md)
 
 The **platform service** (port 8087, database `platform_db`) is the player account management side of the system, the PAM in industry terms. It owns the player's credit wallet and its ledger. Game servers (RGS) keep game logic and round records only: they ask platform to settle each round and never touch the balance themselves. This is the "seamless wallet" model used between casino platforms and game providers.
 
-> **Phase 4.5 is in progress.** In 4.5.1 platform runs alongside the existing services with its own wallet. game and payment still use game's wallet. 4.5.2 moves them over and removes game's wallet, and 4.5.3 moves the lobby, catalog and announcements to platform.
+> **Phase 4.5 is in progress.** In 4.5.1 platform runs alongside the existing services with its own wallet. game and payment still use game's wallet. 4.5.2 adds debit, credit and rollback ([below](#debit-credit-and-rollback-planned-452)), moves game and payment over and removes game's wallet, and 4.5.3 moves the lobby, catalog and announcements to platform.
 
 ```mermaid
 flowchart LR
@@ -67,6 +67,44 @@ sequenceDiagram
     end
     P-->>G: {balance, bet_entry_id, win_entry_id}
 ```
+
+## Debit, credit and rollback (planned, 4.5.2)
+
+A single settle call is enough when a round is one spin. 4.5.2 adds the three calls that game providers use in the seamless wallet model, so a round can take the bet before the result exists and pay in more than one step (bonus games, free spins). If something fails in between, the round can also undo its bet. game moves to these calls. Settle stays, as a shortcut for "debit and final credit in one transaction".
+
+Every call carries a **transaction ID** (`tx_id`, unique per game) as well as the round ID. A retry with the same `tx_id` returns the first answer, and the same `tx_id` with other values is `409 Conflict`, as with settle.
+
+| Call | Body | Ledger entry | Notes |
+|---|---|---|---|
+| `POST /internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet` (−amount) | Opens the round if it is new. `409 InsufficientBalance` writes nothing. Refused on a closed round, and on a `tx_id` that was already rolled back |
+| `POST /internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout` (+amount, none when 0) | Never refused for balance. Opens the round if it is new (a free round has no debit). `final: true` closes the round |
+| `POST /internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback` (+amount of the debit) | Reverses one debit of an open round. Credits are never rolled back |
+
+Rules for rollback:
+
+- **Rollback before the debit arrives.** A debit can time out on game's side while it is still in flight. game then sends a rollback, which can reach platform before the debit does. Platform records the rollback anyway and answers success. When the debit arrives later with that `tx_id`, platform refuses it with `409`, so the player is never charged.
+- **Repeats.** Rolling back the same debit again returns the first answer.
+- **Closed rounds.** A rollback on a closed round is `409 RoundClosed`: once the result has been paid, the bet stands.
+
+```mermaid
+sequenceDiagram
+    participant G as game
+    participant P as platform
+    G->>P: debit {round_id, tx_id: d1, amount: bet}
+    P-->>G: balance
+    G->>G: spin, save the round
+    alt saved
+        G->>P: credit {round_id, tx_id: c1, amount: win, final: true}
+        P-->>G: balance
+    else spin or save failed, or debit timed out
+        G->>P: rollback {round_id, tx_id: r1, ref_tx_id: d1}
+        P-->>G: balance (bet refunded)
+    end
+```
+
+game keeps the state of each round (`debited`, `credited`, `rolled_back`) in its own database. A worker retries credits and rollbacks that did not get an answer, with the same `tx_id`, until platform answers. A round never stays half paid.
+
+Data: `settled_rounds` becomes `rounds` (one row per round: status `open` or `closed`, total bet, total win), plus `round_transactions`, which is unique on `(game_code, tx_id)` and stores the type, amount, ledger entry and `ref_tx_id` of each call. New error codes: `RoundClosed`, `TransactionRolledBack`.
 
 ## Events
 
