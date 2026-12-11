@@ -113,7 +113,7 @@ type depositCall struct {
 	Err     error
 }
 
-// fakeWallets stands in for game: err is what Deposit returns, hook runs
+// fakeWallets stands in for platform: err is what Deposit returns, hook runs
 // inside Deposit (while the order is being credited).
 type fakeWallets struct {
 	mu    sync.Mutex
@@ -167,7 +167,7 @@ type fixture struct {
 	clock   time.Time
 }
 
-var errGameDown = errors.New("game unreachable")
+var errPlatformDown = errors.New("platform unreachable")
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
@@ -235,7 +235,7 @@ func TestNotifyCreditsOnce(t *testing.T) {
 	require.Len(t, f.wallets.calls, 1)
 	assert.Equal(t, depositCall{UserID: 42, OrderID: strconv.FormatUint(o.ID, 10), Credits: 100000, Remark: "pack_100"}, f.wallets.calls[0])
 
-	// the provider retries its callback: acknowledged, game not called again
+	// the provider retries its callback: acknowledged, platform not called again
 	require.NoError(t, f.notify(o, true))
 	assert.Equal(t, 1, f.wallets.total())
 }
@@ -243,22 +243,22 @@ func TestNotifyCreditsOnce(t *testing.T) {
 func TestCreditFailureSchedulesRetry(t *testing.T) {
 	f := newFixture(t)
 	o := f.order(entity.OrderPending)
-	f.wallets.set(errGameDown)
+	f.wallets.set(errPlatformDown)
 
-	// the callback is acknowledged although game is down
+	// the callback is acknowledged although platform is down
 	require.NoError(t, f.notify(o, true))
 	got := f.reload(o.ID)
 	assert.Equal(t, entity.OrderPaid, got.Status)
 	assert.Equal(t, 1, got.CreditAttempts)
 	requireTime(t, f.clock.Add(Backoff(1)), got.NextCreditAt)
-	assert.Equal(t, errGameDown.Error(), got.CreditError)
+	assert.Equal(t, errPlatformDown.Error(), got.CreditError)
 
 	// not due yet: the worker leaves it alone
 	f.clock = f.clock.Add(Backoff(1) - time.Millisecond)
 	f.s.CreditDue(context.Background())
 	assert.Equal(t, 1, f.wallets.total())
 
-	// due, game still down: second attempt, longer wait
+	// due, platform still down: second attempt, longer wait
 	f.clock = f.clock.Add(time.Millisecond)
 	f.s.CreditDue(context.Background())
 	got = f.reload(o.ID)
@@ -266,7 +266,7 @@ func TestCreditFailureSchedulesRetry(t *testing.T) {
 	assert.Equal(t, 2, got.CreditAttempts)
 	requireTime(t, f.clock.Add(Backoff(2)), got.NextCreditAt)
 
-	// game is back: credited, exactly one successful deposit
+	// platform is back: credited, exactly one successful deposit
 	f.wallets.set(nil)
 	f.clock = f.clock.Add(Backoff(2))
 	f.s.CreditDue(context.Background())
@@ -345,7 +345,7 @@ func TestFailureDoesNotOverwriteCredited(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok) // ... credited by someone else meanwhile
 
-	f.wallets.set(errGameDown)
+	f.wallets.set(errPlatformDown)
 	f.s.credit(context.Background(), &stale)
 	got := f.reload(o.ID)
 	assert.Equal(t, entity.OrderCredited, got.Status)
@@ -363,7 +363,7 @@ func TestNotifyLeasesOrderFromWorker(t *testing.T) {
 	f := newFixture(t)
 	o := f.order(entity.OrderPending)
 	var claimed []*entity.PaymentOrder
-	// while the callback is calling game, the worker ticks (even a little
+	// while the callback is calling platform, the worker ticks (even a little
 	// later): the order is leased to the callback, so the worker skips it
 	f.wallets.hook = func() {
 		var err error

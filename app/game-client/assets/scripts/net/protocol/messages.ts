@@ -92,7 +92,7 @@ export interface SpinResult {
 
 export interface BalanceUpdate {
     balance: number;
-    reason: 'deposit' | 'admin_adjust';
+    reason: 'deposit' | 'admin_adjust' | 'bet_rollback';
     ref_id: string;
 }
 

@@ -5,13 +5,11 @@ import (
 	"slotdemo/game/internal/dao/outboxd"
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/dao/settingd"
-	"slotdemo/game/internal/dao/walletd"
 
 	"github.com/google/wire"
 )
 
 var ProvideSet = wire.NewSet(
-	walletd.ProvideSet,
 	roundd.ProvideSet,
 	outboxd.ProvideSet,
 	settingd.ProvideSet,

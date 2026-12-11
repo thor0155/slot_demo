@@ -8,6 +8,7 @@ import (
 
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/model"
+	"slotdemo/game/internal/model/entity"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
@@ -38,14 +39,14 @@ func (s *Service) List(ctx context.Context, f roundd.RoundFilter) ([]*model.Roun
 	return views, total, nil
 }
 
-// Get returns one round with its full result. With ownerID set, a round of
+// Get returns one settled round with its full result. With ownerID set, a round of
 // another player is reported as not found.
 func (s *Service) Get(ctx context.Context, id, ownerID uint64) (*model.RoundView, error) {
 	r, err := s.dao.FindByID(s.mysql.Session().WithContext(ctx), id)
 	if err != nil {
 		return nil, err
 	}
-	if r == nil || (ownerID != 0 && r.UserID != ownerID) {
+	if r == nil || r.Status != entity.RoundSettled || (ownerID != 0 && r.UserID != ownerID) {
 		return nil, errorx.NotFoundError
 	}
 	return model.NewRoundView(r, true), nil

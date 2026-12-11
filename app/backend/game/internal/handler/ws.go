@@ -7,7 +7,6 @@ import (
 	"slotdemo/game/internal/protocol"
 	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/spins"
-	"slotdemo/game/internal/service/wallets"
 
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/errorx"
@@ -26,15 +25,14 @@ const (
 type wsHandler struct {
 	verifier *authx.Verifier
 	versions authx.TokenVersionStore
-	wallets  *wallets.Service
 	spins    *spins.Service
 	notifier *notify.Notifier
 	logger   *zap.Logger
 }
 
-func NewWSHandler(v *authx.Verifier, versions authx.TokenVersionStore, w *wallets.Service, sp *spins.Service,
+func NewWSHandler(v *authx.Verifier, versions authx.TokenVersionStore, sp *spins.Service,
 	n *notify.Notifier, logger *zap.Logger) *wsHandler {
-	return &wsHandler{verifier: v, versions: versions, wallets: w, spins: sp, notifier: n, logger: logger.Named("ws")}
+	return &wsHandler{verifier: v, versions: versions, spins: sp, notifier: n, logger: logger.Named("ws")}
 }
 
 func (h *wsHandler) Register(r *realtime.Router) {
@@ -98,7 +96,7 @@ func (h *wsHandler) authenticate(ctx realtime.Context) error {
 	s.Set(keyUserID, uid)
 	s.Set(keyTokenVersion, claims.TokenVersion)
 
-	w, err := h.wallets.Get(ctx, uid)
+	balance, err := h.spins.Balance(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -106,7 +104,7 @@ func (h *wsHandler) authenticate(ctx realtime.Context) error {
 	if err != nil {
 		return err
 	}
-	b, err := msgpack.Marshal(protocol.Welcome{UserID: notify.Identity(uid), Balance: w.Balance, GamesState: states,
+	b, err := msgpack.Marshal(protocol.Welcome{UserID: notify.Identity(uid), Balance: balance, GamesState: states,
 		ServerTime: time.Now().UnixMilli()})
 	if err != nil {
 		return err

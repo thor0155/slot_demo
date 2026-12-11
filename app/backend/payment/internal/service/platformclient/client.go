@@ -1,6 +1,6 @@
-// Package gameclient calls the game service's internal API. The game service
+// Package platformclient calls the platform service's internal API. Platform
 // owns the wallets; payment only asks it to credit paid orders.
-package gameclient
+package platformclient
 
 import (
 	"bytes"
@@ -40,7 +40,7 @@ type Client struct {
 
 func New(cfg *config.Config, token infra.InternalToken) *Client {
 	return &Client{
-		baseURL: strings.TrimRight(cfg.GameInternalURL, "/"),
+		baseURL: strings.TrimRight(cfg.PlatformInternalURL, "/"),
 		token:   string(token),
 		http:    &http.Client{Timeout: cfg.CreditTimeout},
 	}
@@ -63,7 +63,7 @@ func (c *Client) Deposit(ctx context.Context, userID uint64, orderID string, cre
 	req.Header.Set(httpx.InternalTokenHeader, c.token)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return errors.Wrap(err, "call game deposit")
+		return errors.Wrap(err, "call platform deposit")
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
@@ -77,7 +77,7 @@ func (c *Client) Deposit(ctx context.Context, userID uint64, orderID string, cre
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(raw, &env)
-	return errors.Newf("game deposit: %s", describe(res.StatusCode, env.Error.Code, env.Error.Message, raw))
+	return errors.Newf("platform deposit: %s", describe(res.StatusCode, env.Error.Code, env.Error.Message, raw))
 }
 
 func describe(status int, code, msg string, raw []byte) string {

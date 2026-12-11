@@ -2,7 +2,7 @@
 
 English | [繁體中文](04-admin-service.zh-TW.md)
 
-Provides the API for the admin web: the admins' own account system, member management, wallet adjustments, bet queries and live monitoring. admin **never accesses** the auth or game databases directly; it uses their internal APIs and NATS events.
+Provides the API for the admin web: the admins' own account system, member management, wallet adjustments, bet queries and live monitoring. admin **never accesses** the auth, game or platform databases directly; it uses their internal APIs and NATS events.
 
 ## Admin accounts and permissions
 
@@ -26,11 +26,11 @@ Provides the API for the admin web: the admins' own account system, member manag
 | Feature | Data source |
 |---|---|
 | Member list/details, ban/unban | auth `/internal/v1/users*` |
-| Wallet balance, credit/debit | game `/internal/v1/wallets*` |
-| Ledger and bet queries | game `/internal/v1/ledger`, `/internal/v1/rounds` |
+| Wallet balance, credit/debit | platform `/internal/v1/wallets*` |
+| Ledger and bet queries | platform `/internal/v1/ledger`, game `/internal/v1/rounds` |
 | Top-up orders | payment `/internal/v1/orders` (added in phase 5) |
 | Online players, kick | game `/internal/v1/players*` |
-| Live monitoring | NATS `game.round.settled`, `game.wallet.changed` |
+| Live monitoring | NATS `game.round.settled`, `platform.wallet.changed` |
 | Audit logs | admin's own `audit_logs` |
 
 Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time.

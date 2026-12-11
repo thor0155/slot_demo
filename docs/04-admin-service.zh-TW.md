@@ -2,7 +2,7 @@
 
 [English](04-admin-service.md) | 繁體中文
 
-提供管理後台的 API：管理員自己的帳號體系、會員管理、錢包調整、下注查詢與即時監控。admin **不直接存取** auth 與 game 的資料庫，而是透過它們的內部 API 與 NATS 事件。
+提供管理後台的 API：管理員自己的帳號體系、會員管理、錢包調整、下注查詢與即時監控。admin **不直接存取** auth、game 與 platform 的資料庫，而是透過它們的內部 API 與 NATS 事件。
 
 ## 管理員帳號與權限
 
@@ -26,11 +26,11 @@
 | 功能 | 資料來源 |
 |---|---|
 | 會員列表/詳情、封鎖/解封 | auth `/internal/v1/users*` |
-| 錢包餘額、加減款 | game `/internal/v1/wallets*` |
-| 帳變查詢、下注查詢 | game `/internal/v1/ledger`、`/internal/v1/rounds` |
+| 錢包餘額、加減款 | platform `/internal/v1/wallets*` |
+| 帳變查詢、下注查詢 | platform `/internal/v1/ledger`、game `/internal/v1/rounds` |
 | 儲值訂單 | payment `/internal/v1/orders`（階段 5 新增） |
 | 線上玩家、踢線 | game `/internal/v1/players*` |
-| 即時監控 | NATS `game.round.settled`、`game.wallet.changed` |
+| 即時監控 | NATS `game.round.settled`、`platform.wallet.changed` |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
 所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。

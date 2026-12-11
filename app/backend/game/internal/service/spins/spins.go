@@ -1,6 +1,17 @@
-// Package spins runs the spin flow: validate → one MySQL transaction (debit
-// the bet, settle the win, record the round, advance the feature state, write
-// the outbox events) → reply. See docs/02-game-service.md.
+// Package spins runs the spin flow. The wallet lives in platform, so a spin
+// spans two systems and moves through round statuses (docs/02-game-service.md):
+//
+//  1. record the round as pending, with its result (game_db)
+//  2. debit the bet on platform (skipped for a free spin)
+//  3. advance the feature state and mark the round debited (game_db)
+//  4. credit the win on platform, closing the round there
+//  5. mark the round settled and write its event (game_db)
+//
+// If the debit is refused, the round is deleted: nothing was taken. If its
+// outcome is unknown, the debit is rolled back. A failure after step 3
+// leaves the credit to the recovery worker, which also finishes rounds left
+// behind by a crash (see recovery.go). Every platform call is idempotent on
+// a transaction ID derived from the round, so retries are safe.
 package spins
 
 import (
@@ -16,8 +27,8 @@ import (
 	"slotdemo/game/internal/protocol"
 	"slotdemo/game/internal/service/events"
 	"slotdemo/game/internal/service/infra"
+	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/game/internal/service/settings"
-	"slotdemo/game/internal/service/wallets"
 	"slotdemo/game/internal/slot"
 	"slotdemo/pkg/apierr"
 
@@ -27,10 +38,11 @@ import (
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-var ProvideSet = wire.NewSet(NewService)
+var ProvideSet = wire.NewSet(NewService, NewRecovery)
 
 // Games lists the games this service runs, by code.
 var Games = map[string]*slot.Model{slot.CosmicCascade.Code: slot.CosmicCascade}
@@ -41,17 +53,18 @@ type Service struct {
 	mysql    db.MysqlDB
 	redis    func() redis.UniversalClient
 	rounds   roundd.RoundDao
-	wallets  *wallets.Service
+	platform *platformclient.Client
 	settings *settings.Service
 	events   *events.Writer
 	lockTTL  time.Duration
 	rng      slot.RNG
+	logger   *zap.Logger
 }
 
-func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, rounds roundd.RoundDao, w *wallets.Service,
-	st *settings.Service, ev *events.Writer) *Service {
-	return &Service{mysql: mysql, redis: rdb.Client, rounds: rounds, wallets: w, settings: st, events: ev,
-		lockTTL: cfg.SpinLockTTL, rng: slot.CryptoRNG{}}
+func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, rounds roundd.RoundDao, pc *platformclient.Client,
+	st *settings.Service, ev *events.Writer, logger *zap.Logger) *Service {
+	return &Service{mysql: mysql, redis: rdb.Client, rounds: rounds, platform: pc, settings: st, events: ev,
+		lockTTL: cfg.SpinLockTTL, rng: slot.CryptoRNG{}, logger: logger.Named("spins")}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -68,8 +81,11 @@ func (s *Service) Spin(ctx context.Context, userID uint64, req protocol.SpinRequ
 	}
 	// req_id is namespaced per player, so one player cannot collide with another
 	roundKey := strconv.FormatUint(userID, 10) + ":" + req.ReqID
-	if done, err := s.replay(ctx, userID, roundKey, req.ReqID); done != nil || err != nil {
-		return done, err
+	if r, err := s.rounds.FindByReqID(s.db(ctx), roundKey); err != nil || r != nil {
+		if err != nil {
+			return nil, err
+		}
+		return answer(r, req.ReqID)
 	}
 
 	set, err := s.settings.Get(ctx)
@@ -86,93 +102,201 @@ func (s *Service) Spin(ctx context.Context, userID uint64, req protocol.SpinRequ
 	}
 	defer unlock()
 
-	var out *protocol.SpinResult
+	// 1. record the round
+	round, res, err := s.record(ctx, userID, game, req, set, roundKey)
+	if err != nil || res == nil { // res is nil when a retry had recorded the round first
+		if err != nil {
+			return nil, err
+		}
+		return answer(round, req.ReqID)
+	}
+
+	// 2. take the bet
+	var balance int64
+	if round.Bet > 0 {
+		a, err := s.platform.Debit(ctx, txRef(round, round.DebitTxID()), round.Bet)
+		if err != nil {
+			return nil, s.debitFailed(ctx, round, err)
+		}
+		balance = a.Balance
+	}
+
+	// 3. advance the feature state
+	if err := s.markDebited(ctx, round, res, balance); err != nil {
+		// still pending: the recovery worker rolls the debit back
+		s.logger.Warn("mark round debited", zap.Uint64("round", round.ID), zap.Error(err))
+		return nil, apierr.WalletUnavailableError
+	}
+
+	// 4 and 5. pay the win and close the round
+	if err := s.Settle(ctx, round); err != nil {
+		s.logger.Warn("settle round, left to the recovery worker", zap.Uint64("round", round.ID), zap.Error(err))
+		if round.Bet == 0 {
+			// a free spin has no balance yet; a retry answers once it is settled
+			return nil, apierr.WalletUnavailableError
+		}
+	}
+	return answer(round, req.ReqID)
+}
+
+// record plays the spin and stores the round as pending, under the player's
+// feature state lock. It returns the round already recorded, and no result,
+// when a retry recorded it first.
+func (s *Service) record(ctx context.Context, userID uint64, game *slot.Model, req protocol.SpinRequest,
+	set *settings.Settings, roundKey string) (*entity.Round, *slot.Result, error) {
+	ref, err := security.RandomToken(18) // 24 characters of [A-Za-z0-9_-]
+	if err != nil {
+		return nil, nil, err
+	}
+	var round *entity.Round
+	var res *slot.Result
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		state, err := s.rounds.StateForUpdate(tx, userID, game.Code)
 		if err != nil {
 			return err
 		}
-		w, err := s.wallets.Lock(tx, userID)
-		if err != nil {
+		// a retry may have committed while we waited for the lock
+		if round, err = s.rounds.FindByReqID(tx, roundKey); err != nil || round != nil {
 			return err
 		}
-		// a retry may have committed while we waited for the locks
-		if r, err := s.rounds.FindByReqID(tx, roundKey); err != nil || r != nil {
-			if err == nil {
-				out, err = resultOf(r, req.ReqID)
-			}
-			return err
-		}
-
-		st := slot.State{
-			FreeSpinsLeft: int(state.FreeSpinsLeft), FreeSpinBet: state.FreeSpinBet,
-			FreeSpinTotalWin: state.FreeSpinTotalWin, FreeSpinMultiplier: int(state.FreeSpinMultiplier),
-		}
+		st := stateOf(state)
 		charge := int64(0)
 		if !st.InFreeSpins() {
 			if !set.AllowsBet(req.Bet) {
 				return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "bet not allowed")
 			}
-			if w.Balance < req.Bet {
-				return apierr.InsufficientBalanceError
-			}
 			charge = req.Bet
 		}
-		res := game.Spin(s.rng, req.Bet, st)
-
+		res = game.Spin(s.rng, req.Bet, st)
 		body, err := json.Marshal(res)
 		if err != nil {
 			return errors.WithStack(err)
 		}
-		round := &entity.Round{
-			UserID: userID, GameCode: game.Code, ReqID: roundKey, Bet: charge, Win: res.TotalWin,
-			IsFreeSpin: res.IsFreeSpin, Result: string(body), BalanceAfter: w.Balance - charge + res.TotalWin,
-			CreatedAt: time.Now(),
+		now := time.Now()
+		round = &entity.Round{
+			UserID: userID, GameCode: game.Code, ReqID: roundKey, RoundRef: ref, Status: entity.RoundPending,
+			Bet: charge, Win: res.TotalWin, IsFreeSpin: res.IsFreeSpin, Result: string(body), CreatedAt: now, UpdatedAt: now,
 		}
-		if err := s.rounds.Create(tx, round); err != nil {
+		return s.rounds.Create(tx, round)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return round, res, nil
+}
+
+// debitFailed handles a debit that did not succeed. A refusal took nothing,
+// so the round is dropped. An unknown outcome is rolled back; if that fails
+// too, the round stays pending and the recovery worker rolls it back.
+func (s *Service) debitFailed(ctx context.Context, round *entity.Round, err error) error {
+	if refused, ok := platformclient.AsRefused(err); ok {
+		if derr := s.rounds.DeletePending(s.db(ctx), round.ID); derr != nil {
+			s.logger.Warn("delete refused round", zap.Uint64("round", round.ID), zap.Error(derr))
+		}
+		if refused.Code == apierr.CodeInsufficientBalance {
+			return apierr.InsufficientBalanceError
+		}
+		s.logger.Error("debit refused", zap.Uint64("round", round.ID), zap.Error(err))
+		return apierr.WalletUnavailableError
+	}
+	s.logger.Warn("debit outcome unknown, rolling back", zap.Uint64("round", round.ID), zap.Error(err))
+	if rerr := s.RollBack(ctx, round); rerr != nil {
+		s.logger.Warn("roll back, left to the recovery worker", zap.Uint64("round", round.ID), zap.Error(rerr))
+	}
+	return apierr.WalletUnavailableError
+}
+
+// markDebited advances the player's feature state by the spin and marks the
+// round debited, recording the balance the spin will end with when it is
+// known (a paid spin: the balance after the bet plus the win).
+func (s *Service) markDebited(ctx context.Context, round *entity.Round, res *slot.Result, balance int64) error {
+	if round.Bet > 0 {
+		round.BalanceAfter = balance + round.Win
+	}
+	return s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		state, err := s.rounds.StateForUpdate(tx, round.UserID, round.GameCode)
+		if err != nil {
 			return err
 		}
-		roundID := strconv.FormatUint(round.ID, 10)
-		if charge > 0 {
-			if _, err := s.wallets.Apply(tx, w, wallets.Change{Type: entity.LedgerBet, Amount: -charge,
-				RefType: entity.RefRound, RefID: roundID, IdempotencyKey: "bet:" + roundKey}); err != nil {
-				return err
-			}
+		ok, err := s.rounds.Transition(tx, round.ID, entity.RoundPending, entity.RoundDebited,
+			map[string]any{"balance_after": round.BalanceAfter})
+		if err != nil {
+			return err
 		}
-		if res.TotalWin > 0 {
-			if _, err := s.wallets.Apply(tx, w, wallets.Change{Type: entity.LedgerPayout, Amount: res.TotalWin,
-				RefType: entity.RefRound, RefID: roundID, IdempotencyKey: "win:" + roundKey}); err != nil {
-				return err
-			}
+		if !ok {
+			return errors.Newf("round %d is no longer pending", round.ID)
 		}
-
 		state.FreeSpinsLeft, state.FreeSpinBet = int32(res.Next.FreeSpinsLeft), res.Next.FreeSpinBet
 		state.FreeSpinTotalWin, state.FreeSpinMultiplier = res.Next.FreeSpinTotalWin, int32(res.Next.FreeSpinMultiplier)
 		if err := s.rounds.SaveState(tx, state); err != nil {
 			return err
 		}
-		if err := s.events.Add(tx, events.RoundSettled, events.RoundSettledEvent{
-			RoundID: roundID, UserID: strconv.FormatUint(userID, 10), GameCode: game.Code, Bet: charge,
-			Win: res.TotalWin, Multiplier: res.Multiplier, IsFreeSpin: res.IsFreeSpin, CreatedAt: round.CreatedAt,
-		}); err != nil {
-			return err
-		}
-		out = &protocol.SpinResult{ReqID: req.ReqID, RoundID: roundID, Result: res, Balance: w.Balance}
+		round.Status = entity.RoundDebited
 		return nil
 	})
-	return out, err
 }
 
-// replay returns the stored result when the round of roundKey exists.
-func (s *Service) replay(ctx context.Context, userID uint64, roundKey, reqID string) (*protocol.SpinResult, error) {
-	r, err := s.rounds.FindByReqID(s.db(ctx), roundKey)
-	if err != nil || r == nil {
-		return nil, err
+// Settle credits the win of a debited round on platform, which closes the
+// round there, then marks it settled and writes its event. It is safe to run
+// more than once, also concurrently: the credit is idempotent and only one
+// caller moves the round to settled.
+func (s *Service) Settle(ctx context.Context, round *entity.Round) error {
+	a, err := s.platform.Credit(ctx, txRef(round, round.CreditTxID()), round.Win, true)
+	if err != nil {
+		return err
 	}
-	return resultOf(r, reqID)
+	return s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		ok, err := s.rounds.Transition(tx, round.ID, entity.RoundDebited, entity.RoundSettled,
+			map[string]any{"balance_after": a.Balance})
+		if err != nil || !ok {
+			return err
+		}
+		round.Status, round.BalanceAfter = entity.RoundSettled, a.Balance
+		var res struct {
+			Multiplier int `json:"multiplier_total"`
+		}
+		_ = json.Unmarshal([]byte(round.Result), &res) // only for the event
+		return s.events.Add(tx, events.RoundSettled, events.RoundSettledEvent{
+			RoundID: strconv.FormatUint(round.ID, 10), UserID: strconv.FormatUint(round.UserID, 10), GameCode: round.GameCode,
+			Bet: round.Bet, Win: round.Win, Multiplier: res.Multiplier, IsFreeSpin: round.IsFreeSpin, CreatedAt: round.CreatedAt,
+		})
+	})
 }
 
-func resultOf(r *entity.Round, reqID string) (*protocol.SpinResult, error) {
+// RollBack cancels a pending round: it rolls back its debit on platform (a
+// free spin has none) and marks it rolled back. The feature state was not
+// advanced, so nothing else changes. Safe to run more than once.
+func (s *Service) RollBack(ctx context.Context, round *entity.Round) error {
+	if round.Bet > 0 {
+		if _, err := s.platform.Rollback(ctx, txRef(round, round.RollbackTxID()), round.DebitTxID()); err != nil {
+			return err
+		}
+	}
+	_, err := s.rounds.Transition(s.db(ctx), round.ID, entity.RoundPending, entity.RoundRolledBack, nil)
+	return err
+}
+
+func txRef(r *entity.Round, txID string) platformclient.TxRef {
+	return platformclient.TxRef{UserID: r.UserID, GameCode: r.GameCode, RoundID: r.RoundRef, TxID: txID}
+}
+
+func stateOf(st *entity.PlayerGameState) slot.State {
+	return slot.State{
+		FreeSpinsLeft: int(st.FreeSpinsLeft), FreeSpinBet: st.FreeSpinBet,
+		FreeSpinTotalWin: st.FreeSpinTotalWin, FreeSpinMultiplier: int(st.FreeSpinMultiplier),
+	}
+}
+
+// answer replies with a recorded round: its result once the bet was taken.
+// A round still pending is in progress or being rolled back; a free spin
+// whose win is not paid yet has no balance to report.
+func answer(r *entity.Round, reqID string) (*protocol.SpinResult, error) {
+	switch {
+	case r.Status == entity.RoundRolledBack:
+		return nil, apierr.SpinCancelledError
+	case r.Status == entity.RoundPending, r.Status == entity.RoundDebited && r.Bet == 0:
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "spin in progress")
+	}
 	var res slot.Result
 	if err := json.Unmarshal([]byte(r.Result), &res); err != nil {
 		return nil, errors.WithStack(err)
@@ -185,9 +309,8 @@ var unlockScript = redis.NewScript(`
 if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end
 return 0`)
 
-// lock allows one spin at a time per player, across nodes. The MySQL row
-// locks already serialise settlement; this makes a second concurrent spin
-// fail fast instead of queueing behind the first.
+// lock allows one spin at a time per player, across nodes, so a second
+// concurrent spin fails fast instead of queueing behind the first.
 func (s *Service) lock(ctx context.Context, userID uint64) (func(), error) {
 	key := infra.RedisPrefix + "spin_lock:" + strconv.FormatUint(userID, 10)
 	token, err := security.RandomToken(16)
@@ -225,4 +348,14 @@ func (s *Service) State(ctx context.Context, userID uint64) ([]protocol.GameStat
 		out = append(out, g)
 	}
 	return out, nil
+}
+
+// Balance returns the player's balance from platform.
+func (s *Service) Balance(ctx context.Context, userID uint64) (int64, error) {
+	b, err := s.platform.Balance(ctx, userID)
+	if err != nil {
+		s.logger.Warn("read balance", zap.Uint64("user", userID), zap.Error(err))
+		return 0, apierr.WalletUnavailableError
+	}
+	return b, nil
 }

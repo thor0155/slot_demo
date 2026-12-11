@@ -4,7 +4,7 @@ English | [繁體中文](10-platform.zh-TW.md)
 
 The **platform service** (port 8087, database `platform_db`) is the player account management side of the system, the PAM in industry terms. It owns the player's credit wallet and its ledger. Game servers (RGS) keep game logic and round records only: they ask platform to settle each round and never touch the balance themselves. This is the "seamless wallet" model used between casino platforms and game providers.
 
-> **Phase 4.5 is in progress.** In 4.5.1 platform runs alongside the existing services with its own wallet. game and payment still use game's wallet. Debit, credit and rollback ([below](#debit-credit-and-rollback)) are in place; 4.5.2 moves game and payment over to them and removes game's wallet, and 4.5.3 moves the lobby, catalog and announcements to platform.
+> **Phase 4.5 is in progress.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was removed (its balances were not carried over). 4.5.3 moves the lobby, catalog and announcements to platform.
 
 ```mermaid
 flowchart LR
@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## Debit, credit and rollback
 
-A single settle call is enough when a round is one spin. Platform also has the three calls that game providers use in the seamless wallet model, so a round can take the bet before the result exists and pay in more than one step (bonus games, free spins). If something fails in between, the round can also undo its bet. game moves to these calls in 4.5.2. Settle stays, as a shortcut for "debit and final credit in one transaction". A round is played either with settle or with these calls, never both: mixing them on one round is `409 Conflict`.
+A single settle call is enough when a round is one spin. Platform also has the three calls that game providers use in the seamless wallet model, so a round can take the bet before the result exists and pay in more than one step (bonus games, free spins). If something fails in between, the round can also undo its bet. game uses these calls since 4.5.2. Settle stays, as a shortcut for "debit and final credit in one transaction". A round is played either with settle or with these calls, never both: mixing them on one round is `409 Conflict`.
 
 Every call carries a **transaction ID** (`tx_id`, `[A-Za-z0-9_-]{1,64}`, unique per game) as well as the round ID. A retry with the same `tx_id` returns the first answer, `{tx_id, balance, entry_id}` with the balance right after that call, and the same `tx_id` with other values is `409 Conflict`, as with settle. A round belongs to the player who opened it: a call on it for another player is `409 Conflict`.
 
@@ -103,7 +103,7 @@ sequenceDiagram
     end
 ```
 
-game (4.5.2) keeps the state of each round in its own database. A worker retries credits and rollbacks that did not get an answer, with the same `tx_id`, until platform answers. A round never stays half paid.
+game keeps the state of each round in its own database (`pending`, `debited`, `settled`, `rolled_back`; see [02-game-service.md](02-game-service.md#spin-flow)). Its recovery worker retries credits and rollbacks that did not get an answer, with the same `tx_id`, until platform answers. A round never stays half paid.
 
 Each call is stored in `round_transactions` with its answer. A settled round keeps its two entries there too, under the IDs `settle:{round_id}:bet` and `settle:{round_id}:win`, which callers cannot send since `:` is not allowed in a `tx_id`.
 
@@ -115,7 +115,7 @@ Each ledger entry writes an outbox row in the same transaction. A worker publish
 |---|---|
 | `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
 
-In 4.5.2, game subscribes to this subject and pushes deposits and admin adjustments to the player's WebSocket as `BalanceUpdate`. Round settlements need no push, since the spin result already carries the balance.
+game subscribes to this subject (queue group `game-notify`) and pushes deposits, admin adjustments and bet rollbacks to the player's WebSocket as `BalanceUpdate`. Bets and wins need no push, since the spin result already carries the balance.
 
 ## API
 

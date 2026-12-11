@@ -35,7 +35,7 @@ task client:build     # Cocos CLI build into app/game-client/build/web-mobile (n
 task client:up        # nginx serving the build at http://localhost:5173 (compose profile client)
 ```
 
-The Cocos build cannot run in a container, so the image only copies a build made on the host. The browser calls the services on their host ports; `CLIENT_AUTH_URL`, `CLIENT_GAME_URL`, `CLIENT_PAYMENT_URL` and `CLIENT_GAME_WS_URL` override them (see [05-game-client.md](05-game-client.md)).
+The Cocos build cannot run in a container, so the image only copies a build made on the host. The browser calls the services on their host ports; `CLIENT_AUTH_URL`, `CLIENT_GAME_URL`, `CLIENT_PAYMENT_URL`, `CLIENT_PLATFORM_URL` and `CLIENT_GAME_WS_URL` override them (see [05-game-client.md](05-game-client.md)).
 
 With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwarded `127.0.0.1` ports); in a container it reads `configs/*.yaml` (pointing at compose service names). Any setting can be overridden by an environment variable (`${VAR:default}`).
 
@@ -50,7 +50,7 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | payment HTTP | 8086 | 8086 |
 | platform HTTP | 8087 | 8087 |
 
-The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `GAME_INTERNAL_URL` (default `http://game:8080`) is where payment credits paid orders.
+The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `PLATFORM_INTERNAL_URL` (default `http://platform:8080`) is where payment credits paid orders (game reads the same address from `platformInternalURL` in its config).
 
 ### Tests
 

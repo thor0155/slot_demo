@@ -6,10 +6,11 @@ import (
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/outbox"
+	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
-	"slotdemo/game/internal/service/wallets"
+	"slotdemo/game/internal/service/walletsub"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/obj"
@@ -20,7 +21,8 @@ var ProvideSet = wire.NewSet(
 	events.ProvideSet,
 	notify.ProvideSet,
 	settings.ProvideSet,
-	wallets.ProvideSet,
+	platformclient.ProvideSet,
+	walletsub.ProvideSet,
 	spins.ProvideSet,
 	rounds.ProvideSet,
 	outbox.ProvideSet,
@@ -31,6 +33,6 @@ type Objects obj.Objects
 
 // ProvideServiceObjects lists the background workers the lifecycle starts
 // and stops. A worker nothing depends on is only built if it is listed here.
-func ProvideServiceObjects(ob *outbox.Worker) Objects {
-	return Objects{ob}
+func ProvideServiceObjects(ob *outbox.Worker, rec *spins.Recovery, ws *walletsub.Subscriber) Objects {
+	return Objects{ob, rec, ws}
 }

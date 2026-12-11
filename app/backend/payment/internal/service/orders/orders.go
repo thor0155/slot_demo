@@ -1,9 +1,9 @@
 // Package orders sells virtual credit packs through a payment provider
 // (docs/03-payment.md). Only a verified provider callback marks an order
-// paid; the game service then credits the wallet. That credit crosses
+// paid; the platform service then credits the wallet. That credit crosses
 // services, so it cannot share the order's transaction: a paid order is
-// retried (sync first, then by the credit worker) until game confirms it,
-// and game's deposit is idempotent on the order ID.
+// retried (sync first, then by the credit worker) until platform confirms it,
+// and platform's deposit is idempotent on the order ID.
 package orders
 
 import (
@@ -15,7 +15,7 @@ import (
 	"slotdemo/payment/internal/dao/orderd"
 	"slotdemo/payment/internal/model"
 	"slotdemo/payment/internal/model/entity"
-	"slotdemo/payment/internal/service/gameclient"
+	"slotdemo/payment/internal/service/platformclient"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
@@ -43,12 +43,12 @@ type Service struct {
 	mysql    db.MysqlDB
 	dao      orderd.OrderDao
 	provider Provider
-	wallets  gameclient.Wallets
+	wallets  platformclient.Wallets
 	logger   *zap.Logger
 	now      func() time.Time
 }
 
-func NewService(cfg *config.Config, mysql db.MysqlDB, dao orderd.OrderDao, p Provider, w gameclient.Wallets, logger *zap.Logger) *Service {
+func NewService(cfg *config.Config, mysql db.MysqlDB, dao orderd.OrderDao, p Provider, w platformclient.Wallets, logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, mysql: mysql, dao: dao, provider: p, wallets: w, logger: logger.Named("orders"), now: time.Now}
 }
 
@@ -120,7 +120,7 @@ func (s *Service) List(ctx context.Context, userID uint64, offset, limit int) ([
 
 // HandleNotify applies a verified callback. Only pending orders change; a
 // repeated callback is accepted without changing anything. A successful
-// payment is credited right away; if game cannot be reached the order stays
+// payment is credited right away; if platform cannot be reached the order stays
 // paid and the credit worker retries it. The callback is acknowledged either
 // way: crediting is our job, not the provider's.
 func (s *Service) HandleNotify(ctx context.Context, n *Notify) error {
@@ -178,18 +178,18 @@ func (s *Service) CreditDue(ctx context.Context) {
 	}
 }
 
-// credit asks game to credit o once and records the outcome.
+// credit asks platform to credit o once and records the outcome.
 func (s *Service) credit(ctx context.Context, o *entity.PaymentOrder) {
 	id := strconv.FormatUint(o.ID, 10)
 	err := s.wallets.Deposit(ctx, o.UserID, id, o.Credits, o.PackCode)
 	// record with a fresh context: the outcome must be saved even when ctx
-	// has run out (e.g. game answered just before the timeout)
+	// has run out (e.g. platform answered just before the timeout)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err == nil {
 		if _, err := s.dao.MarkCredited(s.db(rctx), o.ID, s.now()); err != nil {
-			// credited in game but not marked here: the worker retries, and
-			// game answers the retry with the first entry
+			// credited in platform but not marked here: the worker retries,
+			// and platform answers the retry with the first entry
 			s.logger.Warn("mark order credited", zap.String("order", id), zap.Error(err))
 		}
 		return

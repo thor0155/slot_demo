@@ -10,7 +10,7 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
   - `auth`: registration, login, two-factor authentication
   - `game`: slot engine and spins
   - `payment`: credit top-ups (mock provider)
-  - `platform`: player wallet and ledger (being split out of game, phase 4.5)
+  - `platform`: player wallet and ledger (split out of game in phase 4.5)
   - `admin`: back office API (phase 5)
 
 > Virtual credits only. No real money is involved; payments use a mock provider.

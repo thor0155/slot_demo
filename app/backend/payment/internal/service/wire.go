@@ -2,9 +2,9 @@
 package service
 
 import (
-	"slotdemo/payment/internal/service/gameclient"
 	"slotdemo/payment/internal/service/infra"
 	"slotdemo/payment/internal/service/orders"
+	"slotdemo/payment/internal/service/platformclient"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/obj"
@@ -12,7 +12,7 @@ import (
 
 var ProvideSet = wire.NewSet(
 	infra.ProvideSet,
-	gameclient.ProvideSet,
+	platformclient.ProvideSet,
 	orders.ProvideSet,
 	ProvideServiceObjects,
 )

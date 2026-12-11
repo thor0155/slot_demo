@@ -2,6 +2,7 @@
 import type { AuthApi } from '../api/authApi';
 import type { GameApi } from '../api/gameApi';
 import type { PaymentApi } from '../api/paymentApi';
+import type { PlatformApi } from '../api/platformApi';
 import type { AppConfig } from '../config';
 import type { Session, TokenPair } from '../net/session';
 import type { GameSocket } from '../net/ws';
@@ -31,6 +32,7 @@ export interface AppContext {
     auth: AuthApi;
     game: GameApi;
     payment: PaymentApi;
+    platform: PlatformApi;
     socket: GameSocket;
     store: Store;
     views: ViewManager;

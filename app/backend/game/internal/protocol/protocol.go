@@ -30,10 +30,12 @@ const (
 	KickAdmin          = "admin"
 )
 
-// Balance update reasons.
+// Balance update reasons: the platform ledger entry types that change a
+// balance outside a spin.
 const (
 	ReasonDeposit     = "deposit"
 	ReasonAdminAdjust = "admin_adjust"
+	ReasonRefund      = "bet_rollback" // a cancelled spin's bet was refunded
 )
 
 type Hello struct {

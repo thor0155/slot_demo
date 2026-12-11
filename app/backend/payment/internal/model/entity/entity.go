@@ -5,8 +5,8 @@ import "time"
 
 const (
 	OrderPending  = "pending"  // waiting for the player to pay
-	OrderPaid     = "paid"     // the provider confirmed; waiting for game to credit
-	OrderCredited = "credited" // game credited the wallet
+	OrderPaid     = "paid"     // the provider confirmed; waiting for platform to credit
+	OrderCredited = "credited" // platform credited the wallet
 	OrderFailed   = "failed"
 	OrderExpired  = "expired"
 )

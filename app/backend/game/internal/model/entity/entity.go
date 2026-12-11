@@ -1,63 +1,39 @@
 // Package entity maps the game_db tables. Money columns are int64 cents.
+// Wallets live in platform (docs/10-platform.md).
 package entity
 
 import "time"
 
-type Wallet struct {
-	UserID    uint64 `gorm:"primaryKey;autoIncrement:false"`
-	Balance   int64
-	Version   uint64
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
-func (*Wallet) TableName() string { return "wallets" }
-
-// Ledger entry types.
+// Round statuses. A spin records its round as pending, takes the bet on
+// platform (debited), then pays the win there (settled). A pending round
+// whose bet may or may not have been taken is rolled back.
 const (
-	LedgerSignupBonus = "signup_bonus"
-	LedgerBet         = "bet"
-	LedgerPayout      = "payout"
-	LedgerDeposit     = "deposit"
-	LedgerAdminAdjust = "admin_adjust"
+	RoundPending    = "pending"
+	RoundDebited    = "debited"
+	RoundSettled    = "settled"
+	RoundRolledBack = "rolled_back"
 )
-
-// Ledger reference types.
-const (
-	RefRound   = "round"
-	RefPayment = "payment"
-	RefAdmin   = "admin"
-	RefWallet  = "wallet"
-)
-
-type LedgerEntry struct {
-	ID             uint64 `gorm:"primaryKey"`
-	UserID         uint64
-	Type           string
-	Amount         int64
-	BalanceAfter   int64
-	RefType        string
-	RefID          string
-	IdempotencyKey string
-	Operator       string
-	Remark         string
-	CreatedAt      time.Time
-}
-
-func (*LedgerEntry) TableName() string { return "wallet_ledger" }
 
 type Round struct {
 	ID           uint64 `gorm:"primaryKey"`
 	UserID       uint64
 	GameCode     string
 	ReqID        string // "{user_id}:{client req_id}", unique
+	RoundRef     string // platform round ID, random and unique; tx IDs are derived from it
+	Status       string
 	Bet          int64
 	Win          int64
 	IsFreeSpin   bool
 	Result       string // JSON of slot.Result
-	BalanceAfter int64
+	BalanceAfter int64  // known once settled, or once debited for a paid spin
 	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
+
+// Platform transaction IDs of a round.
+func (r *Round) DebitTxID() string    { return r.RoundRef + "-bet" }
+func (r *Round) CreditTxID() string   { return r.RoundRef + "-win" }
+func (r *Round) RollbackTxID() string { return r.RoundRef + "-rb" }
 
 func (*Round) TableName() string { return "rounds" }
 

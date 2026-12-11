@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// CreditWorker retries paid orders that game has not credited yet.
+// CreditWorker retries paid orders that platform has not credited yet.
 type CreditWorker struct{ *ticker.Loop }
 
 func NewCreditWorker(cfg *config.Config, s *Service) *CreditWorker {

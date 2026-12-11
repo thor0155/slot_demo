@@ -5,7 +5,7 @@
 //
 //	task payment:e2e
 //
-// AUTH_URL (http://localhost:8081), GAME_URL (http://localhost:8082),
+// AUTH_URL (http://localhost:8081), PLATFORM_URL (http://localhost:8087),
 // PAYMENT_URL (http://localhost:8086), MAILPIT_URL (http://127.0.0.1:8025)
 // and SECRETS_DIR (<repo>/.secrets) can be overridden.
 package e2e
@@ -31,12 +31,12 @@ import (
 )
 
 var (
-	authURL    = env("AUTH_URL", "http://localhost:8081")
-	gameURL    = env("GAME_URL", "http://localhost:8082")
-	paymentURL = env("PAYMENT_URL", "http://localhost:8086")
-	mailpitURL = env("MAILPIT_URL", "http://127.0.0.1:8025")
-	secretsDir = env("SECRETS_DIR", "../../../../.secrets") // relative to payment/e2e
-	httpClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	authURL     = env("AUTH_URL", "http://localhost:8081")
+	platformURL = env("PLATFORM_URL", "http://localhost:8087")
+	paymentURL  = env("PAYMENT_URL", "http://localhost:8086")
+	mailpitURL  = env("MAILPIT_URL", "http://127.0.0.1:8025")
+	secretsDir  = env("SECRETS_DIR", "../../../../.secrets") // relative to payment/e2e
+	httpClient  = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	codeRe = regexp.MustCompile(`\b(\d{6})\b`)
@@ -185,10 +185,10 @@ func mailCode(t *testing.T, to string) string {
 	return ""
 }
 
-// balance reads the player's wallet from the game service (it owns wallets).
+// balance reads the player's wallet from the platform service (it owns wallets).
 func balance(t *testing.T, p player) int64 {
 	t.Helper()
-	r := call(t, "GET", gameURL+"/api/game/v1/wallet", nil, bearer(p.Access))
+	r := call(t, "GET", platformURL+"/api/platform/v1/wallet", nil, bearer(p.Access))
 	expect(t, r, 200, "")
 	var w struct{ Balance int64 }
 	r.into(t, &w)
@@ -292,10 +292,10 @@ func postForm(t *testing.T, u string, v url.Values) *http.Response {
 	return res
 }
 
-// depositEntries returns the player's deposit ledger entries in game.
+// depositEntries returns the player's deposit ledger entries in platform.
 func depositEntries(t *testing.T, h map[string]string, p player) []ledgerEntry {
 	t.Helper()
-	r := call(t, "GET", gameURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
+	r := call(t, "GET", platformURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
 	expect(t, r, 200, "")
 	var list []ledgerEntry
 	r.into(t, &list)

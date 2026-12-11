@@ -53,6 +53,8 @@
 | `InsufficientBalance` | 409 | 餘額不足 |
 | `RoundClosed` | 409 | 內部（platform）：對已結束的局扣款、派彩或撤銷 |
 | `TransactionRolledBack` | 409 | 內部（platform）：該筆扣款已被撤銷 |
+| `SpinCancelled` | 409 | 重送的 spin 已被取消並退回下注（錢包未及時回應） |
+| `WalletUnavailable` | 503 | game 連不上 platform 的錢包；該 spin 會在背景取消（或完成），請再試一次 |
 | `TooManyRequests` | 429 | 觸發速率限制，或 TOTP 錯誤次數過多（最多等待 15 分鐘） |
 | `Maintenance` | 503 | 維護中 |
 
@@ -81,7 +83,7 @@ sequenceDiagram
         end
         C->>G: SpinRequest {req_id, game, bet}
         G-->>C: SpinResult {...}
-        G--)C: BalanceUpdate {balance, reason}（儲值、管理員調整時主動推送）
+        G--)C: BalanceUpdate {balance, reason}（儲值、管理員調整、退回下注時主動推送）
         G--)C: Kicked {reason}（重複登入、被封鎖、維護、管理員）
     end
 ```
@@ -98,15 +100,15 @@ sequenceDiagram
 | 4 | S→C | `Pong` | （空） |
 | 10 | C→S | `SpinRequest` | req_id（8–40 個 `[A-Za-z0-9_-]` 字元，重送時沿用）、game_code、bet（分；Free Spin 期間忽略） |
 | 11 | S→C | `SpinResult` | req_id、round_id、bet、is_free_spin、grid（30 格，格子編碼見 02-game-service.md）、cascades[]（每一步：wins[]（symbol、count、amount、positions）、removed[]、drops[]（各輪掉入的新格子，由上而下）、grid_after）、multipliers[]（pos、value：最終盤面上的能量球）、multiplier_total（實際套用的倍數；0 表示沒有）、base_win、scatter_win、total_win、scatters、max_win、free_spin（triggered、added、left、total_win、accumulated_multiplier；免費局或觸發 Free Spin 時才有）、balance |
-| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / admin_adjust）、ref_id |
+| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / admin_adjust / bet_rollback）、ref_id |
 | 30 | S→C | `Kicked` | reason（duplicate_login / banned / maintenance / admin） |
 | 99 | S→C | `Error` | code、message、req_id |
 
 - **握手**：第一則訊息必須是帶有效玩家 Access Token 的 `Hello`。否則伺服器會送出 `Error`（`InvalidRequest`、`InvalidToken`、`TokenExpired` 等），並以關閉通知「handshake rejected」關閉連線。握手逾時為 10 秒。
-- **Spin 錯誤**（`InvalidRequest`、`InsufficientBalance`、`Maintenance`、spin 進行中的 `Conflict`）以帶 `req_id` 的 `Error` 回覆，連線不會中斷。
+- **Spin 錯誤**（`InvalidRequest`、`InsufficientBalance`、`Maintenance`、`WalletUnavailable`、`SpinCancelled`、spin 進行中的 `Conflict`）以帶 `req_id` 的 `Error` 回覆，連線不會中斷。
 - **Token 已撤銷**：玩家在握手後被封鎖或改了密碼，下一次 spin 會收到 `Error{InvalidToken}` 並被斷線。客戶端應更新 Token 後重新連線。
 - **Kicked**：收到 `Kicked` 後伺服器會關閉連線（close code `CloseNormal`）。客戶端不可自動重連，應顯示原因，否則兩個分頁會互相踢來踢去。
-- **送達保證**：`BalanceUpdate` 與 `Kicked` 最多送達一次。重新連線後請重新取得餘額（`Welcome` 或 `GET /wallet`），並透過 HTTP 查詢訂單狀態。
+- **送達保證**：`BalanceUpdate` 與 `Kicked` 最多送達一次。重新連線後請重新取得餘額（`Welcome` 或 platform 的 `GET /api/platform/v1/wallet`），並透過 HTTP 查詢訂單狀態。
 
 ### 管理後台 Opcode（admin `/ws`）
 

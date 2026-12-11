@@ -35,7 +35,7 @@ task client:build     # 以 Cocos CLI 建置到 app/game-client/build/web-mobile
 task client:up        # 以 nginx 於 http://localhost:5173 提供建置結果（compose profile client）
 ```
 
-Cocos 建置無法在容器中執行，因此映像只複製在主機上建置好的結果。瀏覽器以主機連接埠呼叫各服務；可用 `CLIENT_AUTH_URL`、`CLIENT_GAME_URL`、`CLIENT_PAYMENT_URL`、`CLIENT_GAME_WS_URL` 覆寫（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
+Cocos 建置無法在容器中執行，因此映像只複製在主機上建置好的結果。瀏覽器以主機連接埠呼叫各服務；可用 `CLIENT_AUTH_URL`、`CLIENT_GAME_URL`、`CLIENT_PAYMENT_URL`、`CLIENT_PLATFORM_URL`、`CLIENT_GAME_WS_URL` 覆寫（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
 
 `go run` 時讀取各服務的 `configs/*.local.yaml`（連到轉發後的 `127.0.0.1` port）；容器內讀取 `configs/*.yaml`（連到 compose 服務名稱）。任何設定都可以用環境變數覆寫（`${VAR:default}`）。
 
@@ -50,7 +50,7 @@ Cocos 建置無法在容器中執行，因此映像只複製在主機上建置�
 | payment HTTP | 8086 | 8086 |
 | platform HTTP | 8087 | 8087 |
 
-開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`GAME_INTERNAL_URL`（預設 `http://game:8080`）是 payment 為已付款訂單入帳時呼叫的位址。
+開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`PLATFORM_INTERNAL_URL`（預設 `http://platform:8080`）是 payment 為已付款訂單入帳時呼叫的位址（game 由設定檔的 `platformInternalURL` 讀取同一個位址）。
 
 ### 測試
 

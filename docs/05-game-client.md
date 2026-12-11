@@ -101,11 +101,11 @@ The lobby's **Member center** opens it on Profile, **Top up** on the Top up tab.
 |---|---|
 | Profile | Email, status, two-step state, member since, last sign-in (`GET /me`); change the nickname (`PATCH /me`, 2–32 characters) |
 | Security | Change the password (`POST /me/password`): every other session is signed out and this one continues with the returned token pair. Two-step verification: **Set up** shows the key in groups of four for manual entry in an authenticator app (no QR code: the client draws no images), and a code enables it; when on, a code disables it |
-| Wallet history | `GET /wallet/ledger`, 10 per page, filter by type (bet, payout, top-up, signup bonus, adjustment) |
+| Wallet history | platform `GET /api/platform/v1/wallet/ledger`, 10 per page, filter by type (bet, payout, refund, top-up, signup bonus, adjustment) |
 | Bet history | `GET /rounds`, 10 per page; the round number opens `GET /rounds/:id` with the bet, win, tumbles, multiplier, black holes and the starting grid |
 | Top up | Packs from `GET /packs`. **Buy** creates an order (`POST /orders`); **Open payment page** opens its `pay_url` (the mock checkout) in a new window. A browser only opens windows from a click, so this is a button rather than a popup after the request. The tab then polls `GET /orders/:id` every 2 seconds (up to 10 minutes) until the order is credited, failed or expired, and lists the last top-ups |
 
-The balance itself comes from game's `BalanceUpdate` push after payment credits the order; App shows a toast for a top-up or an admin adjustment wherever the player is. The client never marks an order paid: only the provider's callback to the payment service does.
+The balance itself comes from game's `BalanceUpdate` push after payment credits the order on platform; App shows a toast for a top-up, an admin adjustment or a refunded bet wherever the player is. The client never marks an order paid: only the provider's callback to the payment service does.
 
 ## Networking
 
@@ -124,9 +124,9 @@ The language follows the browser (`zh*` → 繁體中文, otherwise English) and
 
 ## Build and deployment
 
-- **Development**: open `app/game-client` in Cocos Creator 3.8.4 and preview from the editor (`http://localhost:7456`). Without a `config.js` the client uses the docker-compose ports (auth 8081, game 8082 / WebSocket 8083, payment 8086).
+- **Development**: open `app/game-client` in Cocos Creator 3.8.4 and preview from the editor (`http://localhost:7456`). Without a `config.js` the client uses the docker-compose ports (auth 8081, game 8082 / WebSocket 8083, payment 8086, platform 8087).
 - **Build**: `task client:build` runs the Cocos CLI (`COCOS_CREATOR` overrides the editor path; `task client:build -- debug=true` for a debug build). The CLI exits with 36 on success. A Cocos build needs a desktop session, so it runs on a developer machine, not in a CI container.
-- **Serve**: `task client:up` builds the nginx image from `build/web-mobile` and serves it at `http://localhost:5173` (compose profile `client`, so the backend stack does not need Cocos). At start, `40-generate-config.sh` writes `config.js` from `AUTH_URL`, `GAME_URL`, `PAYMENT_URL` and `GAME_WS_URL` (compose sets them from `CLIENT_*_URL`, defaulting to the host ports).
+- **Serve**: `task client:up` builds the nginx image from `build/web-mobile` and serves it at `http://localhost:5173` (compose profile `client`, so the backend stack does not need Cocos). At start, `40-generate-config.sh` writes `config.js` from `AUTH_URL`, `GAME_URL`, `PAYMENT_URL`, `PLATFORM_URL` and `GAME_WS_URL` (compose sets them from `CLIENT_*_URL`, defaulting to the host ports).
 
 ## Tests
 
@@ -134,7 +134,7 @@ The language follows the browser (`zh*` → 繁體中文, otherwise English) and
 |---|---|
 | `task client:test` | `tsc` type check (the project needs `temp/` from one editor run or build) and unit tests (Node test runner via `tsx`): frame codec, msgpack payloads, HTTP envelope and refresh, session, socket handshake / heartbeat / backoff / resend / kick / auth loss (fake WebSocket and mocked timers), formatting and validation, tumble geometry and playback steps, the slot flow (bets, auto play stops, free spins, resume, errors) with a fake presenter, order polling |
 | `task client:e2e` | The client's own `net/` code against the running stack: login and error codes, refresh rotation, `Welcome`, a spin decoded from msgpack, an idempotent retry over a second connection (which kicks the first), a rejected handshake, lobby `games_state`, game detail, ledger and rounds pages, round detail, nickname, TOTP setup, packs and orders |
-| `task client:ui` | Headless Chrome against the served client (`?uitest=1` exposes `window.slotDemo`): register, verify with the code from Mailpit, lobby, sign out, wrong and right password, kicked by a second login, Play here, language switch. `slot.flow.mjs`: lobby → slot, paytable, bet, spin (the balance must match the server's wallet), turbo, auto play stopped early, back to the lobby. `member.flow.mjs`: nickname, two-step verification on (codes computed from the shown key), password change, bet history and round detail, wallet history, a top-up paid through the mock checkout (toast and credited order), then sign-in with the new password and a TOTP code. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory) |
+| `task client:ui` | Headless Chrome against the served client (`?uitest=1` exposes `window.slotDemo`): register, verify with the code from Mailpit, lobby, sign out, wrong and right password, kicked by a second login, Play here, language switch. `slot.flow.mjs`: lobby → slot, paytable, bet, spin (the balance must match platform's wallet), turbo, auto play stopped early, back to the lobby. `member.flow.mjs`: nickname, two-step verification on (codes computed from the shown key), password change, bet history and round detail, wallet history, a top-up paid through the mock checkout (toast and credited order), then sign-in with the new password and a TOTP code. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory) |
 
 ## Engine notes
 
