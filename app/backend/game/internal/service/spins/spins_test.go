@@ -140,11 +140,12 @@ type fakePlatform struct {
 	mode    map[string]string // op → behaviour, ok when unset
 	balance map[string]int64
 	applied map[string]int64 // tx_id → amount moved
+	answers map[string]int64 // tx_id → balance answered first: a retry gets it again
 	calls   []call
 }
 
 func newFakePlatform(t *testing.T) (*fakePlatform, *httptest.Server) {
-	f := &fakePlatform{mode: map[string]string{}, balance: map[string]int64{}, applied: map[string]int64{}}
+	f := &fakePlatform{mode: map[string]string{}, balance: map[string]int64{}, applied: map[string]int64{}, answers: map[string]int64{}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -166,7 +167,25 @@ func (f *fakePlatform) ops() []string {
 	return out
 }
 
+// deposit changes a balance outside any round, as a top-up does.
+func (f *fakePlatform) deposit(userID uint64, amount int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.balance[strconv.FormatUint(userID, 10)] += amount
+}
+
 func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
+	const wallets = "/internal/v1/wallets/"
+	if len(r.URL.Path) > len(wallets) && r.URL.Path[:len(wallets)] == wallets {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.mode["balance"] == fail {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"balance": f.balance[r.URL.Path[len(wallets):]]}})
+		return
+	}
 	var in struct {
 		UserID  string `json:"user_id"`
 		TxID    string `json:"tx_id"`
@@ -185,7 +204,7 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		if status == http.StatusOK {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
-				"tx_id": in.TxID, "balance": f.balance[in.UserID], "entry_id": "1"}})
+				"tx_id": in.TxID, "balance": f.answers[in.TxID], "entry_id": "1"}})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code}})
@@ -213,6 +232,7 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.applied[in.TxID] = amount
 		f.balance[in.UserID] += amount
+		f.answers[in.TxID] = f.balance[in.UserID]
 	}
 	if f.mode[op] == applyFail {
 		answer(http.StatusInternalServerError, "Failure")
@@ -483,4 +503,37 @@ func TestOtherRefusalDropsTheRound(t *testing.T) {
 	assert.Nil(t, f.round(t, "late-000001"))
 	assert.Equal(t, []string{"debit"}, f.platform.ops())
 	assert.Equal(t, int64(1_000_00), f.balance())
+}
+
+// A credit that platform applied but whose answer was lost is retried by the
+// worker, and platform answers the balance of the first attempt. The push
+// must carry the current balance, which a deposit has changed since.
+func TestPayoutPushIsTheCurrentBalance(t *testing.T) {
+	f := setup(t)
+	f.platform.set("credit", applyFail)
+	_, err := f.spin(t, "stale-00001", bet)
+	require.NoError(t, err)
+	r := f.round(t, "stale-00001")
+	require.Equal(t, entity.RoundDebited, r.Status)
+
+	f.platform.deposit(f.user, 50*config.CreditCents)
+	f.platform.set("credit", ok)
+	f.recovery.run(context.Background())
+
+	r = f.round(t, "stale-00001")
+	assert.Equal(t, entity.RoundSettled, r.Status)
+	assert.Equal(t, f.balance()-50*config.CreditCents, r.BalanceAfter, "the round keeps the balance its credit made")
+	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonPayout}}, f.pushes.all())
+}
+
+func TestPayoutNotPushedWithoutBalance(t *testing.T) {
+	f := setup(t)
+	f.platform.set("credit", fail)
+	_, err := f.spin(t, "nobal-00001", bet)
+	require.NoError(t, err)
+	f.platform.set("credit", ok)
+	f.platform.set("balance", fail)
+	f.recovery.run(context.Background())
+	assert.Equal(t, entity.RoundSettled, f.round(t, "nobal-00001").Status, "the round is settled all the same")
+	assert.Empty(t, f.pushes.all())
 }

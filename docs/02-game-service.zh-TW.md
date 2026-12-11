@@ -138,7 +138,7 @@ sequenceDiagram
 
 - **補償 worker**：每 `recoveryInterval`（5 秒）找出超過 `recoveryAge`（30 秒）仍為 `pending` 或 `debited` 的局（當機、逾時或回滾失敗留下的），`pending` 的回滾、`debited` 的完成派彩；兩者都冪等，可多個副本同時執行。
 - 已回滾的局再重送會收到 `SpinCancelled`；局仍在 pending 時重送會收到「spin 進行中」的 Conflict，可稍後再試。
-- 扣款成功後這次 spin 就已經生效，因此派彩失敗時仍會回傳結果：付費局帶著派彩後應有的餘額，Free Spin 則標記 `balance_pending`（此時還不知道餘額）。補償 worker 派彩後會以 `BalanceUpdate{payout}` 推送餘額。
+- 扣款成功後這次 spin 就已經生效，因此派彩失敗時仍會回傳結果：付費局帶著派彩後應有的餘額，Free Spin 則標記 `balance_pending`（此時還不知道餘額）。補償 worker 派彩後會向 platform 讀取玩家目前的餘額，再以 `BalanceUpdate{payout}` 推送（不用 credit 的回應：重送的 credit 回的是第一次入帳當下的餘額）。
 - 餘額推播：platform 發布 `platform.wallet.changed`；game 的 `walletsub`（NATS queue group `game-notify`，每個事件只由一個副本處理）對入帳、管理員加減款與退回下注推送 `BalanceUpdate`。下注與派彩則由 `SpinResult` 帶回。
 - 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。
 - Free Spin 期間忽略請求中的 bet：不扣款，沿用觸發時的注額。

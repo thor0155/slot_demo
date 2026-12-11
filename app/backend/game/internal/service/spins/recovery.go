@@ -26,7 +26,9 @@ const recoveryBatch = 100
 //
 // A win paid here reached the player's client without its balance (a free
 // spin) or with the balance it was expected to make, so the worker pushes
-// the balance platform answered.
+// the player's current balance. Not the credit's answer: a retried credit
+// answers the balance of its first attempt, which later spins or deposits
+// may have changed since.
 type Recovery struct {
 	*ticker.Loop
 	spins  *Service
@@ -67,7 +69,18 @@ func (r *Recovery) run(ctx context.Context) {
 		}
 		r.logger.Info("finished round", zap.Uint64("round", round.ID), zap.String("was", was))
 		if was == entity.RoundDebited {
-			r.push.Balance(ctx, round.UserID, round.BalanceAfter, protocol.ReasonPayout, strconv.FormatUint(round.ID, 10))
+			r.pushBalance(ctx, round)
 		}
 	}
+}
+
+// pushBalance pushes the player's current balance after a late payout. If it
+// cannot be read, nothing is pushed: the next spin or reconnect shows it.
+func (r *Recovery) pushBalance(ctx context.Context, round *entity.Round) {
+	balance, err := r.spins.platform.Balance(ctx, round.UserID)
+	if err != nil {
+		r.logger.Warn("read balance for the payout push", zap.Uint64("round", round.ID), zap.Error(err))
+		return
+	}
+	r.push.Balance(ctx, round.UserID, balance, protocol.ReasonPayout, strconv.FormatUint(round.ID, 10))
 }
