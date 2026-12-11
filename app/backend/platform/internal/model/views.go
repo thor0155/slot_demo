@@ -66,3 +66,61 @@ func NewRoundTxView(t *entity.RoundTx) *RoundTxView {
 	}
 	return v
 }
+
+// LobbyView is a player's lobby: the listed games, the announcements shown
+// now and the balance.
+type LobbyView struct {
+	Games         []*LobbyGameView         `json:"games"`
+	Announcements []*LobbyAnnouncementView `json:"announcements"`
+	Balance       int64                    `json:"balance"`
+}
+
+type LobbyGameView struct {
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Status string `json:"status"` // active / maintenance
+}
+
+func NewLobbyGameView(g *entity.Game) *LobbyGameView {
+	return &LobbyGameView{Code: g.Code, Name: g.Name, Status: g.Status}
+}
+
+type LobbyAnnouncementView struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+func NewLobbyAnnouncementView(a *entity.Announcement) *LobbyAnnouncementView {
+	return &LobbyAnnouncementView{ID: id(a.ID), Text: a.Text}
+}
+
+// GameView is a catalog entry for admins.
+type GameView struct {
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	Status    string    `json:"status"`
+	Sort      int       `json:"sort"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func NewGameView(g *entity.Game) *GameView {
+	return &GameView{Code: g.Code, Name: g.Name, Status: g.Status, Sort: g.Sort, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
+}
+
+// AnnouncementView is an announcement for admins.
+type AnnouncementView struct {
+	ID        string     `json:"id"`
+	Text      string     `json:"text"`
+	Sort      int        `json:"sort"`
+	StartsAt  *time.Time `json:"starts_at"`
+	EndsAt    *time.Time `json:"ends_at"`
+	Operator  string     `json:"operator"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+func NewAnnouncementView(a *entity.Announcement) *AnnouncementView {
+	return &AnnouncementView{ID: id(a.ID), Text: a.Text, Sort: a.Sort, StartsAt: a.StartsAt, EndsAt: a.EndsAt,
+		Operator: a.Operator, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+}

@@ -19,6 +19,7 @@ Provides the API for the admin web: the admins' own account system, member manag
 | Wallet adjustment (≤ 100,000 credits per entry) | ✓ | ✓ | |
 | Wallet adjustment (no limit) | ✓ | | |
 | Game settings (bet options, maintenance mode) | ✓ | | |
+| Game catalog and announcements | ✓ | ✓ | |
 | Manage admin accounts, view audit logs | ✓ | | |
 
 ## Features and data sources
@@ -28,6 +29,7 @@ Provides the API for the admin web: the admins' own account system, member manag
 | Member list/details, ban/unban | auth `/internal/v1/users*` |
 | Wallet balance, credit/debit | platform `/internal/v1/wallets*` |
 | Ledger and bet queries | platform `/internal/v1/ledger`, game `/internal/v1/rounds` |
+| Game catalog, announcements | platform `/internal/v1/games*`, `/internal/v1/announcements*` |
 | Top-up orders | payment `/internal/v1/orders` (added in phase 5) |
 | Online players, kick | game `/internal/v1/players*` |
 | Live monitoring | NATS `game.round.settled`, `platform.wallet.changed` |

@@ -60,7 +60,7 @@ flowchart TB
 |---|---|---|
 | **auth** | 玩家註冊、Email 驗證、登入、TOTP、Token 簽發與撤銷、個人資料 | `auth_db`：users、refresh_tokens、login_logs |
 | **game** | Slot 數學引擎、局紀錄（下注與派彩透過 platform）、玩家 WebSocket | `game_db`：rounds、player_game_state、outbox、settings |
-| **platform** | 玩家錢包與帳變：遊戲局的扣款、派彩與回滾，儲值與調整入帳 | `platform_db`：wallets、wallet_ledger、rounds、round_transactions、outbox |
+| **platform** | 玩家錢包與帳變：遊戲局的扣款、派彩與回滾，儲值與調整入帳；遊戲目錄、公告與大廳 | `platform_db`：wallets、wallet_ledger、rounds、round_transactions、games、announcements、outbox |
 | **payment** | 儲值方案與訂單、金流商（mock）與回呼、透過 platform 為已付款訂單入帳並重試 | `payment_db`：payment_orders |
 | **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 platform）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
 

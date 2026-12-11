@@ -4,7 +4,7 @@ English | [繁體中文](10-platform.zh-TW.md)
 
 The **platform service** (port 8087, database `platform_db`) is the player account management side of the system, the PAM in industry terms. It owns the player's credit wallet and its ledger. Game servers (RGS) keep game logic and round records only: they ask platform to settle each round and never touch the balance themselves. This is the "seamless wallet" model used between casino platforms and game providers.
 
-> **Phase 4.5 is in progress.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was retired (its balances were not carried over; its tables are archived). 4.5.3 moves the lobby, catalog and announcements to platform, and phase 4.6 adds the platform's own React site and game launch ([11-platform-web.md](11-platform-web.md)).
+> **Phase 4.5 is done.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was retired (its balances were not carried over; its tables are archived). 4.5.3 moved the game catalog and announcements here ([lobby](#lobby-game-catalog-and-announcements)), and phase 4.6 adds the platform's own React site and game launch ([11-platform-web.md](11-platform-web.md)).
 
 ```mermaid
 flowchart LR
@@ -117,12 +117,21 @@ Each ledger entry writes an outbox row in the same transaction. A worker publish
 
 game subscribes to this subject (queue group `game-notify`) and pushes deposits, admin adjustments and bet rollbacks to the player's WebSocket as `BalanceUpdate`. Bets and wins need no push, since the spin result already carries the balance.
 
+## Lobby (game catalog and announcements)
+
+Platform lists the games it offers and the announcements players see (phase 4.5.3); admins edit both through the internal API, and the platform site's lobby reads them ([11-platform-web.md](11-platform-web.md)).
+
+- A game is `active` (playable), `maintenance` (listed, not playable) or `hidden` (not listed). The lobby lists games by `sort`, then code.
+- An announcement is shown from `starts_at` until `ends_at` (exclusive); either may be empty. The lobby lists the ones shown now by `sort`, newest first within a sort.
+- The migration adds `cosmic-cascade` and the welcome announcement game's lobby has shown so far. game's own `/lobby` stays until phase 4.6.3.
+
 ## API
 
 Player API, with the access token from auth (`Authorization: Bearer`):
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status}], announcements: [{id, text}], balance}`: listed games, announcements shown now, balance |
 | GET | `/api/platform/v1/wallet` | Balance (creates the wallet with the signup bonus on first use) |
 | GET | `/api/platform/v1/wallet/ledger` | Own ledger, newest first. `page`, `size`, `type`, `from`, `to` |
 
@@ -138,6 +147,13 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`: credit a paid top-up order |
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`: signed manual adjustment |
 | GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
+| GET | `/internal/v1/games` | Every game, hidden ones included |
+| PUT | `/internal/v1/games/:code` | `{name, status, sort}`: add the game or replace these fields. Code: 1-32 characters of `[a-z0-9-]` |
+| DELETE | `/internal/v1/games/:code` | Remove a game from the catalog (`404` if there is none) |
+| GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
+| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
+| PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
+| DELETE | `/internal/v1/announcements/:id` | Remove one |
 
 ## Database
 
@@ -149,6 +165,8 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 | `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `operator`, `remark`, `idempotency_key` (unique), `created_at` |
 | `rounds` | One row per round: `game_code` + `round_id` (unique), `user_id`, `status` (`open` / `closed`), `mode` (`settle` / `tx`), net `bet`, `win`, `balance_after` |
 | `round_transactions` | One row per call: `game_code` + `tx_id` (unique), `round_id`, `user_id`, `type` (`debit` / `credit` / `rollback`), `amount`, `ref_tx_id` (unique per game), `final`, ledger entry ID, `balance_after` |
+| `games` | `code` (PK), `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, timestamps |
+| `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, timestamps |
 | `outbox` | Events waiting to be published |
 
 ## Running and testing

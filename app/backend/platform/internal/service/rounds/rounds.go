@@ -32,9 +32,6 @@ var ProvideSet = wire.NewSet(NewService)
 // ":", which keeps the IDs settle stores for itself apart from them.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// gamePattern is a game code, e.g. "cosmic-cascade".
-var gamePattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
-
 type Service struct {
 	mysql   db.MysqlDB
 	dao     roundd.RoundDao
@@ -52,8 +49,8 @@ func conflict(msg string) error { return errorx.Errorf(errorx.ErrorCodeConflict,
 func invalid(msg string) error { return errorx.Errorf(errorx.ErrorCodeInvalidRequest, msg) }
 
 func checkIDs(gameCode string, ids ...string) error {
-	if !gamePattern.MatchString(gameCode) {
-		return invalid("game_code: 1-32 characters of [a-z0-9-]")
+	if !entity.ValidGameCode(gameCode) {
+		return invalid("game_code: " + entity.GameCodeRule)
 	}
 	for _, id := range ids {
 		if !idPattern.MatchString(id) {

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"slotdemo/platform/internal/dao/walletd"
+	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/infra"
 	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
@@ -15,11 +16,12 @@ import (
 type internalController struct {
 	wallets *wallets.Service
 	rounds  *rounds.Service
+	catalog *catalog.Service
 	token   infra.InternalToken
 }
 
-func NewInternalController(w *wallets.Service, r *rounds.Service, token infra.InternalToken) *internalController {
-	return &internalController{wallets: w, rounds: r, token: token}
+func NewInternalController(w *wallets.Service, r *rounds.Service, cat *catalog.Service, token infra.InternalToken) *internalController {
+	return &internalController{wallets: w, rounds: r, catalog: cat, token: token}
 }
 
 func (ctrl *internalController) Register(rg *gin.RouterGroup) {
@@ -32,6 +34,13 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.POST("/rounds/debit", httpx.Handle(ctrl.debit))
 	g.POST("/rounds/credit", httpx.Handle(ctrl.credit))
 	g.POST("/rounds/rollback", httpx.Handle(ctrl.rollback))
+	g.GET("/games", httpx.Handle(ctrl.games))
+	g.PUT("/games/:code", httpx.Handle(ctrl.putGame))
+	g.DELETE("/games/:code", httpx.Handle(ctrl.deleteGame))
+	g.GET("/announcements", httpx.Handle(ctrl.announcements))
+	g.POST("/announcements", httpx.Handle(ctrl.createAnnouncement))
+	g.PUT("/announcements/:id", httpx.Handle(ctrl.updateAnnouncement))
+	g.DELETE("/announcements/:id", httpx.Handle(ctrl.deleteAnnouncement))
 }
 
 func (ctrl *internalController) wallet(c *gin.Context) error {

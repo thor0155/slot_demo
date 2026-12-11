@@ -1,7 +1,10 @@
 // Package entity maps the platform_db tables. Money columns are int64 cents.
 package entity
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 type Wallet struct {
 	UserID    uint64 `gorm:"primaryKey;autoIncrement:false"`
@@ -115,3 +118,45 @@ type Outbox struct {
 }
 
 func (*Outbox) TableName() string { return "outbox" }
+
+// gameCodePattern is a game code, e.g. "cosmic-cascade". The catalog and the
+// round calls share it, so every game in the catalog can be played.
+var gameCodePattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+
+// GameCodeRule describes a valid game code, for error messages.
+const GameCodeRule = "1-32 characters of [a-z0-9-]"
+
+// ValidGameCode reports whether code is a valid game code.
+func ValidGameCode(code string) bool { return gameCodePattern.MatchString(code) }
+
+// Game statuses: active games can be played; a game in maintenance is listed
+// but cannot be launched; hidden games are not listed.
+const (
+	GameActive      = "active"
+	GameMaintenance = "maintenance"
+	GameHidden      = "hidden"
+)
+
+type Game struct {
+	Code      string `gorm:"primaryKey"`
+	Name      string
+	Status    string
+	Sort      int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (*Game) TableName() string { return "games" }
+
+type Announcement struct {
+	ID        uint64 `gorm:"primaryKey"`
+	Text      string
+	Sort      int
+	StartsAt  *time.Time
+	EndsAt    *time.Time
+	Operator  string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (*Announcement) TableName() string { return "announcements" }

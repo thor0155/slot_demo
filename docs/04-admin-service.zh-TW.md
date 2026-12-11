@@ -19,6 +19,7 @@
 | 錢包調整（單筆 ≤ 100,000 點） | ✓ | ✓ | |
 | 錢包調整（不限額） | ✓ | | |
 | 遊戲設定（下注選項、維護模式） | ✓ | | |
+| 遊戲目錄與公告 | ✓ | ✓ | |
 | 管理員帳號管理、檢視稽核紀錄 | ✓ | | |
 
 ## 功能與資料來源
@@ -28,6 +29,7 @@
 | 會員列表/詳情、封鎖/解封 | auth `/internal/v1/users*` |
 | 錢包餘額、加減款 | platform `/internal/v1/wallets*` |
 | 帳變查詢、下注查詢 | platform `/internal/v1/ledger`、game `/internal/v1/rounds` |
+| 遊戲目錄、公告 | platform `/internal/v1/games*`、`/internal/v1/announcements*` |
 | 儲值訂單 | payment `/internal/v1/orders`（階段 5 新增） |
 | 線上玩家、踢線 | game `/internal/v1/players*` |
 | 即時監控 | NATS `game.round.settled`、`platform.wallet.changed` |
