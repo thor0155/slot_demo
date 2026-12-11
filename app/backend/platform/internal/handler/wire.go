@@ -2,7 +2,7 @@ package handler
 
 import (
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/httpserver"
+	"github.com/thor0155/go-framework/httpserver"
 )
 
 var ProvideSet = wire.NewSet(

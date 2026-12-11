@@ -13,8 +13,8 @@ import (
 	"slotdemo/game/internal/service/wallets"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 // internalController serves /internal/v1 for the admin and payment services.

@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/thor0155/frameworks/realtime/transport"
+	"github.com/thor0155/go-framework/realtime/transport"
 	"github.com/vmihailenco/msgpack/v5"
 )
 

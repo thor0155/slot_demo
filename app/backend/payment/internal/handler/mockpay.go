@@ -13,8 +13,8 @@ import (
 	"slotdemo/payment/internal/service/orders"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/httpx"
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/httpx"
+	"github.com/thor0155/go-framework/security"
 )
 
 var limitCheckout = httpx.Limit{Max: 60, Window: time.Minute}

@@ -14,8 +14,8 @@ import (
 	"slotdemo/payment/internal/config"
 	"slotdemo/payment/internal/model/entity"
 
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/security"
 )
 
 // MockName is the provider name stored on orders.

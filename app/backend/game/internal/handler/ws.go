@@ -9,9 +9,9 @@ import (
 	"slotdemo/game/internal/service/spins"
 	"slotdemo/game/internal/service/wallets"
 
-	"github.com/thor0155/frameworks/authx"
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/realtime"
+	"github.com/thor0155/go-framework/authx"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/realtime"
 	"github.com/vmihailenco/msgpack/v5"
 	"go.uber.org/zap"
 )

@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 func pathID(c *gin.Context, name string) (uint64, error) {

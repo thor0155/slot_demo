@@ -11,7 +11,7 @@ import (
 
 	"slotdemo/payment/internal/config"
 
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 func newClient(url string, timeout time.Duration) *Client {

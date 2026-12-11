@@ -17,7 +17,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 var ProvideSet = wire.NewSet(

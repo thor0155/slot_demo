@@ -8,7 +8,7 @@ import (
 	"slotdemo/auth/internal/service/sessions"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 type authController struct {

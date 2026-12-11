@@ -6,6 +6,9 @@
 
 # go
 **/wire_gen.go
+# local workspace (see app/backend/go.work.example)
+app/backend/go.work
+app/backend/go.work.sum
 bin/
 
 # node / builds

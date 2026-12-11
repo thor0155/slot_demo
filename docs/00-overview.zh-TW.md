@@ -110,8 +110,7 @@ flowchart TB
 slot_demo/
 ├── app/
 │   ├── backend/
-│   │   ├── go.work            # 串連下列 module
-│   │   ├── frameworks/        # 通用程式庫：config/db/obj/realtime、HTTP 伺服器、JWT、security
+│   │   ├── go.work.example    # 本機 workspace 範本（見 08-infrastructure）
 │   │   ├── pkg/               # 本專案共用規則：錯誤碼、token audience、keygen
 │   │   ├── auth/              # cmd/{server,migrate}、configs、internal/{handler,service,dao,model}
 │   │   ├── game/              # 同上 + internal/slot（數學引擎）
@@ -128,7 +127,7 @@ slot_demo/
 
 ## 為什麼不用 MongoDB
 
-`k8s_training` 用 MongoDB 存聊天訊息；本專案的局紀錄、帳變都需要和錢包在同一個交易中寫入，因此全部放在 MySQL。局紀錄以 `rounds` 資料表（含結果 JSON 與索引）作為查詢來源，即時統計使用 Redis。若日後下注量大到需要分析型儲存，再以 outbox 事件把局紀錄同步到 ClickHouse 等系統。`frameworks` 仍保留 MongoDB 支援。
+`k8s_training` 用 MongoDB 存聊天訊息；本專案的局紀錄、帳變都需要和錢包在同一個交易中寫入，因此全部放在 MySQL。局紀錄以 `rounds` 資料表（含結果 JSON 與索引）作為查詢來源，即時統計使用 Redis。若日後下注量大到需要分析型儲存，再以 outbox 事件把局紀錄同步到 ClickHouse 等系統。go-framework 仍保留 MongoDB 支援。
 
 ## 技術選型
 

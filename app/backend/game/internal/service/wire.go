@@ -12,7 +12,7 @@ import (
 	"slotdemo/game/internal/service/wallets"
 
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/obj"
+	"github.com/thor0155/go-framework/obj"
 )
 
 var ProvideSet = wire.NewSet(

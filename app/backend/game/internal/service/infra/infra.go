@@ -7,10 +7,10 @@ import (
 	"slotdemo/pkg/platform"
 
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/authx"
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/httpx"
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/authx"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/httpx"
+	"github.com/thor0155/go-framework/security"
 )
 
 // RedisPrefix is the Redis key prefix of the game service.

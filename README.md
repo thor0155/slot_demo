@@ -6,7 +6,7 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
 - **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
 - **Admin web**: React back office (members, wallets, bets, live monitoring)
-- **Backend**: Go microservices, plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
+- **Backend**: Go microservices on [go-framework](https://github.com/thor0155/go-framework) (a separate repository), plus a project `pkg` module
   - `auth`: registration, login, two-factor authentication
   - `game`: slot engine and spins
   - `payment`: credit top-ups (mock provider)
@@ -56,6 +56,7 @@ task client:up               # http://localhost:5173
 task client:test && task client:e2e && task client:ui
 
 # B. infra in containers, services with go run
+task backend:work             # local go.work: gopls, and a go-framework checkout next to slot_demo
 task docker:infra
 task docker:forward           # port-forward data stores to 127.0.0.1
 task auth:migrate && task auth:run
@@ -86,8 +87,7 @@ Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exe
 ```
 app/
 ├── backend/                  one shared Dockerfile; every service is its own Go module
-│   ├── go.work               joins the modules below
-│   ├── frameworks/           generic library: config, db, mq, obj (lifecycle), httpserver/httpx, authx, realtime, migrator
+│   ├── go.work.example       local workspace template: task backend:work
 │   ├── pkg/                  project conventions: API error codes, token audiences, keygen command
 │   ├── auth/                 each service: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
 │   ├── game/                 + internal/slot (math engine)

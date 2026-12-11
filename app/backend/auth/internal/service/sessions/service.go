@@ -21,9 +21,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
