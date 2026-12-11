@@ -8,7 +8,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests",
     "test": "tsx --test \"tests/*.test.ts\"",
-    "test:ui": "node tests/ui/cdp.mjs tests/ui/auth.flow.mjs",
+    "test:ui": "node tests/ui/cdp.mjs tests/ui/auth.flow.mjs && node tests/ui/cdp.mjs tests/ui/slot.flow.mjs",
     "test:e2e": "tsx --test --test-concurrency=1 \"tests/e2e/*.test.ts\""
   },
   "dependencies": {

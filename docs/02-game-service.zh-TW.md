@@ -151,7 +151,7 @@ sequenceDiagram
 
 | Method | Path | 說明 |
 |---|---|---|
-| GET | `/lobby` | 大廳資訊：遊戲列表、公告、餘額 |
+| GET | `/lobby` | 大廳資訊：遊戲列表、公告、餘額、維護旗標、各遊戲的 Free Spin 狀態（`games_state`，欄位與 `Welcome` 相同） |
 | GET | `/games/:code` | 遊戲設定：下注選項、符號與賠率（單位為總注的百分之一）、能量球數值、Scatter 獎金、格子編碼 |
 | GET | `/wallet` | 餘額 |
 | GET | `/wallet/ledger` | 帳變流水（分頁、類型、日期區間） |

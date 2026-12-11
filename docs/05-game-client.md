@@ -7,7 +7,7 @@ A web game built with **Cocos Creator 3.8 LTS** (3.8.4, TypeScript), targeting t
 | Part | Status |
 |---|---|
 | Sign-in screens (login, register + email verification, TOTP step, forgot password), lobby, game socket, English / 繁體中文 | Done (phase 4.1) |
-| Slot screen | Phase 4.2 |
+| Slot screen: grid and tumble playback, bet, auto play, turbo, free spins, paytable | Done (phase 4.2) |
 | Member center and top-ups | Phase 4.3 |
 
 ## Approach: UI built in code
@@ -36,11 +36,12 @@ app/game-client/
 │       │   ├── ws.ts              game WebSocket: handshake, heartbeat, reconnect, spins by req_id
 │       │   └── protocol/          frame codec and message types (mirror the backend)
 │       ├── api/                   authApi, gameApi (paymentApi in 4.3)
+│       ├── slot/                  grid geometry and tumble playback steps, SlotController (spin / auto / free spin flow)
 │       ├── ui/                    theme, widgets (label, button, input, panel)
 │       └── views/
 │           ├── auth/              LoginView, RegisterView, VerifyEmailView, MfaView, ForgotPasswordView
 │           ├── lobby/             LobbyView (balance, connection state, announcements, games)
-│           ├── slot/              (4.2) SlotView, grid, cascade playback, free spins, paytable
+│           ├── slot/              SlotView (controls, free spins panel, banners, paytable), GridView, symbols
 │           └── member/            (4.3) profile, security (password, TOTP), ledger, bet history, top-up
 ├── build-templates/web-mobile/    index.ejs (loads config.js) and the default config.js
 ├── docker/                        nginx.conf, 40-generate-config.sh
@@ -49,7 +50,7 @@ app/game-client/
 └── settings/, package.json        Cocos project settings, npm dependencies (@msgpack/msgpack)
 ```
 
-The engine-free modules (`net/`, `core/format.ts`, `core/Store.ts`) import nothing from `cc`, so Node runs their tests directly.
+The engine-free modules (`net/`, `slot/`, `core/format.ts`, `core/Store.ts`) import nothing from `cc`, so Node runs their tests directly.
 
 ## Screen flow
 
@@ -63,7 +64,7 @@ flowchart LR
     login -- "email not verified" --> verify
     login -.->|no account| register["Register"] --> verify["VerifyEmail"] --> lobby
     login -.->|forgot password| forgot["ForgotPassword"] --> login
-    lobby --> slot["Slot (4.2)"]
+    lobby --> slot["Slot"]
     lobby --> member["MemberCenter (4.3)"]
     lobby --> deposit["Top-up (4.3)"]
 ```
@@ -76,16 +77,20 @@ flowchart LR
 
 | Element | Behaviour |
 |---|---|
-| 6×5 grid | When `SpinResult` arrives, the initial grid drops in from the top |
-| Tumble | Plays `cascades` step by step: winning symbols highlight and disappear → symbols above fall → new symbols fill in → the step's win is shown |
-| Multiplier symbols | Orbs show their value; after the cascades they are summed and applied |
-| Bet | Total bet `−`/`+` |
-| Spin / auto | Single spin or auto 10/50/100; stops automatically on insufficient balance, a free spin trigger, or a single win above a threshold |
-| Free spins | Shows spins left, the accumulated multiplier and the accumulated win; plays automatically |
-| Turbo | Speeds up the drop and cascade animations |
-| Paytable | Fetched from `GET /games/:code` |
+| 6×5 grid | The old symbols fall out and the result's grid drops in, reel by reel |
+| Tumble | Each step of `cascades`: the winning cells pulse and disappear, the cells above fall, new cells drop in from the top; the win meter adds up the steps |
+| Multiplier orbs | Gold orbs show their value. When the spin's multiplier applies, the orbs pulse and the meter shows the multiplied win; in free spins the multiplier accumulates |
+| Black holes | A scatter win pulses the black holes after the tumbles |
+| Bet | Total bet `−`/`+` over the options from `GET /games/:code` (set by admins); locked during spins and free spins |
+| Spin / auto | A single spin, or auto 10/50/100 (the spin button becomes **STOP (n)**). Auto play stops on insufficient balance, a spin error, a free spin trigger, or a single win of at least 20× the bet |
+| Free spins | A trigger shows a banner, then the spins play by themselves at the trigger's bet. A panel shows spins left, the accumulated multiplier and the feature win; a retrigger adds spins; a closing banner shows the feature total. Spins left from an earlier session (lobby badge, `Welcome`) resume when the slot opens |
+| Turbo | Shortens the animations and the pauses between spins |
+| Paytable | From `GET /games/:code`: pays for the current bet, rules, scatter pays, max win, RTP |
 
-**Server authority**: the client computes no wins; it only plays back the result from the server. The balance shown is always the one returned or pushed by the server.
+**Server authority**: the client computes no wins; it only plays back the result from the server (`slot/grid.ts` turns a `SpinResult` into animation steps, and the server's `grid_after` always wins over the computed one). `SpinResult.balance` already includes the win, so the screen shows it minus the win until the playback has shown the win; deposits pushed during the playback still show at once. While a result is on its way the shown balance holds still, so a reconnect's `Welcome` (which may already include the spin) cannot reveal the win early.
+
+- Back to the lobby and the language switch are locked while a spin sequence runs (they rebuild the screen).
+- A spin unanswered at a disconnect is resent after the reconnect with the same `req_id`, so the screen waits for the result instead of failing.
 
 ## Networking
 
@@ -112,13 +117,13 @@ The language follows the browser (`zh*` → 繁體中文, otherwise English) and
 
 | Command | What |
 |---|---|
-| `task client:test` | `tsc` type check (the project needs `temp/` from one editor run or build) and unit tests (Node test runner via `tsx`): frame codec, msgpack payloads, HTTP envelope and refresh, session, socket handshake / heartbeat / backoff / resend / kick / auth loss (fake WebSocket and mocked timers), formatting and validation |
-| `task client:e2e` | The client's own `net/` code against the running stack: login and error codes, refresh rotation, `Welcome`, a spin decoded from msgpack, an idempotent retry over a second connection (which kicks the first), a rejected handshake |
-| `task client:ui` | Headless Chrome against the served client (`?uitest=1` exposes `window.slotDemo`): register, verify with the code from Mailpit, lobby, sign out, wrong and right password, kicked by a second login, Play here, language switch. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory) |
+| `task client:test` | `tsc` type check (the project needs `temp/` from one editor run or build) and unit tests (Node test runner via `tsx`): frame codec, msgpack payloads, HTTP envelope and refresh, session, socket handshake / heartbeat / backoff / resend / kick / auth loss (fake WebSocket and mocked timers), formatting and validation, tumble geometry and playback steps, the slot flow (bets, auto play stops, free spins, resume, errors) with a fake presenter |
+| `task client:e2e` | The client's own `net/` code against the running stack: login and error codes, refresh rotation, `Welcome`, a spin decoded from msgpack, an idempotent retry over a second connection (which kicks the first), a rejected handshake, lobby `games_state`, game detail |
+| `task client:ui` | Headless Chrome against the served client (`?uitest=1` exposes `window.slotDemo`): register, verify with the code from Mailpit, lobby, sign out, wrong and right password, kicked by a second login, Play here, language switch. `slot.flow.mjs`: lobby → slot, paytable, bet, spin (the balance must match the server's wallet), turbo, auto play stopped early, back to the lobby. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory) |
 
 ## Engine notes
 
 - **Spread of non-arrays**: the Cocos build compiles TypeScript with Babel in loose mode, which turns `[...x]` into `[].concat(x)`. That is only correct for arrays: a string, `Set` or iterator becomes a one-element array. Use `Array.from(x)`. Node tests do not see this; the UI test does.
 - **npm packages**: the Cocos bundler cannot see the named exports of `@msgpack/msgpack`'s CommonJS entry, so `messages.ts` imports its ESM build by path (`@msgpack/msgpack/dist.esm/index.mjs`, typed by `types/msgpack.d.ts`).
-- **Labels**: a label rendered to its own texture shows a faint box over its whole area. Regular-weight labels use `CacheMode.CHAR` (the shared glyph atlas, no box, no bold); bold labels keep the default mode.
+- **Labels**: a label rendered to its own texture shows a faint box over its whole area. Regular-weight labels use `CacheMode.CHAR` (the shared glyph atlas, no box, no bold); bold labels keep the default mode. `label()` sets the cache mode last: changing it lays the text out at once, and with the default overflow that resizes the node to the text, which wrapping would then use as its width.
 - **EditBox**: it adopts child nodes named `TEXT_LABEL` / `PLACEHOLDER_LABEL`, laid out from the top-left (anchor 0, 1); `ui/widgets.ts` creates and styles them first.

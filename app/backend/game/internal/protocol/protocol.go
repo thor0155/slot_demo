@@ -41,12 +41,13 @@ type Hello struct {
 	ClientVersion string `msgpack:"client_version"`
 }
 
+// GameState is sent in Welcome (msgpack) and in GET /lobby (JSON).
 type GameState struct {
-	GameCode           string `msgpack:"game_code"`
-	FreeSpinsLeft      int    `msgpack:"free_spins_left"`
-	FreeSpinBet        int64  `msgpack:"free_spin_bet"`
-	FreeSpinTotalWin   int64  `msgpack:"free_spin_total_win"`
-	FreeSpinMultiplier int    `msgpack:"free_spin_multiplier"`
+	GameCode           string `json:"game_code" msgpack:"game_code"`
+	FreeSpinsLeft      int    `json:"free_spins_left" msgpack:"free_spins_left"`
+	FreeSpinBet        int64  `json:"free_spin_bet" msgpack:"free_spin_bet"`
+	FreeSpinTotalWin   int64  `json:"free_spin_total_win" msgpack:"free_spin_total_win"`
+	FreeSpinMultiplier int    `json:"free_spin_multiplier" msgpack:"free_spin_multiplier"`
 }
 
 type Welcome struct {

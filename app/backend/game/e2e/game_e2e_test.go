@@ -36,7 +36,16 @@ func TestWalletSignupBonusAndGameConfig(t *testing.T) {
 	if len(cfg.Bets) == 0 || cfg.Bets[0] != credit || len(cfg.Symbols) != 10 {
 		t.Fatalf("game config: %s", r.raw)
 	}
-	expect(t, call(t, "GET", gameURL+"/api/game/v1/lobby", nil, bearer(p.Access)), 200, "")
+	r = call(t, "GET", gameURL+"/api/game/v1/lobby", nil, bearer(p.Access))
+	expect(t, r, 200, "")
+	// Decoded into maps: Go's struct decoding would also accept "FreeSpinsLeft".
+	var lobby struct {
+		GamesState []map[string]any `json:"games_state"`
+	}
+	r.into(t, &lobby)
+	if len(lobby.GamesState) != 1 || lobby.GamesState[0]["game_code"] != game || lobby.GamesState[0]["free_spins_left"] == nil {
+		t.Fatalf("lobby games_state: %s", r.raw)
+	}
 	expect(t, call(t, "GET", gameURL+"/api/game/v1/wallet", nil, nil), 401, "Unauthorized")
 }
 

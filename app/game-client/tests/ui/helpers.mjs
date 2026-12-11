@@ -2,6 +2,7 @@
 // (window.slotDemo, see App.ts) and click them on the canvas.
 export const env = {
   authUrl: process.env.AUTH_URL ?? 'http://localhost:8081',
+  gameUrl: process.env.GAME_URL ?? 'http://localhost:8082',
   wsUrl: process.env.GAME_WS_URL ?? 'ws://localhost:8083/ws',
   mailpitUrl: process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025',
 };
@@ -66,4 +67,21 @@ export async function mailCode(to) {
     await new Promise((r) => setTimeout(r, 300));
   }
   throw new Error(`no verification mail for ${to}`);
+}
+
+/** Registers and verifies a fresh player through the API; returns its token pair. */
+export async function signUp(email, password, nickname = 'UI Tester') {
+  const post = (path, body) => fetch(`${env.authUrl}/api/auth/v1${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const reg = await post('/register', { email, password, nickname });
+  if (!reg.ok) throw new Error(`register: ${reg.status} ${await reg.text()}`);
+  const res = await post('/register/verify', { email, password, code: await mailCode(email) });
+  if (!res.ok) throw new Error(`verify: ${res.status} ${await res.text()}`);
+  return (await res.json()).data;
+}
+
+export async function walletBalance(accessToken) {
+  const res = await fetch(`${env.gameUrl}/api/game/v1/wallet`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  return (await res.json()).data.balance;
 }

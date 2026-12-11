@@ -60,3 +60,4 @@ tasks:
     deps: [install]
     cmds:
       - node tests/ui/cdp.mjs tests/ui/auth.flow.mjs
+      - node tests/ui/cdp.mjs tests/ui/slot.flow.mjs

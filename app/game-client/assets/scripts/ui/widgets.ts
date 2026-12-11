@@ -66,12 +66,6 @@ export function label(parent: Node, text: string, opts: LabelOptions = {}): Labe
     l.lineHeight = size + 6;
     l.color = opts.color ?? Colors.text;
     l.isBold = !!opts.bold;
-    // A label rendered to its own texture (the default mode) shows a faint box
-    // over its whole area. Regular text uses the shared glyph atlas instead,
-    // which has no box but cannot render bold; bold text (titles, buttons)
-    // keeps the default mode and sits on coloured shapes, where the box is
-    // not visible.
-    if (!opts.bold) l.cacheMode = Label.CacheMode.CHAR;
     l.horizontalAlign = opts.align === 'left' ? HorizontalTextAlignment.LEFT
         : opts.align === 'right' ? HorizontalTextAlignment.RIGHT : HorizontalTextAlignment.CENTER;
     l.verticalAlign = VerticalTextAlignment.CENTER;
@@ -81,6 +75,17 @@ export function label(parent: Node, text: string, opts: LabelOptions = {}): Labe
     } else if (opts.width && opts.bold) {
         l.overflow = Label.Overflow.SHRINK; // keeps button text inside its button
         l.enableWrapText = false;
+    }
+    // A label rendered to its own texture (the default mode) shows a faint box
+    // over its whole area. Regular text uses the shared glyph atlas instead,
+    // which has no box but cannot render bold; bold text (titles, buttons)
+    // keeps the default mode and sits on coloured shapes, where the box is
+    // not visible. Set last: changing the cache mode lays the text out at
+    // once, and with the default overflow that resizes the node to the text,
+    // which would then be the wrap width.
+    if (!opts.bold) {
+        l.cacheMode = Label.CacheMode.CHAR;
+        if (opts.width) n.getComponent(UITransform)!.width = opts.width;
     }
     if (opts.align === 'left') n.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
     if (opts.align === 'right') n.getComponent(UITransform)!.setAnchorPoint(1, 0.5);
