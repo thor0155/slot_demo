@@ -2,7 +2,7 @@
 
 [English](11-platform-web.md) | 繁體中文
 
-> **規劃中：4.5.3 與 4.6 階段。** 本頁內容尚未實作，是目前的計畫；各階段完成後即作為正式說明。
+> **4.5.3 階段已完成**（遊戲目錄，見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）。**4.6 階段規劃中**：本頁其餘內容是計畫，完成後即作為正式說明。
 
 目前 Cocos 客戶端同時是平台（登入、大廳、會員中心、儲值）與遊戲。業界的平台會把兩者分開：**平台網站**是一般的網頁應用，負責玩家帳號、錢包與收銀台，並列出遊戲；每款**遊戲**則是遊戲商自己的前端，透過帶有一次性 token 的**啟動網址**開啟。本階段採用同樣的做法：
 
@@ -55,9 +55,9 @@ sequenceDiagram
 
 | 階段 | 範圍 |
 |---|---|
-| **4.5.3** 平台遊戲目錄 | platform 新增 `games`（code、name、status、sort、launch_url）與 `announcements` 資料表；`GET /api/platform/v1/lobby`（遊戲、公告、餘額）；供 admin（階段 5）編輯的內部 API。game 的 `/lobby` 保留到 4.6.3 |
+| **4.5.3** 平台遊戲目錄（已完成） | platform 新增 `games`（code、name、status、sort）與 `announcements` 資料表；`GET /api/platform/v1/lobby`（遊戲、公告、餘額）；供 admin（階段 5）編輯的內部 API。game 的 `/lobby` 保留到 4.6.3 |
 | **4.6.1** platform-web | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
-| **4.6.2** 遊戲啟動 | platform 的啟動 API 與 Redis token；game 的 `POST /sessions`、自己的 session 金鑰，以及以遊戲 token 進行的 WS 握手；game-client 改從 `?launch=` 啟動 |
+| **4.6.2** 遊戲啟動 | `games.launch_url`，以及 platform 的啟動 API 與 Redis token；game 的 `POST /sessions`、自己的 session 金鑰，以及以遊戲 token 進行的 WS 握手；game-client 改從 `?launch=` 啟動 |
 | **4.6.3** 只剩遊戲 | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。移除 game 的 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
 
 每個階段一個 PR。4.5.3 與 4.6.1 都不會改變玩家在 Cocos 客戶端看到的內容，兩者先後順序可以互換。

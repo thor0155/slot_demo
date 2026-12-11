@@ -115,3 +115,35 @@ type Outbox struct {
 }
 
 func (*Outbox) TableName() string { return "outbox" }
+
+// Game statuses: active games can be played; a game in maintenance is listed
+// but cannot be launched; hidden games are not listed.
+const (
+	GameActive      = "active"
+	GameMaintenance = "maintenance"
+	GameHidden      = "hidden"
+)
+
+type Game struct {
+	Code      string `gorm:"primaryKey"`
+	Name      string
+	Status    string
+	Sort      int
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (*Game) TableName() string { return "games" }
+
+type Announcement struct {
+	ID        uint64 `gorm:"primaryKey"`
+	Text      string
+	Sort      int
+	StartsAt  *time.Time
+	EndsAt    *time.Time
+	Operator  string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (*Announcement) TableName() string { return "announcements" }

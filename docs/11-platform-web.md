@@ -2,7 +2,7 @@
 
 English | [繁體中文](11-platform-web.zh-TW.md)
 
-> **Planned: phases 4.5.3 and 4.6.** Nothing here is built yet. This page is the plan; it becomes the reference once the phases land.
+> **Phase 4.5.3 is done** (the catalog, see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)). **Phase 4.6 is planned**: the rest of this page is the plan, and becomes the reference once it lands.
 
 Today the Cocos client is both the platform (sign-in, lobby, member center, top-ups) and the game. Casino platforms split these. The **platform site** is an ordinary web app that owns the player's account, wallet and cashier and lists games. Each **game** is its own front end from a game provider, opened by a **launch URL** that carries a one-time token. This phase does the same:
 
@@ -55,9 +55,9 @@ sequenceDiagram
 
 | Phase | Scope |
 |---|---|
-| **4.5.3** platform catalog | platform tables `games` (code, name, status, sort, launch_url) and `announcements`; `GET /api/platform/v1/lobby` (games, announcements, balance); internal API to edit them (for admin, phase 5). game keeps its `/lobby` until 4.6.3 |
+| **4.5.3** platform catalog (done) | platform tables `games` (code, name, status, sort) and `announcements`; `GET /api/platform/v1/lobby` (games, announcements, balance); internal API to edit them (for admin, phase 5). game keeps its `/lobby` until 4.6.3 |
 | **4.6.1** platform-web | `app/platform-web`: Vite + React + TypeScript, React Router, TanStack Query, i18n (en / zh-TW), plain CSS (visuals stay minimal). Sign-in with TOTP, register and email verification, password reset, lobby, member center (profile, security, wallet history, bet history from platform's rounds), top-ups through payment. nginx image with a generated `config.js`, compose service on port 5175. The **Play** button still opens the Cocos client as today |
-| **4.6.2** game launch | platform launch API and Redis tokens; game `POST /sessions`, its own session key and the WS handshake on the game token; game-client starts from `?launch=` |
+| **4.6.2** game launch | `games.launch_url` and the platform launch API with Redis tokens; game `POST /sessions`, its own session key and the WS handshake on the game token; game-client starts from `?launch=` |
 | **4.6.3** game only | game-client drops its sign-in, lobby, member center and top-up screens (and `auth`, `platform`, `payment` APIs); the platform site opens it in an iframe; a balance push reaches the game over its WebSocket as today. game's `/lobby` is removed. Bet history with the grid stays in the game (an in-game history panel) |
 
 Each phase is one PR. 4.5.3 and 4.6.1 do not change what players see in the Cocos client, so they can land in either order.

@@ -26,7 +26,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 3 | game service (slot engine, wallet, spin, mock payment) | ✅ done |
 | 3.5 | payment service, split out of game (orders, mock provider, callbacks; credits the wallet through game) | ✅ done |
 | 4 | Cocos game client (4.1 sign-in screens + lobby, 4.2 slot, 4.3 member center and top-ups) | ✅ |
-| 4.5 | platform split: wallet out of game (4.5.1 platform service + wallet, 4.5.2 debit/credit/rollback, game and payment move over, 4.5.3 lobby and catalog) | 🚧 |
+| 4.5 | platform split: wallet out of game (4.5.1 platform service + wallet, 4.5.2 debit/credit/rollback, game and payment move over, 4.5.3 lobby and catalog) | ✅ done |
 | 4.6 | platform web in React and game launch (4.6.1 platform-web, 4.6.2 launch token and game session, 4.6.3 Cocos client becomes the game only) | ⏳ |
 | 5 | admin service + React admin web | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |

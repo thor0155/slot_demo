@@ -2,6 +2,7 @@
 package service
 
 import (
+	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/events"
 	"slotdemo/platform/internal/service/infra"
 	"slotdemo/platform/internal/service/outbox"
@@ -17,6 +18,7 @@ var ProvideSet = wire.NewSet(
 	events.ProvideSet,
 	wallets.ProvideSet,
 	rounds.ProvideSet,
+	catalog.ProvideSet,
 	outbox.ProvideSet,
 	ProvideServiceObjects,
 )

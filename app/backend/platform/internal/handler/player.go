@@ -2,6 +2,7 @@ package handler
 
 import (
 	"slotdemo/platform/internal/dao/walletd"
+	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/gin-gonic/gin"
@@ -13,16 +14,31 @@ import (
 type playerController struct {
 	verifier *authx.Verifier
 	wallets  *wallets.Service
+	catalog  *catalog.Service
 }
 
-func NewPlayerController(v *authx.Verifier, w *wallets.Service) *playerController {
-	return &playerController{verifier: v, wallets: w}
+func NewPlayerController(v *authx.Verifier, w *wallets.Service, cat *catalog.Service) *playerController {
+	return &playerController{verifier: v, wallets: w, catalog: cat}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/platform/v1", httpx.RequireAuth(ctrl.verifier))
+	g.GET("/lobby", httpx.Handle(ctrl.lobby))
 	g.GET("/wallet", httpx.Handle(ctrl.wallet))
 	g.GET("/wallet/ledger", httpx.Handle(ctrl.ledger))
+}
+
+func (ctrl *playerController) lobby(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	l, err := ctrl.catalog.Lobby(c.Request.Context(), uid)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, l)
+	return nil
 }
 
 func (ctrl *playerController) wallet(c *gin.Context) error {

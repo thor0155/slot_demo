@@ -1,0 +1,82 @@
+// Package catalogd reads and writes the game catalog and announcements.
+package catalogd
+
+import (
+	"time"
+
+	"slotdemo/platform/internal/dao/daoutil"
+	"slotdemo/platform/internal/model/entity"
+
+	"github.com/cockroachdb/errors"
+	"github.com/google/wire"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var ProvideSet = wire.NewSet(NewCatalogDao)
+
+type CatalogDao interface {
+	// ListGames lists games by sort, then code; hidden ones only if asked.
+	ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, error)
+	FindGame(db *gorm.DB, code string) (*entity.Game, error)
+	// SaveGame inserts the game or updates its name, status and sort.
+	SaveGame(db *gorm.DB, g *entity.Game) error
+	// DeleteGame reports whether a game was deleted.
+	DeleteGame(db *gorm.DB, code string) (bool, error)
+	// ListAnnouncements lists announcements by sort, newest first within a
+	// sort; with at set, only those shown at that time.
+	ListAnnouncements(db *gorm.DB, at *time.Time) ([]*entity.Announcement, error)
+	FindAnnouncement(db *gorm.DB, id uint64) (*entity.Announcement, error)
+	SaveAnnouncement(db *gorm.DB, a *entity.Announcement) error
+	DeleteAnnouncement(db *gorm.DB, id uint64) (bool, error)
+}
+
+type catalogDao struct{}
+
+func NewCatalogDao() CatalogDao { return &catalogDao{} }
+
+func (*catalogDao) ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, error) {
+	q := db.Order("sort, code")
+	if !withHidden {
+		q = q.Where("status <> ?", entity.GameHidden)
+	}
+	var list []*entity.Game
+	return list, errors.WithStack(q.Find(&list).Error)
+}
+
+func (*catalogDao) FindGame(db *gorm.DB, code string) (*entity.Game, error) {
+	return daoutil.Take[entity.Game](db.Where("code = ?", code))
+}
+
+func (*catalogDao) SaveGame(db *gorm.DB, g *entity.Game) error {
+	return errors.WithStack(db.Clauses(clause.OnConflict{
+		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "sort", "updated_at"}),
+	}).Create(g).Error)
+}
+
+func (*catalogDao) DeleteGame(db *gorm.DB, code string) (bool, error) {
+	res := db.Where("code = ?", code).Delete(&entity.Game{})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*catalogDao) ListAnnouncements(db *gorm.DB, at *time.Time) ([]*entity.Announcement, error) {
+	q := db.Order("sort, id DESC")
+	if at != nil {
+		q = q.Where("(starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at > ?)", *at, *at)
+	}
+	var list []*entity.Announcement
+	return list, errors.WithStack(q.Find(&list).Error)
+}
+
+func (*catalogDao) FindAnnouncement(db *gorm.DB, id uint64) (*entity.Announcement, error) {
+	return daoutil.Take[entity.Announcement](db.Where("id = ?", id))
+}
+
+func (*catalogDao) SaveAnnouncement(db *gorm.DB, a *entity.Announcement) error {
+	return errors.WithStack(db.Save(a).Error)
+}
+
+func (*catalogDao) DeleteAnnouncement(db *gorm.DB, id uint64) (bool, error) {
+	res := db.Where("id = ?", id).Delete(&entity.Announcement{})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}

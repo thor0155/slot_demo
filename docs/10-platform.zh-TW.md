@@ -4,7 +4,7 @@
 
 **platform 服務**（port 8087，資料庫 `platform_db`）是系統中的玩家帳戶管理端，業界稱為 PAM。它擁有玩家的點數錢包與帳變紀錄。遊戲伺服器（RGS）只保留遊戲邏輯與局紀錄：每一局都請 platform 結算，自己從不動餘額。這是賭場平台與遊戲供應商之間常用的「單一錢包（seamless wallet）」模式。
 
-> **4.5 階段進行中。** 4.5.1 新增 platform 與它自己的錢包。4.5.2 中 game 的每次 spin 都透過扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）進行，payment 在這裡入帳，game 的錢包已停用（餘額沒有搬過來，資料表封存保留）。4.5.3 再把大廳、遊戲目錄與公告移到 platform，4.6 階段則新增平台自己的 React 網站與遊戲啟動（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）。
+> **4.5 階段已完成。** 4.5.1 新增 platform 與它自己的錢包。4.5.2 中 game 的每次 spin 都透過扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）進行，payment 在這裡入帳，game 的錢包已停用（餘額沒有搬過來，資料表封存保留）。4.5.3 把遊戲目錄與公告移到這裡（[大廳](#大廳遊戲目錄與公告)），4.6 階段則新增平台自己的 React 網站與遊戲啟動（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）。
 
 ```mermaid
 flowchart LR
@@ -117,12 +117,21 @@ game 在自己的資料庫記錄每一局的狀態（`pending`、`debited`、`se
 
 game 訂閱此 subject（queue group `game-notify`），把儲值、後台調整與退回的下注以 `BalanceUpdate` 推送到玩家的 WebSocket。下注與派彩不需推送，因為轉動結果已帶有餘額。
 
+## 大廳（遊戲目錄與公告）
+
+platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；admin 透過內部 API 編輯，平台網站的大廳讀取這些資料（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）。
+
+- 遊戲狀態為 `active`（可玩）、`maintenance`（列出但不能玩）或 `hidden`（不列出）。大廳依 `sort`、再依 code 排序。
+- 公告在 `starts_at` 到 `ends_at`（不含）之間顯示，兩者都可以留空。大廳列出目前顯示中的公告，依 `sort` 排序，同一 `sort` 內新的在前。
+- migration 會加入 `cosmic-cascade` 與 game 大廳一直以來顯示的歡迎公告。game 自己的 `/lobby` 保留到 4.6.3 階段。
+
 ## API
 
 玩家 API，使用 auth 發的 access token（`Authorization: Bearer`）：
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
+| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status}], announcements: [{id, text}], balance}`：列出的遊戲、目前顯示中的公告、餘額 |
 | GET | `/api/platform/v1/wallet` | 餘額（第一次使用時建立錢包並發放註冊禮金） |
 | GET | `/api/platform/v1/wallet/ledger` | 自己的帳變，新到舊。`page`、`size`、`type`、`from`、`to` |
 
@@ -138,6 +147,13 @@ game 訂閱此 subject（queue group `game-notify`），把儲值、後台調整
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`：為已付款的儲值訂單入帳 |
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`：帶正負號的人工調整 |
 | GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
+| GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
+| PUT | `/internal/v1/games/:code` | `{name, status, sort}`：新增遊戲或取代這些欄位。code 為 1–32 個 `[a-z0-9-]` 字元 |
+| DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲（不存在時回 `404`） |
+| GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
+| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`：新增一則；`ends_at` 必須晚於 `starts_at` |
+| PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |
+| DELETE | `/internal/v1/announcements/:id` | 刪除一則 |
 
 ## 資料庫
 
@@ -149,6 +165,8 @@ game 訂閱此 subject（queue group `game-notify`），把儲值、後台調整
 | `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
 | `rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`status`（`open` / `closed`）、`mode`（`settle` / `tx`）、扣除撤銷後的 `bet`、`win`、`balance_after` |
 | `round_transactions` | 每個呼叫一列：`game_code` + `tx_id`（唯一）、`round_id`、`user_id`、`type`（`debit` / `credit` / `rollback`）、`amount`、`ref_tx_id`（同一款遊戲內唯一）、`final`、帳變 ID、`balance_after` |
+| `games` | `code`（PK）、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、時間戳記 |
+| `announcements` | `text`、`sort`、`starts_at`、`ends_at`（皆可為空）、`operator`、時間戳記 |
 | `outbox` | 等待發佈的事件 |
 
 ## 執行與測試
