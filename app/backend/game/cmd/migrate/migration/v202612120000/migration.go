@@ -25,7 +25,10 @@ var GormMigration = &gormigrate.Migration{
 		if err := m.CreateIndex(&Round{}, "idx_rounds_status_updated"); err != nil {
 			return err
 		}
-		return m.DropTable("wallet_ledger", "wallets")
+		// The wallet moved to platform without its balances. The tables are
+		// kept under other names, not dropped: they hold paid deposits that
+		// reconciliation or a move back may need. Drop them once settled.
+		return tx.Exec(`RENAME TABLE wallets TO ` + legacyWallets + `, wallet_ledger TO ` + legacyLedger).Error
 	},
 	Rollback: func(tx *gorm.DB) error {
 		m := tx.Migrator()
@@ -40,6 +43,17 @@ var GormMigration = &gormigrate.Migration{
 				return err
 			}
 		}
+		if m.HasTable(legacyWallets) && m.HasTable(legacyLedger) {
+			return tx.Exec(`RENAME TABLE ` + legacyWallets + ` TO wallets, ` + legacyLedger + ` TO wallet_ledger`).Error
+		}
+		// a database migrated by an earlier build of this migration, which
+		// dropped the tables: recreate them empty
 		return tx.AutoMigrate(&Wallet{}, &WalletLedger{})
 	},
 }
+
+// The names game's wallet tables are archived under.
+const (
+	legacyWallets = "wallets_legacy_202612"
+	legacyLedger  = "wallet_ledger_legacy_202612"
+)

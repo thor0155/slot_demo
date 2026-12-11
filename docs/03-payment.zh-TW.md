@@ -137,7 +137,7 @@ type Provider interface {
 
 id、user_id、pack_code、amount（價格）、credits（點數，單位：分）、status（pending/paid/credited/failed/expired）、provider、provider_trade_no、paid_at、credited_at、credit_attempts、next_credit_at、credit_error、created_at、updated_at。
 
-階段 3.5 之前由 game 自己販售儲值方案。那些訂單沒有搬移：game 的 migration `202612100000` 會刪除 game 的 `payment_orders`，game 的錢包連同這些入帳紀錄已在 4.5.2 移除（餘額沒有搬到 platform）。
+階段 3.5 之前由 game 自己販售儲值方案。那些訂單沒有搬移：game 的 migration `202612100000` 會刪除 game 的 `payment_orders`，這些入帳紀錄在 game 舊的帳變流水中，4.5.2 時封存為 `wallet_ledger_legacy_202612`（餘額沒有搬到 platform）。
 
 ## 測試
 

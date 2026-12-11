@@ -84,7 +84,7 @@ game 不保存任何餘額。錢包、帳變流水與加鎖都在 platform 的 `
 | `POST /internal/v1/rounds/credit`（`final: true`） | 每次 spin 都派彩（含 0），同時在 platform 關閉這一局 | `{round_ref}-win` |
 | `POST /internal/v1/rounds/rollback` | 取消結果不明的扣款 | `{round_ref}-rb` |
 
-`round_ref` 是存在局紀錄上的 24 字元隨機 token，也是 platform 的局 ID。每個呼叫都以交易 ID 冪等，因此 game 可以任意重試。被拒絕（4xx：餘額不足、局已關閉、已回滾）是確定結果；逾時或 5xx 則是結果不明。game 原本的 `wallets` 與 `wallet_ledger` 資料表已由 4.5.2 的 migration 移除；platform 會在第一次使用時建立錢包並發放體驗金。
+`round_ref` 是存在局紀錄上的 24 字元隨機 token，也是 platform 的局 ID。每個呼叫都以交易 ID 冪等，因此 game 可以任意重試。被拒絕（4xx：餘額不足、局已關閉、已回滾）是確定結果；逾時或 5xx 則是結果不明。game 原本的錢包已由 4.5.2 的 migration 停用，餘額沒有搬過去：資料表改名封存為 `wallets_legacy_202612` 與 `wallet_ledger_legacy_202612`（保留供對帳；down migration 會還原）。platform 會在第一次使用時建立錢包並發放體驗金。
 
 ## Spin 流程
 
@@ -189,5 +189,5 @@ WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手
 
 ## 測試
 
-- 單元測試：`internal/slot`（固定盤面測試與 `TestRTP`）。
+- 單元測試：`internal/slot`（固定盤面測試與 `TestRTP`）；`internal/service/spins`：以 testcontainers 的 MySQL、Redis 與假的 platform 測試局的狀態機（`-short` 或沒有 Docker 時跳過）：正常結算與重送、扣款被拒時刪除局、結果不明的扣款被回滾、回滾或派彩失敗由補償 worker 完成（只派彩一次、只發一個事件）、Free Spin 不扣款。
 - 端對端：`task game:e2e`，對執行中的 stack 測試：大廳餘額來自 platform（含並發的首次使用）、透過 WebSocket spin（冪等重送、紀錄、platform 帳變、無效請求、被拒的 spin 不留下局紀錄）、握手拒絕、最新登入優先、已撤銷的 Token、platform 入帳後推送 `BalanceUpdate`、內部 admin API、維護模式。設定 `NATS_URL=nats://127.0.0.1:14222`（先執行 `task docker:forward`）會一併檢查 outbox 事件；`E2E_LONG=1` 會完整玩一輪 Free Spin。

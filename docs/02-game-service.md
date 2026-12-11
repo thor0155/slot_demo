@@ -84,7 +84,7 @@ Game keeps no balances. The wallet, its ledger and its locking live in platform'
 | `POST /internal/v1/rounds/credit` (`final: true`) | Every spin pays its win, 0 included, which closes the round on platform | `{round_ref}-win` |
 | `POST /internal/v1/rounds/rollback` | A debit whose outcome is unknown is cancelled | `{round_ref}-rb` |
 
-`round_ref` is a random 24-character token stored on the round, and platform's round ID too. Every call is idempotent on its transaction ID, so game may retry any of them. A refusal (4xx: insufficient balance, round closed, rolled back) is final; a timeout or 5xx is an unknown outcome. Game's own `wallets` and `wallet_ledger` tables were dropped by the 4.5.2 migration; platform creates a wallet, with its signup bonus, on first use.
+`round_ref` is a random 24-character token stored on the round, and platform's round ID too. Every call is idempotent on its transaction ID, so game may retry any of them. A refusal (4xx: insufficient balance, round closed, rolled back) is final; a timeout or 5xx is an unknown outcome. Game's own wallet was retired by the 4.5.2 migration without carrying its balances over: its tables are archived as `wallets_legacy_202612` and `wallet_ledger_legacy_202612` (kept for reconciliation; the down migration restores them). Platform creates a wallet, with its signup bonus, on first use.
 
 ## Spin flow
 
@@ -189,5 +189,5 @@ Events are published through a **transactional outbox**: written to `outbox` in 
 
 ## Tests
 
-- Unit: `internal/slot` (fixed-grid tests and `TestRTP`).
+- Unit: `internal/slot` (fixed-grid tests and `TestRTP`); `internal/service/spins`: the round state machine against MySQL and Redis in testcontainers and a fake platform (skipped with `-short` or without Docker): settled spins and retries, a refused debit dropping the round, an unknown debit rolled back, a failed rollback or credit finished by the recovery worker (one credit, one event), free spins never debited.
 - End-to-end: `task game:e2e` against a running stack: lobby balance from platform (also on concurrent first use), spins over WebSocket (idempotent retry, history, platform ledger, invalid requests, a refused spin leaves no round), handshake rejection, latest-login-wins, revoked tokens, deposits on platform pushed as `BalanceUpdate`, the internal admin API and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.

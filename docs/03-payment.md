@@ -137,7 +137,7 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 
 id, user_id, pack_code, amount (price), credits (in cents), status (pending/paid/credited/failed/expired), provider, provider_trade_no, paid_at, credited_at, credit_attempts, next_credit_at, credit_error, created_at, updated_at.
 
-Before phase 3.5 game sold packs itself. Those orders were not migrated: game's migration `202612100000` drops its `payment_orders`. Game's wallet, with their deposits, was dropped in phase 4.5.2 (balances were not carried over to platform).
+Before phase 3.5 game sold packs itself. Those orders were not migrated: game's migration `202612100000` drops its `payment_orders`. Their deposits are in game's former wallet ledger, archived in phase 4.5.2 as `wallet_ledger_legacy_202612` (balances were not carried over to platform).
 
 ## Tests
 
