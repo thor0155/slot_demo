@@ -193,6 +193,59 @@ test('refused refresh stops the socket and fails pending spins', async () => {
     assert.equal(sockets.length, 1);
 });
 
+test('refresh failing on the network keeps the session; the next handshake refreshes again', async () => {
+    let refreshes = 0;
+    session.setRefresher(async () => {
+        refreshes++;
+        if (refreshes === 1) throw new ApiError('NetworkError', 'offline');
+        return pair(2);
+    });
+    const gs = newSocket();
+    let lost = 0;
+    gs.onAuthLost = () => lost++;
+    gs.start();
+    sockets[0].open();
+    sockets[0].push(MsgType.Error, { code: 'TokenExpired', message: 'token expired' });
+    await flush();
+    assert.equal(refreshes, 1);
+    assert.equal(gs.state, 'reconnecting');
+    mock.timers.tick(1000);
+    assert.equal(sockets.length, 2);
+    sockets[1].open();
+    assert.equal(sockets[1].sent[0].body.token, 'access1');
+    sockets[1].push(MsgType.Error, { code: 'TokenExpired', message: 'token expired' });
+    await flush();
+    assert.equal(refreshes, 2);
+    assert.equal(lost, 0);
+    assert.equal(sockets.length, 3);
+    sockets[2].open();
+    assert.equal(sockets[2].sent[0].body.token, 'access2');
+});
+
+test('start() after a lost session allows a fresh refresh', async () => {
+    let refreshes = 0;
+    session.setRefresher(async () => { refreshes++; return pair(refreshes + 1); });
+    const gs = newSocket();
+    let lost = 0;
+    gs.onAuthLost = () => lost++;
+    gs.start();
+    sockets[0].open();
+    sockets[0].push(MsgType.Error, { code: 'InvalidToken', message: 'bad' });
+    await flush();
+    sockets[1].open();
+    sockets[1].push(MsgType.Error, { code: 'InvalidToken', message: 'bad' });
+    await flush();
+    assert.equal(lost, 1);
+    session.set(pair(9)); // signed in again
+    gs.start();
+    sockets[2].open();
+    sockets[2].push(MsgType.Error, { code: 'TokenExpired', message: 'token expired' });
+    await flush();
+    assert.equal(refreshes, 2);
+    assert.equal(lost, 1);
+    assert.equal(sockets.length, 4);
+});
+
 test('a second auth rejection right after a refresh gives up', async () => {
     session.setRefresher(async () => pair(2));
     const gs = newSocket();

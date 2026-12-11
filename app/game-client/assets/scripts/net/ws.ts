@@ -75,6 +75,7 @@ export class GameSocket {
     start(): void {
         if (this._state === 'idle' || this._state === 'stopped' || this._state === 'kicked') {
             this.attempt = 0;
+            this.authRetried = false; // a new session starts with a fresh refresh allowance
             this.connect();
         }
     }
@@ -217,6 +218,7 @@ export class GameSocket {
         try {
             ok = await this.opts.session.refresh();
         } catch {
+            this.authRetried = false; // refresh never reached auth: the next handshake may refresh again
             if (!this.isFinal()) this.scheduleReconnect(); // auth unreachable: try again later
             return;
         }
