@@ -246,3 +246,35 @@ func TestTxKeyDoesNotCollideWithSettle(t *testing.T) {
 		t.Fatalf("debit after settle: balance %d, want %d", d.Balance, signupBonus-5*credit)
 	}
 }
+
+// A player's bet history lists their own rounds, newest first, with the net
+// bet after a rollback.
+func TestPlayerRounds(t *testing.T) {
+	expect(t, call(t, "GET", platformURL+"/api/platform/v1/rounds", nil, nil), 401, "")
+	p, other := newPlayer(t), newPlayer(t)
+	first, second := roundID()+"-a", roundID()+"-b"
+	expect(t, settle(t, settleBody(p, first, 2*credit, 5*credit)), 200, "")
+	d := txID("d")
+	ok(t, "debit", debitBody(p, second, d, 3*credit))
+	ok(t, "rollback", rollbackBody(p, second, txID("r"), d))
+	expect(t, settle(t, settleBody(other, roundID()+"-c", credit, 0)), 200, "")
+
+	r := call(t, "GET", platformURL+"/api/platform/v1/rounds?size=10", nil, bearer(p.Access))
+	expect(t, r, 200, "")
+	var list []struct {
+		RoundID string `json:"round_id"`
+		Status  string `json:"status"`
+		Bet     int64  `json:"bet"`
+		Win     int64  `json:"win"`
+	}
+	r.into(t, &list)
+	if r.Page.Total != 2 || len(list) != 2 {
+		t.Fatalf("rounds %d %+v", r.Page.Total, list)
+	}
+	if list[0].RoundID != second || list[0].Bet != 0 || list[0].Status != "open" {
+		t.Fatalf("newest %+v", list[0])
+	}
+	if list[1].RoundID != first || list[1].Bet != 2*credit || list[1].Win != 5*credit || list[1].Status != "closed" {
+		t.Fatalf("oldest %+v", list[1])
+	}
+}

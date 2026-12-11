@@ -134,6 +134,7 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 | GET | `/api/platform/v1/lobby` | `{games: [{code, name, status}], announcements: [{id, text}], balance}`: listed games, announcements shown now, balance |
 | GET | `/api/platform/v1/wallet` | Balance (creates the wallet with the signup bonus on first use) |
 | GET | `/api/platform/v1/wallet/ledger` | Own ledger, newest first. `page`, `size`, `type`, `from`, `to` |
+| GET | `/api/platform/v1/rounds` | Own rounds, newest first: `{id, game_code, round_id, status, bet, win, balance_after, created_at}`. `page`, `size`, `from`, `to` |
 
 Internal API, for game, payment and admin only (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`):
 

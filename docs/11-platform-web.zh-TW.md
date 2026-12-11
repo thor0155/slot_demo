@@ -2,7 +2,7 @@
 
 [English](11-platform-web.md) | 繁體中文
 
-> **4.5.3 階段已完成**（遊戲目錄，見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）。**4.6 階段規劃中**：本頁其餘內容是計畫，完成後即作為正式說明。
+> **4.5.3 與 4.6.1 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）與平台網站（見下文）。**4.6.2 與 4.6.3 規劃中**：本頁遊戲啟動的部分是計畫，完成後即作為正式說明。
 
 目前 Cocos 客戶端同時是平台（登入、大廳、會員中心、儲值）與遊戲。業界的平台會把兩者分開：**平台網站**是一般的網頁應用，負責玩家帳號、錢包與收銀台，並列出遊戲；每款**遊戲**則是遊戲商自己的前端，透過帶有一次性 token 的**啟動網址**開啟。本階段採用同樣的做法：
 
@@ -24,6 +24,30 @@ flowchart LR
     web -- "開啟啟動網址<br/>（iframe）" --> cocos
     cocos -- "兌換啟動 token、WS spin" --> game
     game -- "internal：兌換、扣款/派彩" --> platform
+```
+
+## 平台網站（4.6.1）
+
+`app/platform-web` 是 Vite + React + TypeScript 應用程式，使用 React Router 與 TanStack Query。文字提供英文與繁體中文，預設跟隨瀏覽器，也可在頁首切換。CSS 為精簡的純 CSS。
+
+| 路由 | 頁面 |
+|---|---|
+| `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入、以 Email 驗證碼註冊、重設密碼。未登入時造訪其他路由都會被導到 `/login` |
+| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲。在 4.6.2 之前，**開始遊戲** 會在新分頁開啟 Cocos 客戶端；維護中的遊戲改顯示標籤 |
+| `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除 |
+| `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
+| `/member/bets` | 局紀錄，來自 `GET /api/platform/v1/rounds` |
+| `/member/topup` | payment 的儲值方案；每 2 秒輪詢訂單，直到入帳、失敗或逾期。入帳後頁首餘額與錢包頁面會重新整理 |
+
+**Token。** access token 只存在記憶體中。refresh token 與使用者資料存在 `localStorage`，因此重新整理頁面或開新分頁仍保持登入：頁面載入後的第一個請求會先 refresh。同時發出的請求共用同一次 refresh，因為 refresh token 會輪替，用同一個 token 再 refresh 一次會被視為重複使用。收到 `TokenExpired` 的請求會 refresh 一次後重試。伺服器拒絕的 refresh（4xx）會結束登入狀態；網路錯誤則保留。
+
+**執行期設定。** nginx 映像在容器啟動時，依 `AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL`、`GAME_CLIENT_URL` 產生 `config.js`（`window.__APP_CONFIG__`），同一個映像可用於各個環境。值為空時沿用 localhost 上的 docker-compose 預設。compose 中以 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL`、`WEB_GAME_CLIENT_URL` 設定。nginx 會把不存在的路徑都導向 `index.html`（前端路由），且不快取 `config.js`。
+
+```bash
+task web:dev     # Vite 開發伺服器 http://localhost:5175（需先以 task docker:up 啟動 stack）
+task web:test    # 型別檢查與單元測試（session、HTTP refresh、i18n、登入）
+task web:up      # nginx 映像 http://localhost:5175（compose profile web）
+task web:ui      # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入
 ```
 
 ## 遊戲啟動
@@ -56,7 +80,7 @@ sequenceDiagram
 | 階段 | 範圍 |
 |---|---|
 | **4.5.3** 平台遊戲目錄（已完成） | platform 新增 `games`（code、name、status、sort）與 `announcements` 資料表；`GET /api/platform/v1/lobby`（遊戲、公告、餘額）；供 admin（階段 5）編輯的內部 API。game 的 `/lobby` 保留到 4.6.3 |
-| **4.6.1** platform-web | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
+| **4.6.1** platform-web（已完成） | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
 | **4.6.2** 遊戲啟動 | `games.launch_url`，以及 platform 的啟動 API 與 Redis token；game 的 `POST /sessions`、自己的 session 金鑰，以及以遊戲 token 進行的 WS 握手；game-client 改從 `?launch=` 啟動 |
 | **4.6.3** 只剩遊戲 | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。移除 game 的 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
 

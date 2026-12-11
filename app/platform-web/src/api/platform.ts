@@ -1,0 +1,67 @@
+// platform service, /api/platform/v1 (docs/10-platform.md): lobby, wallet,
+// ledger and the player's rounds. Amounts are in cents.
+import type { HttpClient, ListResult } from './http';
+
+export interface PageQuery {
+    page?: number;
+    size?: number;
+    from?: string;
+    to?: string;
+}
+
+export interface Lobby {
+    games: { code: string; name: string; status: 'active' | 'maintenance' }[];
+    announcements: { id: string; text: string }[];
+    balance: number;
+}
+
+export interface Wallet {
+    user_id: string;
+    balance: number;
+    updated_at: string;
+}
+
+export const ledgerTypes = ['signup_bonus', 'bet', 'payout', 'bet_rollback', 'deposit', 'admin_adjust'] as const;
+export type LedgerType = (typeof ledgerTypes)[number];
+
+export interface LedgerEntry {
+    id: string;
+    type: LedgerType;
+    amount: number;
+    balance_after: number;
+    ref_type: string;
+    ref_id: string;
+    remark?: string;
+    created_at: string;
+}
+
+export interface Round {
+    id: string;
+    game_code: string;
+    round_id: string;
+    status: 'open' | 'closed';
+    bet: number;
+    win: number;
+    balance_after: number;
+    created_at: string;
+}
+
+export class PlatformApi {
+    constructor(private readonly http: HttpClient) {}
+
+    lobby(): Promise<Lobby> {
+        return this.http.get('/lobby');
+    }
+
+    wallet(): Promise<Wallet> {
+        return this.http.get('/wallet');
+    }
+
+    ledger(q: PageQuery & { type?: LedgerType }): Promise<ListResult<LedgerEntry>> {
+        return this.http.list('/wallet/ledger', { ...q });
+    }
+
+    rounds(q: PageQuery): Promise<ListResult<Round>> {
+        return this.http.list('/rounds', { ...q });
+    }
+}

@@ -38,6 +38,8 @@ includes:
     taskfile: ./resources/taskfiles/docker.yaml
   client:
     taskfile: ./resources/taskfiles/client.yaml
+  web:
+    taskfile: ./resources/taskfiles/web.yaml
 
 tasks:
   default:

@@ -124,3 +124,21 @@ func NewAnnouncementView(a *entity.Announcement) *AnnouncementView {
 	return &AnnouncementView{ID: id(a.ID), Text: a.Text, Sort: a.Sort, StartsAt: a.StartsAt, EndsAt: a.EndsAt,
 		Operator: a.Operator, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 }
+
+// RoundView is a round in a player's bet history. Bet is net of rolled back
+// debits; balance_after is the balance after the round's last change.
+type RoundView struct {
+	ID           string    `json:"id"`
+	GameCode     string    `json:"game_code"`
+	RoundID      string    `json:"round_id"`
+	Status       string    `json:"status"` // open / closed
+	Bet          int64     `json:"bet"`
+	Win          int64     `json:"win"`
+	BalanceAfter int64     `json:"balance_after"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+func NewRoundView(r *entity.Round) *RoundView {
+	return &RoundView{ID: id(r.ID), GameCode: r.GameCode, RoundID: r.RoundID, Status: r.Status, Bet: r.Bet, Win: r.Win,
+		BalanceAfter: r.BalanceAfter, CreatedAt: r.CreatedAt}
+}

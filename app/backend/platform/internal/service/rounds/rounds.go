@@ -404,3 +404,17 @@ func (s *Service) Rollback(ctx context.Context, in TxInput) (*model.RoundTxView,
 
 // errAnswered ends a transaction that found its answer and has nothing to write.
 var errAnswered = errors.New("answered by an earlier transaction")
+
+// List lists a player's rounds, newest first: what the platform site shows as
+// bet history. The game keeps each round's detail.
+func (s *Service) List(ctx context.Context, f roundd.RoundFilter) ([]*model.RoundView, int64, error) {
+	list, total, err := s.dao.List(s.db(ctx), f)
+	if err != nil {
+		return nil, 0, err
+	}
+	views := make([]*model.RoundView, len(list))
+	for i, r := range list {
+		views[i] = model.NewRoundView(r)
+	}
+	return views, total, nil
+}

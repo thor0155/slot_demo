@@ -37,6 +37,15 @@ task client:up        # 以 nginx 於 http://localhost:5173 提供建置結果�
 
 Cocos 建置無法在容器中執行，因此映像只複製在主機上建置好的結果。瀏覽器以主機連接埠呼叫各服務；可用 `CLIENT_AUTH_URL`、`CLIENT_GAME_URL`、`CLIENT_PAYMENT_URL`、`CLIENT_PLATFORM_URL`、`CLIENT_GAME_WS_URL` 覆寫（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
 
+### 平台網站
+
+```bash
+task web:dev          # Vite 開發伺服器 http://localhost:5175
+task web:up           # nginx 映像 http://localhost:5175（compose profile web）
+```
+
+映像在 Node 階段建置網站。可用 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL`、`WEB_GAME_CLIENT_URL` 覆寫瀏覽器使用的位址（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#平台網站461)）。
+
 `go run` 時讀取各服務的 `configs/*.local.yaml`（連到轉發後的 `127.0.0.1` port）；容器內讀取 `configs/*.yaml`（連到 compose 服務名稱）。任何設定都可以用環境變數覆寫（`${VAR:default}`）。
 
 ### 服務連接埠
@@ -64,6 +73,8 @@ cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot 數學模�
 task client:test                 # 客戶端型別檢查與單元測試
 task client:e2e                  # 客戶端 net 層對執行中的 stack 測試
 task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome（需先 task client:up）
+task web:test                    # 平台網站型別檢查與單元測試
+task web:ui                      # 以 Chrome 執行平台網站的 Playwright 流程（需先 task web:up）
 ```
 
 ## docker-compose 組成
@@ -77,6 +88,7 @@ task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome�
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
 | `auth` / `game` / `payment` / `platform` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
 | `game-client` | nginx + 預先建置的 Cocos web build | `http://localhost:5173`；profile `client`（`task client:up`） |
+| `platform-web` | nginx + React build | `http://localhost:5175`；profile `web`（`task web:up`） |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
 ## 存取基礎設施

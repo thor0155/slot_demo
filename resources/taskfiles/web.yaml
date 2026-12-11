@@ -1,0 +1,50 @@
+# Tasks for the React platform site (app/platform-web).
+#   task web:dev   task web:test   task web:up   task web:ui
+version: "3"
+
+vars:
+  WEB_DIR: "{{.APP_DIR}}/platform-web"
+
+tasks:
+  install:
+    desc: Install the site's npm packages
+    dir: "{{.WEB_DIR}}"
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  dev:
+    desc: Vite dev server at http://localhost:5175 against the running stack (task docker:up first)
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run dev
+
+  test:
+    desc: Type-check and run the site's unit tests
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run typecheck
+      - npm test
+
+  build:
+    desc: Production build into dist/
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run build
+
+  up:
+    desc: Build the image and serve the site with nginx at http://localhost:5175
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose --profile web up -d --build platform-web
+
+  ui:
+    desc: "Browser flows in Chrome (Playwright) against the served site (task docker:up and web:up first; WEB_URL, CHROME_PATH, MAILPIT_URL)"
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run test:ui
