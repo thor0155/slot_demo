@@ -6,7 +6,19 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
 - **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
 - **Admin web**: React back office (members, wallets, bets, live monitoring)
-- **Backend**: Go microservices: `auth`, `game`, `admin`, plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
+- **Backend**: Go microservices (below), plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
+
+### Backend services
+
+| Service | Port | Database | Responsibilities | Status |
+|---|---|---|---|---|
+| `auth` | 8081 | `auth_db` | Registration with email verification, login, TOTP, JWT issuing and revocation, profile | ✅ |
+| `game` | 8082 (HTTP), 8083 (WS) | `game_db` | Slot math engine, spins over WebSocket, round records, free spins. Still owns the wallet until 4.5.2 | ✅ |
+| `payment` | 8086 | `payment_db` | Top-up packs and orders, mock payment provider and signed callbacks, crediting paid orders with retries | ✅ |
+| `platform` | 8087 | `platform_db` | Player wallet and ledger (PAM): idempotent round settlement, deposits, adjustments, `platform.wallet.changed` events. Takes over the wallet in 4.5.2, lobby and catalog in 4.5.3 | 🚧 4.5.1 |
+| `admin` | 8084 (HTTP), 8085 (WS) | `admin_db` | Admin accounts and roles, member management, wallet adjustments, live monitoring | ⏳ skeleton (phase 5) |
+
+Each service owns its database; services talk over internal HTTP (`/internal/v1`, `X-Internal-Token`) and NATS events published through an outbox. Details: [00-overview](docs/00-overview.md), [10-platform](docs/10-platform.md).
 
 > Virtual credits only. No real money is involved; payments use a mock provider.
 
@@ -80,9 +92,20 @@ Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exe
 
 ```
 app/
-├── backend/          go.work + frameworks/ pkg/ auth/ game/ admin/ (one shared Dockerfile)
-├── infra/            data store init scripts
-└── docker-compose.yaml
-docs/                 system design, one file per system
-resources/taskfiles/  Task includes
+├── backend/                  one shared Dockerfile; every service is its own Go module
+│   ├── go.work               joins the modules below
+│   ├── frameworks/           generic library: config, db, mq, obj (lifecycle), httpserver/httpx, authx, realtime, migrator
+│   ├── pkg/                  project conventions: API error codes, token audiences, keygen command
+│   ├── auth/                 each service: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
+│   ├── game/                 + internal/slot (math engine)
+│   ├── payment/              + mock provider and checkout page
+│   ├── platform/             wallet, ledger, round settlement
+│   └── admin/                skeleton (phase 5)
+├── game-client/              Cocos Creator 3.8 project (assets/scripts; tests: unit, e2e/, ui/; nginx Dockerfile)
+├── infra/mysql/              database and user init script
+└── docker-compose.yaml       profiles: infra, app, client
+docs/                         system design, one file per system (en + zh-TW)
+resources/taskfiles/          Task includes (service, backend, docker, client)
+taskfile.yaml                 entry point: task --list
+.secrets/                     generated keys and tokens (task keys:generate, not committed)
 ```
