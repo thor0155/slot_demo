@@ -34,6 +34,12 @@ type WalletDao interface {
 	AddEntry(tx *gorm.DB, e *entity.LedgerEntry) error
 	FindEntryByKey(db *gorm.DB, key string) (*entity.LedgerEntry, error)
 	ListEntries(db *gorm.DB, f LedgerFilter) ([]*entity.LedgerEntry, int64, error)
+	// CreateRoundIfMissing inserts the round unless (game_code, round_id)
+	// exists; reports whether it inserted. An insert racing another
+	// transaction's waits for it on the unique key.
+	CreateRoundIfMissing(tx *gorm.DB, r *entity.SettledRound) (bool, error)
+	FindRoundForUpdate(tx *gorm.DB, gameCode, roundID string) (*entity.SettledRound, error)
+	SaveRound(tx *gorm.DB, r *entity.SettledRound) error
 }
 
 type walletDao struct{}
@@ -87,4 +93,18 @@ func (*walletDao) ListEntries(db *gorm.DB, f LedgerFilter) ([]*entity.LedgerEntr
 	var list []*entity.LedgerEntry
 	err := q.Order("id DESC").Offset(f.Offset).Limit(f.Limit).Find(&list).Error
 	return list, total, errors.WithStack(err)
+}
+
+func (*walletDao) CreateRoundIfMissing(tx *gorm.DB, r *entity.SettledRound) (bool, error) {
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(r)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*walletDao) FindRoundForUpdate(tx *gorm.DB, gameCode, roundID string) (*entity.SettledRound, error) {
+	return daoutil.Take[entity.SettledRound](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("game_code = ? AND round_id = ?", gameCode, roundID))
+}
+
+func (*walletDao) SaveRound(tx *gorm.DB, r *entity.SettledRound) error {
+	return errors.WithStack(tx.Save(r).Error)
 }

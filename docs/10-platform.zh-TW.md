@@ -45,8 +45,8 @@ flowchart LR
 `POST /internal/v1/rounds/settle`，內容 `{user_id, game_code, round_id, bet, win}`，**在同一個交易中**扣除押注並加上贏分：
 
 - 一局要嘛完整結算，要嘛完全不結算。押注付不起時贏分也不會入帳，該局也不會被記錄，之後仍可再結算。
-- 免費遊戲的 `bet` 為 0，只寫入派彩。押注 0 且贏分 0 的局不寫入任何資料，直接回傳目前餘額。
-- 以 `(game_code, round_id)` 冪等。game 以相同局 ID 重試，直到取得回應。重試回傳**第一次**的結果：相同的帳變 ID，以及該次結算後的餘額，即使餘額之後已變動。以不同玩家、押注或贏分重試則回 `409 Conflict`。
+- 免費遊戲的 `bet` 為 0，只寫入派彩。押注 0 且贏分 0 的局不寫入帳變。
+- 每一局（包含空局）都會記錄在 `settled_rounds`，以 `(game_code, round_id)` 唯一，結算因此以它冪等。game 以相同局 ID 重試，直到取得回應。重試回傳**第一次**的結果：相同的帳變 ID，以及該次結算後的餘額，即使餘額之後已變動。以不同玩家、押注或贏分重試則回 `409 Conflict`；兩位玩家同時以相同局 ID 結算時，只有一位成功，另一位回 `409`。
 - `game_code` 為 `[a-z0-9-]{1,32}`，`round_id` 為 `[A-Za-z0-9_-]{1,64}`。不同遊戲的相同局 ID 視為不同局。
 
 ```mermaid
@@ -57,11 +57,11 @@ sequenceDiagram
     rect rgba(128, 128, 128, 0.12)
         Note over P: 同一個交易
         P->>P: 鎖定錢包
-        P->>P: 查詢 round:{game}:{round}:bet / :win
+        P->>P: 新增 settled_rounds，或鎖定既有的那一列
         alt 已結算
             P->>P: 與請求比對（不同則 409）
         else 新的一局
-            P->>P: 押注帳變（餘額 - bet）、派彩帳變（餘額 + win）
+            P->>P: 押注帳變（餘額 - bet）、派彩帳變（餘額 + win）、更新 settled_rounds
             P->>P: outbox 資料列
         end
     end
@@ -105,6 +105,7 @@ sequenceDiagram
 |---|---|
 | `wallets` | `user_id`（PK）、`balance`、時間戳記 |
 | `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
+| `settled_rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`bet`、`win`、`balance_after`、帳變 ID |
 | `outbox` | 等待發佈的事件 |
 
 ## 執行與測試

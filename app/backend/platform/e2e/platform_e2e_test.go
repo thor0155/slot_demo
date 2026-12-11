@@ -209,7 +209,7 @@ func TestSettleFreeSpin(t *testing.T) {
 	}
 	expect(t, settle(t, settleBody(p, body["round_id"].(string), credit, 6*credit)), 409, "Conflict")
 
-	// a free spin that wins nothing writes nothing
+	// a free spin that wins nothing writes no ledger entry
 	r = settle(t, settleBody(p, roundID(), 0, 0))
 	expect(t, r, 200, "")
 	var none settled
@@ -219,6 +219,61 @@ func TestSettleFreeSpin(t *testing.T) {
 	}
 	if _, total := ledger(t, p, ""); total != 2 {
 		t.Fatalf("ledger total %d", total)
+	}
+}
+
+// A round that moved no money is still recorded: a later retry with other
+// amounts or another player is a conflict, not a second settlement.
+func TestSettleEmptyRoundIsRecorded(t *testing.T) {
+	p, other := newPlayer(t), newPlayer(t)
+	round := roundID()
+	expect(t, settle(t, settleBody(p, round, 0, 0)), 200, "")
+	expect(t, settle(t, settleBody(p, round, 0, 0)), 200, "") // retry
+	expect(t, settle(t, settleBody(p, round, 0, 500*credit)), 409, "Conflict")
+	expect(t, settle(t, settleBody(p, round, credit, 0)), 409, "Conflict")
+	expect(t, settle(t, settleBody(other, round, 0, 0)), 409, "Conflict")
+	if b := balance(t, p); b != signupBonus {
+		t.Fatalf("balance %d", b)
+	}
+	if _, total := ledger(t, p, ""); total != 1 {
+		t.Fatalf("ledger total %d", total)
+	}
+}
+
+// Two players racing on one round ID: exactly one settles it.
+func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
+	players := []player{newPlayer(t), newPlayer(t), newPlayer(t), newPlayer(t)}
+	for _, p := range players {
+		balance(t, p) // create the wallets first, so only the round is contended
+	}
+	round := roundID()
+	status := make([]int, len(players))
+	var wg sync.WaitGroup
+	for i, p := range players {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := settle(t, settleBody(p, round, credit, 3*credit))
+			status[i] = r.Status
+			if r.Status != 200 && r.Error.Code != "Conflict" {
+				t.Errorf("player %d: %d %s", i, r.Status, r.raw)
+			}
+		}()
+	}
+	wg.Wait()
+	winners := 0
+	for i, p := range players {
+		want := int64(signupBonus)
+		if status[i] == 200 {
+			winners++
+			want += 2 * credit
+		}
+		if b := balance(t, p); b != want {
+			t.Fatalf("player %d (status %d): balance %d, want %d", i, status[i], b, want)
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("%d players settled the round, want 1 (%v)", winners, status)
 	}
 }
 

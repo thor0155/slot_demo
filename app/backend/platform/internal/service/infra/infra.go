@@ -3,8 +3,8 @@
 package infra
 
 import (
-	"slotdemo/platform/internal/config"
 	"slotdemo/pkg/platform"
+	"slotdemo/platform/internal/config"
 
 	"github.com/google/wire"
 	"github.com/thor0155/frameworks/authx"

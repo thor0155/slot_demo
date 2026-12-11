@@ -35,7 +35,7 @@ var (
 )
 
 const (
-	credit      = 100   // cents
+	credit      = 100 // cents
 	signupBonus = 10000 * credit
 	game        = "cosmic-cascade"
 )

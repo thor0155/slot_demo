@@ -46,3 +46,16 @@ type SettleView struct {
 	BetEntry string `json:"bet_entry_id,omitempty"`
 	WinEntry string `json:"win_entry_id,omitempty"`
 }
+
+// NewSettleView answers with the balance right after the settlement, not the
+// current one: a retry answers exactly what the first call did.
+func NewSettleView(r *entity.SettledRound) *SettleView {
+	v := &SettleView{Balance: r.BalanceAfter}
+	if r.BetEntryID != 0 {
+		v.BetEntry = id(r.BetEntryID)
+	}
+	if r.WinEntryID != 0 {
+		v.WinEntry = id(r.WinEntryID)
+	}
+	return v
+}

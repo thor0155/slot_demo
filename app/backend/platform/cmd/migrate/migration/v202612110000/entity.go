@@ -30,6 +30,23 @@ type WalletLedger struct {
 
 func (*WalletLedger) TableName() string { return "wallet_ledger" }
 
+// SettledRound records every settled round, including one that moved no
+// money (bet 0, win 0), so a retry of any round is checked against it.
+type SettledRound struct {
+	ID           uint64    `gorm:"primaryKey;autoIncrement"`
+	GameCode     string    `gorm:"size:32;not null;uniqueIndex:uk_round,priority:1"`
+	RoundID      string    `gorm:"size:64;not null;uniqueIndex:uk_round,priority:2"`
+	UserID       uint64    `gorm:"not null;index"`
+	Bet          int64     `gorm:"not null"`
+	Win          int64     `gorm:"not null"`
+	BalanceAfter int64     `gorm:"not null"`
+	BetEntryID   uint64    `gorm:"not null;default:0"` // 0: no bet entry
+	WinEntryID   uint64    `gorm:"not null;default:0"` // 0: no payout entry
+	CreatedAt    time.Time `gorm:"not null"`
+}
+
+func (*SettledRound) TableName() string { return "settled_rounds" }
+
 type Outbox struct {
 	ID          uint64     `gorm:"primaryKey;autoIncrement"`
 	Topic       string     `gorm:"size:64;not null"`

@@ -46,6 +46,21 @@ type LedgerEntry struct {
 
 func (*LedgerEntry) TableName() string { return "wallet_ledger" }
 
+type SettledRound struct {
+	ID           uint64 `gorm:"primaryKey"`
+	GameCode     string
+	RoundID      string
+	UserID       uint64
+	Bet          int64
+	Win          int64
+	BalanceAfter int64
+	BetEntryID   uint64 // 0: none
+	WinEntryID   uint64 // 0: none
+	CreatedAt    time.Time
+}
+
+func (*SettledRound) TableName() string { return "settled_rounds" }
+
 type Outbox struct {
 	ID          uint64 `gorm:"primaryKey"`
 	Topic       string

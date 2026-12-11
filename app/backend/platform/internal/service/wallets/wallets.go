@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"time"
 
+	"slotdemo/pkg/apierr"
 	"slotdemo/platform/internal/config"
 	"slotdemo/platform/internal/dao/walletd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/events"
-	"slotdemo/pkg/apierr"
 
 	"github.com/google/wire"
 	"github.com/thor0155/frameworks/db"
@@ -144,9 +144,9 @@ func (s *Service) Ledger(ctx context.Context, f walletd.LedgerFilter) ([]*model.
 }
 
 // once applies c to the player's wallet unless an entry with its key exists,
-// and returns the entry either way. fresh reports whether it applied now.
-// The key is checked under the wallet lock, so concurrent retries apply once.
-func (s *Service) once(ctx context.Context, userID uint64, c Change) (e *entity.LedgerEntry, fresh bool, err error) {
+// and returns the entry either way. The key is checked under the wallet lock,
+// so concurrent retries apply once.
+func (s *Service) once(ctx context.Context, userID uint64, c Change) (e *entity.LedgerEntry, err error) {
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		w, err := s.Lock(tx, userID)
 		if err != nil {
@@ -156,10 +156,9 @@ func (s *Service) once(ctx context.Context, userID uint64, c Change) (e *entity.
 			return err
 		}
 		e, err = s.Apply(tx, w, c)
-		fresh = err == nil
 		return err
 	})
-	return e, fresh, err
+	return e, err
 }
 
 // DepositInput credits a paid top-up order (called by the payment service).
@@ -179,7 +178,7 @@ func (s *Service) Deposit(ctx context.Context, in DepositInput) (*model.LedgerVi
 	if !refPattern.MatchString(in.OrderID) {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "order_id: 1-64 characters of [A-Za-z0-9_-]")
 	}
-	e, _, err := s.once(ctx, in.UserID, Change{
+	e, err := s.once(ctx, in.UserID, Change{
 		Type: entity.LedgerDeposit, Amount: in.Amount, RefType: entity.RefPayment, RefID: in.OrderID,
 		IdempotencyKey: "payment:" + in.OrderID, Remark: in.Remark,
 	})
@@ -208,7 +207,7 @@ func (s *Service) Adjust(ctx context.Context, in AdjustInput) (*model.LedgerView
 	if in.Amount == 0 {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must not be zero")
 	}
-	e, _, err := s.once(ctx, in.UserID, Change{
+	e, err := s.once(ctx, in.UserID, Change{
 		Type: entity.LedgerAdminAdjust, Amount: in.Amount, RefType: entity.RefAdmin, RefID: in.IdempotencyKey,
 		IdempotencyKey: "admin:" + in.IdempotencyKey, Operator: in.Operator, Remark: in.Reason,
 	})
@@ -231,10 +230,11 @@ type SettleInput struct {
 }
 
 // Settle debits the bet and credits the win of a round in one transaction,
-// so a round is either fully settled or not at all. It is idempotent on
-// (game, round): a retry answers the first settlement, and the same round
-// with another player or amounts is a conflict. An insufficient balance
-// settles nothing.
+// so a round is either fully settled or not at all. Every settled round is
+// recorded in settled_rounds, even one that moved no money, which makes it
+// idempotent on (game, round): a retry answers the first settlement, and the
+// same round with another player or amounts is a conflict. An insufficient
+// balance settles nothing, so the round can be settled later.
 func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView, error) {
 	if in.Bet < 0 || in.Win < 0 {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "bet and win must not be negative")
@@ -243,72 +243,49 @@ func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "game_code or round_id malformed")
 	}
 	ref := in.GameCode + ":" + in.RoundID
-	betKey, winKey := "round:"+ref+":bet", "round:"+ref+":win"
-	var out *model.SettleView
+	var r *entity.SettledRound
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		w, err := s.Lock(tx, in.UserID)
 		if err != nil {
 			return err
 		}
-		bet, err := s.dao.FindEntryByKey(tx, betKey)
+		// Insert first, then read under lock (as in Lock): the unique key
+		// makes a concurrent settlement of the same round, even for another
+		// player, wait for this one and then see it.
+		r = &entity.SettledRound{GameCode: in.GameCode, RoundID: in.RoundID, UserID: in.UserID,
+			Bet: in.Bet, Win: in.Win, BalanceAfter: w.Balance, CreatedAt: time.Now()}
+		created, err := s.dao.CreateRoundIfMissing(tx, r)
 		if err != nil {
 			return err
 		}
-		win, err := s.dao.FindEntryByKey(tx, winKey)
-		if err != nil {
-			return err
+		if !created {
+			if r, err = s.dao.FindRoundForUpdate(tx, in.GameCode, in.RoundID); err != nil {
+				return err
+			}
+			if r == nil || r.UserID != in.UserID || r.Bet != in.Bet || r.Win != in.Win {
+				return errorx.Errorf(errorx.ErrorCodeConflict, "round already settled with another player or amounts")
+			}
+			return nil // a retry answers the first settlement
 		}
-		if bet != nil || win != nil {
-			out, err = replay(in, bet, win)
-			return err
-		}
-		out = &model.SettleView{}
 		if in.Bet > 0 {
-			e, err := s.Apply(tx, w, Change{Type: entity.LedgerBet, Amount: -in.Bet, RefType: entity.RefRound, RefID: ref, IdempotencyKey: betKey})
+			e, err := s.Apply(tx, w, Change{Type: entity.LedgerBet, Amount: -in.Bet, RefType: entity.RefRound, RefID: ref, IdempotencyKey: "round:" + ref + ":bet"})
 			if err != nil {
 				return err
 			}
-			out.BetEntry = strconv.FormatUint(e.ID, 10)
+			r.BetEntryID = e.ID
 		}
 		if in.Win > 0 {
-			e, err := s.Apply(tx, w, Change{Type: entity.LedgerPayout, Amount: in.Win, RefType: entity.RefRound, RefID: ref, IdempotencyKey: winKey})
+			e, err := s.Apply(tx, w, Change{Type: entity.LedgerPayout, Amount: in.Win, RefType: entity.RefRound, RefID: ref, IdempotencyKey: "round:" + ref + ":win"})
 			if err != nil {
 				return err
 			}
-			out.WinEntry = strconv.FormatUint(e.ID, 10)
+			r.WinEntryID = e.ID
 		}
-		out.Balance = w.Balance
-		return nil
+		r.BalanceAfter = w.Balance
+		return s.dao.SaveRound(tx, r)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
-}
-
-// replay answers a round that was already settled, after checking that the
-// retry describes the same settlement.
-func replay(in SettleInput, bet, win *entity.LedgerEntry) (*model.SettleView, error) {
-	same := func(e *entity.LedgerEntry, amount int64) bool {
-		if amount == 0 {
-			return e == nil
-		}
-		return e != nil && e.UserID == in.UserID && e.Amount == amount
-	}
-	if !same(bet, -in.Bet) || !same(win, in.Win) {
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "round already settled with another player or amounts")
-	}
-	out := &model.SettleView{}
-	last := bet
-	if bet != nil {
-		out.BetEntry = strconv.FormatUint(bet.ID, 10)
-	}
-	if win != nil {
-		out.WinEntry = strconv.FormatUint(win.ID, 10)
-		last = win
-	}
-	// the balance right after the settlement, not the current one: a retry
-	// answers exactly what the first call would have
-	out.Balance = last.BalanceAfter
-	return out, nil
+	return model.NewSettleView(r), nil
 }

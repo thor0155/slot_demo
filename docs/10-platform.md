@@ -45,8 +45,8 @@ flowchart LR
 `POST /internal/v1/rounds/settle` with `{user_id, game_code, round_id, bet, win}` debits the bet and credits the win **in one transaction**:
 
 - A round is settled completely or not at all. If the bet cannot be paid, the win is not credited either, and the round is not recorded, so it can be settled later.
-- `bet` is 0 for a free spin, which writes only the payout. A round with bet 0 and win 0 writes nothing and returns the current balance.
-- Idempotent on `(game_code, round_id)`. Game retries with the same round ID until it gets an answer. A retry returns the **first** answer: the same entry IDs and the balance right after that settlement, even if the balance has moved since. A retry with another player, bet or win is `409 Conflict`.
+- `bet` is 0 for a free spin, which writes only the payout. A round with bet 0 and win 0 writes no ledger entry.
+- Every settled round, including an empty one, is recorded in `settled_rounds`, unique on `(game_code, round_id)`, so settlement is idempotent on it. Game retries with the same round ID until it gets an answer. A retry returns the **first** answer: the same entry IDs and the balance right after that settlement, even if the balance has moved since. A retry with another player, bet or win is `409 Conflict`, and when two players race on one round ID, one settles it and the other gets `409`.
 - `game_code` is `[a-z0-9-]{1,32}`, `round_id` is `[A-Za-z0-9_-]{1,64}`. The same round ID in another game is another round.
 
 ```mermaid
@@ -57,11 +57,11 @@ sequenceDiagram
     rect rgba(128, 128, 128, 0.12)
         Note over P: one transaction
         P->>P: lock wallet
-        P->>P: look up round:{game}:{round}:bet / :win
+        P->>P: insert settled_rounds, or lock the existing row
         alt already settled
             P->>P: compare with the request (409 if different)
         else new round
-            P->>P: bet entry (balance - bet), payout entry (balance + win)
+            P->>P: bet entry (balance - bet), payout entry (balance + win), update settled_rounds
             P->>P: outbox rows
         end
     end
@@ -105,6 +105,7 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 |---|---|
 | `wallets` | `user_id` (PK), `balance`, timestamps |
 | `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `operator`, `remark`, `idempotency_key` (unique), `created_at` |
+| `settled_rounds` | One row per settled round: `game_code` + `round_id` (unique), `user_id`, `bet`, `win`, `balance_after`, entry IDs |
 | `outbox` | Events waiting to be published |
 
 ## Running and testing

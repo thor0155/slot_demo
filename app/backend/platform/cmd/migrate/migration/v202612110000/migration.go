@@ -8,9 +8,9 @@ import (
 var GormMigration = &gormigrate.Migration{
 	ID: "202612110000",
 	Migrate: func(tx *gorm.DB) error {
-		return tx.AutoMigrate(&Wallet{}, &WalletLedger{}, &Outbox{})
+		return tx.AutoMigrate(&Wallet{}, &WalletLedger{}, &SettledRound{}, &Outbox{})
 	},
 	Rollback: func(tx *gorm.DB) error {
-		return tx.Migrator().DropTable(&Outbox{}, &WalletLedger{}, &Wallet{})
+		return tx.Migrator().DropTable(&Outbox{}, &SettledRound{}, &WalletLedger{}, &Wallet{})
 	},
 }
