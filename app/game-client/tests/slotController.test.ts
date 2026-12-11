@@ -76,6 +76,32 @@ test('a single spin: bet sent with a fresh req_id; the win stays hidden during p
     assert.equal(ctrl.snapshot.busy, false);
 });
 
+test('a Welcome balance pushed while the result is pending does not show the win early', async () => {
+    let release!: (r: SpinResult) => void;
+    const shown: number[] = [];
+    const c = new SlotController({
+        gameCode: GAME, store,
+        spin: (reqId, _code, bet) => { calls.push({ reqId, bet }); return new Promise((r) => { release = r; }); },
+        presenter: {
+            render: (s) => shown.push(s.balance),
+            play: async () => { balanceDuringPlay.push(c.snapshot.balance); },
+            banner: async () => undefined, error: (code) => errors.push(code),
+        },
+        newReqId: () => 'reqWELCOME1', wait: async () => undefined,
+    });
+    c.init([100]);
+    c.spin();
+    // reconnect: the server had already settled the spin (bet 100, win 500)
+    store.set({ balance: 10_400 });
+    assert.equal(c.snapshot.balance, 10_000);
+    release(res({ total_win: 500, balance: 10_400 }));
+    for (let i = 0; i < 20 && c.locked; i++) await flush();
+    assert.deepEqual(balanceDuringPlay, [9_900]);
+    assert.equal(c.snapshot.balance, 10_400);
+    // shown in order: before the spin, during playback (win held back), after it
+    assert.ok(shown.indexOf(9_900) >= 0 && shown.indexOf(10_400) > shown.indexOf(9_900), `shown: ${shown}`);
+});
+
 test('bet changes are clamped to the options', () => {
     ctrl.init([100, 200]);
     ctrl.changeBet(-1);

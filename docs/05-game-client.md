@@ -87,7 +87,7 @@ flowchart LR
 | Turbo | Shortens the animations and the pauses between spins |
 | Paytable | From `GET /games/:code`: pays for the current bet, rules, scatter pays, max win, RTP |
 
-**Server authority**: the client computes no wins; it only plays back the result from the server (`slot/grid.ts` turns a `SpinResult` into animation steps, and the server's `grid_after` always wins over the computed one). `SpinResult.balance` already includes the win, so the screen shows it minus the win until the playback has shown the win; deposits pushed meanwhile still show at once.
+**Server authority**: the client computes no wins; it only plays back the result from the server (`slot/grid.ts` turns a `SpinResult` into animation steps, and the server's `grid_after` always wins over the computed one). `SpinResult.balance` already includes the win, so the screen shows it minus the win until the playback has shown the win; deposits pushed during the playback still show at once. While a result is on its way the shown balance holds still, so a reconnect's `Welcome` (which may already include the spin) cannot reveal the win early.
 
 - Back to the lobby and the language switch are locked while a spin sequence runs (they rebuild the screen).
 - A spin unanswered at a disconnect is resent after the reconnect with the same `req_id`, so the screen waits for the result instead of failing.

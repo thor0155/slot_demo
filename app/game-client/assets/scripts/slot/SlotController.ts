@@ -70,6 +70,12 @@ export class SlotController {
     private turbo = false;
     private free: FreeSpins | null = null;
     private hiddenWin = 0;
+    /**
+     * The balance shown while a spin awaits its result. A reconnect in that
+     * window brings a Welcome whose balance may already include the spin's
+     * win, which must not show before the playback.
+     */
+    private heldBalance: number | null = null;
     private lastWin = 0;
     private running = false;
     private disposed = false;
@@ -107,7 +113,7 @@ export class SlotController {
         return {
             bets: this.bets, bet: this.bets[this.betIndex] ?? 0, busy: this.busy, locked: this.running, auto: this.auto,
             turbo: this.turbo, free: this.free ? { ...this.free } : null,
-            balance: this.d.store.state.balance - this.hiddenWin, lastWin: this.lastWin,
+            balance: this.heldBalance ?? this.d.store.state.balance - this.hiddenWin, lastWin: this.lastWin,
         };
     }
 
@@ -180,16 +186,19 @@ export class SlotController {
     private async spinOnce(bet: number): Promise<SpinResult | null> {
         this.busy = true;
         this.lastWin = 0;
+        this.heldBalance = this.d.store.state.balance;
         this.render();
         let r: SpinResult;
         try {
             r = await this.d.spin(this.d.newReqId(), this.d.gameCode, bet);
         } catch (err) {
+            this.heldBalance = null;
             this.auto = 0;
             this.busy = false;
             if (!this.disposed) this.d.presenter.error((err as { code?: string }).code ?? 'unknown');
             return null;
         }
+        this.heldBalance = null;
         if (this.disposed) return null;
         // The server's balance already includes the win: hide it until it is shown.
         this.hiddenWin = r.total_win;
