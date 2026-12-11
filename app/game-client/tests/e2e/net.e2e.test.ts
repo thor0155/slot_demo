@@ -1,13 +1,14 @@
 // The client's own net layer against a running stack (task docker:up):
 // REST envelope and token refresh against auth/game, and the WebSocket frame
-// and msgpack codec against game. AUTH_URL, GAME_URL, GAME_WS_URL and
-// MAILPIT_URL override the local defaults.
+// and msgpack codec against game, member center and top-up calls. AUTH_URL,
+// GAME_URL, GAME_WS_URL, PAYMENT_URL and MAILPIT_URL override the local defaults.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
 import { AuthApi } from '../../assets/scripts/api/authApi';
 import { GameApi } from '../../assets/scripts/api/gameApi';
+import { PaymentApi } from '../../assets/scripts/api/paymentApi';
 import { ApiError } from '../../assets/scripts/net/errors';
 import { HttpClient } from '../../assets/scripts/net/http';
 import { SpinResult, Welcome } from '../../assets/scripts/net/protocol/messages';
@@ -16,6 +17,7 @@ import { GameSocket } from '../../assets/scripts/net/ws';
 
 const authURL = process.env.AUTH_URL ?? 'http://localhost:8081';
 const gameURL = process.env.GAME_URL ?? 'http://localhost:8082';
+const paymentURL = process.env.PAYMENT_URL ?? 'http://localhost:8086';
 const wsURL = process.env.GAME_WS_URL ?? 'ws://localhost:8083/ws';
 const mailpitURL = process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025';
 
@@ -31,7 +33,8 @@ function client() {
     const auth = new AuthApi(new HttpClient(`${authURL}/api/auth/v1`, session));
     session.setRefresher((rt) => auth.refresh(rt));
     const game = new GameApi(new HttpClient(`${gameURL}/api/game/v1`, session));
-    return { session, auth, game };
+    const payment = new PaymentApi(new HttpClient(`${paymentURL}/api/payment/v1`, session));
+    return { session, auth, game, payment };
 }
 
 async function mailCode(to: string): Promise<string> {
@@ -153,4 +156,36 @@ test('WebSocket: bad token at handshake ends the session', async () => {
     await lost;
     assert.equal(gs.state, 'stopped');
     assert.equal(other.session.loggedIn, false);
+});
+
+test('member center: ledger and rounds pages, round detail', async () => {
+    const ledger = await c.game.ledger({ page: 1, size: 5 });
+    assert.ok(ledger.items.some((e) => e.type === 'signup_bonus'));
+    assert.equal(ledger.page.size, 5);
+    const bets = await c.game.ledger({ page: 1, size: 5, type: 'bet' });
+    assert.ok(bets.items.every((e) => e.type === 'bet' && e.amount < 0));
+    const rounds = await c.game.rounds({ page: 1, size: 5 });
+    assert.ok(rounds.items.length > 0, 'the WebSocket test played a round');
+    const r = await c.game.round(rounds.items[0].id);
+    assert.equal(r.result?.grid.length, 30);
+});
+
+test('member center: nickname and TOTP setup', async () => {
+    const u = await c.auth.updateNickname('E2E Renamed');
+    assert.equal(u.nickname, 'E2E Renamed');
+    const setup = await c.auth.totpSetup();
+    assert.match(setup.secret, /^[A-Z2-7]+$/);
+    assert.ok(setup.otpauth_uri.startsWith('otpauth://totp/'));
+    await assert.rejects(c.auth.totpEnable('000000'), (e: unknown) => e instanceof ApiError && e.code === 'InvalidOTP');
+});
+
+test('top-up: packs, an order with a pay_url, my orders', async () => {
+    const packs = await c.payment.packs();
+    assert.ok(packs.length > 0 && packs.every((p) => p.credits > 0 && p.price > 0));
+    const o = await c.payment.createOrder(packs[0].code);
+    assert.equal(o.status, 'pending');
+    assert.ok(o.pay_url && new URL(o.pay_url).searchParams.get('t'));
+    assert.equal((await c.payment.order(o.id)).status, 'pending');
+    assert.equal((await c.payment.orders({ page: 1, size: 5 })).items[0].id, o.id);
+    await assert.rejects(c.payment.order('999999999'), (e: unknown) => e instanceof ApiError && e.status === 404);
 });

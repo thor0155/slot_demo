@@ -8,6 +8,11 @@ export interface LoginResult {
     tokens?: TokenPair;
 }
 
+export interface TotpSetup {
+    secret: string;
+    otpauth_uri: string;
+}
+
 export class AuthApi {
     constructor(private readonly http: HttpClient) {}
 
@@ -49,5 +54,26 @@ export class AuthApi {
 
     me(): Promise<UserInfo> {
         return this.http.get('/me');
+    }
+
+    updateNickname(nickname: string): Promise<UserInfo> {
+        return this.http.patch('/me', { nickname });
+    }
+
+    /** Signs out every other session; answers a new token pair for this one. */
+    changePassword(oldPassword: string, newPassword: string): Promise<TokenPair> {
+        return this.http.post('/me/password', { old_password: oldPassword, new_password: newPassword });
+    }
+
+    totpSetup(): Promise<TotpSetup> {
+        return this.http.post('/me/totp/setup');
+    }
+
+    totpEnable(code: string): Promise<UserInfo> {
+        return this.http.post('/me/totp/enable', { code });
+    }
+
+    totpDisable(code: string): Promise<UserInfo> {
+        return this.http.post('/me/totp/disable', { code });
     }
 }

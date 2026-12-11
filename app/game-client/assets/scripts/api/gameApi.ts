@@ -1,6 +1,6 @@
 // game service, /api/game/v1 (docs/02-game-service.md).
-import { HttpClient } from '../net/http';
-import { GameState } from '../net/protocol/messages';
+import { HttpClient, ListResult } from '../net/http';
+import { GameState, SpinResult } from '../net/protocol/messages';
 
 export interface GameSummary {
     code: string;
@@ -47,6 +47,37 @@ export interface Wallet {
     updated_at: string;
 }
 
+export type LedgerType = 'signup_bonus' | 'bet' | 'payout' | 'deposit' | 'admin_adjust';
+
+export interface LedgerEntry {
+    id: string;
+    type: LedgerType;
+    amount: number;
+    balance_after: number;
+    ref_type: string;
+    ref_id: string;
+    remark?: string;
+    created_at: string;
+}
+
+export interface Round {
+    id: string;
+    game_code: string;
+    /** What was charged: 0 for a free spin. */
+    bet: number;
+    win: number;
+    is_free_spin: boolean;
+    balance_after: number;
+    created_at: string;
+    /** GET /rounds/:id only. */
+    result?: Omit<SpinResult, 'req_id' | 'round_id' | 'balance'>;
+}
+
+export interface PageQuery {
+    page?: number;
+    size?: number;
+}
+
 export class GameApi {
     constructor(private readonly http: HttpClient) {}
 
@@ -60,5 +91,17 @@ export class GameApi {
 
     wallet(): Promise<Wallet> {
         return this.http.get('/wallet');
+    }
+
+    ledger(q: PageQuery & { type?: LedgerType }): Promise<ListResult<LedgerEntry>> {
+        return this.http.list('/wallet/ledger', { ...q });
+    }
+
+    rounds(q: PageQuery): Promise<ListResult<Round>> {
+        return this.http.list('/rounds', { ...q });
+    }
+
+    round(id: string): Promise<Round> {
+        return this.http.get(`/rounds/${encodeURIComponent(id)}`);
     }
 }

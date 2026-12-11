@@ -64,8 +64,8 @@ export class LobbyView extends View {
         setPos(this.balance.node, -40, -14);
 
         const actions: [string, () => void, 'primary' | 'secondary'][] = [
-            [t('lobby.deposit'), () => this.ctx.views.toast(t('common.comingSoon')), 'primary'],
-            [t('lobby.member'), () => this.ctx.views.toast(t('common.comingSoon')), 'secondary'],
+            [t('lobby.deposit'), () => this.ctx.nav.member('deposit'), 'primary'],
+            [t('lobby.member'), () => this.ctx.nav.member('profile'), 'secondary'],
             [t('lobby.logout'), () => this.ctx.nav.logout(), 'secondary'],
             [t('lang.switch'), () => this.ctx.nav.toggleLang(), 'secondary'],
         ];

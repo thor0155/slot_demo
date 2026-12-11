@@ -85,3 +85,17 @@ export async function walletBalance(accessToken) {
   const res = await fetch(`${env.gameUrl}/api/game/v1/wallet`, { headers: { Authorization: `Bearer ${accessToken}` } });
   return (await res.json()).data.balance;
 }
+
+/** RFC 6238 code (SHA-1, 6 digits, 30 s) for a base32 secret, at unix seconds `at`. */
+export async function totp(secret, at = Date.now() / 1000) {
+  const { createHmac } = await import('node:crypto');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of secret.replace(/[\s=]/g, '').toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30)));
+  const h = createHmac('sha1', key).update(counter).digest();
+  const o = h[h.length - 1] & 0xf;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}

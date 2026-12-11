@@ -31,3 +31,28 @@ export function newReqId(): string {
     globalThis.crypto.getRandomValues(bytes);
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** Signed credits for ledger amounts: 150 → "+1.50", -100 → "-1.00". */
+export function signedCredits(cents: number): string {
+    return cents > 0 ? `+${credits(cents)}` : credits(cents);
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** An API timestamp (RFC 3339) in local time: "2026-12-11 15:04". Empty for a missing or bad value. */
+export function dateTime(iso: string | undefined | null): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** A TOTP secret in groups of four for typing into an authenticator app. */
+export function groupSecret(secret: string): string {
+    return (secret.match(/.{1,4}/g) ?? []).join(' ');
+}
+
+/** Pages needed for total items (at least 1). */
+export function pageCount(total: number, size: number): number {
+    return Math.max(1, Math.ceil(total / Math.max(1, size)));
+}

@@ -8,7 +8,7 @@
 |---|---|
 | 登入相關畫面（登入、註冊與 Email 驗證、TOTP 第二步、忘記密碼）、大廳、遊戲連線、English / 繁體中文 | 已完成（階段 4.1） |
 | Slot 畫面：盤面與消除播放、下注、自動、快速模式、Free Spin、賠率表 | 已完成（階段 4.2） |
-| 會員中心與儲值 | 階段 4.3 |
+| 會員中心（個人資料、安全設定含密碼與 TOTP、帳變紀錄、下注紀錄與單局明細）與儲值 | 已完成（階段 4.3） |
 
 ## 開發方式：程式碼建構 UI
 
@@ -35,14 +35,15 @@ app/game-client/
 │       │   ├── session.ts         Token 存於 localStorage，同時只送一個 refresh
 │       │   ├── ws.ts              遊戲 WebSocket：握手、心跳、重連、以 req_id 對應 Spin
 │       │   └── protocol/          frame 編解碼與訊息型別（與後端對應）
-│       ├── api/                   authApi、gameApi（paymentApi 於 4.3）
+│       ├── api/                   authApi、gameApi、paymentApi
+│       ├── member/                orderWatch（追蹤儲值訂單直到結束）
 │       ├── slot/                  盤面座標與消除播放步驟、SlotController（Spin／自動／Free Spin 流程）
 │       ├── ui/                    theme、widgets（label、button、input、panel）
 │       └── views/
 │           ├── auth/              LoginView、RegisterView、VerifyEmailView、MfaView、ForgotPasswordView
 │           ├── lobby/             LobbyView（餘額、連線狀態、公告、遊戲列表）
 │           ├── slot/              SlotView（操作區、Free Spin 面板、提示橫幅、賠率表）、GridView、符號
-│           └── member/            （4.3）個人資料、安全（密碼、TOTP）、帳變、下注紀錄、儲值
+│           └── member/            MemberView（分頁）與個人資料、安全設定、帳變／下注紀錄（HistoryTabs）、儲值分頁
 ├── build-templates/web-mobile/    index.ejs（載入 config.js）與預設 config.js
 ├── docker/                        nginx.conf、40-generate-config.sh
 ├── tests/                         單元測試、e2e/（net 層對整套服務）、ui/（headless Chrome）
@@ -50,7 +51,7 @@ app/game-client/
 └── settings/、package.json        Cocos 專案設定、npm 相依（@msgpack/msgpack）
 ```
 
-不依賴引擎的模組（`net/`、`slot/`、`core/format.ts`、`core/Store.ts`）不 import `cc`，因此可直接以 Node 執行測試。
+不依賴引擎的模組（`net/`、`slot/`、`member/`、`core/format.ts`、`core/Store.ts`）不 import `cc`，因此可直接以 Node 執行測試。
 
 ## 畫面流程
 
@@ -65,8 +66,8 @@ flowchart LR
     login -.->|沒有帳號| register["Register"] --> verify["VerifyEmail"] --> lobby
     login -.->|忘記密碼| forgot["ForgotPassword"] --> login
     lobby --> slot["Slot"]
-    lobby --> member["MemberCenter（4.3）"]
-    lobby --> deposit["儲值（4.3）"]
+    lobby --> member["MemberCenter"]
+    lobby -->|儲值| member
 ```
 
 - 有已儲存的登入時直接進入大廳；若 Token 已失效，第一個請求或連線握手會結束登入，回到登入畫面並顯示提示。
@@ -91,6 +92,20 @@ flowchart LR
 
 - Spin 進行中會鎖定「回大廳」與切換語言（兩者都會重建畫面）。
 - 斷線時尚未收到結果的 Spin 會在重連後以同一個 `req_id` 重送，畫面會等待結果而不是直接失敗。
+
+## 會員中心（階段 4.3）
+
+大廳的 **會員中心** 開啟個人資料分頁，**儲值** 直接開啟儲值分頁。
+
+| 分頁 | 內容 |
+|---|---|
+| 個人資料 | Email、狀態、兩步驟驗證狀態、註冊時間、上次登入（`GET /me`）；修改暱稱（`PATCH /me`，2–32 個字元） |
+| 安全設定 | 變更密碼（`POST /me/password`）：其他所有登入都會被登出，目前這個以回傳的新 token 繼續。兩步驟驗證：**開始設定** 會以每四個字元一組顯示金鑰，供手動輸入驗證器 App（客戶端不繪製圖片，因此沒有 QR code），輸入驗證碼即可啟用；已啟用時輸入驗證碼即可停用 |
+| 帳變紀錄 | `GET /wallet/ledger`，每頁 10 筆，可依類型篩選（下注、派彩、儲值、註冊禮金、人工調整） |
+| 下注紀錄 | `GET /rounds`，每頁 10 筆；點局號開啟 `GET /rounds/:id`，顯示押注、贏分、消除次數、倍數、黑洞數與初始盤面 |
+| 儲值 | 方案來自 `GET /packs`。**購買** 建立訂單（`POST /orders`）；**開啟付款頁面** 在新視窗開啟 `pay_url`（模擬付款頁）。瀏覽器只允許在點擊時開新視窗，因此用按鈕，而不是在請求完成後跳出視窗。之後每 2 秒查詢 `GET /orders/:id`（最多 10 分鐘），直到訂單入帳、失敗或逾期，並列出最近的儲值 |
+
+餘額本身由 payment 入帳後 game 推播的 `BalanceUpdate` 更新；不論玩家在哪個畫面，App 都會為儲值或人工調整顯示提示。客戶端從不將訂單標為已付款，只有金流商回呼 payment 服務才會。
 
 ## 網路
 
@@ -117,9 +132,9 @@ Token 儲存在 `localStorage`（網頁遊戲的折衷；Access Token 短效，R
 
 | 指令 | 內容 |
 |---|---|
-| `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式與換新、session、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化與驗證、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試 |
-| `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：登入與錯誤碼、refresh 輪替、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、握手被拒、大廳的 `games_state`、遊戲設定 |
-| `task client:ui` | 以 headless Chrome 操作已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：註冊、以 Mailpit 的驗證碼驗證、大廳、登出、錯誤與正確密碼、被第二次登入踢線、在此繼續、切換語言。`slot.flow.mjs`：大廳 → Slot、賠率表、下注、Spin（餘額須與伺服器錢包一致）、快速模式、自動中途停止、回大廳。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄） |
+| `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式與換新、session、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化與驗證、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試、訂單輪詢 |
+| `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：登入與錯誤碼、refresh 輪替、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、握手被拒、大廳的 `games_state`、遊戲設定、帳變與下注紀錄分頁、單局明細、暱稱、TOTP 設定、儲值方案與訂單 |
+| `task client:ui` | 以 headless Chrome 操作已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：註冊、以 Mailpit 的驗證碼驗證、大廳、登出、錯誤與正確密碼、被第二次登入踢線、在此繼續、切換語言。`slot.flow.mjs`：大廳 → Slot、賠率表、下注、Spin（餘額須與伺服器錢包一致）、快速模式、自動中途停止、回大廳。`member.flow.mjs`：暱稱、啟用兩步驟驗證（由畫面上的金鑰計算驗證碼）、變更密碼、下注紀錄與單局明細、帳變紀錄、透過模擬付款頁完成儲值（提示與已入帳的訂單），最後以新密碼與 TOTP 驗證碼重新登入。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄） |
 
 ## 引擎注意事項
 

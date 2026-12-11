@@ -5,8 +5,10 @@ import { DEBUG } from 'cc/env';
 
 import { AuthApi } from './api/authApi';
 import { GameApi } from './api/gameApi';
+import { PaymentApi } from './api/paymentApi';
 import { CLIENT_VERSION, loadConfig } from './config';
 import type { AppContext, Nav } from './core/context';
+import { credits } from './core/format';
 import { currentLang, setLang, t } from './core/i18n';
 import { Store } from './core/Store';
 import { ViewManager } from './core/ViewManager';
@@ -21,6 +23,7 @@ import { MfaView } from './views/auth/MfaView';
 import { RegisterView } from './views/auth/RegisterView';
 import { VerifyEmailView } from './views/auth/VerifyEmailView';
 import { LobbyView } from './views/lobby/LobbyView';
+import { MemberView } from './views/member/MemberView';
 import { SlotView } from './views/slot/SlotView';
 
 const { ccclass } = _decorator;
@@ -38,17 +41,22 @@ export class App extends Component {
         const auth = new AuthApi(new HttpClient(config.authUrl, session));
         session.setRefresher((rt) => auth.refresh(rt));
         const game = new GameApi(new HttpClient(config.gameUrl, session));
+        const payment = new PaymentApi(new HttpClient(config.paymentUrl, session));
         const socket = new GameSocket({ url: config.wsUrl, session, clientVersion: CLIENT_VERSION });
         const store = new Store();
         const views = new ViewManager(this.node);
 
-        const ctx: AppContext = { config, session, auth, game, socket, store, views, nav: null! };
+        const ctx: AppContext = { config, session, auth, game, payment, socket, store, views, nav: null! };
         ctx.nav = this.makeNav(ctx);
         this.ctx = ctx;
 
         socket.onState = (s) => store.set({ conn: s });
         socket.onWelcome = (w) => store.set({ balance: w.balance, gamesState: w.games_state ?? [] });
-        socket.onBalance = (b) => store.set({ balance: b.balance });
+        socket.onBalance = (b) => {
+            store.set({ balance: b.balance });
+            const key = b.reason === 'deposit' ? 'balance.deposit' : 'balance.admin';
+            views.toast(t(key, { amount: credits(b.balance) }), 'success', 4);
+        };
         socket.onKicked = (reason) => this.onKicked(reason);
         socket.onAuthLost = () => session.clear();
         session.onEnded = () => {
@@ -86,6 +94,7 @@ export class App extends Component {
             forgotPassword: (email) => show(() => new ForgotPasswordView(ctx, email)),
             lobby: () => show(() => new LobbyView(ctx)),
             slot: () => show(() => new SlotView(ctx)),
+            member: (tab = 'profile') => show(() => new MemberView(ctx, tab)),
             signedIn: (pair) => {
                 ctx.session.set(pair);
                 ctx.socket.start();

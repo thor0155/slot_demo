@@ -200,3 +200,47 @@ export function blocker(parent: Node, w: number, h: number, color = Colors.overl
     return n;
 }
 
+
+export interface Column {
+    title: string;
+    width: number;
+    align?: 'left' | 'center' | 'right';
+}
+
+/** A cell: plain text, or a link-style button. */
+export type Cell = string | { text: string; color?: Color; onClick?: () => void };
+
+/**
+ * A simple table: a header row and one row per entry, laid out from `top`
+ * (y of the header's centre) downwards, centred on x = 0.
+ */
+export function table(parent: Node, cols: Column[], rows: Cell[][], top: number, rowH = 40): Node {
+    const width = cols.reduce((s, c) => s + c.width, 0);
+    const n = makeNode('Table', parent, width, rowH * (rows.length + 1));
+    const xs: number[] = [];
+    let x = -width / 2;
+    for (const c of cols) {
+        xs.push(x);
+        x += c.width;
+    }
+    const place = (cell: Cell, col: number, y: number, header: boolean) => {
+        const c = cols[col];
+        const align = c.align ?? 'left';
+        const cx = align === 'left' ? xs[col] + 8 : align === 'right' ? xs[col] + c.width - 8 : xs[col] + c.width / 2;
+        if (typeof cell !== 'string' && cell.onClick) {
+            const b = button(n, cell.text, c.width - 12, rowH - 8, cell.onClick, 'link', FontSize.small);
+            setPos(b.node, xs[col] + c.width / 2, y);
+            return;
+        }
+        const text = typeof cell === 'string' ? cell : cell.text;
+        const color = header ? Colors.textDim : typeof cell === 'string' ? Colors.text : cell.color ?? Colors.text;
+        const l = label(n, text, { size: FontSize.small, color, align, width: c.width - 16 });
+        setPos(l.node, cx, y);
+    };
+    cols.forEach((c, i) => place(c.title, i, top, true));
+    const line = makeNode('Rule', n, width, 2);
+    drawBox(line, Colors.panelBorder, 0);
+    setPos(line, 0, top - rowH / 2);
+    rows.forEach((r, ri) => r.forEach((cell, ci) => place(cell, ci, top - rowH * (ri + 1), false)));
+    return n;
+}
