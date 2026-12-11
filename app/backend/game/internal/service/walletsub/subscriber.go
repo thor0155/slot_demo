@@ -1,7 +1,8 @@
 // Package walletsub pushes balance changes made outside a spin (deposits,
 // admin adjustments, refunds of cancelled spins) to the player's WebSocket.
 // It listens to platform.wallet.changed, which platform publishes once per
-// ledger entry. A spin needs no push: its result carries the balance.
+// ledger entry. A spin needs no push: its result carries the balance (a win
+// paid late by the recovery worker is pushed by the worker itself).
 package walletsub
 
 import (

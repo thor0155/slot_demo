@@ -36,6 +36,7 @@ const (
 	ReasonDeposit     = "deposit"
 	ReasonAdminAdjust = "admin_adjust"
 	ReasonRefund      = "bet_rollback" // a cancelled spin's bet was refunded
+	ReasonPayout      = "payout"       // a win paid late, by the recovery worker
 )
 
 type Hello struct {
@@ -70,6 +71,10 @@ type SpinResult struct {
 	RoundID string `msgpack:"round_id"`
 	*slot.Result
 	Balance int64 `msgpack:"balance"`
+	// BalancePending is set when the win of a free spin is not paid yet
+	// (platform did not answer): Balance is then unknown and 0. The win is
+	// paid in the background and pushed as BalanceUpdate{payout}.
+	BalancePending bool `msgpack:"balance_pending,omitempty"`
 }
 
 type BalanceUpdate struct {

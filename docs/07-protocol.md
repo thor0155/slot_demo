@@ -83,7 +83,7 @@ sequenceDiagram
         end
         C->>G: SpinRequest {req_id, game, bet}
         G-->>C: SpinResult {...}
-        G--)C: BalanceUpdate {balance, reason} (pushed on top-ups, admin adjustments and refunded bets)
+        G--)C: BalanceUpdate {balance, reason} (pushed on top-ups, admin adjustments, refunded bets and wins paid late)
         G--)C: Kicked {reason} (duplicate login, banned, maintenance, admin)
     end
 ```
@@ -99,8 +99,8 @@ Each WebSocket binary message is one frame: a 9-byte header (magic `0x5754`, ver
 | 3 | C→S | `Ping` | (empty) |
 | 4 | S→C | `Pong` | (empty) |
 | 10 | C→S | `SpinRequest` | req_id (8–40 chars of `[A-Za-z0-9_-]`, reuse it to retry), game_code, bet (cents; ignored during free spins) |
-| 11 | S→C | `SpinResult` | req_id, round_id, bet, is_free_spin, grid (30 cells, see the cell encoding in 02-game-service.md), cascades[] (each step: wins[] (symbol, count, amount, positions), removed[], drops[] (new cells per reel, top to bottom), grid_after), multipliers[] (pos, value: orbs on the final grid), multiplier_total (applied; 0 = none), base_win, scatter_win, total_win, scatters, max_win, free_spin (triggered, added, left, total_win, accumulated_multiplier; set when the spin was free or triggered the feature), balance |
-| 20 | S→C | `BalanceUpdate` | balance, reason (deposit / admin_adjust / bet_rollback), ref_id |
+| 11 | S→C | `SpinResult` | req_id, round_id, bet, is_free_spin, grid (30 cells, see the cell encoding in 02-game-service.md), cascades[] (each step: wins[] (symbol, count, amount, positions), removed[], drops[] (new cells per reel, top to bottom), grid_after), multipliers[] (pos, value: orbs on the final grid), multiplier_total (applied; 0 = none), base_win, scatter_win, total_win, scatters, max_win, free_spin (triggered, added, left, total_win, accumulated_multiplier; set when the spin was free or triggered the feature), balance, balance_pending (only when true: a free spin whose win is not paid yet; balance is then 0 and follows as `BalanceUpdate{payout}`) |
+| 20 | S→C | `BalanceUpdate` | balance, reason (deposit / admin_adjust / bet_rollback / payout: a spin's win paid late), ref_id |
 | 30 | S→C | `Kicked` | reason (duplicate_login / banned / maintenance / admin) |
 | 99 | S→C | `Error` | code, message, req_id |
 

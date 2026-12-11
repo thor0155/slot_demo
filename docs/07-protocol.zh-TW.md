@@ -83,7 +83,7 @@ sequenceDiagram
         end
         C->>G: SpinRequest {req_id, game, bet}
         G-->>C: SpinResult {...}
-        G--)C: BalanceUpdate {balance, reason}（儲值、管理員調整、退回下注時主動推送）
+        G--)C: BalanceUpdate {balance, reason}（儲值、管理員調整、退回下注、延後入帳的派彩時主動推送）
         G--)C: Kicked {reason}（重複登入、被封鎖、維護、管理員）
     end
 ```
@@ -99,8 +99,8 @@ sequenceDiagram
 | 3 | C→S | `Ping` | （空） |
 | 4 | S→C | `Pong` | （空） |
 | 10 | C→S | `SpinRequest` | req_id（8–40 個 `[A-Za-z0-9_-]` 字元，重送時沿用）、game_code、bet（分；Free Spin 期間忽略） |
-| 11 | S→C | `SpinResult` | req_id、round_id、bet、is_free_spin、grid（30 格，格子編碼見 02-game-service.md）、cascades[]（每一步：wins[]（symbol、count、amount、positions）、removed[]、drops[]（各輪掉入的新格子，由上而下）、grid_after）、multipliers[]（pos、value：最終盤面上的能量球）、multiplier_total（實際套用的倍數；0 表示沒有）、base_win、scatter_win、total_win、scatters、max_win、free_spin（triggered、added、left、total_win、accumulated_multiplier；免費局或觸發 Free Spin 時才有）、balance |
-| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / admin_adjust / bet_rollback）、ref_id |
+| 11 | S→C | `SpinResult` | req_id、round_id、bet、is_free_spin、grid（30 格，格子編碼見 02-game-service.md）、cascades[]（每一步：wins[]（symbol、count、amount、positions）、removed[]、drops[]（各輪掉入的新格子，由上而下）、grid_after）、multipliers[]（pos、value：最終盤面上的能量球）、multiplier_total（實際套用的倍數；0 表示沒有）、base_win、scatter_win、total_win、scatters、max_win、free_spin（triggered、added、left、total_win、accumulated_multiplier；免費局或觸發 Free Spin 時才有）、balance、balance_pending（只在為 true 時出現：Free Spin 的派彩尚未入帳，此時 balance 為 0，之後以 `BalanceUpdate{payout}` 推送） |
+| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / admin_adjust / bet_rollback / payout：延後入帳的派彩）、ref_id |
 | 30 | S→C | `Kicked` | reason（duplicate_login / banned / maintenance / admin） |
 | 99 | S→C | `Error` | code、message、req_id |
 

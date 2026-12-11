@@ -225,7 +225,32 @@ type fixture struct {
 	svc      *Service
 	recovery *Recovery
 	platform *fakePlatform
+	pushes   *pushes
 	user     uint64
+}
+
+type push struct {
+	UserID  uint64
+	Balance int64
+	Reason  string
+}
+
+// pushes records the recovery worker's balance pushes.
+type pushes struct {
+	mu   sync.Mutex
+	list []push
+}
+
+func (p *pushes) Balance(_ context.Context, userID uint64, balance int64, reason, _ string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.list = append(p.list, push{userID, balance, reason})
+}
+
+func (p *pushes) all() []push {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]push(nil), p.list...)
 }
 
 func setup(t *testing.T) *fixture {
@@ -242,8 +267,9 @@ func setup(t *testing.T) *fixture {
 		events: events.NewWriter(outboxd.NewOutboxDao()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written
-	rec := &Recovery{spins: svc, age: -time.Second, logger: zap.NewNop()}
-	return &fixture{svc: svc, recovery: rec, platform: fp, user: 1_000_000 + nextUser.Add(1)}
+	ps := &pushes{}
+	rec := &Recovery{spins: svc, push: ps, age: -time.Second, logger: zap.NewNop()}
+	return &fixture{svc: svc, recovery: rec, platform: fp, pushes: ps, user: 1_000_000 + nextUser.Add(1)}
 }
 
 func (f *fixture) spin(t *testing.T, reqID string, bet int64) (*protocol.SpinResult, error) {
@@ -380,6 +406,7 @@ func TestCreditFailureIsRecovered(t *testing.T) {
 	assert.Equal(t, f.balance(), r.BalanceAfter)
 	assert.EqualValues(t, 1, settledEvents(t, r.ID))
 	assert.Equal(t, []string{"debit", "credit", "credit"}, f.platform.ops())
+	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonPayout}}, f.pushes.all(), "pushed once")
 }
 
 func TestFreeSpinSkipsDebit(t *testing.T) {
@@ -400,13 +427,50 @@ func TestFreeSpinSkipsDebit(t *testing.T) {
 	// a free spin whose credit fails is finished by the worker, never rolled back
 	f.platform.set("credit", fail)
 	_, err = f.spin(t, "free-000002", bet)
-	assertCode(t, err, apierr.CodeWalletUnavailable)
+	require.NoError(t, err)
 	assert.Equal(t, entity.RoundDebited, f.round(t, "free-000002").Status)
 	f.platform.set("credit", ok)
 	f.recovery.run(context.Background())
 	assert.Equal(t, entity.RoundSettled, f.round(t, "free-000002").Status)
 	assert.NotContains(t, f.platform.ops(), "debit")
 	assert.NotContains(t, f.platform.ops(), "rollback")
+}
+
+// The last free spin of a feature whose credit fails has still been played:
+// the player gets its result, with the free spins it leaves, and no balance
+// until the worker pays the win and pushes it.
+func TestFreeSpinCreditFailureStillAnswers(t *testing.T) {
+	f := setup(t)
+	require.NoError(t, testGorm.Create(&entity.PlayerGameState{
+		UserID: f.user, GameCode: slot.CosmicCascade.Code, FreeSpinsLeft: 1, FreeSpinBet: bet, UpdatedAt: time.Now(),
+	}).Error)
+	f.platform.set("credit", fail)
+
+	res, err := f.spin(t, "lastfree-01", bet)
+	require.NoError(t, err)
+	assert.True(t, res.BalancePending)
+	assert.Zero(t, res.Balance)
+	require.NotNil(t, res.FreeSpin)
+	st, err := f.svc.rounds.FindState(testGorm, f.user, slot.CosmicCascade.Code)
+	require.NoError(t, err)
+	assert.Equal(t, int(st.FreeSpinsLeft), res.FreeSpin.Left, "the result tells the client what is left")
+
+	again, err := f.spin(t, "lastfree-01", bet) // a retry gets the same answer
+	require.NoError(t, err)
+	assert.Equal(t, res.RoundID, again.RoundID)
+	assert.True(t, again.BalancePending)
+	assert.Equal(t, []string{"credit"}, f.platform.ops(), "no debit for the free spin; a retry calls nothing")
+
+	f.platform.set("credit", ok)
+	f.recovery.run(context.Background())
+	r := f.round(t, "lastfree-01")
+	assert.Equal(t, entity.RoundSettled, r.Status)
+	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonPayout}}, f.pushes.all())
+
+	settled, err := f.spin(t, "lastfree-01", bet)
+	require.NoError(t, err)
+	assert.False(t, settled.BalancePending)
+	assert.Equal(t, f.balance(), settled.Balance)
 }
 
 func TestOtherRefusalDropsTheRound(t *testing.T) {

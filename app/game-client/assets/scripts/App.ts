@@ -56,6 +56,7 @@ export class App extends Component {
         socket.onWelcome = (w) => store.set({ balance: w.balance, gamesState: w.games_state ?? [] });
         socket.onBalance = (b) => {
             store.set({ balance: b.balance });
+            if (b.reason === 'payout') return; // a spin's win paid late: the spin already showed it
             const key = b.reason === 'deposit' ? 'balance.deposit' : b.reason === 'bet_rollback' ? 'balance.refund' : 'balance.admin';
             views.toast(t(key, { amount: credits(b.balance) }), 'success', 4);
         };

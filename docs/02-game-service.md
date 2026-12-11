@@ -137,7 +137,8 @@ sequenceDiagram
 ```
 
 - **Recovery worker**: every `recoveryInterval` (5s) it picks rounds still `pending` or `debited` after `recoveryAge` (30s), from a crash, a timeout or a failed rollback. It rolls `pending` rounds back and settles `debited` ones; both are idempotent, so several replicas may run it.
-- A retry of a round rolled back gets `SpinCancelled`; a retry while the round is still pending (or a free spin not yet paid) gets a conflict "spin in progress" and may try again.
+- A retry of a round rolled back gets `SpinCancelled`; a retry while the round is still pending gets a conflict "spin in progress" and may try again.
+- Once the bet is taken the spin has happened, so a failed credit still answers with the result: a paid spin with the balance it will make, a free spin with `balance_pending` (no balance is known yet). The recovery worker pays the win and pushes the balance as `BalanceUpdate{payout}`.
 - Balance pushes: platform publishes `platform.wallet.changed`; game's `walletsub` (NATS queue group `game-notify`, so one replica handles each event) pushes a `BalanceUpdate` for deposits, admin adjustments and bet rollbacks. Bets and wins are reported in `SpinResult`.
 - A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
 - During free spins the requested bet is ignored: the spin is free and uses the bet that triggered the feature.

@@ -128,13 +128,11 @@ func (s *Service) Spin(ctx context.Context, userID uint64, req protocol.SpinRequ
 		return nil, apierr.WalletUnavailableError
 	}
 
-	// 4 and 5. pay the win and close the round
+	// 4 and 5. pay the win and close the round. The spin has happened either
+	// way (the bet is taken, the feature state advanced), so the player gets
+	// its result; the recovery worker pays the win if this fails.
 	if err := s.Settle(ctx, round); err != nil {
 		s.logger.Warn("settle round, left to the recovery worker", zap.Uint64("round", round.ID), zap.Error(err))
-		if round.Bet == 0 {
-			// a free spin has no balance yet; a retry answers once it is settled
-			return nil, apierr.WalletUnavailableError
-		}
 	}
 	return answer(round, req.ReqID)
 }
@@ -288,20 +286,24 @@ func stateOf(st *entity.PlayerGameState) slot.State {
 }
 
 // answer replies with a recorded round: its result once the bet was taken.
-// A round still pending is in progress or being rolled back; a free spin
-// whose win is not paid yet has no balance to report.
+// A round still pending is in progress or being rolled back. A free spin
+// whose win is not paid yet has no balance to report: it is marked pending.
 func answer(r *entity.Round, reqID string) (*protocol.SpinResult, error) {
-	switch {
-	case r.Status == entity.RoundRolledBack:
+	switch r.Status {
+	case entity.RoundRolledBack:
 		return nil, apierr.SpinCancelledError
-	case r.Status == entity.RoundPending, r.Status == entity.RoundDebited && r.Bet == 0:
+	case entity.RoundPending:
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "spin in progress")
 	}
 	var res slot.Result
 	if err := json.Unmarshal([]byte(r.Result), &res); err != nil {
 		return nil, errors.WithStack(err)
 	}
-	return &protocol.SpinResult{ReqID: reqID, RoundID: strconv.FormatUint(r.ID, 10), Result: &res, Balance: r.BalanceAfter}, nil
+	out := &protocol.SpinResult{ReqID: reqID, RoundID: strconv.FormatUint(r.ID, 10), Result: &res, Balance: r.BalanceAfter}
+	if r.Status == entity.RoundDebited && r.Bet == 0 {
+		out.Balance, out.BalancePending = 0, true
+	}
+	return out, nil
 }
 
 // unlockScript deletes the lock only if we still own it.

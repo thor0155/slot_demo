@@ -1,6 +1,7 @@
 // Package v202612120000 moves the wallets to platform (phase 4.5.2): rounds
-// get a status and a platform round ID, and the wallet tables are dropped
-// (their balances are discarded; platform's wallets are used from now on).
+// get a status and a platform round ID, and the wallet tables are archived
+// as *_legacy_202612 (their balances are not carried over; platform's
+// wallets are used from now on).
 package v202612120000
 
 import "time"
@@ -14,7 +15,8 @@ type Round struct {
 
 func (*Round) TableName() string { return "rounds" }
 
-// Wallet and WalletLedger are the dropped tables, for the rollback (empty).
+// Wallet and WalletLedger are the archived tables, recreated empty by the
+// rollback when an earlier build of this migration had dropped them.
 type Wallet struct {
 	UserID    uint64    `gorm:"primaryKey;autoIncrement:false"`
 	Balance   int64     `gorm:"not null"`

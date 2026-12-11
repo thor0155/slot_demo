@@ -88,11 +88,13 @@ export interface SpinResult {
     max_win: boolean;
     free_spin?: FreeSpinInfo;
     balance: number;
+    /** The win of a free spin is not paid yet: balance is unknown (0). It follows as BalanceUpdate{payout}. */
+    balance_pending?: boolean;
 }
 
 export interface BalanceUpdate {
     balance: number;
-    reason: 'deposit' | 'admin_adjust' | 'bet_rollback';
+    reason: 'deposit' | 'admin_adjust' | 'bet_rollback' | 'payout';
     ref_id: string;
 }
 
