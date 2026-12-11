@@ -35,7 +35,7 @@ flowchart LR
 | `signup_bonus` | 錢包第一次使用 | `signup:{user_id}` | `wallet` |
 | `bet` | 結算 | `round:{game}:{round_id}:bet` | `round`、`{game}:{round_id}` |
 | `payout` | 結算 | `round:{game}:{round_id}:win` | `round`、`{game}:{round_id}` |
-| `bet`、`payout`、`bet_rollback` | 扣款、派彩、撤銷 | `round:{game}:tx:{tx_id}` | `round`、`{game}:{round_id}` |
+| `bet`、`payout`、`bet_rollback` | 扣款、派彩、撤銷 | `roundtx:{game}:{tx_id}` | `round`、`{game}:{round_id}` |
 | `deposit` | payment，已付款訂單 | `payment:{order_id}` | `payment`、`{order_id}` |
 | `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
 

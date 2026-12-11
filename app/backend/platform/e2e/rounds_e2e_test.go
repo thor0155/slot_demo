@@ -232,3 +232,17 @@ func TestRoundTxValidation(t *testing.T) {
 	expect(t, roundCall(t, "credit", creditBody(p, round, txID("c"), -1, false)), 400, "InvalidRequest")
 	expect(t, roundCall(t, "rollback", map[string]any{"user_id": p.ID, "game_code": game, "round_id": round, "tx_id": txID("r")}), 400, "InvalidRequest")
 }
+
+// A settle call and a debit whose IDs would build the same ledger key under
+// one prefix ("round:{game}:tx:bet") must both be booked. A fresh game code
+// keeps the fixed round ID "tx" free on every run.
+func TestTxKeyDoesNotCollideWithSettle(t *testing.T) {
+	p := newPlayer(t)
+	g := fmt.Sprintf("e2e-%d", time.Now().UnixNano())
+	r := settle(t, map[string]any{"user_id": p.ID, "game_code": g, "round_id": "tx", "bet": 2 * credit, "win": 0})
+	expect(t, r, 200, "")
+	d := ok(t, "debit", map[string]any{"user_id": p.ID, "game_code": g, "round_id": roundID(), "tx_id": "bet", "amount": 3 * credit})
+	if d.Balance != signupBonus-5*credit {
+		t.Fatalf("debit after settle: balance %d, want %d", d.Balance, signupBonus-5*credit)
+	}
+}

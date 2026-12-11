@@ -257,8 +257,10 @@ func (s *Service) openRound(tx *gorm.DB, in TxInput, w *entity.Wallet) (*entity.
 // apply moves money for a call on round r and returns the ledger entry ID.
 func (s *Service) apply(tx *gorm.DB, w *entity.Wallet, in TxInput, ledgerType string, amount int64) (uint64, error) {
 	ref := ledgerRef(in.GameCode, in.RoundID)
+	// A prefix of its own: under "round:" a tx_id could produce the same key
+	// as a settle call ("round:{game}:{round_id}:bet" with round_id "tx").
 	e, err := s.wallets.Apply(tx, w, wallets.Change{Type: ledgerType, Amount: amount, RefType: entity.RefRound,
-		RefID: ref, IdempotencyKey: "round:" + in.GameCode + ":tx:" + in.TxID})
+		RefID: ref, IdempotencyKey: "roundtx:" + in.GameCode + ":" + in.TxID})
 	if err != nil {
 		return 0, err
 	}

@@ -35,7 +35,7 @@ flowchart LR
 | `signup_bonus` | first use of the wallet | `signup:{user_id}` | `wallet` |
 | `bet` | settle | `round:{game}:{round_id}:bet` | `round`, `{game}:{round_id}` |
 | `payout` | settle | `round:{game}:{round_id}:win` | `round`, `{game}:{round_id}` |
-| `bet`, `payout`, `bet_rollback` | debit, credit, rollback | `round:{game}:tx:{tx_id}` | `round`, `{game}:{round_id}` |
+| `bet`, `payout`, `bet_rollback` | debit, credit, rollback | `roundtx:{game}:{tx_id}` | `round`, `{game}:{round_id}` |
 | `deposit` | payment, for a paid order | `payment:{order_id}` | `payment`, `{order_id}` |
 | `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
 
