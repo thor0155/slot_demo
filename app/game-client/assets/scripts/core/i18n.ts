@@ -176,7 +176,7 @@ const en = {
     'order.failed': 'failed',
     'order.expired': 'expired',
     'balance.deposit': 'Top-up credited. Balance: {amount}',
-    'balance.admin': 'Your balance was adjusted: {amount}',
+    'balance.admin': 'Your balance was adjusted. Balance: {amount}',
     'err.NotFound': 'Not found.',
 
     'session.expired': 'Your session has ended. Please sign in again.',
@@ -376,7 +376,7 @@ const zhTW: Record<MessageKey, string> = {
     'order.failed': '付款失敗',
     'order.expired': '已逾期',
     'balance.deposit': '儲值已入帳，餘額：{amount}',
-    'balance.admin': '餘額已調整：{amount}',
+    'balance.admin': '餘額已調整，目前餘額：{amount}',
     'err.NotFound': '找不到資料。',
 
     'session.expired': '登入已失效，請重新登入。',

@@ -121,7 +121,9 @@ export class DepositTab extends Tab {
     private openPayment(): void {
         const url = this.order?.pay_url;
         if (!url) return;
-        (globalThis as { open?: (u: string, target: string) => unknown }).open?.(url, '_blank');
+        // noopener: unlike a link, window.open hands the new page window.opener,
+        // which a payment page could use to send this tab to a phishing page.
+        (globalThis as { open?: (u: string, target: string, features?: string) => unknown }).open?.(url, '_blank', 'noopener,noreferrer');
         this.ctx.views.toast(t('deposit.hint'), 'info', 4);
     }
 
