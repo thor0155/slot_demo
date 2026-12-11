@@ -176,6 +176,7 @@ services:
       game-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       nats: { condition: service_started }
+      platform: { condition: service_started } # owns the wallets
 
   admin:
     image: slot-admin-server:${TAG:-latest}
@@ -206,13 +207,13 @@ services:
       DB_MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
       PAYMENT_RATE_LIMIT_MULTIPLIER: ${PAYMENT_RATE_LIMIT_MULTIPLIER:-20}
       PAYMENT_PUBLIC_BASE_URL: ${PAYMENT_PUBLIC_BASE_URL:-http://localhost:8086}
-      GAME_INTERNAL_URL: http://game:8080
+      PLATFORM_INTERNAL_URL: http://platform:8080
     volumes: [*secrets-volume]
     ports: ["8086:8080"]
     depends_on:
       payment-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-      game: { condition: service_started }
+      platform: { condition: service_started }
 
   platform:
     image: slot-platform-server:${TAG:-latest}
@@ -243,6 +244,7 @@ services:
       AUTH_URL: ${CLIENT_AUTH_URL:-http://localhost:8081/api/auth/v1}
       GAME_URL: ${CLIENT_GAME_URL:-http://localhost:8082/api/game/v1}
       PAYMENT_URL: ${CLIENT_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
+      PLATFORM_URL: ${CLIENT_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
       GAME_WS_URL: ${CLIENT_GAME_WS_URL:-ws://localhost:8083/ws}
     ports: ["5173:80"]
 

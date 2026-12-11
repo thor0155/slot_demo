@@ -25,7 +25,7 @@ type OrderDao interface {
 	ExpirePending(db *gorm.DB, cutoff time.Time) (int64, error)
 	// ClaimDue returns up to limit paid orders due for a credit attempt and
 	// pushes their next attempt lease into the future, so another worker
-	// (or replica) skips them while this one calls game.
+	// (or replica) skips them while this one calls platform.
 	ClaimDue(db *gorm.DB, now time.Time, lease time.Duration, limit int) ([]*entity.PaymentOrder, error)
 	// MarkCredited moves a paid order to credited; false if it was not paid.
 	MarkCredited(db *gorm.DB, id uint64, at time.Time) (bool, error)

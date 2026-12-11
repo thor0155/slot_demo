@@ -6,6 +6,7 @@ import { DEBUG } from 'cc/env';
 import { AuthApi } from './api/authApi';
 import { GameApi } from './api/gameApi';
 import { PaymentApi } from './api/paymentApi';
+import { PlatformApi } from './api/platformApi';
 import { CLIENT_VERSION, loadConfig } from './config';
 import type { AppContext, Nav } from './core/context';
 import { credits } from './core/format';
@@ -42,11 +43,12 @@ export class App extends Component {
         session.setRefresher((rt) => auth.refresh(rt));
         const game = new GameApi(new HttpClient(config.gameUrl, session));
         const payment = new PaymentApi(new HttpClient(config.paymentUrl, session));
+        const platform = new PlatformApi(new HttpClient(config.platformUrl, session));
         const socket = new GameSocket({ url: config.wsUrl, session, clientVersion: CLIENT_VERSION });
         const store = new Store();
         const views = new ViewManager(this.node);
 
-        const ctx: AppContext = { config, session, auth, game, payment, socket, store, views, nav: null! };
+        const ctx: AppContext = { config, session, auth, game, payment, platform, socket, store, views, nav: null! };
         ctx.nav = this.makeNav(ctx);
         this.ctx = ctx;
 
@@ -54,7 +56,8 @@ export class App extends Component {
         socket.onWelcome = (w) => store.set({ balance: w.balance, gamesState: w.games_state ?? [] });
         socket.onBalance = (b) => {
             store.set({ balance: b.balance });
-            const key = b.reason === 'deposit' ? 'balance.deposit' : 'balance.admin';
+            if (b.reason === 'payout') return; // a spin's win paid late: the spin already showed it
+            const key = b.reason === 'deposit' ? 'balance.deposit' : b.reason === 'bet_rollback' ? 'balance.refund' : 'balance.admin';
             views.toast(t(key, { amount: credits(b.balance) }), 'success', 4);
         };
         socket.onKicked = (reason) => this.onKicked(reason);

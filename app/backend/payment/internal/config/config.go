@@ -9,7 +9,7 @@ import (
 )
 
 // CreditCents is the number of cents in one credit: all credits are stored
-// in cents, as in the game wallet.
+// in cents, as in the platform wallet.
 const CreditCents = 100
 
 type Config struct {
@@ -22,9 +22,9 @@ type Config struct {
 	// PublicBaseURL is where browsers reach this service; the mock checkout
 	// page URL is built from it.
 	PublicBaseURL string `mapstructure:"publicBaseURL"`
-	// GameInternalURL is the game service's internal HTTP address, which
-	// credits paid orders.
-	GameInternalURL string `mapstructure:"gameInternalURL"`
+	// PlatformInternalURL is the platform service's internal HTTP address,
+	// which credits paid orders.
+	PlatformInternalURL string `mapstructure:"platformInternalURL"`
 
 	OrderTTL       time.Duration `mapstructure:"orderTTL"`
 	CreditInterval time.Duration `mapstructure:"creditInterval"`
@@ -46,7 +46,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	cfg := Config{
 		AuthIssuer:          "slotdemo-auth",
 		PublicBaseURL:       "http://localhost:8086",
-		GameInternalURL:     "http://game:8080",
+		PlatformInternalURL: "http://platform:8080",
 		OrderTTL:            30 * time.Minute,
 		CreditInterval:      2 * time.Second,
 		CreditTimeout:       5 * time.Second,

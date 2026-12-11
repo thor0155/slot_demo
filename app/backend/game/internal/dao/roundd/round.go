@@ -38,6 +38,13 @@ type Summary struct {
 
 type RoundDao interface {
 	Create(tx *gorm.DB, r *entity.Round) error
+	// Transition moves round id from status from to status to and sets
+	// fields; it reports whether it did (false: the round was not in from).
+	Transition(tx *gorm.DB, id uint64, from, to string, fields map[string]any) (bool, error)
+	// DeletePending removes a pending round whose bet platform refused.
+	DeletePending(tx *gorm.DB, id uint64) error
+	// ListUnfinished lists pending and debited rounds last changed before before.
+	ListUnfinished(db *gorm.DB, before time.Time, limit int) ([]*entity.Round, error)
 	FindByReqID(db *gorm.DB, reqID string) (*entity.Round, error)
 	FindByID(db *gorm.DB, id uint64) (*entity.Round, error)
 	List(db *gorm.DB, f RoundFilter) ([]*entity.Round, int64, error)
@@ -57,6 +64,26 @@ func (*roundDao) Create(tx *gorm.DB, r *entity.Round) error {
 	return errors.WithStack(tx.Create(r).Error)
 }
 
+func (*roundDao) Transition(tx *gorm.DB, id uint64, from, to string, fields map[string]any) (bool, error) {
+	set := map[string]any{"status": to, "updated_at": time.Now()}
+	for k, v := range fields {
+		set[k] = v
+	}
+	res := tx.Model(&entity.Round{}).Where("id = ? AND status = ?", id, from).Updates(set)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*roundDao) DeletePending(tx *gorm.DB, id uint64) error {
+	return errors.WithStack(tx.Where("id = ? AND status = ?", id, entity.RoundPending).Delete(&entity.Round{}).Error)
+}
+
+func (*roundDao) ListUnfinished(db *gorm.DB, before time.Time, limit int) ([]*entity.Round, error) {
+	var list []*entity.Round
+	err := db.Where("status IN ? AND updated_at < ?", []string{entity.RoundPending, entity.RoundDebited}, before).
+		Order("id").Limit(limit).Find(&list).Error
+	return list, errors.WithStack(err)
+}
+
 func (*roundDao) FindByReqID(db *gorm.DB, reqID string) (*entity.Round, error) {
 	return daoutil.Take[entity.Round](db.Where("req_id = ?", reqID))
 }
@@ -66,7 +93,8 @@ func (*roundDao) FindByID(db *gorm.DB, id uint64) (*entity.Round, error) {
 }
 
 func (*roundDao) filter(db *gorm.DB, f RoundFilter) *gorm.DB {
-	q := db.Model(&entity.Round{})
+	// history and statistics count settled rounds only
+	q := db.Model(&entity.Round{}).Where("status = ?", entity.RoundSettled)
 	if f.UserID != 0 {
 		q = q.Where("user_id = ?", f.UserID)
 	}

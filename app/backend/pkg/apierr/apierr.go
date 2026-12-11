@@ -24,6 +24,9 @@ const (
 	// Wallet calls of a game round (platform, docs/10-platform.md).
 	CodeRoundClosed           errorx.ErrorCode = "RoundClosed"
 	CodeTransactionRolledBack errorx.ErrorCode = "TransactionRolledBack"
+	// Spins (game).
+	CodeWalletUnavailable errorx.ErrorCode = "WalletUnavailable"
+	CodeSpinCancelled     errorx.ErrorCode = "SpinCancelled"
 )
 
 var (
@@ -38,6 +41,8 @@ var (
 	MaintenanceError           = errorx.NewCodeError(CodeMaintenance, "under maintenance")
 	RoundClosedError           = errorx.NewCodeError(CodeRoundClosed, "round already closed")
 	TransactionRolledBackError = errorx.NewCodeError(CodeTransactionRolledBack, "transaction already rolled back")
+	WalletUnavailableError     = errorx.NewCodeError(CodeWalletUnavailable, "wallet unavailable, try again")
+	SpinCancelledError         = errorx.NewCodeError(CodeSpinCancelled, "spin cancelled and its bet refunded")
 )
 
 func init() {
@@ -52,6 +57,8 @@ func init() {
 		CodeInsufficientBalance:   http.StatusConflict,
 		CodeRoundClosed:           http.StatusConflict,
 		CodeTransactionRolledBack: http.StatusConflict,
+		CodeSpinCancelled:         http.StatusConflict,
+		CodeWalletUnavailable:     http.StatusServiceUnavailable,
 		CodeAccountLocked:         http.StatusLocked,
 		CodeMaintenance:           http.StatusServiceUnavailable,
 	} {

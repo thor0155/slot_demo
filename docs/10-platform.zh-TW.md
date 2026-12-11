@@ -4,7 +4,7 @@
 
 **platform 服務**（port 8087，資料庫 `platform_db`）是系統中的玩家帳戶管理端，業界稱為 PAM。它擁有玩家的點數錢包與帳變紀錄。遊戲伺服器（RGS）只保留遊戲邏輯與局紀錄：每一局都請 platform 結算，自己從不動餘額。這是賭場平台與遊戲供應商之間常用的「單一錢包（seamless wallet）」模式。
 
-> **4.5 階段進行中。** 4.5.1 中 platform 與現有服務並行運作，擁有自己的錢包；game 與 payment 仍使用 game 的錢包。扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）已完成；4.5.2 把 game 與 payment 改接 platform 並移除 game 的錢包，4.5.3 再把大廳、遊戲目錄與公告移到 platform。
+> **4.5 階段進行中。** 4.5.1 新增 platform 與它自己的錢包。4.5.2 中 game 的每次 spin 都透過扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）進行，payment 在這裡入帳，game 的錢包已停用（餘額沒有搬過來，資料表封存保留）。4.5.3 再把大廳、遊戲目錄與公告移到 platform。
 
 ```mermaid
 flowchart LR
@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## 扣款、派彩與撤銷
 
-一局只有一次轉動時，單次結算就夠用。platform 另外提供遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 會在 4.5.2 改用這三個呼叫。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。一局只能用結算或這三個呼叫其中一種方式進行，混用會回 `409 Conflict`。
+一局只有一次轉動時，單次結算就夠用。platform 另外提供遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 自 4.5.2 起使用這三個呼叫。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。一局只能用結算或這三個呼叫其中一種方式進行，混用會回 `409 Conflict`。
 
 每個呼叫除了局 ID，還帶有**交易 ID**（`tx_id`，`[A-Za-z0-9_-]{1,64}`，在同一款遊戲內唯一）。用同一個 `tx_id` 重送會得到第一次的回應 `{tx_id, balance, entry_id}`，其中餘額是該次呼叫後的餘額；同一個 `tx_id` 但內容不同則回 `409 Conflict`，與結算相同。一局屬於開啟它的玩家，以其他玩家呼叫回 `409 Conflict`。
 
@@ -103,7 +103,7 @@ sequenceDiagram
     end
 ```
 
-game（4.5.2）在自己的資料庫記錄每一局的狀態。一個 worker 會用同一個 `tx_id` 重送沒有得到回應的派彩與撤銷，直到 platform 回應為止，所以不會有付了一半的局。
+game 在自己的資料庫記錄每一局的狀態（`pending`、`debited`、`settled`、`rolled_back`，見 [02-game-service.zh-TW.md](02-game-service.zh-TW.md#spin-流程)）。它的補償 worker 會用同一個 `tx_id` 重送沒有得到回應的派彩與撤銷，直到 platform 回應為止，所以不會有付了一半的局。
 
 每個呼叫連同它的回應都記錄在 `round_transactions`。結算的局也把兩筆帳變記在這裡，ID 為 `settle:{round_id}:bet` 與 `settle:{round_id}:win`；`tx_id` 不允許 `:`，所以呼叫端不可能送出相同的 ID。
 
@@ -115,7 +115,7 @@ game（4.5.2）在自己的資料庫記錄每一局的狀態。一個 worker 會
 |---|---|
 | `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
 
-4.5.2 中 game 會訂閱此 subject，把儲值與後台調整以 `BalanceUpdate` 推送到玩家的 WebSocket。結算不需推送，因為轉動結果已帶有餘額。
+game 訂閱此 subject（queue group `game-notify`），把儲值、後台調整與退回的下注以 `BalanceUpdate` 推送到玩家的 WebSocket。下注與派彩不需推送，因為轉動結果已帶有餘額。
 
 ## API
 

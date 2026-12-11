@@ -8,7 +8,7 @@ Build a complete slot game platform demo on top of the engineering skeleton of `
 
 - **Game client**: a Cocos Creator web game containing the game platform (lobby), the slot game and the member center.
 - **Admin web**: React, for managing members, watching play activity and looking up bets and wallets.
-- **Backend**: Go microservices, split into five services: `auth`, `platform`, `game`, `payment` and `admin`. `platform` is being split out of game in phase 4.5 (see [10-platform.md](10-platform.md)).
+- **Backend**: Go microservices, split into five services: `auth`, `platform`, `game`, `payment` and `admin`. `platform` was split out of game in phase 4.5 and owns the wallet (see [10-platform.md](10-platform.md)).
 
 ## Architecture
 
@@ -18,10 +18,10 @@ flowchart TB
     adminweb["React admin web<br/>members / bets / wallets / monitoring"]
     gw["Gateway<br/>compose: direct · K8s: Envoy Gateway"]
     auth["auth<br/>register / login<br/>OTP / JWT"]
-    game["game<br/>slot engine / wallet (owner)<br/>rounds / WS push"]
+    game["game<br/>slot engine / rounds<br/>WS push"]
     admin["admin<br/>admins / members<br/>wallet adjust / monitoring"]
     payment["payment<br/>top-up orders<br/>mock provider / crediting"]
-    platform["platform (4.5)<br/>wallet / ledger"]
+    platform["platform<br/>wallet / ledger"]
     nats[["NATS"]]
     authdb[("MySQL<br/>auth_db")]
     gamedb[("MySQL<br/>game_db")]
@@ -39,9 +39,12 @@ flowchart TB
     gw -- "/api/platform/*" --> platform
     game -- internal --> auth
     admin -- internal --> game
-    payment -- "internal deposit" --> game
+    admin -- "internal adjust" --> platform
+    game -- "debit / credit / rollback" --> platform
+    payment -- "internal deposit" --> platform
     game -- "outbox → publish" --> nats
     nats -- subscribe --> admin
+    nats -- "platform.wallet.changed" --> game
     auth --> authdb
     game --> gamedb
     admin --> admindb
@@ -56,15 +59,15 @@ flowchart TB
 | Service | Responsibilities | Data it owns |
 |---|---|---|
 | **auth** | Player registration, email verification, login, TOTP, issuing and revoking tokens, profile | `auth_db`: users, refresh_tokens, login_logs |
-| **game** | Slot math engine, wallet (sole writer), ledger, round records, player WebSocket | `game_db`: wallets, wallet_ledger, rounds, player_game_state, outbox, settings |
-| **payment** | Top-up packs and orders, the payment provider (mock) and its callbacks, crediting paid orders through game with retries | `payment_db`: payment_orders |
-| **platform** | Player wallet and ledger (phase 4.5: settles game rounds, credits deposits and adjustments; game and payment move over in 4.5.2) | `platform_db`: wallets, wallet_ledger, rounds, round_transactions, outbox |
-| **admin** | Admin accounts, roles and TOTP; member management (via auth); wallet adjustments (via game); live monitoring; audit | `admin_db`: admin_users, admin_refresh_tokens, audit_logs |
+| **game** | Slot math engine, round records (bets and wins go through platform), player WebSocket | `game_db`: rounds, player_game_state, outbox, settings |
+| **payment** | Top-up packs and orders, the payment provider (mock) and its callbacks, crediting paid orders through platform with retries | `payment_db`: payment_orders |
+| **platform** | Player wallet and ledger: debits, credits and rolls back game rounds, credits deposits and adjustments | `platform_db`: wallets, wallet_ledger, rounds, round_transactions, outbox |
+| **admin** | Admin accounts, roles and TOTP; member management (via auth); wallet adjustments (via platform); live monitoring; audit | `admin_db`: admin_users, admin_refresh_tokens, audit_logs |
 
 ### Core principles
 
 1. **Data ownership**: each service reads and writes only its own database. Anything across services goes through an API or an event, never a cross-database query.
-2. **The wallet has a single writer**: every balance change (bet, payout, top-up, admin adjustment) happens in one MySQL transaction in the game service and writes a ledger entry.
+2. **The wallet has a single writer**: every balance change (bet, payout, rollback, top-up, admin adjustment) happens in one MySQL transaction in the platform service and writes a ledger entry. Other services call platform with an idempotency key.
 3. **Server authority**: slot outcomes are generated only on the server with `crypto/rand`. The client only presents them.
 4. **Money is always an integer**: `int64` in cents (1/100 of a credit), never floating point.
 
@@ -75,8 +78,8 @@ flowchart TB
 | Client → service | Ordinary requests (login, queries, top-ups) | HTTPS REST/JSON |
 | Client ⇄ game | Spins, balance push, kicks | WebSocket (realtime framework, binary frames + msgpack) |
 | Admin web ⇄ admin | Live monitoring push | WebSocket (realtime framework) |
-| Service → service (sync) | admin looks up members and adjusts wallets; game looks up player status; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
-| Service → service (async) | Round settlement and wallet change events | NATS (game publishes through a transactional outbox) |
+| Service → service (sync) | admin looks up members and adjusts wallets; game looks up player status and debits and credits rounds; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
+| Service → service (async) | Round settlement and wallet change events | NATS (game and platform publish through a transactional outbox) |
 
 > Why the client does not use WebTransport: Cocos Creator officially provides only HTTP and WebSocket, native platforms do not support WebTransport, and a slot game is request/response and not latency-sensitive. The realtime framework keeps its WebTransport implementation; it is just configured as `websocket`.
 
@@ -127,7 +130,7 @@ slot_demo/
 
 ## Why no MongoDB
 
-`k8s_training` stores chat messages in MongoDB. In this project, round records and ledger entries must be written in the same transaction as the wallet, so everything lives in MySQL. The `rounds` table (with the result JSON and indexes) is the source for round history, and live statistics use Redis. If bet volume ever grows to need analytical storage, round records can be synced to a system such as ClickHouse through outbox events. The go-framework library still supports MongoDB.
+`k8s_training` stores chat messages in MongoDB. In this project, ledger entries must be written in the same transaction as the wallet, and rounds in the same transaction as the player's feature state and the outbox, so everything lives in MySQL. The `rounds` table (with the result JSON and indexes) is the source for round history, and live statistics use Redis. If bet volume ever grows to need analytical storage, round records can be synced to a system such as ClickHouse through outbox events. The go-framework library still supports MongoDB.
 
 ## Technology choices
 

@@ -8,7 +8,7 @@
 
 - **遊戲客戶端**：Cocos Creator 網頁遊戲，包含遊戲平台（大廳）、Slot 玩法與會員中心。
 - **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。
-- **後端**：Go 微服務，拆成 `auth`、`platform`、`game`、`payment`、`admin` 五個服務。`platform` 於 4.5 階段從 game 拆出（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）。
+- **後端**：Go 微服務，拆成 `auth`、`platform`、`game`、`payment`、`admin` 五個服務。`platform` 於 4.5 階段從 game 拆出，擁有錢包（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）。
 
 ## 架構
 
@@ -18,10 +18,10 @@ flowchart TB
     adminweb["React 管理後台<br/>會員 / 下注 / 錢包 / 監控"]
     gw["Gateway<br/>compose：直連 · K8s：Envoy Gateway"]
     auth["auth<br/>註冊 / 登入<br/>OTP / JWT"]
-    game["game<br/>Slot 引擎 / 錢包（擁有者）<br/>局紀錄 / WS 推播"]
+    game["game<br/>Slot 引擎 / 局紀錄<br/>WS 推播"]
     admin["admin<br/>管理員 / 會員管理<br/>錢包調整 / 監控"]
     payment["payment<br/>儲值訂單<br/>mock 金流商 / 入帳"]
-    platform["platform（4.5）<br/>錢包 / 帳變"]
+    platform["platform<br/>錢包 / 帳變"]
     nats[["NATS"]]
     authdb[("MySQL<br/>auth_db")]
     gamedb[("MySQL<br/>game_db")]
@@ -39,9 +39,12 @@ flowchart TB
     gw -- "/api/platform/*" --> platform
     game -- internal --> auth
     admin -- internal --> game
-    payment -- "internal 入帳" --> game
+    admin -- "internal 調整" --> platform
+    game -- "debit / credit / rollback" --> platform
+    payment -- "internal 入帳" --> platform
     game -- "outbox → publish" --> nats
     nats -- subscribe --> admin
+    nats -- "platform.wallet.changed" --> game
     auth --> authdb
     game --> gamedb
     admin --> admindb
@@ -56,15 +59,15 @@ flowchart TB
 | 服務 | 職責 | 擁有的資料 |
 |---|---|---|
 | **auth** | 玩家註冊、Email 驗證、登入、TOTP、Token 簽發與撤銷、個人資料 | `auth_db`：users、refresh_tokens、login_logs |
-| **game** | Slot 數學引擎、錢包（唯一寫入者）、帳變流水、局紀錄、玩家 WebSocket | `game_db`：wallets、wallet_ledger、rounds、player_game_state、outbox、settings |
-| **platform** | 玩家錢包與帳變（4.5 階段：結算遊戲局、儲值與調整入帳；game 與 payment 於 4.5.2 改接） | `platform_db`：wallets、wallet_ledger、rounds、round_transactions、outbox |
-| **payment** | 儲值方案與訂單、金流商（mock）與回呼、透過 game 為已付款訂單入帳並重試 | `payment_db`：payment_orders |
-| **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 game）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
+| **game** | Slot 數學引擎、局紀錄（下注與派彩透過 platform）、玩家 WebSocket | `game_db`：rounds、player_game_state、outbox、settings |
+| **platform** | 玩家錢包與帳變：遊戲局的扣款、派彩與回滾，儲值與調整入帳 | `platform_db`：wallets、wallet_ledger、rounds、round_transactions、outbox |
+| **payment** | 儲值方案與訂單、金流商（mock）與回呼、透過 platform 為已付款訂單入帳並重試 | `payment_db`：payment_orders |
+| **admin** | 管理員帳號/權限/TOTP、會員管理（代理 auth）、錢包調整（代理 platform）、即時監控、稽核 | `admin_db`：admin_users、admin_refresh_tokens、audit_logs |
 
 ### 核心原則
 
 1. **資料擁有權**：每個服務只讀寫自己的資料庫；跨服務一律透過 API 或事件，不跨庫查詢。
-2. **錢包只有一個寫入者**：所有餘額變動（下注、派彩、儲值、管理員調整）都在 game 服務的單一 MySQL 交易中完成，並寫入帳變流水。
+2. **錢包只有一個寫入者**：所有餘額變動（下注、派彩、回滾、儲值、管理員調整）都在 platform 服務的單一 MySQL 交易中完成，並寫入帳變流水。其他服務以冪等鍵呼叫 platform。
 3. **伺服器權威**：Slot 結果只在伺服器端以 `crypto/rand` 產生；客戶端只負責呈現。
 4. **金額一律整數**：以「分」（1/100 點）為單位的 `int64`，不使用浮點數。
 
@@ -75,8 +78,8 @@ flowchart TB
 | 客戶端 → 服務 | 一般請求（登入、查詢、儲值） | HTTPS REST/JSON |
 | 客戶端 ⇄ game | Spin、餘額推播、踢線 | WebSocket（realtime 框架，二進位 frame + msgpack） |
 | 後台 ⇄ admin | 即時監控推送 | WebSocket（realtime 框架） |
-| 服務 → 服務（同步） | admin 查會員、調錢包；game 查玩家狀態；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
-| 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 以 transactional outbox 發布） |
+| 服務 → 服務（同步） | admin 查會員、調錢包；game 查玩家狀態、為遊戲局扣款與派彩；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
+| 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 與 platform 以 transactional outbox 發布） |
 
 > 為何客戶端不用 WebTransport：Cocos Creator 官方只提供 HTTP 與 WebSocket，原生平台不支援 WebTransport，Slot 也屬於請求/回應型、對延遲不敏感的玩法。realtime 框架仍保留 WebTransport 實作，只是設定為 `websocket`。
 
@@ -127,7 +130,7 @@ slot_demo/
 
 ## 為什麼不用 MongoDB
 
-`k8s_training` 用 MongoDB 存聊天訊息；本專案的局紀錄、帳變都需要和錢包在同一個交易中寫入，因此全部放在 MySQL。局紀錄以 `rounds` 資料表（含結果 JSON 與索引）作為查詢來源，即時統計使用 Redis。若日後下注量大到需要分析型儲存，再以 outbox 事件把局紀錄同步到 ClickHouse 等系統。go-framework 仍保留 MongoDB 支援。
+`k8s_training` 用 MongoDB 存聊天訊息；本專案的帳變需要和錢包在同一個交易中寫入，局紀錄則要和玩家的 Free Spin 狀態及 outbox 在同一個交易中寫入，因此全部放在 MySQL。局紀錄以 `rounds` 資料表（含結果 JSON 與索引）作為查詢來源，即時統計使用 Redis。若日後下注量大到需要分析型儲存，再以 outbox 事件把局紀錄同步到 ClickHouse 等系統。go-framework 仍保留 MongoDB 支援。
 
 ## 技術選型
 

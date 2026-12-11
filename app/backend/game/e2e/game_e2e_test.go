@@ -13,20 +13,9 @@ import (
 
 const credit = 100 // cents
 
-func TestWalletSignupBonusAndGameConfig(t *testing.T) {
+func TestGameConfigAndLobby(t *testing.T) {
 	p := newPlayer(t)
-	if got := balance(t, p); got != 10000*credit {
-		t.Fatalf("signup balance %d", got)
-	}
-	r := call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, bearer(p.Access))
-	expect(t, r, 200, "")
-	var entries []struct{ Type string }
-	r.into(t, &entries)
-	if len(entries) != 1 || entries[0].Type != "signup_bonus" {
-		t.Fatalf("ledger: %s", r.raw)
-	}
-
-	r = call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, bearer(p.Access))
+	r := call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, bearer(p.Access))
 	expect(t, r, 200, "")
 	var cfg struct {
 		Bets    []int64
@@ -40,18 +29,30 @@ func TestWalletSignupBonusAndGameConfig(t *testing.T) {
 	expect(t, r, 200, "")
 	// Decoded into maps: Go's struct decoding would also accept "FreeSpinsLeft".
 	var lobby struct {
+		Balance    int64            `json:"balance"`
 		GamesState []map[string]any `json:"games_state"`
 	}
 	r.into(t, &lobby)
-	if len(lobby.GamesState) != 1 || lobby.GamesState[0]["game_code"] != game || lobby.GamesState[0]["free_spins_left"] == nil {
-		t.Fatalf("lobby games_state: %s", r.raw)
+	if lobby.Balance != 10000*credit || len(lobby.GamesState) != 1 || lobby.GamesState[0]["game_code"] != game || lobby.GamesState[0]["free_spins_left"] == nil {
+		t.Fatalf("lobby: %s", r.raw)
 	}
-	expect(t, call(t, "GET", gameURL+"/api/game/v1/wallet", nil, nil), 401, "Unauthorized")
+	expect(t, call(t, "GET", gameURL+"/api/game/v1/lobby", nil, nil), 401, "Unauthorized")
+}
+
+// The wallets moved to platform: game no longer serves them.
+func TestWalletMovedToPlatform(t *testing.T) {
+	p := newPlayer(t)
+	h := internal(t)
+	expect(t, call(t, "GET", gameURL+"/api/game/v1/wallet", nil, bearer(p.Access)), 404, "")
+	expect(t, call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, bearer(p.Access)), 404, "")
+	expect(t, call(t, "GET", gameURL+"/internal/v1/wallets/"+p.ID, nil, h), 404, "")
+	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/deposit", map[string]any{"order_id": "1", "amount": credit}, h), 404, "")
+	expect(t, call(t, "GET", gameURL+"/internal/v1/ledger", nil, h), 404, "")
 }
 
 // A new player's first requests often arrive together (lobby + WS hello).
-// Creating the wallet must not deadlock, and the signup bonus is paid once.
-func TestWalletConcurrentFirstUse(t *testing.T) {
+// They all reach platform's wallet, which pays the signup bonus once.
+func TestLobbyConcurrentFirstUse(t *testing.T) {
 	p := newPlayer(t)
 	const n = 16
 	errs := make(chan string, n)
@@ -60,7 +61,7 @@ func TestWalletConcurrentFirstUse(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r := call(t, "GET", gameURL+"/api/game/v1/wallet", nil, bearer(p.Access))
+			r := call(t, "GET", gameURL+"/api/game/v1/lobby", nil, bearer(p.Access))
 			if r.Status != 200 {
 				errs <- fmt.Sprintf("%d %s", r.Status, r.raw)
 			}
@@ -69,16 +70,13 @@ func TestWalletConcurrentFirstUse(t *testing.T) {
 	wg.Wait()
 	close(errs)
 	for e := range errs {
-		t.Errorf("first wallet access failed: %s", e)
+		t.Errorf("first lobby failed: %s", e)
 	}
 	if got := balance(t, p); got != 10000*credit {
 		t.Fatalf("balance %d", got)
 	}
-	r := call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, bearer(p.Access))
-	var entries []struct{ Type string }
-	r.into(t, &entries)
-	if len(entries) != 1 {
-		t.Fatalf("want one signup entry, got %s", r.raw)
+	if l := ledger(t, p, ""); len(l) != 1 || l[0].Type != "signup_bonus" {
+		t.Fatalf("want one signup entry, got %+v", l)
 	}
 }
 
@@ -131,18 +129,17 @@ func TestSpinOverWebSocket(t *testing.T) {
 	if !strings.Contains(string(r.raw), `"cascades"`) {
 		t.Fatalf("round detail: %s", r.raw)
 	}
+	// the bet and the win were moved in platform, under one round
 	types := map[string]int{}
-	r = call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, bearer(p.Access))
-	var entries []struct {
-		Type  string
-		RefID string `json:"ref_id"`
-	}
-	r.into(t, &entries)
-	for _, e := range entries {
+	refs := map[string]bool{}
+	for _, e := range ledger(t, p, "") {
 		types[e.Type]++
+		if e.Type != "signup_bonus" {
+			refs[e.RefType+" "+e.RefID] = true
+		}
 	}
-	if types["bet"] != 1 || (res.TotalWin > 0) != (types["payout"] == 1) {
-		t.Fatalf("ledger after spin: %s", r.raw)
+	if types["bet"] != 1 || (res.TotalWin > 0) != (types["payout"] == 1) || len(refs) != 1 {
+		t.Fatalf("ledger after spin: %v %v", types, refs)
 	}
 
 	// another player cannot read this round
@@ -225,51 +222,19 @@ func TestPaymentsMovedOut(t *testing.T) {
 	expect(t, call(t, "POST", gameURL+"/api/game/v1/payments/mock/notify", nil, nil), 404, "")
 }
 
-// The payment service credits paid orders through this endpoint and retries
-// until it gets an answer, so an order is credited exactly once.
-func TestInternalDeposit(t *testing.T) {
+// A deposit credited in platform is pushed to the player's WebSocket once:
+// platform publishes platform.wallet.changed and game forwards it.
+func TestDepositIsPushed(t *testing.T) {
 	p := newPlayer(t)
 	w, _ := login(t, p)
 	h := internal(t)
 	before := balance(t, p)
-	url := gameURL + "/internal/v1/wallets/" + p.ID + "/deposit"
 	order := "e2e" + itoa(time.Now().UnixNano())
 	body := map[string]any{"order_id": order, "amount": 5500 * credit, "remark": "pack_500"}
+	url := platformURL + "/internal/v1/wallets/" + p.ID + "/deposit"
+	expect(t, call(t, "POST", url, body, h), 200, "")
+	expect(t, call(t, "POST", url, body, h), 200, "") // a retry writes no second entry
 
-	// concurrent retries of the same order: one credit, the same entry for all
-	const n = 8
-	ids := make(chan string, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			r := call(t, "POST", url, body, h)
-			if r.Status != 200 {
-				ids <- "status " + itoa(int64(r.Status)) + " " + string(r.raw)
-				return
-			}
-			var e struct{ ID string }
-			r.into(t, &e)
-			ids <- e.ID
-		}()
-	}
-	wg.Wait()
-	close(ids)
-	first := ""
-	for id := range ids {
-		if first == "" {
-			first = id
-		}
-		if id != first || strings.HasPrefix(id, "status") {
-			t.Fatalf("deposit retries got different answers: %q vs %q", first, id)
-		}
-	}
-	if got := balance(t, p); got != before+5500*credit {
-		t.Fatalf("balance %d, want %d", got, before+5500*credit)
-	}
-	// one push for the order; a duplicate from a retry fails expectNoMsg at
-	// the end
 	type push struct {
 		Balance int64  `msgpack:"balance"`
 		Reason  string `msgpack:"reason"`
@@ -280,37 +245,8 @@ func TestInternalDeposit(t *testing.T) {
 	if upd.Reason != "deposit" || upd.RefID != order || upd.Balance != before+5500*credit {
 		t.Fatalf("deposit push %+v", upd)
 	}
-
-	r := call(t, "GET", gameURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
-	var entries []struct {
-		ID      string
-		Amount  int64
-		RefType string `json:"ref_type"`
-		RefID   string `json:"ref_id"`
-		Remark  string
-	}
-	r.into(t, &entries)
-	if len(entries) != 1 || entries[0].ID != first || entries[0].RefType != "payment" || entries[0].RefID != order || entries[0].Remark != "pack_500" {
-		t.Fatalf("deposit ledger: %s", r.raw)
-	}
-
-	// the same order with another amount or another player is a conflict
-	body["amount"] = 1 * credit
-	expect(t, call(t, "POST", url, body, h), 409, "Conflict")
-	other := newPlayer(t)
-	body["amount"] = 5500 * credit
-	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+other.ID+"/deposit", body, h), 409, "Conflict")
-	if balance(t, other) != 10000*credit {
-		t.Fatal("conflicting deposit credited the other player")
-	}
-
-	// bad requests, and the internal token is required
-	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h), 400, "InvalidRequest")
-	expect(t, call(t, "POST", url, map[string]any{"order_id": "not valid!", "amount": credit}, h), 400, "InvalidRequest")
-	expect(t, call(t, "POST", url, map[string]any{"order_id": order + "y", "amount": credit}, nil), 403, "Forbidden")
-
-	// conflicts and rejected requests pushed nothing (ends the connection)
-	w.expectNoMsg(500 * time.Millisecond)
+	// one entry, one push (ends the connection)
+	w.expectNoMsg(time.Second)
 }
 
 func TestInternalAdminAPI(t *testing.T) {
@@ -319,51 +255,34 @@ func TestInternalAdminAPI(t *testing.T) {
 	h := internal(t)
 	before := balance(t, p)
 
+	// an admin adjustment in platform is pushed
 	key := "e2e-adjust-" + itoa(time.Now().UnixNano())
+	adjURL := platformURL + "/internal/v1/wallets/" + p.ID + "/adjust"
 	adj := map[string]any{"amount": 500 * credit, "reason": "goodwill", "idempotency_key": key, "operator": "e2e-admin"}
-	r := call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/adjust", adj, h)
-	expect(t, r, 200, "")
-	var entry struct {
-		ID           string
-		BalanceAfter int64 `json:"balance_after"`
-	}
-	r.into(t, &entry)
-	if entry.BalanceAfter != before+500*credit {
-		t.Fatalf("adjust: %s", r.raw)
-	}
+	expect(t, call(t, "POST", adjURL, adj, h), 200, "")
 	var upd struct {
-		Reason string `msgpack:"reason"`
+		Balance int64  `msgpack:"balance"`
+		Reason  string `msgpack:"reason"`
 	}
 	w.expectMsg(tBalanceUpdate, &upd)
-	if upd.Reason != "admin_adjust" {
-		t.Fatalf("push reason %q", upd.Reason)
+	if upd.Reason != "admin_adjust" || upd.Balance != before+500*credit {
+		t.Fatalf("push %+v", upd)
 	}
 
-	// retry: same entry, no second credit; reusing the key differently: conflict
-	r = call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/adjust", adj, h)
-	var again struct{ ID string }
-	r.into(t, &again)
-	if again.ID != entry.ID || balance(t, p) != before+500*credit {
-		t.Fatalf("adjust retry applied twice: %s", r.raw)
-	}
-	adj["amount"] = 1 * credit
-	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/adjust", adj, h), 409, "Conflict")
-
-	// a debit beyond the balance is refused; then a spin cannot be afforded
-	big := map[string]any{"amount": -(before + 501*credit), "reason": "too much", "idempotency_key": key + "-big", "operator": "e2e-admin"}
-	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/adjust", big, h), 409, "InsufficientBalance")
+	// a spin the player cannot afford is refused by platform and leaves no round
 	drain := map[string]any{"amount": -(before + 500*credit), "reason": "drain", "idempotency_key": key + "-drain", "operator": "e2e-admin"}
-	expect(t, call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/adjust", drain, h), 200, "")
+	expect(t, call(t, "POST", adjURL, drain, h), 200, "")
+	w.expectMsg(tBalanceUpdate, &upd)
 	if e := decode[wsError](t, w.spin(reqID(), credit)); e.Code != "InsufficientBalance" {
 		t.Fatalf("broke spin: %+v", e)
 	}
+	r := call(t, "GET", gameURL+"/internal/v1/rounds?user_id="+p.ID, nil, h)
+	expect(t, r, 200, "")
+	if r.Page.Total != 0 {
+		t.Fatalf("refused spin left a round: %s", r.raw)
+	}
 
 	// searches and stats
-	r = call(t, "GET", gameURL+"/internal/v1/ledger?user_id="+p.ID+"&type=admin_adjust", nil, h)
-	expect(t, r, 200, "")
-	if r.Page.Total != 2 {
-		t.Fatalf("admin ledger: %s", r.raw)
-	}
 	expect(t, call(t, "GET", gameURL+"/internal/v1/rounds?size=5", nil, h), 200, "")
 	r = call(t, "GET", gameURL+"/internal/v1/stats/summary", nil, h)
 	expect(t, r, 200, "")

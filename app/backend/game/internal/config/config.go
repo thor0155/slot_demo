@@ -16,9 +16,17 @@ type Config struct {
 	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
 
-	// Defaults until an admin stores settings: bet options and signup bonus, in credits.
-	Bets        []int64 `mapstructure:"bets"`
-	SignupBonus int64   `mapstructure:"signupBonus"`
+	// Default bet options until an admin stores settings, in credits.
+	Bets []int64 `mapstructure:"bets"`
+
+	// Platform owns the wallets: game debits bets and credits wins there.
+	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
+	PlatformTimeout     time.Duration `mapstructure:"platformTimeout"`
+	// RecoveryInterval is how often unfinished rounds are looked for, and
+	// RecoveryAge how long a round must have been left before the worker
+	// finishes it (longer than a spin can take).
+	RecoveryInterval time.Duration `mapstructure:"recoveryInterval"`
+	RecoveryAge      time.Duration `mapstructure:"recoveryAge"`
 
 	SpinLockTTL    time.Duration `mapstructure:"spinLockTTL"`
 	OutboxInterval time.Duration `mapstructure:"outboxInterval"`
@@ -31,7 +39,10 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	cfg := Config{
 		AuthIssuer:          "slotdemo-auth",
 		Bets:                []int64{1, 2, 5, 10, 20, 50, 100},
-		SignupBonus:         10000,
+		PlatformInternalURL: "http://platform:8080",
+		PlatformTimeout:     3 * time.Second,
+		RecoveryInterval:    5 * time.Second,
+		RecoveryAge:         30 * time.Second,
 		SpinLockTTL:         10 * time.Second,
 		OutboxInterval:      500 * time.Millisecond,
 		RateLimitMultiplier: 1,

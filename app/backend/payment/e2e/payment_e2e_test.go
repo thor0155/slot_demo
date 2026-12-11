@@ -26,7 +26,7 @@ func TestPacks(t *testing.T) {
 	}
 }
 
-func TestCheckoutCreditsGame(t *testing.T) {
+func TestCheckoutCreditsWallet(t *testing.T) {
 	h := internal(t)
 	p := newPlayer(t)
 	before := balance(t, p)
@@ -51,7 +51,7 @@ func TestCheckoutCreditsGame(t *testing.T) {
 		t.Fatalf("forged checkout action: %d", res.StatusCode)
 	}
 
-	// pay: the order is credited to the game wallet synchronously
+	// pay: the order is credited to the platform wallet synchronously
 	u, _ := url.Parse(o.PayURL)
 	if res := postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {"pay"}}); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("pay: %d", res.StatusCode)

@@ -4,7 +4,6 @@ package events
 
 import (
 	"encoding/json"
-	"strconv"
 	"time"
 
 	"slotdemo/game/internal/dao/outboxd"
@@ -17,10 +16,9 @@ import (
 
 var ProvideSet = wire.NewSet(NewWriter)
 
-// Subjects.
+// Subjects. Wallet events are platform's (platform.wallet.changed).
 const (
-	RoundSettled  = "game.round.settled"
-	WalletChanged = "game.wallet.changed"
+	RoundSettled = "game.round.settled"
 )
 
 // RoundSettledEvent is published once per settled round. Consumers
@@ -36,18 +34,6 @@ type RoundSettledEvent struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// WalletChangedEvent is published once per ledger entry. Consumers
-// deduplicate by LedgerID.
-type WalletChangedEvent struct {
-	LedgerID     string    `json:"ledger_id"`
-	UserID       string    `json:"user_id"`
-	Type         string    `json:"type"`
-	Amount       int64     `json:"amount"`
-	BalanceAfter int64     `json:"balance_after"`
-	RefID        string    `json:"ref_id"`
-	CreatedAt    time.Time `json:"created_at"`
-}
-
 // Writer adds events to the outbox inside the caller's transaction, so the
 // event exists if and only if the business change committed.
 type Writer struct{ dao outboxd.OutboxDao }
@@ -60,12 +46,4 @@ func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 		return errors.WithStack(err)
 	}
 	return w.dao.Add(tx, &entity.Outbox{Topic: topic, Payload: string(b), CreatedAt: time.Now()})
-}
-
-// LedgerEntry adds the wallet.changed event of e.
-func (w *Writer) LedgerEntry(tx *gorm.DB, e *entity.LedgerEntry) error {
-	return w.Add(tx, WalletChanged, WalletChangedEvent{
-		LedgerID: strconv.FormatUint(e.ID, 10), UserID: strconv.FormatUint(e.UserID, 10), Type: e.Type,
-		Amount: e.Amount, BalanceAfter: e.BalanceAfter, RefID: e.RefID, CreatedAt: e.CreatedAt,
-	})
 }

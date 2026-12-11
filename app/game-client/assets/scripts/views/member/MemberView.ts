@@ -82,7 +82,7 @@ export class MemberView extends View {
 
     private async refreshBalance(): Promise<void> {
         try {
-            const w = await this.ctx.game.wallet();
+            const w = await this.ctx.platform.wallet();
             if (this.root.isValid) this.ctx.store.set({ balance: w.balance });
         } catch {
             // the lobby or the socket keeps the balance otherwise

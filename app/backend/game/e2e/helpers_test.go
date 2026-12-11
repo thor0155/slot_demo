@@ -6,7 +6,7 @@
 //	task game:e2e
 //
 // AUTH_URL (http://localhost:8081), GAME_URL (http://localhost:8082),
-// GAME_WS_URL (ws://localhost:8083/ws), MAILPIT_URL (http://127.0.0.1:8025)
+// PLATFORM_URL (http://localhost:8087), GAME_WS_URL (ws://localhost:8083/ws), MAILPIT_URL (http://127.0.0.1:8025)
 // and SECRETS_DIR (<repo>/.secrets) can be overridden.
 package e2e
 
@@ -31,12 +31,13 @@ import (
 )
 
 var (
-	authURL    = env("AUTH_URL", "http://localhost:8081")
-	gameURL    = env("GAME_URL", "http://localhost:8082")
-	wsURL      = env("GAME_WS_URL", "ws://localhost:8083/ws")
-	mailpitURL = env("MAILPIT_URL", "http://127.0.0.1:8025")
-	secretsDir = env("SECRETS_DIR", "../../../../.secrets") // relative to game/e2e
-	httpClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	authURL     = env("AUTH_URL", "http://localhost:8081")
+	gameURL     = env("GAME_URL", "http://localhost:8082")
+	platformURL = env("PLATFORM_URL", "http://localhost:8087") // owns the wallets
+	wsURL       = env("GAME_WS_URL", "ws://localhost:8083/ws")
+	mailpitURL  = env("MAILPIT_URL", "http://127.0.0.1:8025")
+	secretsDir  = env("SECRETS_DIR", "../../../../.secrets") // relative to game/e2e
+	httpClient  = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	codeRe = regexp.MustCompile(`\b(\d{6})\b`)
@@ -196,13 +197,33 @@ func mailCode(t *testing.T, to string) string {
 	return ""
 }
 
+// balance reads the player's wallet from platform, which owns the wallets.
 func balance(t *testing.T, p player) int64 {
 	t.Helper()
-	r := call(t, "GET", gameURL+"/api/game/v1/wallet", nil, bearer(p.Access))
+	r := call(t, "GET", platformURL+"/api/platform/v1/wallet", nil, bearer(p.Access))
 	expect(t, r, 200, "")
 	var w struct{ Balance int64 }
 	r.into(t, &w)
 	return w.Balance
+}
+
+type ledgerEntry struct {
+	ID           string
+	Type         string
+	Amount       int64
+	BalanceAfter int64  `json:"balance_after"`
+	RefType      string `json:"ref_type"`
+	RefID        string `json:"ref_id"`
+}
+
+// ledger lists the player's platform ledger, newest first.
+func ledger(t *testing.T, p player, query string) []ledgerEntry {
+	t.Helper()
+	r := call(t, "GET", platformURL+"/api/platform/v1/wallet/ledger?"+query, nil, bearer(p.Access))
+	expect(t, r, 200, "")
+	var list []ledgerEntry
+	r.into(t, &list)
+	return list
 }
 
 // ------------------------------------------------------------------ WebSocket

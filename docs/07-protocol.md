@@ -53,6 +53,8 @@ Failure (HTTP status 4xx/5xx):
 | `InsufficientBalance` | 409 | Not enough balance |
 | `RoundClosed` | 409 | Internal (platform): a debit, credit or rollback on a closed round |
 | `TransactionRolledBack` | 409 | Internal (platform): a debit that was already rolled back |
+| `SpinCancelled` | 409 | A retried spin whose round was cancelled and its bet refunded (the wallet did not answer in time) |
+| `WalletUnavailable` | 503 | game could not reach platform's wallet; the spin is cancelled (or finished) in the background, try again |
 | `TooManyRequests` | 429 | Rate limited, or too many wrong TOTP codes (wait up to 15 minutes) |
 | `Maintenance` | 503 | Under maintenance |
 
@@ -81,7 +83,7 @@ sequenceDiagram
         end
         C->>G: SpinRequest {req_id, game, bet}
         G-->>C: SpinResult {...}
-        G--)C: BalanceUpdate {balance, reason} (pushed on top-ups and admin adjustments)
+        G--)C: BalanceUpdate {balance, reason} (pushed on top-ups, admin adjustments, refunded bets and wins paid late)
         G--)C: Kicked {reason} (duplicate login, banned, maintenance, admin)
     end
 ```
@@ -97,16 +99,16 @@ Each WebSocket binary message is one frame: a 9-byte header (magic `0x5754`, ver
 | 3 | C→S | `Ping` | (empty) |
 | 4 | S→C | `Pong` | (empty) |
 | 10 | C→S | `SpinRequest` | req_id (8–40 chars of `[A-Za-z0-9_-]`, reuse it to retry), game_code, bet (cents; ignored during free spins) |
-| 11 | S→C | `SpinResult` | req_id, round_id, bet, is_free_spin, grid (30 cells, see the cell encoding in 02-game-service.md), cascades[] (each step: wins[] (symbol, count, amount, positions), removed[], drops[] (new cells per reel, top to bottom), grid_after), multipliers[] (pos, value: orbs on the final grid), multiplier_total (applied; 0 = none), base_win, scatter_win, total_win, scatters, max_win, free_spin (triggered, added, left, total_win, accumulated_multiplier; set when the spin was free or triggered the feature), balance |
-| 20 | S→C | `BalanceUpdate` | balance, reason (deposit / admin_adjust), ref_id |
+| 11 | S→C | `SpinResult` | req_id, round_id, bet, is_free_spin, grid (30 cells, see the cell encoding in 02-game-service.md), cascades[] (each step: wins[] (symbol, count, amount, positions), removed[], drops[] (new cells per reel, top to bottom), grid_after), multipliers[] (pos, value: orbs on the final grid), multiplier_total (applied; 0 = none), base_win, scatter_win, total_win, scatters, max_win, free_spin (triggered, added, left, total_win, accumulated_multiplier; set when the spin was free or triggered the feature), balance, balance_pending (only when true: a free spin whose win is not paid yet; balance is then 0 and follows as `BalanceUpdate{payout}`) |
+| 20 | S→C | `BalanceUpdate` | balance, reason (deposit / admin_adjust / bet_rollback / payout: a spin's win paid late), ref_id |
 | 30 | S→C | `Kicked` | reason (duplicate_login / banned / maintenance / admin) |
 | 99 | S→C | `Error` | code, message, req_id |
 
 - **Handshake**: the first message must be `Hello` with a valid player access token. Otherwise the server sends `Error` (`InvalidRequest`, `InvalidToken`, `TokenExpired`, …) and closes the connection with the close notice "handshake rejected". The handshake times out after 10 seconds.
-- **Spin errors** (`InvalidRequest`, `InsufficientBalance`, `Maintenance`, `Conflict` for a spin already in progress) come back as `Error` with the `req_id`; the connection stays open.
+- **Spin errors** (`InvalidRequest`, `InsufficientBalance`, `Maintenance`, `WalletUnavailable`, `SpinCancelled`, `Conflict` for a spin already in progress) come back as `Error` with the `req_id`; the connection stays open.
 - **Revoked token**: if the player was banned or changed their password since the handshake, a spin gets `Error{InvalidToken}` and the connection closes. The client should refresh its token and reconnect.
 - **Kicked**: after `Kicked` the server closes the connection (close code `CloseNormal`). The client must not reconnect on its own; show the reason instead, or two tabs would keep kicking each other.
-- **Delivery**: `BalanceUpdate` and `Kicked` are at most once. On reconnect, re-read the balance (`Welcome` or `GET /wallet`) and the order status over HTTP.
+- **Delivery**: `BalanceUpdate` and `Kicked` are at most once. On reconnect, re-read the balance (`Welcome` or platform `GET /api/platform/v1/wallet`) and the order status over HTTP.
 
 ### Admin web opcodes (admin `/ws`)
 

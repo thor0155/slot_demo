@@ -1,4 +1,4 @@
-package gameclient
+package platformclient
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 )
 
 func newClient(url string, timeout time.Duration) *Client {
-	return New(&config.Config{GameInternalURL: url + "/", CreditTimeout: timeout}, "s3cret")
+	return New(&config.Config{PlatformInternalURL: url + "/", CreditTimeout: timeout}, "s3cret")
 }
 
 func TestDepositSendsTokenAndBody(t *testing.T) {

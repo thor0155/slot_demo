@@ -1,4 +1,5 @@
-// game service, /api/game/v1 (docs/02-game-service.md).
+// game service, /api/game/v1 (docs/02-game-service.md). The wallet is
+// platform's (platformApi.ts).
 import { HttpClient, ListResult } from '../net/http';
 import { GameState, SpinResult } from '../net/protocol/messages';
 
@@ -41,25 +42,6 @@ export interface GameDetail {
     rtp: number;
 }
 
-export interface Wallet {
-    user_id: string;
-    balance: number;
-    updated_at: string;
-}
-
-export type LedgerType = 'signup_bonus' | 'bet' | 'payout' | 'deposit' | 'admin_adjust';
-
-export interface LedgerEntry {
-    id: string;
-    type: LedgerType;
-    amount: number;
-    balance_after: number;
-    ref_type: string;
-    ref_id: string;
-    remark?: string;
-    created_at: string;
-}
-
 export interface Round {
     id: string;
     game_code: string;
@@ -87,14 +69,6 @@ export class GameApi {
 
     gameDetail(code: string): Promise<GameDetail> {
         return this.http.get(`/games/${encodeURIComponent(code)}`);
-    }
-
-    wallet(): Promise<Wallet> {
-        return this.http.get('/wallet');
-    }
-
-    ledger(q: PageQuery & { type?: LedgerType }): Promise<ListResult<LedgerEntry>> {
-        return this.http.list('/wallet/ledger', { ...q });
     }
 
     rounds(q: PageQuery): Promise<ListResult<Round>> {

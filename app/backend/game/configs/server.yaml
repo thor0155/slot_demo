@@ -87,7 +87,10 @@ game:
   # secrets are files (mounted Secret / .secrets in development)
   jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:/secrets/auth-jwt.pub}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
-  signupBonus: ${GAME_SIGNUP_BONUS:10000} # credits
+  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080} # wallets
+  platformTimeout: ${GAME_PLATFORM_TIMEOUT:3s}
+  recoveryInterval: ${GAME_RECOVERY_INTERVAL:5s} # finish rounds left unfinished
+  recoveryAge: ${GAME_RECOVERY_AGE:30s}
   spinLockTTL: ${GAME_SPIN_LOCK_TTL:10s}
   outboxInterval: ${GAME_OUTBOX_INTERVAL:500ms}
   rateLimitMultiplier: ${GAME_RATE_LIMIT_MULTIPLIER:1}

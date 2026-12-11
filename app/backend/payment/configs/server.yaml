@@ -52,7 +52,7 @@ payment:
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
   mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:/secrets/payment-mock.key}
   publicBaseURL: ${PAYMENT_PUBLIC_BASE_URL:http://localhost:8086} # where browsers reach this service
-  gameInternalURL: ${GAME_INTERNAL_URL:http://game:8080} # credits paid orders
+  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080} # credits paid orders
   orderTTL: ${PAYMENT_ORDER_TTL:30m}
   creditInterval: ${PAYMENT_CREDIT_INTERVAL:2s} # how often paid orders are retried
   creditTimeout: ${PAYMENT_CREDIT_TIMEOUT:5s}

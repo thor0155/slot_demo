@@ -186,7 +186,8 @@ export class SlotController {
     private async spinOnce(bet: number): Promise<SpinResult | null> {
         this.busy = true;
         this.lastWin = 0;
-        this.heldBalance = this.d.store.state.balance;
+        const before = this.d.store.state.balance;
+        this.heldBalance = before;
         this.render();
         let r: SpinResult;
         try {
@@ -201,8 +202,11 @@ export class SlotController {
         this.heldBalance = null;
         if (this.disposed) return null;
         // The server's balance already includes the win: hide it until it is shown.
+        // A free spin whose win is not paid yet has no balance: show the one it
+        // will make (a free spin costs nothing); the payout push corrects it.
         this.hiddenWin = r.total_win;
-        this.d.store.set({ balance: r.balance, gamesState: this.nextGamesState(r) });
+        const balance = r.balance_pending ? before + r.total_win : r.balance;
+        this.d.store.set({ balance, gamesState: this.nextGamesState(r) });
         try {
             await this.d.presenter.play(r, this.turbo);
         } finally {

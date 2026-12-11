@@ -6,6 +6,7 @@ export interface AppConfig {
     authUrl: string;
     gameUrl: string;
     paymentUrl: string;
+    platformUrl: string;
     wsUrl: string;
 }
 
@@ -15,6 +16,7 @@ const defaults: AppConfig = {
     authUrl: 'http://localhost:8081/api/auth/v1',
     gameUrl: 'http://localhost:8082/api/game/v1',
     paymentUrl: 'http://localhost:8086/api/payment/v1',
+    platformUrl: 'http://localhost:8087/api/platform/v1',
     wsUrl: 'ws://localhost:8083/ws',
 };
 

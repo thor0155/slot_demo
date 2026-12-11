@@ -26,11 +26,7 @@ func TestOutboxPublishesEvents(t *testing.T) {
 	}
 	defer nc.Close()
 	rounds := make(chan *nats.Msg, 16)
-	wallets := make(chan *nats.Msg, 16)
 	if _, err := nc.ChanSubscribe("game.round.settled", rounds); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := nc.ChanSubscribe("game.wallet.changed", wallets); err != nil {
 		t.Fatal(err)
 	}
 	if err := nc.Flush(); err != nil {
@@ -38,13 +34,13 @@ func TestOutboxPublishesEvents(t *testing.T) {
 	}
 
 	p := newPlayer(t)
-	w, _ := login(t, p) // creates the wallet: signup_bonus entry
+	w, _ := login(t, p)
 	res := decode[spinResult](t, w.spin(reqID(), credit))
 
+	// wallet events are platform's (platform.wallet.changed)
 	deadline := time.After(10 * time.Second)
 	var gotRound bool
-	ledger := map[string]bool{}
-	for !gotRound || !ledger["signup_bonus"] || !ledger["bet"] {
+	for !gotRound {
 		select {
 		case m := <-rounds:
 			var ev struct {
@@ -60,17 +56,8 @@ func TestOutboxPublishesEvents(t *testing.T) {
 				}
 				gotRound = true
 			}
-		case m := <-wallets:
-			var ev struct {
-				UserID string `json:"user_id"`
-				Type   string `json:"type"`
-			}
-			_ = json.Unmarshal(m.Data, &ev)
-			if ev.UserID == p.ID {
-				ledger[ev.Type] = true
-			}
 		case <-deadline:
-			t.Fatalf("events missing: round=%v ledger=%v", gotRound, ledger)
+			t.Fatalf("round event missing")
 		}
 	}
 }

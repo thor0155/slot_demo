@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test';
 import { AuthApi } from '../../assets/scripts/api/authApi';
 import { GameApi } from '../../assets/scripts/api/gameApi';
 import { PaymentApi } from '../../assets/scripts/api/paymentApi';
+import { PlatformApi } from '../../assets/scripts/api/platformApi';
 import { ApiError } from '../../assets/scripts/net/errors';
 import { HttpClient } from '../../assets/scripts/net/http';
 import { SpinResult, Welcome } from '../../assets/scripts/net/protocol/messages';
@@ -18,6 +19,7 @@ import { GameSocket } from '../../assets/scripts/net/ws';
 const authURL = process.env.AUTH_URL ?? 'http://localhost:8081';
 const gameURL = process.env.GAME_URL ?? 'http://localhost:8082';
 const paymentURL = process.env.PAYMENT_URL ?? 'http://localhost:8086';
+const platformURL = process.env.PLATFORM_URL ?? 'http://localhost:8087';
 const wsURL = process.env.GAME_WS_URL ?? 'ws://localhost:8083/ws';
 const mailpitURL = process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025';
 
@@ -34,7 +36,8 @@ function client() {
     session.setRefresher((rt) => auth.refresh(rt));
     const game = new GameApi(new HttpClient(`${gameURL}/api/game/v1`, session));
     const payment = new PaymentApi(new HttpClient(`${paymentURL}/api/payment/v1`, session));
-    return { session, auth, game, payment };
+    const platform = new PlatformApi(new HttpClient(`${platformURL}/api/platform/v1`, session));
+    return { session, auth, game, payment, platform };
 }
 
 async function mailCode(to: string): Promise<string> {
@@ -106,11 +109,11 @@ test('a rejected (not expired) access token is not refreshed; refresh rotates', 
     // a token the server rejects as expired is hard to make; a garbled one
     // answers Unauthorized/InvalidToken, which must NOT trigger a refresh
     c.session.set({ ...(await c.auth.refresh(before)), access_token: 'garbage' });
-    await assert.rejects(c.game.wallet(), (e: unknown) => e instanceof ApiError && e.status === 401 && e.code !== 'TokenExpired');
+    await assert.rejects(c.platform.wallet(), (e: unknown) => e instanceof ApiError && e.status === 401 && e.code !== 'TokenExpired');
     const ok = await c.session.refresh();
     assert.equal(ok, true);
     assert.notEqual(c.session.refreshToken, before);
-    assert.ok((await c.game.wallet()).balance > 0);
+    assert.ok((await c.platform.wallet()).balance > 0);
 });
 
 test('WebSocket: Welcome, spin result decoded, idempotent retry', async () => {
@@ -140,7 +143,7 @@ test('WebSocket: Welcome, spin result decoded, idempotent retry', async () => {
     await second.welcome;
     const again = await second.gs.spin(reqId, 'cosmic-cascade', 100);
     assert.equal(again.round_id, r.round_id);
-    assert.equal((await c.game.wallet()).balance, r.balance);
+    assert.equal((await c.platform.wallet()).balance, r.balance);
 
     await assert.rejects(second.gs.spin(`e2e-${randomBytes(8).toString('hex')}`, 'cosmic-cascade', 7),
         (e: unknown) => e instanceof ApiError && e.code === 'InvalidRequest');
@@ -159,10 +162,10 @@ test('WebSocket: bad token at handshake ends the session', async () => {
 });
 
 test('member center: ledger and rounds pages, round detail', async () => {
-    const ledger = await c.game.ledger({ page: 1, size: 5 });
+    const ledger = await c.platform.ledger({ page: 1, size: 5 });
     assert.ok(ledger.items.some((e) => e.type === 'signup_bonus'));
     assert.equal(ledger.page.size, 5);
-    const bets = await c.game.ledger({ page: 1, size: 5, type: 'bet' });
+    const bets = await c.platform.ledger({ page: 1, size: 5, type: 'bet' });
     assert.ok(bets.items.every((e) => e.type === 'bet' && e.amount < 0));
     const rounds = await c.game.rounds({ page: 1, size: 5 });
     assert.ok(rounds.items.length > 0, 'the WebSocket test played a round');

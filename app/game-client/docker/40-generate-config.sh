@@ -9,6 +9,7 @@ window.__APP_CONFIG__ = {
   authUrl: "${AUTH_URL:-}",
   gameUrl: "${GAME_URL:-}",
   paymentUrl: "${PAYMENT_URL:-}",
+  platformUrl: "${PLATFORM_URL:-}",
   wsUrl: "${GAME_WS_URL:-}"
 };
 EOF

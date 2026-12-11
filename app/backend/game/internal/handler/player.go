@@ -5,11 +5,9 @@ import (
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/roundd"
-	"slotdemo/game/internal/dao/walletd"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
-	"slotdemo/game/internal/service/wallets"
 	"slotdemo/game/internal/slot"
 
 	"github.com/gin-gonic/gin"
@@ -21,24 +19,21 @@ import (
 // playerController serves /api/game/v1 for signed-in players.
 type playerController struct {
 	verifier *authx.Verifier
-	wallets  *wallets.Service
 	rounds   *rounds.Service
 	spins    *spins.Service
 	settings *settings.Service
 	limits   limits
 }
 
-func NewPlayerController(cfg *config.Config, v *authx.Verifier, w *wallets.Service, r *rounds.Service, sp *spins.Service,
+func NewPlayerController(cfg *config.Config, v *authx.Verifier, r *rounds.Service, sp *spins.Service,
 	st *settings.Service, l *httpx.RateLimiter) *playerController {
-	return &playerController{verifier: v, wallets: w, rounds: r, spins: sp, settings: st, limits: newLimits(cfg, l)}
+	return &playerController{verifier: v, rounds: r, spins: sp, settings: st, limits: newLimits(cfg, l)}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/game/v1", httpx.RequireAuth(ctrl.verifier))
 	g.GET("/lobby", httpx.Handle(ctrl.lobby))
 	g.GET("/games/:code", httpx.Handle(ctrl.game))
-	g.GET("/wallet", httpx.Handle(ctrl.wallet))
-	g.GET("/wallet/ledger", httpx.Handle(ctrl.ledger))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
 	g.GET("/rounds/:id", httpx.Handle(ctrl.getRound))
 }
@@ -62,7 +57,7 @@ func (ctrl *playerController) lobby(c *gin.Context) error {
 		return err
 	}
 	ctx := c.Request.Context()
-	w, err := ctrl.wallets.Get(ctx, uid)
+	balance, err := ctrl.spins.Balance(ctx, uid)
 	if err != nil {
 		return err
 	}
@@ -77,7 +72,7 @@ func (ctrl *playerController) lobby(c *gin.Context) error {
 	httpx.OK(c, lobbyView{
 		Games:         []gameSummary{{Code: slot.CosmicCascade.Code, Name: "Cosmic Cascade"}},
 		Announcements: []string{"Welcome to Slot Demo! All credits are virtual."},
-		Balance:       w.Balance, Maintenance: set.Maintenance, States: states,
+		Balance:       balance, Maintenance: set.Maintenance, States: states,
 	})
 	return nil
 }
@@ -132,44 +127,6 @@ func (ctrl *playerController) game(c *gin.Context) error {
 		v.ScatterPays[strconv.Itoa(k)] = p
 	}
 	httpx.OK(c, v)
-	return nil
-}
-
-func (ctrl *playerController) wallet(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
-	if err != nil {
-		return err
-	}
-	w, err := ctrl.wallets.Get(c.Request.Context(), uid)
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, w)
-	return nil
-}
-
-type ledgerQuery struct {
-	httpx.PageQuery
-	rangeQuery
-	Type string `form:"type" binding:"omitempty,oneof=signup_bonus bet payout deposit admin_adjust"`
-}
-
-func (ctrl *playerController) ledger(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
-	if err != nil {
-		return err
-	}
-	var q ledgerQuery
-	if err := httpx.BindQuery(c, &q); err != nil {
-		return err
-	}
-	q.Normalize()
-	list, total, err := ctrl.wallets.Ledger(c.Request.Context(), walletd.LedgerFilter{
-		UserID: uid, Type: q.Type, From: q.From, To: q.To, Offset: q.Offset(), Limit: q.Size})
-	if err != nil {
-		return err
-	}
-	httpx.List(c, list, httpx.Page{Page: q.Page, Size: q.Size, Total: total})
 	return nil
 }
 

@@ -3,6 +3,7 @@
 export const env = {
   authUrl: process.env.AUTH_URL ?? 'http://localhost:8081',
   gameUrl: process.env.GAME_URL ?? 'http://localhost:8082',
+  platformUrl: process.env.PLATFORM_URL ?? 'http://localhost:8087',
   wsUrl: process.env.GAME_WS_URL ?? 'ws://localhost:8083/ws',
   mailpitUrl: process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025',
 };
@@ -82,7 +83,7 @@ export async function signUp(email, password, nickname = 'UI Tester') {
 }
 
 export async function walletBalance(accessToken) {
-  const res = await fetch(`${env.gameUrl}/api/game/v1/wallet`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const res = await fetch(`${env.platformUrl}/api/platform/v1/wallet`, { headers: { Authorization: `Bearer ${accessToken}` } });
   return (await res.json()).data.balance;
 }
 

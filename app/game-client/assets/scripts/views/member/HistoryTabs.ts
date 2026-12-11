@@ -2,7 +2,8 @@
 // opens a detail dialog with its starting grid and what it paid.
 import { Node } from 'cc';
 
-import type { LedgerEntry, LedgerType, Round } from '../../api/gameApi';
+import type { Round } from '../../api/gameApi';
+import type { LedgerEntry, LedgerType } from '../../api/platformApi';
 import { credits, dateTime, pageCount, signedCredits } from '../../core/format';
 import { t } from '../../core/i18n';
 import type { ListResult } from '../../net/http';
@@ -72,7 +73,7 @@ abstract class PagedTab<T> extends Tab {
     }
 }
 
-const LEDGER_TYPES: (LedgerType | null)[] = [null, 'bet', 'payout', 'deposit', 'signup_bonus', 'admin_adjust'];
+const LEDGER_TYPES: (LedgerType | null)[] = [null, 'bet', 'payout', 'bet_rollback', 'deposit', 'signup_bonus', 'admin_adjust'];
 
 export class LedgerTab extends PagedTab<LedgerEntry> {
     private type: LedgerType | null = null;
@@ -111,7 +112,7 @@ export class LedgerTab extends PagedTab<LedgerEntry> {
     }
 
     protected fetch(page: number): Promise<ListResult<LedgerEntry>> {
-        return this.ctx.game.ledger({ page, size: PAGE_SIZE, type: this.type ?? undefined });
+        return this.ctx.platform.ledger({ page, size: PAGE_SIZE, type: this.type ?? undefined });
     }
 
     protected row(e: LedgerEntry): Cell[] {
