@@ -3,6 +3,7 @@ package handler
 import (
 	"slotdemo/platform/internal/dao/walletd"
 	"slotdemo/platform/internal/service/infra"
+	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/gin-gonic/gin"
@@ -13,11 +14,12 @@ import (
 // gateway never routes /internal; the shared token is a second line of defence.
 type internalController struct {
 	wallets *wallets.Service
+	rounds  *rounds.Service
 	token   infra.InternalToken
 }
 
-func NewInternalController(w *wallets.Service, token infra.InternalToken) *internalController {
-	return &internalController{wallets: w, token: token}
+func NewInternalController(w *wallets.Service, r *rounds.Service, token infra.InternalToken) *internalController {
+	return &internalController{wallets: w, rounds: r, token: token}
 }
 
 func (ctrl *internalController) Register(rg *gin.RouterGroup) {
@@ -27,6 +29,9 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.POST("/wallets/:uid/deposit", httpx.Handle(ctrl.deposit))
 	g.GET("/ledger", httpx.Handle(ctrl.ledger))
 	g.POST("/rounds/settle", httpx.Handle(ctrl.settle))
+	g.POST("/rounds/debit", httpx.Handle(ctrl.debit))
+	g.POST("/rounds/credit", httpx.Handle(ctrl.credit))
+	g.POST("/rounds/rollback", httpx.Handle(ctrl.rollback))
 }
 
 func (ctrl *internalController) wallet(c *gin.Context) error {
@@ -122,14 +127,90 @@ type settleReq struct {
 }
 
 // settle debits a round's bet and credits its win in one transaction (see
-// wallets.Settle). Game retries with the same round_id until it gets an answer.
+// rounds.Settle). Game retries with the same round_id until it gets an answer.
 func (ctrl *internalController) settle(c *gin.Context) error {
 	var req settleReq
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	out, err := ctrl.wallets.Settle(c.Request.Context(), wallets.SettleInput{
+	out, err := ctrl.rounds.Settle(c.Request.Context(), rounds.SettleInput{
 		UserID: req.UserID, GameCode: req.GameCode, RoundID: req.RoundID, Bet: req.Bet, Win: req.Win})
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, out)
+	return nil
+}
+
+type roundTxReq struct {
+	UserID   uint64 `json:"user_id,string" binding:"required"`
+	GameCode string `json:"game_code" binding:"required,max=32"`
+	RoundID  string `json:"round_id" binding:"required,max=64"`
+	TxID     string `json:"tx_id" binding:"required,max=64"`
+}
+
+func (r roundTxReq) input() rounds.TxInput {
+	return rounds.TxInput{UserID: r.UserID, GameCode: r.GameCode, RoundID: r.RoundID, TxID: r.TxID}
+}
+
+type debitReq struct {
+	roundTxReq
+	Amount int64 `json:"amount" binding:"required,gt=0"` // cents
+}
+
+// debit takes a bet (see rounds.Debit). Game retries with the same tx_id
+// until it gets an answer, or rolls the debit back.
+func (ctrl *internalController) debit(c *gin.Context) error {
+	var req debitReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	in := req.input()
+	in.Amount = req.Amount
+	out, err := ctrl.rounds.Debit(c.Request.Context(), in)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, out)
+	return nil
+}
+
+type creditReq struct {
+	roundTxReq
+	Amount int64 `json:"amount" binding:"min=0"` // cents; 0 for a losing round
+	Final  bool  `json:"final"`
+}
+
+// credit pays a win and, when final, closes the round (see rounds.Credit).
+func (ctrl *internalController) credit(c *gin.Context) error {
+	var req creditReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	in := req.input()
+	in.Amount, in.Final = req.Amount, req.Final
+	out, err := ctrl.rounds.Credit(c.Request.Context(), in)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, out)
+	return nil
+}
+
+type rollbackReq struct {
+	roundTxReq
+	RefTxID string `json:"ref_tx_id" binding:"required,max=64"`
+}
+
+// rollback reverses a debit (see rounds.Rollback).
+func (ctrl *internalController) rollback(c *gin.Context) error {
+	var req rollbackReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	in := req.input()
+	in.RefTxID = req.RefTxID
+	out, err := ctrl.rounds.Rollback(c.Request.Context(), in)
 	if err != nil {
 		return err
 	}

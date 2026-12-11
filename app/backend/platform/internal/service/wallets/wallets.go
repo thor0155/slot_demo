@@ -25,11 +25,8 @@ import (
 
 var ProvideSet = wire.NewSet(NewService)
 
-// refPattern is what callers may use as IDs inside idempotency keys.
+// refPattern is what callers may use as order IDs inside idempotency keys.
 var refPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
-// gamePattern is a game code, e.g. "cosmic-cascade".
-var gamePattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
 type Service struct {
 	mysql       db.MysqlDB
@@ -218,74 +215,4 @@ func (s *Service) Adjust(ctx context.Context, in AdjustInput) (*model.LedgerView
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "idempotency key already used for another adjustment")
 	}
 	return model.NewLedgerView(e), nil
-}
-
-// SettleInput is one game round: what it charged and what it paid.
-type SettleInput struct {
-	UserID   uint64
-	GameCode string
-	RoundID  string // unique per game and stable across retries
-	Bet      int64  // cents, >= 0 (0 for a free spin)
-	Win      int64  // cents, >= 0
-}
-
-// Settle debits the bet and credits the win of a round in one transaction,
-// so a round is either fully settled or not at all. Every settled round is
-// recorded in settled_rounds, even one that moved no money, which makes it
-// idempotent on (game, round): a retry answers the first settlement, and the
-// same round with another player or amounts is a conflict. An insufficient
-// balance settles nothing, so the round can be settled later.
-func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView, error) {
-	if in.Bet < 0 || in.Win < 0 {
-		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "bet and win must not be negative")
-	}
-	if !gamePattern.MatchString(in.GameCode) || !refPattern.MatchString(in.RoundID) {
-		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "game_code or round_id malformed")
-	}
-	ref := in.GameCode + ":" + in.RoundID
-	var r *entity.SettledRound
-	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
-		w, err := s.Lock(tx, in.UserID)
-		if err != nil {
-			return err
-		}
-		// Insert first, then read under lock (as in Lock): the unique key
-		// makes a concurrent settlement of the same round, even for another
-		// player, wait for this one and then see it.
-		r = &entity.SettledRound{GameCode: in.GameCode, RoundID: in.RoundID, UserID: in.UserID,
-			Bet: in.Bet, Win: in.Win, BalanceAfter: w.Balance, CreatedAt: time.Now()}
-		created, err := s.dao.CreateRoundIfMissing(tx, r)
-		if err != nil {
-			return err
-		}
-		if !created {
-			if r, err = s.dao.FindRoundForUpdate(tx, in.GameCode, in.RoundID); err != nil {
-				return err
-			}
-			if r == nil || r.UserID != in.UserID || r.Bet != in.Bet || r.Win != in.Win {
-				return errorx.Errorf(errorx.ErrorCodeConflict, "round already settled with another player or amounts")
-			}
-			return nil // a retry answers the first settlement
-		}
-		if in.Bet > 0 {
-			e, err := s.Apply(tx, w, Change{Type: entity.LedgerBet, Amount: -in.Bet, RefType: entity.RefRound, RefID: ref, IdempotencyKey: "round:" + ref + ":bet"})
-			if err != nil {
-				return err
-			}
-			r.BetEntryID = e.ID
-		}
-		if in.Win > 0 {
-			e, err := s.Apply(tx, w, Change{Type: entity.LedgerPayout, Amount: in.Win, RefType: entity.RefRound, RefID: ref, IdempotencyKey: "round:" + ref + ":win"})
-			if err != nil {
-				return err
-			}
-			r.WinEntryID = e.ID
-		}
-		r.BalanceAfter = w.Balance
-		return s.dao.SaveRound(tx, r)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return model.NewSettleView(r), nil
 }

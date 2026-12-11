@@ -9,7 +9,10 @@ import (
 	"slotdemo/platform/internal/model/entity"
 )
 
-func id(v uint64) string { return strconv.FormatUint(v, 10) }
+// ID formats a database ID for the API.
+func ID(v uint64) string { return strconv.FormatUint(v, 10) }
+
+func id(v uint64) string { return ID(v) }
 
 type WalletView struct {
 	UserID    string    `json:"user_id"`
@@ -47,15 +50,19 @@ type SettleView struct {
 	WinEntry string `json:"win_entry_id,omitempty"`
 }
 
-// NewSettleView answers with the balance right after the settlement, not the
-// current one: a retry answers exactly what the first call did.
-func NewSettleView(r *entity.SettledRound) *SettleView {
-	v := &SettleView{Balance: r.BalanceAfter}
-	if r.BetEntryID != 0 {
-		v.BetEntry = id(r.BetEntryID)
-	}
-	if r.WinEntryID != 0 {
-		v.WinEntry = id(r.WinEntryID)
+// RoundTxView answers a debit, credit or rollback: the balance right after
+// it and the ledger entry it wrote (absent when it moved no money). A retry
+// answers the same, not the current balance.
+type RoundTxView struct {
+	TxID    string `json:"tx_id"`
+	Balance int64  `json:"balance"`
+	Entry   string `json:"entry_id,omitempty"`
+}
+
+func NewRoundTxView(t *entity.RoundTx) *RoundTxView {
+	v := &RoundTxView{TxID: t.TxID, Balance: t.BalanceAfter}
+	if t.LedgerID != 0 {
+		v.Entry = id(t.LedgerID)
 	}
 	return v
 }

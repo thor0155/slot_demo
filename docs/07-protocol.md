@@ -51,6 +51,8 @@ Failure (HTTP status 4xx/5xx):
 | `AccountLocked` | 423 | Reserved. Login does **not** return it: a locked account answers `InvalidCredentials` (401) like an unknown email, so lockouts cannot reveal registered emails |
 | `AccountBanned` | 403 | Account banned |
 | `InsufficientBalance` | 409 | Not enough balance |
+| `RoundClosed` | 409 | Internal (platform): a debit, credit or rollback on a closed round |
+| `TransactionRolledBack` | 409 | Internal (platform): a debit that was already rolled back |
 | `TooManyRequests` | 429 | Rate limited, or too many wrong TOTP codes (wait up to 15 minutes) |
 | `Maintenance` | 503 | Under maintenance |
 

@@ -18,6 +18,7 @@ const (
 	LedgerSignupBonus = "signup_bonus"
 	LedgerBet         = "bet"
 	LedgerPayout      = "payout"
+	LedgerBetRollback = "bet_rollback"
 	LedgerDeposit     = "deposit"
 	LedgerAdminAdjust = "admin_adjust"
 )
@@ -46,20 +47,64 @@ type LedgerEntry struct {
 
 func (*LedgerEntry) TableName() string { return "wallet_ledger" }
 
-type SettledRound struct {
+// Round statuses.
+const (
+	RoundOpen   = "open"
+	RoundClosed = "closed"
+)
+
+// Round modes: how the round was played.
+const (
+	RoundModeSettle = "settle" // one settle call
+	RoundModeTx     = "tx"     // debit, credit and rollback calls
+)
+
+// Round is one game round, unique on (GameCode, RoundID). Bet is the net bet
+// (debits minus rolled back debits), Win the total credited. BalanceAfter is
+// the balance after the round's last change.
+type Round struct {
 	ID           uint64 `gorm:"primaryKey"`
 	GameCode     string
 	RoundID      string
 	UserID       uint64
+	Status       string
+	Mode         string
 	Bet          int64
 	Win          int64
 	BalanceAfter int64
-	BetEntryID   uint64 // 0: none
-	WinEntryID   uint64 // 0: none
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+func (*Round) TableName() string { return "rounds" }
+
+// Round transaction types.
+const (
+	TxDebit    = "debit"
+	TxCredit   = "credit"
+	TxRollback = "rollback"
+)
+
+// RoundTx is one debit, credit or rollback call, unique on (GameCode, TxID).
+// It stores the answer, so a retry answers exactly what the first call did.
+type RoundTx struct {
+	ID       uint64 `gorm:"primaryKey"`
+	GameCode string
+	TxID     string
+	RoundID  string
+	UserID   uint64
+	Type     string
+	Amount   int64
+	// RefTxID is the debit a rollback reverses; nil for other types. Unique
+	// per game, so a debit is rolled back at most once.
+	RefTxID      *string
+	Final        bool   // credit: closed the round
+	LedgerID     uint64 // 0: no ledger entry (zero amount, or a rollback of an unknown debit)
+	BalanceAfter int64
 	CreatedAt    time.Time
 }
 
-func (*SettledRound) TableName() string { return "settled_rounds" }
+func (*RoundTx) TableName() string { return "round_transactions" }
 
 type Outbox struct {
 	ID          uint64 `gorm:"primaryKey"`

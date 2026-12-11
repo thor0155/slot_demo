@@ -51,6 +51,8 @@
 | `AccountLocked` | 423 | 保留。登入**不會**回傳此錯誤：鎖定中的帳號與 Email 不存在時一樣回 `InvalidCredentials`（401），避免透過鎖定判斷 Email 是否已註冊 |
 | `AccountBanned` | 403 | 帳號已封鎖 |
 | `InsufficientBalance` | 409 | 餘額不足 |
+| `RoundClosed` | 409 | 內部（platform）：對已結束的局扣款、派彩或撤銷 |
+| `TransactionRolledBack` | 409 | 內部（platform）：該筆扣款已被撤銷 |
 | `TooManyRequests` | 429 | 觸發速率限制，或 TOTP 錯誤次數過多（最多等待 15 分鐘） |
 | `Maintenance` | 503 | 維護中 |
 

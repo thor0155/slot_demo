@@ -58,7 +58,7 @@ flowchart TB
 | **auth** | Player registration, email verification, login, TOTP, issuing and revoking tokens, profile | `auth_db`: users, refresh_tokens, login_logs |
 | **game** | Slot math engine, wallet (sole writer), ledger, round records, player WebSocket | `game_db`: wallets, wallet_ledger, rounds, player_game_state, outbox, settings |
 | **payment** | Top-up packs and orders, the payment provider (mock) and its callbacks, crediting paid orders through game with retries | `payment_db`: payment_orders |
-| **platform** | Player wallet and ledger (phase 4.5: settles game rounds, credits deposits and adjustments; game and payment move over in 4.5.2) | `platform_db`: wallets, wallet_ledger, settled_rounds, outbox |
+| **platform** | Player wallet and ledger (phase 4.5: settles game rounds, credits deposits and adjustments; game and payment move over in 4.5.2) | `platform_db`: wallets, wallet_ledger, rounds, round_transactions, outbox |
 | **admin** | Admin accounts, roles and TOTP; member management (via auth); wallet adjustments (via game); live monitoring; audit | `admin_db`: admin_users, admin_refresh_tokens, audit_logs |
 
 ### Core principles

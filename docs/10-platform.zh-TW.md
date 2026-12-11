@@ -4,7 +4,7 @@
 
 **platform 服務**（port 8087，資料庫 `platform_db`）是系統中的玩家帳戶管理端，業界稱為 PAM。它擁有玩家的點數錢包與帳變紀錄。遊戲伺服器（RGS）只保留遊戲邏輯與局紀錄：每一局都請 platform 結算，自己從不動餘額。這是賭場平台與遊戲供應商之間常用的「單一錢包（seamless wallet）」模式。
 
-> **4.5 階段進行中。** 4.5.1 中 platform 與現有服務並行運作，擁有自己的錢包；game 與 payment 仍使用 game 的錢包。4.5.2 加入扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷規劃中452)），把 game 與 payment 改接 platform 並移除 game 的錢包，4.5.3 再把大廳、遊戲目錄與公告移到 platform。
+> **4.5 階段進行中。** 4.5.1 中 platform 與現有服務並行運作，擁有自己的錢包；game 與 payment 仍使用 game 的錢包。扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）已完成；4.5.2 把 game 與 payment 改接 platform 並移除 game 的錢包，4.5.3 再把大廳、遊戲目錄與公告移到 platform。
 
 ```mermaid
 flowchart LR
@@ -35,6 +35,7 @@ flowchart LR
 | `signup_bonus` | 錢包第一次使用 | `signup:{user_id}` | `wallet` |
 | `bet` | 結算 | `round:{game}:{round_id}:bet` | `round`、`{game}:{round_id}` |
 | `payout` | 結算 | `round:{game}:{round_id}:win` | `round`、`{game}:{round_id}` |
+| `bet`、`payout`、`bet_rollback` | 扣款、派彩、撤銷 | `round:{game}:tx:{tx_id}` | `round`、`{game}:{round_id}` |
 | `deposit` | payment，已付款訂單 | `payment:{order_id}` | `payment`、`{order_id}` |
 | `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
 
@@ -46,7 +47,7 @@ flowchart LR
 
 - 一局要嘛完整結算，要嘛完全不結算。押注付不起時贏分也不會入帳，該局也不會被記錄，之後仍可再結算。
 - 免費遊戲的 `bet` 為 0，只寫入派彩。押注 0 且贏分 0 的局不寫入帳變。
-- 每一局（包含空局）都會記錄在 `settled_rounds`，以 `(game_code, round_id)` 唯一，結算因此以它冪等。game 以相同局 ID 重試，直到取得回應。重試回傳**第一次**的結果：相同的帳變 ID，以及該次結算後的餘額，即使餘額之後已變動。以不同玩家、押注或贏分重試則回 `409 Conflict`；兩位玩家同時以相同局 ID 結算時，只有一位成功，另一位回 `409`。
+- 每一局（包含空局）都會記錄在 `rounds`，以 `(game_code, round_id)` 唯一，結算因此以它冪等。game 以相同局 ID 重試，直到取得回應。重試回傳**第一次**的結果：相同的帳變 ID，以及該次結算後的餘額，即使餘額之後已變動。以不同玩家、押注或贏分重試則回 `409 Conflict`；兩位玩家同時以相同局 ID 結算時，只有一位成功，另一位回 `409`。
 - `game_code` 為 `[a-z0-9-]{1,32}`，`round_id` 為 `[A-Za-z0-9_-]{1,64}`。不同遊戲的相同局 ID 視為不同局。
 
 ```mermaid
@@ -57,22 +58,22 @@ sequenceDiagram
     rect rgba(128, 128, 128, 0.12)
         Note over P: 同一個交易
         P->>P: 鎖定錢包
-        P->>P: 新增 settled_rounds，或鎖定既有的那一列
+        P->>P: 新增這一局，或鎖定既有的那一列
         alt 已結算
             P->>P: 與請求比對（不同則 409）
         else 新的一局
-            P->>P: 押注帳變（餘額 - bet）、派彩帳變（餘額 + win）、更新 settled_rounds
+            P->>P: 押注帳變（餘額 - bet）、派彩帳變（餘額 + win）、更新這一局
             P->>P: outbox 資料列
         end
     end
     P-->>G: {balance, bet_entry_id, win_entry_id}
 ```
 
-## 扣款、派彩與撤銷（規劃中，4.5.2）
+## 扣款、派彩與撤銷
 
-一局只有一次轉動時，單次結算就夠用。4.5.2 會加入遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 會改用這三個呼叫。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。
+一局只有一次轉動時，單次結算就夠用。platform 另外提供遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 會在 4.5.2 改用這三個呼叫。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。一局只能用結算或這三個呼叫其中一種方式進行，混用會回 `409 Conflict`。
 
-每個呼叫除了局 ID，還帶有**交易 ID**（`tx_id`，在同一款遊戲內唯一）。用同一個 `tx_id` 重送會得到第一次的回應；同一個 `tx_id` 但內容不同則回 `409 Conflict`，與結算相同。
+每個呼叫除了局 ID，還帶有**交易 ID**（`tx_id`，`[A-Za-z0-9_-]{1,64}`，在同一款遊戲內唯一）。用同一個 `tx_id` 重送會得到第一次的回應 `{tx_id, balance, entry_id}`，其中餘額是該次呼叫後的餘額；同一個 `tx_id` 但內容不同則回 `409 Conflict`，與結算相同。一局屬於開啟它的玩家，以其他玩家呼叫回 `409 Conflict`。
 
 | 呼叫 | Body | 帳變 | 說明 |
 |---|---|---|---|
@@ -102,9 +103,9 @@ sequenceDiagram
     end
 ```
 
-game 在自己的資料庫記錄每一局的狀態（`debited`、`credited`、`rolled_back`）。一個 worker 會用同一個 `tx_id` 重送沒有得到回應的派彩與撤銷，直到 platform 回應為止，所以不會有付了一半的局。
+game（4.5.2）在自己的資料庫記錄每一局的狀態。一個 worker 會用同一個 `tx_id` 重送沒有得到回應的派彩與撤銷，直到 platform 回應為止，所以不會有付了一半的局。
 
-資料：`settled_rounds` 改為 `rounds`（每局一列：狀態 `open` 或 `closed`、總下注、總派彩），並新增 `round_transactions`，以 `(game_code, tx_id)` 唯一，記錄每個呼叫的類型、金額、帳變與 `ref_tx_id`。新增錯誤碼：`RoundClosed`、`TransactionRolledBack`。
+每個呼叫連同它的回應都記錄在 `round_transactions`。結算的局也把兩筆帳變記在這裡，ID 為 `settle:{round_id}:bet` 與 `settle:{round_id}:win`；`tx_id` 不允許 `:`，所以呼叫端不可能送出相同的 ID。
 
 ## 事件
 
@@ -131,6 +132,9 @@ game 在自己的資料庫記錄每一局的狀態（`debited`、`credited`、`r
 |---|---|---|
 | GET | `/internal/v1/wallets/:uid` | 玩家餘額 |
 | POST | `/internal/v1/rounds/settle` | 結算一局（見上方）。`user_id` 為字串 |
+| POST | `/internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}`：扣下注 |
+| POST | `/internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}`：派彩，`final` 結束這一局 |
+| POST | `/internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}`：撤銷一筆扣款 |
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`：為已付款的儲值訂單入帳 |
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`：帶正負號的人工調整 |
 | GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
@@ -143,7 +147,8 @@ game 在自己的資料庫記錄每一局的狀態（`debited`、`credited`、`r
 |---|---|
 | `wallets` | `user_id`（PK）、`balance`、時間戳記 |
 | `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
-| `settled_rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`bet`、`win`、`balance_after`、帳變 ID |
+| `rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`status`（`open` / `closed`）、`mode`（`settle` / `tx`）、扣除撤銷後的 `bet`、`win`、`balance_after` |
+| `round_transactions` | 每個呼叫一列：`game_code` + `tx_id`（唯一）、`round_id`、`user_id`、`type`（`debit` / `credit` / `rollback`）、`amount`、`ref_tx_id`（同一款遊戲內唯一）、`final`、帳變 ID、`balance_after` |
 | `outbox` | 等待發佈的事件 |
 
 ## 執行與測試

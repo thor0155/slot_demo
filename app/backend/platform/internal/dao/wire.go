@@ -3,6 +3,7 @@ package dao
 
 import (
 	"slotdemo/platform/internal/dao/outboxd"
+	"slotdemo/platform/internal/dao/roundd"
 	"slotdemo/platform/internal/dao/walletd"
 
 	"github.com/google/wire"
@@ -11,4 +12,5 @@ import (
 var ProvideSet = wire.NewSet(
 	walletd.ProvideSet,
 	outboxd.ProvideSet,
+	roundd.ProvideSet,
 )
