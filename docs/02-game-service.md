@@ -151,7 +151,7 @@ Public (prefix `/api/game/v1`, player token required):
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/lobby` | Lobby info: game list, announcements, balance |
+| GET | `/lobby` | Lobby info: game list, announcements, balance, maintenance flag, free spin state per game (`games_state`, same fields as in `Welcome`) |
 | GET | `/games/:code` | Game config: bet options, symbols with pays (hundredths of the total bet), orb values, scatter pays, cell encoding |
 | GET | `/wallet` | Balance |
 | GET | `/wallet/ledger` | Ledger (paging, type, date range) |
