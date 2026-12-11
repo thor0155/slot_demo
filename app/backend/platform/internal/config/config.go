@@ -1,0 +1,34 @@
+// Package config holds the platform service settings (key "platform" in configs/server*.yaml).
+package config
+
+import (
+	"time"
+
+	"github.com/thor0155/frameworks/config"
+)
+
+// CreditCents is the number of cents in one credit: all money is stored in cents.
+const CreditCents = 100
+
+type Config struct {
+	// Player tokens are issued by auth and verified here with its public key.
+	AuthIssuer        string `mapstructure:"authIssuer"`
+	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
+	InternalTokenFile string `mapstructure:"internalTokenFile"`
+
+	// SignupBonus is credited when a player's wallet is created, in credits.
+	SignupBonus    int64         `mapstructure:"signupBonus"`
+	OutboxInterval time.Duration `mapstructure:"outboxInterval"`
+}
+
+func NewConfig(helper config.ConfigHelper) (*Config, error) {
+	cfg := Config{
+		AuthIssuer:     "slotdemo-auth",
+		SignupBonus:    10000,
+		OutboxInterval: 500 * time.Millisecond,
+	}
+	if err := helper.UnmarshalKey("platform", &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}

@@ -22,6 +22,7 @@ task auth:migrate && task auth:run
 task game:migrate && task game:run
 task admin:migrate && task admin:run
 task payment:migrate && task payment:run
+task platform:migrate && task platform:run
 task admin-web:dev
 ```
 
@@ -47,6 +48,7 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | game WebSocket `/ws` | 8083 | 8083 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
 | payment HTTP | 8086 | 8086 |
+| platform HTTP | 8087 | 8087 |
 
 The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `GAME_INTERNAL_URL` (default `http://game:8080`) is where payment credits paid orders.
 
@@ -68,12 +70,12 @@ task client:ui                   # client UI smoke test in headless Chrome (afte
 
 | Service | Image | Description |
 |---|---|---|
-| `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db` and `payment_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
+| `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db`, `payment_db` and `platform_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
 | `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`) |
 | `nats` | nats:2 | Event bus and realtime broker |
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
-| `auth-migrate` / `game-migrate` / `payment-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
-| `auth` / `game` / `payment` / `admin` | per-service server images | Start after their migration completes |
+| `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
+| `auth` / `game` / `payment` / `platform` / `admin` | per-service server images | Start after their migration completes |
 | `game-client` | nginx + prebuilt Cocos web build | `http://localhost:5173`; profile `client` (`task client:up`) |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
@@ -99,13 +101,14 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 
 ```
 app/backend/
-├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment
+├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment ./platform
 ├── frameworks/go.mod  module github.com/thor0155/frameworks
 ├── pkg/go.mod         module slotdemo/pkg (require frameworks + replace ../frameworks)
 ├── auth/go.mod        module slotdemo/auth (require frameworks and pkg, each with a replace)
 ├── game/go.mod
 ├── admin/go.mod
-└── payment/go.mod
+├── payment/go.mod
+└── platform/go.mod
 ```
 
 - `frameworks` is generic and knows nothing about this project: config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes), httpx (response envelope, error mapping, bearer auth, rate limits) and ticker (a periodic background job as a lifecycle server). It is meant to become its own repository later.

@@ -16,6 +16,7 @@
 | [07-protocol.zh-TW.md](07-protocol.zh-TW.md) | API 慣例與 WebSocket 即時協定 |
 | [08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md) | 基礎設施：docker-compose、資料庫、Kubernetes 與 CI 規劃 |
 | [09-security.zh-TW.md](09-security.zh-TW.md) | 安全設計總整理 |
+| [10-platform.zh-TW.md](10-platform.zh-TW.md) | platform 服務（4.5 階段）：玩家錢包與帳變、局結算、單一錢包 API |
 
 開發流程：
 

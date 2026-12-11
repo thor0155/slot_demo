@@ -1,0 +1,14 @@
+// Package dao holds the data access objects of the platform service.
+package dao
+
+import (
+	"slotdemo/platform/internal/dao/outboxd"
+	"slotdemo/platform/internal/dao/walletd"
+
+	"github.com/google/wire"
+)
+
+var ProvideSet = wire.NewSet(
+	walletd.ProvideSet,
+	outboxd.ProvideSet,
+)

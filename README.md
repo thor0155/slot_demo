@@ -6,7 +6,12 @@ A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
 - **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
 - **Admin web**: React back office (members, wallets, bets, live monitoring)
-- **Backend**: Go microservices: `auth`, `game`, `admin`, plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
+- **Backend**: Go microservices, plus a generic `frameworks` module and a project `pkg` module, joined by `go.work`
+  - `auth`: registration, login, two-factor authentication
+  - `game`: slot engine and spins
+  - `payment`: credit top-ups (mock provider)
+  - `platform`: player wallet and ledger (being split out of game, phase 4.5)
+  - `admin`: back office API (phase 5)
 
 > Virtual credits only. No real money is involved; payments use a mock provider.
 
@@ -21,6 +26,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 3 | game service (slot engine, wallet, spin, mock payment) | ✅ done |
 | 3.5 | payment service, split out of game (orders, mock provider, callbacks; credits the wallet through game) | ✅ done |
 | 4 | Cocos game client (4.1 sign-in screens + lobby, 4.2 slot, 4.3 member center and top-ups) | ✅ |
+| 4.5 | platform split: wallet out of game (4.5.1 platform service + wallet, 4.5.2 game and payment move over, 4.5.3 lobby and catalog) | 🚧 |
 | 5 | admin service + React admin web | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |
 
@@ -37,11 +43,12 @@ cp .env.example .env          # optional: development defaults are built in
 
 # A. everything in containers
 task docker:build
-task docker:up                # keys -> infra -> migrations -> auth / game / admin / payment
-curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084, payment: 8086)
+task docker:up                # keys -> infra -> migrations -> auth / game / admin / payment / platform
+curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084, payment: 8086, platform: 8087)
 task auth:e2e                 # end-to-end tests of the auth service
 task game:e2e                 # end-to-end tests of the game service
 task payment:e2e              # end-to-end tests of the payment service
+task platform:e2e             # end-to-end tests of the platform service
 
 # game client (needs the stack above)
 task client:build            # Cocos CLI build (desktop session)
@@ -55,6 +62,7 @@ task auth:migrate && task auth:run
 task game:migrate && task game:run
 task admin:migrate && task admin:run
 task payment:migrate && task payment:run
+task platform:migrate && task platform:run
 ```
 
 A MySQL volume created before a service's database existed: `task docker:mysql:init`
@@ -64,7 +72,7 @@ Run `task --list` for every task.
 
 | Endpoint | URL |
 |---|---|
-| auth / game / admin / payment HTTP | http://localhost:8081 / 8082 / 8084 / 8086 |
+| auth / game / admin / payment / platform HTTP | http://localhost:8081 / 8082 / 8084 / 8086 / 8087 |
 | game / admin WebSocket | ws://localhost:8083 / 8085 |
 | Game client (`task client:up`) | http://localhost:5173 |
 | Mailpit (dev mail inbox) | http://127.0.0.1:8025 |
@@ -77,9 +85,20 @@ Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exe
 
 ```
 app/
-├── backend/          go.work + frameworks/ pkg/ auth/ game/ admin/ (one shared Dockerfile)
-├── infra/            data store init scripts
-└── docker-compose.yaml
-docs/                 system design, one file per system
-resources/taskfiles/  Task includes
+├── backend/                  one shared Dockerfile; every service is its own Go module
+│   ├── go.work               joins the modules below
+│   ├── frameworks/           generic library: config, db, mq, obj (lifecycle), httpserver/httpx, authx, realtime, migrator
+│   ├── pkg/                  project conventions: API error codes, token audiences, keygen command
+│   ├── auth/                 each service: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
+│   ├── game/                 + internal/slot (math engine)
+│   ├── payment/              + mock provider and checkout page
+│   ├── platform/             wallet, ledger, round settlement
+│   └── admin/                skeleton (phase 5)
+├── game-client/              Cocos Creator 3.8 project (assets/scripts; tests: unit, e2e/, ui/; nginx Dockerfile)
+├── infra/mysql/              database and user init script
+└── docker-compose.yaml       profiles: infra, app, client
+docs/                         system design, one file per system (en + zh-TW)
+resources/taskfiles/          Task includes (service, backend, docker, client)
+taskfile.yaml                 entry point: task --list
+.secrets/                     generated keys and tokens (task keys:generate, not committed)
 ```

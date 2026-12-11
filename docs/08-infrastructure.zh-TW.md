@@ -22,6 +22,7 @@ task auth:migrate && task auth:run
 task game:migrate && task game:run
 task admin:migrate && task admin:run
 task payment:migrate && task payment:run
+task platform:migrate && task platform:run
 task admin-web:dev
 ```
 
@@ -47,6 +48,7 @@ Cocos 建置無法在容器中執行，因此映像只複製在主機上建置�
 | game WebSocket `/ws` | 8083 | 8083 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
 | payment HTTP | 8086 | 8086 |
+| platform HTTP | 8087 | 8087 |
 
 開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`GAME_INTERNAL_URL`（預設 `http://game:8080`）是 payment 為已付款訂單入帳時呼叫的位址。
 
@@ -68,12 +70,12 @@ task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome�
 
 | 服務 | 映像 | 說明 |
 |---|---|---|
-| `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`、`payment_db`，各服務使用自己的帳號。初始化腳本是冪等的：`task docker:mysql:init` 會在既有 volume 上重跑，補上之後新增的資料庫與帳號 |
+| `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`、`payment_db`、`platform_db`，各服務使用自己的帳號。初始化腳本是冪等的：`task docker:mysql:init` 會在既有 volume 上重跑，補上之後新增的資料庫與帳號 |
 | `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`、`payment:`）區隔 |
 | `nats` | nats:2 | 事件匯流排與 realtime broker |
 | `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
-| `auth-migrate` / `game-migrate` / `payment-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
-| `auth` / `game` / `payment` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
+| `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
+| `auth` / `game` / `payment` / `platform` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
 | `game-client` | nginx + 預先建置的 Cocos web build | `http://localhost:5173`；profile `client`（`task client:up`） |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
@@ -99,13 +101,14 @@ task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome�
 
 ```
 app/backend/
-├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment
+├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment ./platform
 ├── frameworks/go.mod  module github.com/thor0155/frameworks
 ├── pkg/go.mod         module slotdemo/pkg（require frameworks + replace ../frameworks）
 ├── auth/go.mod        module slotdemo/auth（require frameworks 與 pkg，各有 replace）
 ├── game/go.mod
 ├── admin/go.mod
-└── payment/go.mod
+├── payment/go.mod
+└── platform/go.mod
 ```
 
 - `frameworks` 是通用程式庫，不含任何本專案的規則：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、限流）與 ticker（以生命週期物件執行的定時背景工作）。日後會獨立成自己的 repo。
