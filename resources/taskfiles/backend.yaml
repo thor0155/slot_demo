@@ -28,7 +28,9 @@ tasks:
       - test -f go.work
     cmds:
       - cp go.work.example go.work
-      - cmd: test -d ../../../go-framework || echo "no ../go-framework checkout next to slot_demo; remove the replace from go.work to use the released version"
+      # Without a go-framework checkout next to slot_demo the replace would
+      # point at a missing directory: drop it and use the released version.
+      - cmd: test -d ../../../go-framework || (go work edit -dropreplace=github.com/thor0155/go-framework && echo "no ../go-framework checkout next to slot_demo; using the released go-framework")
         silent: true
 
   test:

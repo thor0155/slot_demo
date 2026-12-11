@@ -1,7 +1,8 @@
 // Local Go workspace (go.work is not committed): `task backend:work` creates
 // it, or copy this file to go.work. It joins the modules for gopls, and the
 // replace lets changes to a go-framework checkout next to slot_demo take
-// effect without a release. Drop the replace if you have no checkout.
+// effect without a release. `task backend:work` drops the replace when there
+// is no checkout.
 go 1.26.0
 
 use (
