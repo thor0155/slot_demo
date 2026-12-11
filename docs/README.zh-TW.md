@@ -8,8 +8,8 @@
 |---|---|
 | [00-overview.zh-TW.md](00-overview.zh-TW.md) | 系統總覽：架構圖、服務切分、資料擁有權、通訊方式、Port 規劃 |
 | [01-auth-service.zh-TW.md](01-auth-service.zh-TW.md) | 認證服務：註冊、Email 驗證、登入、TOTP 兩步驟驗證、JWT |
-| [02-game-service.zh-TW.md](02-game-service.zh-TW.md) | 遊戲服務：Slot 引擎、錢包與帳變、局紀錄、即時推播 |
-| [03-payment.zh-TW.md](03-payment.zh-TW.md) | payment 服務：虛擬點數儲值、Mock 金流流程、回呼驗簽、透過 game 入帳與重試 |
+| [02-game-service.zh-TW.md](02-game-service.zh-TW.md) | 遊戲服務：Slot 引擎、透過 platform 錢包推進的局狀態、局紀錄、即時推播 |
+| [03-payment.zh-TW.md](03-payment.zh-TW.md) | payment 服務：虛擬點數儲值、Mock 金流流程、回呼驗簽、透過 platform 入帳與重試 |
 | [04-admin-service.zh-TW.md](04-admin-service.zh-TW.md) | 管理員服務：管理員帳號與權限、會員管理、錢包調整、即時監控 |
 | [05-game-client.zh-TW.md](05-game-client.zh-TW.md) | 遊戲客戶端（Cocos Creator）：大廳、Slot、會員中心 |
 | [06-admin-web.zh-TW.md](06-admin-web.zh-TW.md) | 管理後台（React） |
@@ -17,6 +17,7 @@
 | [08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md) | 基礎設施：docker-compose、資料庫、Kubernetes 與 CI 規劃 |
 | [09-security.zh-TW.md](09-security.zh-TW.md) | 安全設計總整理 |
 | [10-platform.zh-TW.md](10-platform.zh-TW.md) | platform 服務（4.5 階段）：玩家錢包與帳變、局結算、單一錢包 API |
+| [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md) | 平台前端（React）與遊戲啟動（規劃中，4.5.3 與 4.6 階段） |
 
 開發流程：
 

@@ -158,5 +158,10 @@ slot_demo/
    - **4.5.1** platform 服務：錢包、帳變、局結算、儲值與調整入帳、NATS 事件
    - **4.5.2** 分開的扣款與派彩呼叫、下注撤銷；game 透過 platform 結算、payment 透過 platform 入帳、移除 game 的錢包
    - **4.5.3** 大廳、遊戲目錄與公告移到 platform
+
+   4.6. React 平台前端與遊戲啟動（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）：平台網站負責登入、大廳、會員中心與儲值；Cocos 客戶端只剩遊戲
+   - **4.6.1** platform-web：登入、大廳、會員中心、儲值
+   - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session
+   - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions

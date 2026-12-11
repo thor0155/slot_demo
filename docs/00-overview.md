@@ -158,5 +158,10 @@ slot_demo/
    - **4.5.1** platform service: wallet, ledger, round settlement, deposits and adjustments, NATS events
    - **4.5.2** separate debit and credit calls and bet rollback; game settles rounds through platform, payment credits through platform, game's wallet is removed
    - **4.5.3** lobby, game catalog and announcements move to platform
+
+   4.6. platform web in React and game launch (see [11-platform-web.md](11-platform-web.md)): the platform site owns sign-in, lobby, member center and top-ups; the Cocos client becomes the game only
+   - **4.6.1** platform-web: sign-in, lobby, member center, top-ups
+   - **4.6.2** game launch: one-time launch token from platform, game issues its own session
+   - **4.6.3** game-client keeps the game only, opened in an iframe from the platform site
 5. admin service + React admin web
 6. Kubernetes + GitHub Actions

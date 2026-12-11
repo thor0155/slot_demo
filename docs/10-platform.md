@@ -4,7 +4,7 @@ English | [繁體中文](10-platform.zh-TW.md)
 
 The **platform service** (port 8087, database `platform_db`) is the player account management side of the system, the PAM in industry terms. It owns the player's credit wallet and its ledger. Game servers (RGS) keep game logic and round records only: they ask platform to settle each round and never touch the balance themselves. This is the "seamless wallet" model used between casino platforms and game providers.
 
-> **Phase 4.5 is in progress.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was retired (its balances were not carried over; its tables are archived). 4.5.3 moves the lobby, catalog and announcements to platform.
+> **Phase 4.5 is in progress.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was retired (its balances were not carried over; its tables are archived). 4.5.3 moves the lobby, catalog and announcements to platform, and phase 4.6 adds the platform's own React site and game launch ([11-platform-web.md](11-platform-web.md)).
 
 ```mermaid
 flowchart LR
