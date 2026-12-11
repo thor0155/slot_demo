@@ -35,18 +35,19 @@ sequenceDiagram
     participant C as game-client
     participant G as game
     W->>P: POST /api/platform/v1/games/:code/launch（玩家 token）
-    P->>P: 在 Redis 建立一次性啟動 token（60 秒；玩家、遊戲、語言）
+    P->>P: 在 Redis 建立一次性啟動 token（60 秒；玩家、玩家 JWT 的 token version tv、遊戲、語言）
     P-->>W: {url: "{遊戲的 launch_url}?launch=…&lang=…"}
     W->>C: 以 iframe 開啟網址
     C->>G: POST /api/game/v1/sessions {launch_token}
     G->>P: POST /internal/v1/launch/redeem {token}
-    P-->>G: {user_id, game_code, lang}（token 隨即刪除，只能用一次）
-    G-->>C: 遊戲 session token（game 簽發的 JWT，2 小時）
+    P->>P: 刪除 token（只能用一次）；tv ≠ auth:tv:{uid} 時拒絕
+    P-->>G: {user_id, tv, game_code, lang}
+    G-->>C: 遊戲 session token（game 簽發的 JWT，2 小時，帶 tv）
     C->>G: WS Hello {遊戲 session token}，之後照常 spin
 ```
 
 - 啟動 token 是隨機、一次性、短效的，網址外洩也沒什麼用處；網址中不會帶玩家的 auth token。
-- 遊戲 session token 只由 game 簽發與驗證（game 自己的 Ed25519 金鑰）。每次 spin 仍會比對玩家的 token version（`auth:tv:{uid}`），因此封鎖或改密碼仍會讓遊戲中斷。
+- 遊戲 session token 只由 game 簽發與驗證（game 自己的 Ed25519 金鑰）。它帶的是發起啟動的那顆玩家 JWT 的 token version（`tv`），而不是之後才讀到的值：platform 把這個 `tv` 和啟動 token 一起存起來，兌換時若 `auth:tv:{uid}` 已經改變就拒絕，否則回傳給 game。每次 spin 仍會比對 session 的 `tv` 與 `auth:tv:{uid}`，因此封鎖或改密碼都會讓遊戲中斷；即使啟動 token 是用偷來的 access token 取得、並在改密碼之後才兌換也一樣。
 - platform 發出 token 前，會先確認遊戲在目錄中可用（`games.status`、維護模式）。
 - 遊戲頁面以 `postMessage {type: "close"}` 通知外層頁面關閉，平台網站隨即重新讀取餘額。
 

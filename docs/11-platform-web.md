@@ -35,18 +35,19 @@ sequenceDiagram
     participant C as game-client
     participant G as game
     W->>P: POST /api/platform/v1/games/:code/launch (player token)
-    P->>P: one-time launch token in Redis (60 s, user, game, language)
+    P->>P: one-time launch token in Redis (60 s: user, token version tv of the player's JWT, game, language)
     P-->>W: {url: "{game launch_url}?launch=…&lang=…"}
     W->>C: open the URL in an iframe
     C->>G: POST /api/game/v1/sessions {launch_token}
     G->>P: POST /internal/v1/launch/redeem {token}
-    P-->>G: {user_id, game_code, lang} (the token is deleted: single use)
-    G-->>C: game session token (JWT signed by game, 2 h)
+    P->>P: delete the token (single use); refuse if tv ≠ auth:tv:{uid}
+    P-->>G: {user_id, tv, game_code, lang}
+    G-->>C: game session token (JWT signed by game, 2 h, carries tv)
     C->>G: WS Hello {game session token}, spins as today
 ```
 
 - The launch token is random, single use and short lived, so a leaked URL is worth little; it never carries the player's auth token.
-- The game session token is issued and checked by game alone (its own Ed25519 key). Each spin still compares the player's token version (`auth:tv:{uid}`), so a ban or password change still stops play.
+- The game session token is issued and checked by game alone (its own Ed25519 key). It carries the token version (`tv`) of the player JWT that asked for the launch, never a version read later: platform stores that `tv` with the launch token, refuses to redeem it if `auth:tv:{uid}` has moved on since, and returns it to game. Each spin still compares the session's `tv` with `auth:tv:{uid}`, so a ban or password change stops play, also for a launch token obtained with a stolen access token and redeemed after the change.
 - Platform checks the game in its catalog (`games.status`, maintenance) before it issues a token.
 - The game page tells its parent page when to close (`postMessage {type: "close"}`), and the platform site refreshes the balance then.
 
