@@ -10,7 +10,7 @@ import (
 	"slotdemo/game/internal/protocol"
 
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/realtime"
+	"github.com/thor0155/go-framework/realtime"
 	"github.com/vmihailenco/msgpack/v5"
 	"go.uber.org/zap"
 )

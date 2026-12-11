@@ -8,8 +8,8 @@ import (
 	"slotdemo/auth/internal/service/members"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 // internalController serves /internal/v1 for the admin service. The gateway

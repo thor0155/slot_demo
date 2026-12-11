@@ -4,7 +4,7 @@ package config
 import (
 	"time"
 
-	"github.com/thor0155/frameworks/config"
+	"github.com/thor0155/go-framework/config"
 )
 
 // CreditCents is the number of cents in one credit: all money is stored in cents.

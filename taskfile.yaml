@@ -46,13 +46,13 @@ tasks:
 
   keys:generate:
     desc: Create development secrets in .secrets/ (JWT key pairs, TOTP key, internal token); keeps existing files
-    dir: "{{.BACKEND_DIR}}"
-    sources: ["pkg/cmd/keygen/*.go"]
+    dir: "{{.BACKEND_DIR}}/pkg"
+    sources: ["cmd/keygen/*.go"]
     status:
-      - test -f ../../.secrets/auth-jwt.key
-      - test -f ../../.secrets/admin-jwt.key
-      - test -f ../../.secrets/totp.key
-      - test -f ../../.secrets/internal.token
-      - test -f ../../.secrets/payment-mock.key
+      - test -f ../../../.secrets/auth-jwt.key
+      - test -f ../../../.secrets/admin-jwt.key
+      - test -f ../../../.secrets/totp.key
+      - test -f ../../../.secrets/internal.token
+      - test -f ../../../.secrets/payment-mock.key
     cmds:
-      - go run ./pkg/cmd/keygen -dir ../../.secrets
+      - go run ./cmd/keygen -dir ../../../.secrets

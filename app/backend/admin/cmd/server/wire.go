@@ -8,11 +8,11 @@ import (
 	"slotdemo/admin/internal/server"
 
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/config"
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/logger"
-	"github.com/thor0155/frameworks/mq"
-	"github.com/thor0155/frameworks/obj"
+	"github.com/thor0155/go-framework/config"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/logger"
+	"github.com/thor0155/go-framework/mq"
+	"github.com/thor0155/go-framework/obj"
 	"go.uber.org/zap"
 )
 

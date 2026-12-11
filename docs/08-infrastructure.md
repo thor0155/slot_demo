@@ -101,21 +101,21 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 
 ```
 app/backend/
-├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment ./platform
-├── frameworks/go.mod  module github.com/thor0155/frameworks
-├── pkg/go.mod         module slotdemo/pkg (require frameworks + replace ../frameworks)
-├── auth/go.mod        module slotdemo/auth (require frameworks and pkg, each with a replace)
+├── go.work.example    local workspace template (go.work itself is not committed)
+├── pkg/go.mod         module slotdemo/pkg (requires go-framework)
+├── auth/go.mod        module slotdemo/auth (requires go-framework and pkg, pkg with a replace)
 ├── game/go.mod
 ├── admin/go.mod
 ├── payment/go.mod
 └── platform/go.mod
 ```
 
-- `frameworks` is generic and knows nothing about this project: config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes), httpx (response envelope, error mapping, bearer auth, rate limits) and ticker (a periodic background job as a lifecycle server). It is meant to become its own repository later.
-- `pkg` holds this project's shared rules: `apierr` (slot platform error codes and their HTTP status), `platform` (token audiences) and `cmd/keygen`.
-- In development, `go.work` makes changes to `frameworks` and `pkg` take effect immediately.
-- The `go.mod` files also have `replace` directives pointing at the local directories, so `go mod tidy` and Docker builds (`GOWORK=off`) work too. Once `frameworks` has its own repository, drop its `replace` and require a tagged version.
-- The Docker build context is `app/backend`; the Dockerfile copies only `frameworks/`, `pkg/` and the one service directory.
+- The generic library is its own repository, [`github.com/thor0155/go-framework`](https://github.com/thor0155/go-framework): config, db, mq, lifecycle (`obj`), logger, migrator, realtime, errorx (generic codes), security (Argon2id, TOTP, AES-GCM, secret files), authx (Ed25519 JWT with token versions), httpserver (Gin server with health probes), httpx (response envelope, error mapping, bearer auth, rate limits) and ticker (a periodic background job as a lifecycle server). It knows nothing about this project. Each `go.mod` requires a tagged version.
+- `pkg` holds this project's shared rules: `apierr` (slot platform error codes and their HTTP status), `platform` (token audiences) and `cmd/keygen`. Services reach it through a `replace ../pkg`.
+- `go.work` is local: `task backend:work` creates it from `go.work.example`. It joins the modules for gopls and replaces go-framework with a checkout next to slot_demo (`../go-framework`), so changes to the framework take effect without a release. Without a checkout, `task backend:work` drops the replace and the released version is used.
+- Docker builds and `task backend:tidy` run with `GOWORK=off`, so they always use the go-framework version in `go.mod`.
+- Upgrading the framework: tag a release in go-framework, then `go get github.com/thor0155/go-framework@vX.Y.Z` in `pkg` and every service (`task backend:tidy` afterwards).
+- The Docker build context is `app/backend`; the Dockerfile copies only `pkg/` and the one service directory.
 
 ## Configuration and secrets
 

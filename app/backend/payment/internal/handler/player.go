@@ -8,8 +8,8 @@ import (
 	"slotdemo/payment/internal/service/orders"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/authx"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/authx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 var limitCreateOrder = httpx.Limit{Max: 10, Window: time.Minute}

@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/security"
 )
 
 var (

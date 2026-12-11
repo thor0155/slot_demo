@@ -10,8 +10,8 @@ import (
 	"slotdemo/game/internal/model"
 
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/errorx"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/errorx"
 )
 
 var ProvideSet = wire.NewSet(NewService)

@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 // Every platform code must map to its status; an unregistered code would be

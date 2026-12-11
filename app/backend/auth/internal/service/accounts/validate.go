@@ -8,8 +8,8 @@ import (
 
 	"slotdemo/pkg/apierr"
 
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/security"
 )
 
 // NormalizeEmail lowercases and validates a bare address (no display name).

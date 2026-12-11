@@ -7,8 +7,8 @@ import (
 	"slotdemo/payment/internal/config"
 	"slotdemo/payment/internal/dao/orderd"
 
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/ticker"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/ticker"
 	"go.uber.org/zap"
 )
 

@@ -5,26 +5,24 @@ FROM golang:1.26 AS builder
 
 ARG SERVICE
 ARG CMD=server
-ARG VER_MODULE="github.com/thor0155/frameworks/config"
+ARG VER_MODULE="github.com/thor0155/go-framework/config"
 ARG ENV_NAME="production"
 ARG BUILD_VERSION="v0.0.0"
 ARG BUILD_DATE="unknown"
 ARG BUILD_COMMIT="unknown"
 ARG BUILD_BRANCH="unknown"
 
-# Build each service as a standalone module; frameworks and pkg are resolved
-# via their replace directives.
+# Build each service as a standalone module: pkg is resolved via its replace
+# directive, go-framework is downloaded at the version in go.mod.
 ENV GOWORK=off GOTOOLCHAIN=local
 
 RUN go install github.com/google/wire/cmd/wire@v0.7.0
 
 WORKDIR /src
-COPY frameworks/go.mod frameworks/go.sum ./frameworks/
 COPY pkg/go.mod pkg/go.sum ./pkg/
 COPY ${SERVICE}/go.mod ${SERVICE}/go.sum ./${SERVICE}/
 RUN cd ${SERVICE} && go mod download
 
-COPY frameworks/ ./frameworks/
 COPY pkg/ ./pkg/
 COPY ${SERVICE}/ ./${SERVICE}/
 

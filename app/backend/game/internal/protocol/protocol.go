@@ -6,7 +6,7 @@ package protocol
 import (
 	"slotdemo/game/internal/slot"
 
-	"github.com/thor0155/frameworks/realtime"
+	"github.com/thor0155/go-framework/realtime"
 )
 
 // Message types. Never renumber: clients depend on them.

@@ -7,7 +7,7 @@ import (
 	"slotdemo/auth/internal/config"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 // Rate limits (see docs/01-auth-service.md), scaled by auth.rateLimitMultiplier.

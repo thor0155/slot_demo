@@ -51,8 +51,6 @@ require (
 require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/redis/go-redis/v9 v9.22.0 // indirect
-	github.com/thor0155/frameworks v0.0.0
+	github.com/thor0155/go-framework v0.1.0
 	golang.org/x/text v0.42.0 // indirect
 )
-
-replace github.com/thor0155/frameworks => ../frameworks

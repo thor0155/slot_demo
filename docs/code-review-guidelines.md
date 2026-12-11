@@ -17,12 +17,13 @@ mention it as a finding.
 
 ## Project context
 
-- `app/backend`: Go microservices in a `go.work` workspace. `frameworks/`
-  (`github.com/thor0155/frameworks`) is a generic library with no project rules:
-  config, db, mq, lifecycle (`obj`), realtime, errorx, security, authx (JWT),
-  httpserver and httpx (Gin). `pkg/` (`slotdemo/pkg`) holds this project's shared
-  rules: `apierr` (platform error codes), `platform` (token audiences), keygen.
-  Nothing project-specific belongs in `frameworks`. `auth/`, `game/` and `admin/` are separate
+- `app/backend`: Go microservices, one module each. The generic library is the
+  separate repository `github.com/thor0155/go-framework` (required at a tagged
+  version; no project rules): config, db, mq, lifecycle (`obj`), realtime,
+  errorx, security, authx (JWT), httpserver and httpx (Gin). `pkg/`
+  (`slotdemo/pkg`) holds this project's shared rules: `apierr` (platform error
+  codes), `platform` (token audiences), keygen. `go.work` is local and not
+  committed. `auth/`, `game/`, `payment/`, `platform/` and `admin/` are separate
   modules, each with `cmd/server`, `cmd/migrate`, `configs/` and
   `internal/{handler,service,dao,model}`. Dependency injection with Google Wire
   (`wire.go`; `wire_gen.go` is generated and git-ignored), MySQL via GORM,

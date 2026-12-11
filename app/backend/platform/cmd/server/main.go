@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/thor0155/frameworks/config"
+	"github.com/thor0155/go-framework/config"
 	"go.uber.org/zap"
 )
 

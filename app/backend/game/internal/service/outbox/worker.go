@@ -13,9 +13,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/mq"
-	"github.com/thor0155/frameworks/ticker"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/mq"
+	"github.com/thor0155/go-framework/ticker"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )

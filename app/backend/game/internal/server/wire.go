@@ -2,9 +2,9 @@ package server
 
 import (
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/httpserver"
-	"github.com/thor0155/frameworks/obj"
-	"github.com/thor0155/frameworks/realtime"
+	"github.com/thor0155/go-framework/httpserver"
+	"github.com/thor0155/go-framework/obj"
+	"github.com/thor0155/go-framework/realtime"
 )
 
 var ProvideSet = wire.NewSet(

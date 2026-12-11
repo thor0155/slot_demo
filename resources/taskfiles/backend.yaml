@@ -1,5 +1,9 @@
 version: "3"
 
+vars:
+  # Go modules of this repository (go-framework is an external dependency)
+  MODULES: pkg auth game admin payment platform
+
 tasks:
   wire:ensure:
     desc: Install wire if not already installed
@@ -15,27 +19,40 @@ tasks:
       - task: :game:wire
       - task: :admin:wire
       - task: :payment:wire
+      - task: :platform:wire
+
+  work:
+    desc: Create the local go.work (from go.work.example) unless it exists
+    dir: "{{.BACKEND_DIR}}"
+    status:
+      - test -f go.work
+    cmds:
+      - cp go.work.example go.work
+      # Without a go-framework checkout next to slot_demo the replace would
+      # point at a missing directory: drop it and use the released version.
+      - cmd: test -d ../../../go-framework || (go work edit -dropreplace=github.com/thor0155/go-framework && echo "no ../go-framework checkout next to slot_demo; using the released go-framework")
+        silent: true
 
   test:
-    desc: Run tests of frameworks, pkg and every service
+    desc: Run the tests of pkg and every service
     deps: [wire]
     dir: "{{.BACKEND_DIR}}"
     cmds:
-      - go test ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/... ./payment/... {{.CLI_ARGS}}
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go test ./... {{.CLI_ARGS}}
 
   vet:
-    desc: go vet every module
+    desc: go vet pkg and every service
     deps: [wire]
     dir: "{{.BACKEND_DIR}}"
     cmds:
-      - go vet ./frameworks/... ./pkg/... ./auth/... ./game/... ./admin/... ./payment/...
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go vet ./...
 
   tidy:
-    desc: go mod tidy for frameworks, pkg and every service
+    desc: go mod tidy for pkg and every service (against released go-framework versions)
+    dir: "{{.BACKEND_DIR}}"
+    env: { GOWORK: "off" }
     cmds:
-      - cmd: cd {{.BACKEND_DIR}}/frameworks && GOWORK=off go mod tidy
-      - cmd: cd {{.BACKEND_DIR}}/pkg && GOWORK=off go mod tidy
-      - task: :auth:tidy
-      - task: :game:tidy
-      - task: :admin:tidy
-      - task: :payment:tidy
+      - for: { var: MODULES }
+        cmd: cd {{.ITEM}} && go mod tidy

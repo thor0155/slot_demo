@@ -7,9 +7,9 @@ import (
 	"slotdemo/platform/internal/config"
 
 	"github.com/google/wire"
-	"github.com/thor0155/frameworks/authx"
-	"github.com/thor0155/frameworks/db"
-	"github.com/thor0155/frameworks/security"
+	"github.com/thor0155/go-framework/authx"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/security"
 )
 
 // authVersionPrefix is where auth keeps each player's token version; the platform

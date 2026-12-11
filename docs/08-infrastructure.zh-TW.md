@@ -101,21 +101,21 @@ task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome�
 
 ```
 app/backend/
-├── go.work            use ./frameworks ./pkg ./auth ./game ./admin ./payment ./platform
-├── frameworks/go.mod  module github.com/thor0155/frameworks
-├── pkg/go.mod         module slotdemo/pkg（require frameworks + replace ../frameworks）
-├── auth/go.mod        module slotdemo/auth（require frameworks 與 pkg，各有 replace）
+├── go.work.example    本機 workspace 範本（go.work 本身不 commit）
+├── pkg/go.mod         module slotdemo/pkg（require go-framework）
+├── auth/go.mod        module slotdemo/auth（require go-framework 與 pkg，pkg 以 replace 指向本地）
 ├── game/go.mod
 ├── admin/go.mod
 ├── payment/go.mod
 └── platform/go.mod
 ```
 
-- `frameworks` 是通用程式庫，不含任何本專案的規則：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、限流）與 ticker（以生命週期物件執行的定時背景工作）。日後會獨立成自己的 repo。
-- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）與 `cmd/keygen`。
-- 開發時 `go.work` 讓修改 `frameworks` 與 `pkg` 立即生效。
-- `go.mod` 另外以 `replace` 指向本地目錄，確保 `go mod tidy` 與 Docker 建置（`GOWORK=off`）都能正常運作。等 `frameworks` 有自己的 repo 後，移除它的 `replace`，改為 require 已標記的版本。
-- Docker 建置的 context 是 `app/backend`，Dockerfile 只複製 `frameworks/`、`pkg/` 和該服務目錄。
+- 通用程式庫是獨立的 repo [`github.com/thor0155/go-framework`](https://github.com/thor0155/go-framework)：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、限流）與 ticker（以生命週期物件執行的定時背景工作）。它不含任何本專案的規則，各 `go.mod` 都 require 已標記的版本。
+- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）與 `cmd/keygen`，服務以 `replace ../pkg` 引用。
+- `go.work` 只在本機：`task backend:work` 從 `go.work.example` 建立。它把各模組串起來給 gopls 使用，並以 replace 把 go-framework 指向 slot_demo 旁邊的本地 checkout（`../go-framework`），修改框架不必發版就能立即生效。沒有本地 checkout 時，`task backend:work` 會自動移除該 replace，改用已發佈的版本。
+- Docker 建置與 `task backend:tidy` 都以 `GOWORK=off` 執行，因此一律使用 `go.mod` 中的 go-framework 版本。
+- 升級框架：先在 go-framework 打 tag 發版，再於 `pkg` 與各服務執行 `go get github.com/thor0155/go-framework@vX.Y.Z`（之後跑 `task backend:tidy`）。
+- Docker 建置的 context 是 `app/backend`，Dockerfile 只複製 `pkg/` 和該服務目錄。
 
 ## 設定與機密
 

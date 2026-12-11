@@ -1,13 +1,13 @@
 // Package apierr holds the error codes of the slot platform on top of the
-// generic ones in frameworks/errorx, and maps each to its HTTP status.
+// generic ones in go-framework's errorx, and maps each to its HTTP status.
 // Clients branch on the code, never on the message (see docs/07-protocol.md).
 package apierr
 
 import (
 	"net/http"
 
-	"github.com/thor0155/frameworks/errorx"
-	"github.com/thor0155/frameworks/httpx"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 const (
