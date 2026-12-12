@@ -13,8 +13,9 @@ export function isCloseMessage(data: unknown): boolean {
 /**
  * Plays a game in an iframe under the site's header. Platform gives a launch
  * URL with a one-time token; the game trades it for its own session and talks
- * to game alone. When the game posts {type: "close"}, or the player goes back,
- * the iframe goes away and the balance is fetched again: the game moved it.
+ * to game alone. When the game posts {type: "close"}, or the player presses back,
+ * the page returns to the lobby. However the player leaves (also the browser's
+ * back or the header's links), the balance is fetched again: the game moved it.
  */
 export default function Play() {
     const { code = '' } = useParams();
@@ -37,10 +38,16 @@ export default function Play() {
         api.platform.launch(code, lang).then((r) => setUrl(r.url), setError);
     }, [api, code, lang]);
 
-    const close = useCallback(() => {
-        for (const key of ['wallet', 'lobby', 'ledger', 'rounds']) void queries.invalidateQueries({ queryKey: [key] });
-        navigate('/', { replace: true });
-    }, [queries, navigate]);
+    // on leaving, by any route: the header stays mounted, and no window focus
+    // comes to refetch the wallet as it did when games opened in another tab
+    useEffect(
+        () => () => {
+            for (const key of ['wallet', 'lobby', 'ledger', 'rounds']) void queries.invalidateQueries({ queryKey: [key] });
+        },
+        [queries],
+    );
+
+    const close = useCallback(() => navigate('/', { replace: true }), [navigate]);
 
     useEffect(() => {
         if (!url) return;

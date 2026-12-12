@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApi } from '../../src/api';
 import { AppProvider } from '../../src/context';
@@ -28,7 +28,9 @@ function setup(launch: { status: number; body: unknown }) {
             <I18nProvider lang="zh-TW">
                 <QueryClientProvider client={queries}>
                     <MemoryRouter initialEntries={['/play/cosmic-cascade']}>
+                        <Link to="/topup">header link</Link>
                         <Routes>
+                            <Route path="/topup" element={<p>topup page</p>} />
                             <Route path="/" element={<p>lobby page</p>} />
                             <Route path="/play/:code" element={<Play />} />
                         </Routes>
@@ -71,6 +73,17 @@ describe('Play', () => {
 
         post(frame.contentWindow, 'http://localhost:5173', { type: 'close' });
         expect(await screen.findByText('lobby page')).toBeTruthy();
+        expect(queries.getQueryState(['wallet'])?.isInvalidated).toBe(true);
+    });
+
+    it('refreshes the balance when the player leaves another way', async () => {
+        const { queries } = setup({ status: 200, body: { data: { url: gameUrl, expires_in: 60 } } });
+        await screen.findByTitle('Cosmic Cascade');
+        queries.setQueryData(['wallet'], { balance: 1 });
+        expect(queries.getQueryState(['wallet'])?.isInvalidated).toBe(false);
+
+        act(() => screen.getByText('header link').click());
+        expect(await screen.findByText('topup page')).toBeTruthy();
         expect(queries.getQueryState(['wallet'])?.isInvalidated).toBe(true);
     });
 

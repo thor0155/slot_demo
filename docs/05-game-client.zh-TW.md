@@ -92,7 +92,7 @@ flowchart LR
 
 ## 餘額
 
-Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` 顯示餘額。在平台網站（另一個分頁）儲值、人工調整或退回的下注會顯示提示。平台網站本身的上方列會在分頁取得焦點與遊戲關閉時重新讀取餘額。
+Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` 顯示餘額。在平台網站（另一個分頁）儲值、人工調整或退回的下注會顯示提示。平台網站本身的上方列會在分頁取得焦點與玩家離開遊戲時重新讀取餘額。
 
 ## 網路
 

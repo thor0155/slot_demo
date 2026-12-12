@@ -88,7 +88,7 @@ sequenceDiagram
 
 - **遊戲頁。** `/play/:code` 每次進入只向 platform 取得一次啟動網址，並在平台網站上方列下方以 iframe 顯示遊戲（16:9，遊戲的 1280×720 版面依頁寬縮放），餘額與選單都保持在畫面上。**回到大廳** 也能離開。
 - **Sandbox。** iframe 設定 `sandbox="allow-scripts allow-same-origin"`：遊戲可以執行腳本並保有自己的 origin（它的 `sessionStorage` 與對 game 的 CORS 呼叫都需要），但不能開啟彈出視窗，也不能把平台網站的頁面導走。
-- **關閉訊息。** 平台網站只接受來自自己遊戲 iframe（`event.source` 是 iframe 的 window）且來自啟動網址 origin 的 `{type: "close"}`。收到後移除 iframe（遊戲的連線隨之結束），重新讀取錢包、大廳、帳變與下注紀錄，並回到大廳。訊息不含機密，因此遊戲以 `*` 為目標送出。
+- **關閉訊息。** 平台網站只接受來自自己遊戲 iframe（`event.source` 是 iframe 的 window）且來自啟動網址 origin 的 `{type: "close"}`。收到後回到大廳，iframe 隨之移除，遊戲的連線也結束。不論玩家以何種方式離開遊戲頁（關閉訊息、返回連結、瀏覽器上一頁或上方列連結），網站都會重新讀取錢包、大廳、帳變與下注紀錄。訊息不含機密，因此遊戲以 `*` 為目標送出。
 - **只剩遊戲。** Cocos 客戶端不再有登入、大廳、會員中心與儲值畫面，只呼叫 game（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。它保留下注紀錄面板：單局盤面屬於遊戲細節，平台網站的下注紀錄則以金額列出同樣的局。
 - **game。** 只接受自己的 session token；`GET /api/game/v1/lobby` 已移除（大廳屬於 platform）。
 - **手機。** 手機上使用同一個頁面；也可以改為整頁開啟啟動網址（客戶端會關閉自己的分頁），但平台網站目前還沒有這麼做。
@@ -114,7 +114,7 @@ sequenceDiagram
 | 瀏覽器中的 token | access token 放記憶體，refresh token 放 `localStorage`，與目前 Cocos 客戶端相同 | 改用 `HttpOnly` cookie 需要 auth 設定 cookie 並處理 CSRF，列為之後的強化項目 |
 | 嵌入遊戲 | 在平台網站中使用 iframe | 玩家留在平台的頁面與頁首；手機版可改為整頁開啟 |
 | 下注紀錄 | 平台顯示自己的局紀錄（下注、派彩、時間），盤面回放留在遊戲內 | 平台管錢、遊戲管遊戲細節，與真實平台和遊戲商的分工相同 |
-| 遊戲中的餘額 | 遊戲以 spin 結果與推播顯示；平台網站在回到頁面與關閉遊戲時重新讀取 | Demo 不需要第二條推播通道 |
+| 遊戲中的餘額 | 遊戲以 spin 結果與推播顯示；平台網站在回到頁面與離開遊戲時重新讀取 | Demo 不需要第二條推播通道 |
 | 測試 | 元件用 Vitest + Testing Library；瀏覽器流程用 Playwright 搭配已安裝的 Chrome（不另外下載瀏覽器） | 取代移走那些畫面的 Cocos UI 流程測試 |
 
 ## 不在範圍內

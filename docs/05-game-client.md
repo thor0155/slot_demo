@@ -92,7 +92,7 @@ flowchart LR
 
 ## Balance
 
-The slot shows the balance from `Welcome`, from each `SpinResult` and from game's `BalanceUpdate` push. A top-up made on the platform site (in another tab), an admin adjustment or a refunded bet shows a toast. The platform site's own header refetches the balance when its tab gets the focus and when the game closes.
+The slot shows the balance from `Welcome`, from each `SpinResult` and from game's `BalanceUpdate` push. A top-up made on the platform site (in another tab), an admin adjustment or a refunded bet shows a toast. The platform site's own header refetches the balance when its tab gets the focus and when the player leaves the game.
 
 ## Networking
 

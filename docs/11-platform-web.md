@@ -88,7 +88,7 @@ sequenceDiagram
 
 - **Play page.** `/play/:code` asks platform for the launch URL once per visit and shows the game in an iframe (16:9, the game's 1280×720 layout scaled to the page width) under the site's header, so the balance and the menu stay in view. **Back to the lobby** leaves it too.
 - **Sandbox.** The iframe has `sandbox="allow-scripts allow-same-origin"`: the game runs scripts and keeps its own origin (its `sessionStorage` and the CORS calls to game need it), but cannot open popups or navigate the site's page.
-- **Close message.** The site takes `{type: "close"}` only when it comes from its game iframe (`event.source` is the iframe's window) and from the launch URL's origin. It then removes the iframe, which ends the game's socket, refetches the wallet, lobby, ledger and rounds, and goes back to the lobby. The message carries nothing secret, so the game posts it with target `*`.
+- **Close message.** The site takes `{type: "close"}` only when it comes from its game iframe (`event.source` is the iframe's window) and from the launch URL's origin. It then goes back to the lobby, which removes the iframe and ends the game's socket. However the player leaves the play page (the close message, the back link, the browser's back or a header link), the site refetches the wallet, lobby, ledger and rounds. The message carries nothing secret, so the game posts it with target `*`.
 - **Game only.** The Cocos client has no sign-in, lobby, member center or top-up screens any more, and calls game alone (see [05-game-client.md](05-game-client.md)). It keeps a bet history panel: the grid of a round is game detail, while the site's bet history lists the same rounds as money.
 - **game.** It accepts only its own session tokens; `GET /api/game/v1/lobby` is gone (the lobby is platform's).
 - **Phones.** The page is the same on a phone; opening the launch URL full page instead is possible (the client then closes its tab), but the site does not do it yet.
@@ -114,7 +114,7 @@ Each phase is one PR. 4.5.3 and 4.6.1 do not change what players see in the Coco
 | Tokens in the browser | Access token in memory, refresh token in `localStorage`, as the Cocos client does today | Moving the refresh token to an `HttpOnly` cookie needs auth to set cookies and handle CSRF; noted as later hardening |
 | Embedding the game | iframe on the platform site | Keeps the player on the platform's page and header; a phone layout may open it full page instead |
 | Bet history | Platform shows its rounds (bet, win, time); the grid replay stays in the game | Platform owns money, game owns game detail, as between real platforms and providers |
-| Balance while playing | The game shows it from spin results and its push; the platform site refetches on focus and when the game closes | No second push channel needed for a demo |
+| Balance while playing | The game shows it from spin results and its push; the platform site refetches on focus and when the player leaves the game | No second push channel needed for a demo |
 | Tests | Vitest + Testing Library for components; browser flows with Playwright on the installed Chrome (no browser download) | Replaces the Cocos UI flows for the screens that move |
 
 ## Not in scope
