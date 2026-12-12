@@ -76,7 +76,7 @@ flowchart LR
 
 ### 由平台網站啟動（4.6.2 階段）
 
-以 `?launch=<token>&lang=<en|zh-TW>` 開啟時（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)），客戶端會略過上述畫面：先從網址列移除 token，再用它換取遊戲 session（`POST /api/game/v1/sessions`），並以指定的語言進入 Slot。遊戲 session token 存在 `sessionStorage` 的 `slotdemo.game`，與登入玩家的 token 分開，只屬於該分頁，重新整理後仍可繼續遊戲。**大廳** 會關閉分頁（並對開啟它的頁面送出 `{type: "close"}`）。session 結束或啟動 token 被拒時，會顯示訊息請玩家回到平台網站重新按下開始遊戲。4.6.3 會移除登入流程。
+以 `?launch=<token>&lang=<en|zh-TW>` 開啟時（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)），客戶端會略過上述畫面：先從網址列移除 token，再用它換取遊戲 session（`POST /api/game/v1/sessions`），並以指定的語言進入 Slot。遊戲 session token 存在 `sessionStorage` 的 `slotdemo.game`，與登入玩家的 token 分開，只屬於該分頁，重新整理後仍可繼續遊戲。**大廳** 會關閉分頁。客戶端也會對父頁面送出 `{type: "close"}`，但要到 4.6.3 改用 iframe 後才送得到平台網站：在新分頁中，平台網站已切斷 `opener`，訊息不會送達，平台網站改在玩家回到它的分頁時重新讀取餘額。session 結束或啟動 token 被拒時，會顯示訊息請玩家回到平台網站重新按下開始遊戲。4.6.3 會移除登入流程。
 
 ## Slot 畫面（階段 4.2）
 

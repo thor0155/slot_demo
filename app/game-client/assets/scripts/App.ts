@@ -121,9 +121,10 @@ export class App extends Component {
     }
 
     /**
-     * Leaves a launched game: tells the platform page (the iframe's parent from
-     * phase 4.6.3, or the tab that opened it) and closes the tab when the
-     * browser allows it.
+     * Leaves a launched game: closes the tab when the browser allows it, and
+     * tells the platform page. Only the iframe's parent (phase 4.6.3) gets the
+     * message: a new tab opened by the platform site has no opener, so there
+     * the site refetches the balance when its own tab gets the focus again.
      */
     private exit(): void {
         const w = globalThis as unknown as Window;

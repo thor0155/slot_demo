@@ -76,7 +76,7 @@ flowchart LR
 
 ### Launched from the platform site (phase 4.6.2)
 
-Opened with `?launch=<token>&lang=<en|zh-TW>` (see [11-platform-web.md](11-platform-web.md#game-launch)), the client skips the screens above: it removes the token from the address bar, trades it for a game session (`POST /api/game/v1/sessions`), and opens the slot in the given language. The game session token is kept in `sessionStorage` under `slotdemo.game`, apart from a signed-in player's tokens, so it stays with that tab and a reload goes on playing. **Lobby** closes the tab (and posts `{type: "close"}` to the page that opened it). A session that ends, or a launch token that is refused, shows a message asking the player to press Play again on the platform site. Phase 4.6.3 removes the sign-in path.
+Opened with `?launch=<token>&lang=<en|zh-TW>` (see [11-platform-web.md](11-platform-web.md#game-launch)), the client skips the screens above: it removes the token from the address bar, trades it for a game session (`POST /api/game/v1/sessions`), and opens the slot in the given language. The game session token is kept in `sessionStorage` under `slotdemo.game`, apart from a signed-in player's tokens, so it stays with that tab and a reload goes on playing. **Lobby** closes the tab. The client also posts `{type: "close"}` to its parent page, which reaches the platform site only from the iframe of phase 4.6.3: in a new tab the site has cut the `opener`, so nothing arrives, and the site fetches the balance again when the player comes back to its tab. A session that ends, or a launch token that is refused, shows a message asking the player to press Play again on the platform site. Phase 4.6.3 removes the sign-in path.
 
 ## Slot screen (phase 4.2)
 
