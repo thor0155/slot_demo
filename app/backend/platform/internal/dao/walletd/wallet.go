@@ -4,11 +4,11 @@ package walletd
 import (
 	"time"
 
-	"slotdemo/platform/internal/dao/daoutil"
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -41,11 +41,11 @@ type walletDao struct{}
 func NewWalletDao() WalletDao { return &walletDao{} }
 
 func (*walletDao) Find(db *gorm.DB, userID uint64) (*entity.Wallet, error) {
-	return daoutil.Take[entity.Wallet](db.Where("user_id = ?", userID))
+	return gormtool.Take[entity.Wallet](db.Where("user_id = ?", userID))
 }
 
 func (*walletDao) FindForUpdate(tx *gorm.DB, userID uint64) (*entity.Wallet, error) {
-	return daoutil.Take[entity.Wallet](tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID))
+	return gormtool.Take[entity.Wallet](tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID))
 }
 
 func (*walletDao) CreateIfMissing(tx *gorm.DB, w *entity.Wallet) (bool, error) {
@@ -63,7 +63,7 @@ func (*walletDao) AddEntry(tx *gorm.DB, e *entity.LedgerEntry) error {
 }
 
 func (*walletDao) FindEntryByKey(db *gorm.DB, key string) (*entity.LedgerEntry, error) {
-	return daoutil.Take[entity.LedgerEntry](db.Where("idempotency_key = ?", key))
+	return gormtool.Take[entity.LedgerEntry](db.Where("idempotency_key = ?", key))
 }
 
 func (*walletDao) ListEntries(db *gorm.DB, f LedgerFilter) ([]*entity.LedgerEntry, int64, error) {

@@ -1,21 +1,24 @@
 // Package events defines the NATS events of the platform service and writes
-// them to the transactional outbox (see service/outbox for publishing).
+// them to the transactional outbox, which go-framework's outbox.Worker
+// publishes.
 package events
 
 import (
-	"encoding/json"
 	"strconv"
 	"time"
 
-	"slotdemo/platform/internal/dao/outboxd"
+	"slotdemo/platform/internal/config"
 	"slotdemo/platform/internal/model/entity"
 
-	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/mq"
+	"github.com/thor0155/go-framework/outbox"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-var ProvideSet = wire.NewSet(NewWriter)
+var ProvideSet = wire.NewSet(NewWriter, ProvideWorker)
 
 // WalletChanged is published once per ledger entry. Game forwards top-ups
 // and admin adjustments to the player's WebSocket as BalanceUpdate.
@@ -35,17 +38,15 @@ type WalletChangedEvent struct {
 }
 
 // Writer adds events to the outbox inside the caller's transaction, so the
-// event exists if and only if the business change committed.
-type Writer struct{ dao outboxd.OutboxDao }
+// event exists if and only if the business change committed. Add encodes the
+// payload as JSON.
+type Writer struct{ *outbox.Store }
 
-func NewWriter(dao outboxd.OutboxDao) *Writer { return &Writer{dao: dao} }
+func NewWriter() *Writer { return &Writer{Store: outbox.NewStore(outbox.DefaultTable)} }
 
-func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-	return w.dao.Add(tx, &entity.Outbox{Topic: topic, Payload: string(b), CreatedAt: time.Now()})
+// ProvideWorker publishes the outbox to NATS. It is a lifecycle server.
+func ProvideWorker(cfg *config.Config, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
+	return outbox.NewWorker(outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session, outbox.NATS(nats), logger)
 }
 
 // LedgerEntry adds the wallet.changed event of e.

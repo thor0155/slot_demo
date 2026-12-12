@@ -42,35 +42,16 @@ func TestDepositSendsTokenAndBody(t *testing.T) {
 	}
 }
 
+// Errors are httpx.Client's; its tests cover them. Check only that they reach
+// the caller.
 func TestDepositErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/internal/v1/wallets/1/deposit":
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"error":{"code":"Conflict","message":"order already credited with another player or amount"}}`))
-		case "/internal/v1/wallets/2/deposit":
-			w.WriteHeader(http.StatusBadGateway)
-			_, _ = w.Write([]byte("upstream down"))
-		default:
-			time.Sleep(200 * time.Millisecond)
-		}
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"Conflict","message":"order already credited with another player or amount"}}`))
 	}))
 	defer srv.Close()
-	c := newClient(srv.URL, 50*time.Millisecond)
-
-	err := c.Deposit(context.Background(), 1, "17", 1, "")
-	if err == nil || !strings.Contains(err.Error(), "409 Conflict") {
+	err := newClient(srv.URL, time.Second).Deposit(context.Background(), 1, "17", 1, "")
+	if err == nil || !strings.Contains(err.Error(), "platform deposit: refused: 409 Conflict") {
 		t.Fatalf("conflict: %v", err)
-	}
-	err = c.Deposit(context.Background(), 2, "17", 1, "")
-	if err == nil || !strings.Contains(err.Error(), "502 upstream down") {
-		t.Fatalf("non-JSON error: %v", err)
-	}
-	if err = c.Deposit(context.Background(), 3, "17", 1, ""); err == nil {
-		t.Fatal("want a timeout error")
-	}
-	srv.Close()
-	if err = c.Deposit(context.Background(), 1, "17", 1, ""); err == nil {
-		t.Fatal("want a connection error")
 	}
 }

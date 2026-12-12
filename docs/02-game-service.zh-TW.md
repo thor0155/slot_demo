@@ -13,7 +13,7 @@ game/internal/
 │   ├── platformclient/ platform 錢包的 HTTP client（debit、credit、rollback、餘額）
 │   ├── spins/     Spin 流程：寫入局紀錄 → 扣款 → 派彩 → 推播；未完成局的補償 worker
 │   ├── walletsub/ NATS 訂閱：platform.wallet.changed → 推送 BalanceUpdate
-│   └── outbox/    背景 worker：outbox → NATS
+│   └── events/    NATS 事件：在業務交易中寫入 outbox，由 go-framework 的 outbox worker 發布
 ├── handler/     HTTP（大廳、歷史查詢）、WebSocket（spin）、internal（給 admin）
 └── dao/
 ```

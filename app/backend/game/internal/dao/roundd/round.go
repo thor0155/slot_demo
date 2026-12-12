@@ -4,11 +4,11 @@ package roundd
 import (
 	"time"
 
-	"slotdemo/game/internal/dao/daoutil"
 	"slotdemo/game/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -85,11 +85,11 @@ func (*roundDao) ListUnfinished(db *gorm.DB, before time.Time, limit int) ([]*en
 }
 
 func (*roundDao) FindByReqID(db *gorm.DB, reqID string) (*entity.Round, error) {
-	return daoutil.Take[entity.Round](db.Where("req_id = ?", reqID))
+	return gormtool.Take[entity.Round](db.Where("req_id = ?", reqID))
 }
 
 func (*roundDao) FindByID(db *gorm.DB, id uint64) (*entity.Round, error) {
-	return daoutil.Take[entity.Round](db.Where("id = ?", id))
+	return gormtool.Take[entity.Round](db.Where("id = ?", id))
 }
 
 func (*roundDao) filter(db *gorm.DB, f RoundFilter) *gorm.DB {
@@ -140,12 +140,12 @@ func (*roundDao) StateForUpdate(tx *gorm.DB, userID uint64, gameCode string) (*e
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	return daoutil.Take[entity.PlayerGameState](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+	return gormtool.Take[entity.PlayerGameState](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("user_id = ? AND game_code = ?", userID, gameCode))
 }
 
 func (*roundDao) FindState(db *gorm.DB, userID uint64, gameCode string) (*entity.PlayerGameState, error) {
-	return daoutil.Take[entity.PlayerGameState](db.Where("user_id = ? AND game_code = ?", userID, gameCode))
+	return gormtool.Take[entity.PlayerGameState](db.Where("user_id = ? AND game_code = ?", userID, gameCode))
 }
 
 func (*roundDao) SaveState(tx *gorm.DB, s *entity.PlayerGameState) error {

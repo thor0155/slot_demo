@@ -20,9 +20,10 @@ mention it as a finding.
 - `app/backend`: Go microservices, one module each. The generic library is the
   separate repository `github.com/thor0155/go-framework` (required at a tagged
   version; no project rules): config, db, mq, lifecycle (`obj`), realtime,
-  errorx, security, authx (JWT), httpserver and httpx (Gin). `pkg/`
+  errorx, security, authx (JWT), httpserver and httpx (Gin), outbox. `pkg/`
   (`slotdemo/pkg`) holds this project's shared rules: `apierr` (platform error
-  codes), `platform` (token audiences), keygen. `go.work` is local and not
+  codes), `platform` (token audiences), `e2ekit` (shared e2e test helpers),
+  keygen. `go.work` is local and not
   committed. `auth/`, `game/`, `payment/`, `platform/` and `admin/` are separate
   modules, each with `cmd/server`, `cmd/migrate`, `configs/` and
   `internal/{handler,service,dao,model}`. Dependency injection with Google Wire

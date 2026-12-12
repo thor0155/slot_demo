@@ -2,21 +2,16 @@
 // owns the player wallets (docs/10-platform.md). game takes bets and pays
 // wins there with debit, credit and rollback calls.
 //
-// An error is either a refusal (*Refused: platform answered 4xx, so nothing
-// was written and retrying the same call gets the same answer) or an unknown
-// outcome (timeout, network error, 5xx): the call may or may not have been
-// applied, and the caller retries it with the same tx_id or rolls it back.
+// An error is either a refusal (*httpx.Refused: platform answered 4xx, so
+// nothing was written and retrying the same call gets the same answer) or an
+// unknown outcome (timeout, network error, 5xx): the call may or may not have
+// been applied, and the caller retries it with the same tx_id or rolls it back.
 package platformclient
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/service/infra"
@@ -27,24 +22,6 @@ import (
 )
 
 var ProvideSet = wire.NewSet(New)
-
-// Refused is a definite answer from platform that the call was not applied.
-type Refused struct {
-	Status  int
-	Code    string // error code, e.g. InsufficientBalance
-	Message string
-}
-
-func (e *Refused) Error() string {
-	return fmt.Sprintf("platform refused: %d %s %s", e.Status, e.Code, e.Message)
-}
-
-// AsRefused returns the refusal err carries, if it is one.
-func AsRefused(err error) (*Refused, bool) {
-	var r *Refused
-	ok := errors.As(err, &r)
-	return r, ok
-}
 
 // Answer is the answer to a debit, credit or rollback.
 type Answer struct {
@@ -62,17 +39,11 @@ type TxRef struct {
 }
 
 type Client struct {
-	baseURL string
-	token   string
-	http    *http.Client
+	api *httpx.Client
 }
 
 func New(cfg *config.Config, token infra.InternalToken) *Client {
-	return &Client{
-		baseURL: strings.TrimRight(cfg.PlatformInternalURL, "/"),
-		token:   string(token),
-		http:    &http.Client{Timeout: cfg.PlatformTimeout},
-	}
+	return &Client{api: httpx.NewClient(cfg.PlatformInternalURL, cfg.PlatformTimeout, httpx.WithInternalToken(string(token)))}
 }
 
 func (r TxRef) body(extra map[string]any) map[string]any {
@@ -125,40 +96,5 @@ func (c *Client) RedeemLaunch(ctx context.Context, token string) (*Launch, error
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return errors.WithStack(err)
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, rd)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(httpx.InternalTokenHeader, c.token)
-	res, err := c.http.Do(req)
-	if err != nil {
-		return errors.Wrapf(err, "call platform %s", path)
-	}
-	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
-	var env struct {
-		Data  json.RawMessage `json:"data"`
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(raw, &env)
-	switch {
-	case res.StatusCode == http.StatusOK:
-		return errors.WithStack(json.Unmarshal(env.Data, out))
-	case res.StatusCode >= 400 && res.StatusCode < 500:
-		return &Refused{Status: res.StatusCode, Code: env.Error.Code, Message: env.Error.Message}
-	default:
-		return errors.Newf("platform %s: %d %.200s", path, res.StatusCode, raw)
-	}
+	return errors.Wrap(c.api.Do(ctx, method, path, body, out), "platform")
 }

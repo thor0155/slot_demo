@@ -8,36 +8,38 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"slotdemo/pkg/e2ekit"
 )
 
 func TestPacks(t *testing.T) {
-	p := newPlayer(t)
-	expect(t, call(t, "GET", paymentURL+"/api/payment/v1/packs", nil, nil), 401, "")
+	p := e2ekit.NewPlayer(t, "pay")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/packs", nil, nil), 401, "")
 
-	r := call(t, "GET", paymentURL+"/api/payment/v1/packs", nil, bearer(p.Access))
-	expect(t, r, 200, "")
+	r := e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/packs", nil, e2ekit.Bearer(p.Access))
+	e2ekit.Expect(t, r, 200, "")
 	var packs []struct {
 		Code           string
 		Price, Credits int64
 	}
-	r.into(t, &packs)
+	r.Into(t, &packs)
 	if len(packs) != 3 || packs[0].Code != "pack_100" || packs[0].Price != 100 || packs[0].Credits != 1000*credit {
-		t.Fatalf("packs: %s", r.raw)
+		t.Fatalf("packs: %s", r.Raw)
 	}
 }
 
 func TestCheckoutCreditsWallet(t *testing.T) {
-	h := internal(t)
-	p := newPlayer(t)
-	before := balance(t, p)
+	h := e2ekit.Internal(t)
+	p := e2ekit.NewPlayer(t, "pay")
+	before := e2ekit.Balance(t, p)
 
 	o := createOrder(t, p, "pack_100")
 	if o.Status != "pending" || o.Amount != 100 || o.Credits != 1000*credit ||
 		!strings.Contains(o.PayURL, "/api/payment/v1/mock/checkout/"+o.ID+"?t=") {
 		t.Fatalf("order: %+v", o)
 	}
-	expect(t, call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "nope"}, bearer(p.Access)), 400, "InvalidRequest")
-	expect(t, call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "pack_100"}, nil), 401, "")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "nope"}, e2ekit.Bearer(p.Access)), 400, "InvalidRequest")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "pack_100"}, nil), 401, "")
 
 	// checkout page: needs the token from pay_url
 	base := strings.Split(o.PayURL, "?")[0]
@@ -60,7 +62,7 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 	if o.PaidAt == nil || o.CreditedAt == nil {
 		t.Fatalf("credited order without times: %+v", o)
 	}
-	if got := balance(t, p); got != before+1000*credit {
+	if got := e2ekit.Balance(t, p); got != before+1000*credit {
 		t.Fatalf("balance %d, want %d", got, before+1000*credit)
 	}
 	entries := depositEntries(t, h, p)
@@ -75,9 +77,9 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 }
 
 func TestNotify(t *testing.T) {
-	h := internal(t)
-	p := newPlayer(t)
-	before := balance(t, p)
+	h := e2ekit.Internal(t)
+	p := e2ekit.NewPlayer(t, "pay")
+	before := e2ekit.Balance(t, p)
 	o := createOrder(t, p, "pack_500")
 
 	// forged and mismatched callbacks are rejected
@@ -90,7 +92,7 @@ func TestNotify(t *testing.T) {
 	if code, body := notify(t, "999999999999", o.Amount, "success", ""); code != 404 || body != "0|NotFound" {
 		t.Fatalf("unknown order: %d %s", code, body)
 	}
-	if getOrder(t, p, o.ID).Status != "pending" || balance(t, p) != before {
+	if getOrder(t, p, o.ID).Status != "pending" || e2ekit.Balance(t, p) != before {
 		t.Fatal("rejected callbacks must not credit")
 	}
 
@@ -99,7 +101,7 @@ func TestNotify(t *testing.T) {
 	}
 	waitStatus(t, p, o.ID, "credited", 5*time.Second)
 	want := before + 5500*credit
-	if got := balance(t, p); got != want {
+	if got := e2ekit.Balance(t, p); got != want {
 		t.Fatalf("balance %d, want %d", got, want)
 	}
 
@@ -109,7 +111,7 @@ func TestNotify(t *testing.T) {
 			t.Fatalf("repeated notify: %d %s", code, body)
 		}
 	}
-	if got := balance(t, p); got != want {
+	if got := e2ekit.Balance(t, p); got != want {
 		t.Fatalf("repeated callback credited again: %d", got)
 	}
 	if n := len(depositEntries(t, h, p)); n != 1 {
@@ -118,8 +120,8 @@ func TestNotify(t *testing.T) {
 }
 
 func TestFailedPayment(t *testing.T) {
-	p := newPlayer(t)
-	before := balance(t, p)
+	p := e2ekit.NewPlayer(t, "pay")
+	before := e2ekit.Balance(t, p)
 	o := createOrder(t, p, "pack_1000")
 
 	if code, body := notify(t, o.ID, o.Amount, "fail", ""); code != 200 || body != "1|OK" {
@@ -130,28 +132,28 @@ func TestFailedPayment(t *testing.T) {
 	}
 	// a late success for a failed order credits nothing
 	notify(t, o.ID, o.Amount, "success", "")
-	if getOrder(t, p, o.ID).Status != "failed" || balance(t, p) != before {
+	if getOrder(t, p, o.ID).Status != "failed" || e2ekit.Balance(t, p) != before {
 		t.Fatal("failed order was credited")
 	}
 }
 
 func TestOrdersArePrivate(t *testing.T) {
-	p := newPlayer(t)
-	other := newPlayer(t)
+	p := e2ekit.NewPlayer(t, "pay")
+	other := e2ekit.NewPlayer(t, "pay")
 	a := createOrder(t, p, "pack_100")
 	b := createOrder(t, p, "pack_500")
 	createOrder(t, other, "pack_100")
 
-	expect(t, call(t, "GET", paymentURL+"/api/payment/v1/orders/"+a.ID, nil, bearer(other.Access)), 404, "NotFound")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/orders/"+a.ID, nil, e2ekit.Bearer(other.Access)), 404, "NotFound")
 
-	r := call(t, "GET", paymentURL+"/api/payment/v1/orders", nil, bearer(p.Access))
-	expect(t, r, 200, "")
+	r := e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/orders", nil, e2ekit.Bearer(p.Access))
+	e2ekit.Expect(t, r, 200, "")
 	var list []order
-	r.into(t, &list)
+	r.Into(t, &list)
 	if len(list) != 2 || list[0].ID != b.ID || list[1].ID != a.ID || list[0].PayURL != "" {
-		t.Fatalf("orders (newest first, no pay_url): %s", r.raw)
+		t.Fatalf("orders (newest first, no pay_url): %s", r.Raw)
 	}
 	if r.Page.Total != 2 {
-		t.Fatalf("page total: %s", r.raw)
+		t.Fatalf("page total: %s", r.Raw)
 	}
 }

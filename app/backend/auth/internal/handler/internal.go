@@ -1,14 +1,11 @@
 package handler
 
 import (
-	"strconv"
-
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/members"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -52,16 +49,8 @@ func (ctrl *internalController) list(c *gin.Context) error {
 	return nil
 }
 
-func pathID(c *gin.Context) (uint64, error) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
-		return 0, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid id")
-	}
-	return id, nil
-}
-
 func (ctrl *internalController) get(c *gin.Context) error {
-	id, err := pathID(c)
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}
@@ -78,7 +67,7 @@ type setStatusReq struct {
 }
 
 func (ctrl *internalController) setStatus(c *gin.Context) error {
-	id, err := pathID(c)
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}

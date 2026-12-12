@@ -85,7 +85,7 @@ func (ctrl *internalController) createAnnouncement(c *gin.Context) error {
 }
 
 func (ctrl *internalController) updateAnnouncement(c *gin.Context) error {
-	id, err := pathID(c, "id")
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (ctrl *internalController) updateAnnouncement(c *gin.Context) error {
 }
 
 func (ctrl *internalController) deleteAnnouncement(c *gin.Context) error {
-	id, err := pathID(c, "id")
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}

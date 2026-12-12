@@ -4,12 +4,12 @@ package roundd
 import (
 	"time"
 
-	"slotdemo/platform/internal/dao/daoutil"
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
 	"github.com/go-sql-driver/mysql"
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -75,7 +75,7 @@ func (*roundDao) CreateIfMissing(tx *gorm.DB, r *entity.Round) (bool, error) {
 }
 
 func (*roundDao) FindForUpdate(tx *gorm.DB, gameCode, roundID string) (*entity.Round, error) {
-	return daoutil.Take[entity.Round](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+	return gormtool.Take[entity.Round](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("game_code = ? AND round_id = ?", gameCode, roundID))
 }
 
@@ -84,11 +84,11 @@ func (*roundDao) Save(tx *gorm.DB, r *entity.Round) error {
 }
 
 func (*roundDao) FindTx(db *gorm.DB, gameCode, txID string) (*entity.RoundTx, error) {
-	return daoutil.Take[entity.RoundTx](db.Where("game_code = ? AND tx_id = ?", gameCode, txID))
+	return gormtool.Take[entity.RoundTx](db.Where("game_code = ? AND tx_id = ?", gameCode, txID))
 }
 
 func (*roundDao) FindRollbackOf(db *gorm.DB, gameCode, refTxID string) (*entity.RoundTx, error) {
-	return daoutil.Take[entity.RoundTx](db.Where("game_code = ? AND ref_tx_id = ?", gameCode, refTxID))
+	return gormtool.Take[entity.RoundTx](db.Where("game_code = ? AND ref_tx_id = ?", gameCode, refTxID))
 }
 
 func (*roundDao) AddTx(tx *gorm.DB, t *entity.RoundTx) error {

@@ -22,17 +22,17 @@ var limitCheckout = httpx.Limit{Max: 60, Window: time.Minute}
 // mockPayController plays the payment provider: its checkout page, and the
 // signed server-to-server callback (notify) the payment service verifies.
 type mockPayController struct {
-	orders *orders.Service
-	mock   *orders.MockProvider
-	limits limits
+	orders  *orders.Service
+	mock    *orders.MockProvider
+	limiter *httpx.RateLimiter
 }
 
-func NewMockPayController(cfg *config.Config, p *orders.Service, mock *orders.MockProvider, l *httpx.RateLimiter) *mockPayController {
-	return &mockPayController{orders: p, mock: mock, limits: newLimits(cfg, l)}
+func NewMockPayController(p *orders.Service, mock *orders.MockProvider, l *httpx.RateLimiter) *mockPayController {
+	return &mockPayController{orders: p, mock: mock, limiter: l}
 }
 
 func (ctrl *mockPayController) Register(rg *gin.RouterGroup) {
-	g := rg.Group("/api/payment/v1/mock", ctrl.limits.byIP("mockpay", limitCheckout))
+	g := rg.Group("/api/payment/v1/mock", ctrl.limiter.ByIP("mockpay", limitCheckout))
 	g.GET("/checkout/:id", ctrl.checkoutPage)
 	g.POST("/checkout/:id", ctrl.checkoutAction)
 	g.POST("/notify", ctrl.notify)

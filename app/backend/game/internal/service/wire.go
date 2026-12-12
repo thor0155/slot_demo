@@ -5,7 +5,6 @@ import (
 	"slotdemo/game/internal/service/events"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
-	"slotdemo/game/internal/service/outbox"
 	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/sessions"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/obj"
+	"github.com/thor0155/go-framework/outbox"
 )
 
 var ProvideSet = wire.NewSet(
@@ -27,7 +27,6 @@ var ProvideSet = wire.NewSet(
 	spins.ProvideSet,
 	rounds.ProvideSet,
 	sessions.ProvideSet,
-	outbox.ProvideSet,
 	ProvideServiceObjects,
 )
 

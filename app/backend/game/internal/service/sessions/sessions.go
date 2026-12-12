@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 var ProvideSet = wire.NewSet(NewService)
@@ -48,7 +49,7 @@ type Session struct {
 // InvalidToken.
 func (s *Service) Start(ctx context.Context, launchToken string) (*Session, error) {
 	l, err := s.platform.RedeemLaunch(ctx, launchToken)
-	if _, ok := platformclient.AsRefused(err); ok {
+	if _, ok := httpx.AsRefused(err); ok {
 		return nil, errorx.InvalidTokenError
 	}
 	if err != nil {

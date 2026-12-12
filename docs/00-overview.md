@@ -115,7 +115,7 @@ slot_demo/
 ├── app/
 │   ├── backend/
 │   │   ├── go.work.example    # local workspace template (see 08-infrastructure)
-│   │   ├── pkg/               # this project's shared rules: error codes, token audiences, keygen
+│   │   ├── pkg/               # this project's shared rules: error codes, token audiences, e2e test kit, keygen
 │   │   ├── auth/              # cmd/{server,migrate}, configs, internal/{handler,service,dao,model}
 │   │   ├── game/              # same, plus internal/slot (math engine)
 │   │   ├── payment/           # top-up orders, mock provider

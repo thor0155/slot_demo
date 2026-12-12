@@ -2,7 +2,6 @@
 package dao
 
 import (
-	"slotdemo/game/internal/dao/outboxd"
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/dao/settingd"
 
@@ -11,6 +10,5 @@ import (
 
 var ProvideSet = wire.NewSet(
 	roundd.ProvideSet,
-	outboxd.ProvideSet,
 	settingd.ProvideSet,
 )

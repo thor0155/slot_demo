@@ -20,7 +20,6 @@ import (
 
 	"slotdemo/game/cmd/migrate/migration"
 	"slotdemo/game/internal/config"
-	"slotdemo/game/internal/dao/outboxd"
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/dao/settingd"
 	"slotdemo/game/internal/model/entity"
@@ -39,6 +38,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/outbox"
 	"go.uber.org/zap"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -284,7 +284,7 @@ func setup(t *testing.T) *fixture {
 	svc := &Service{
 		mysql: mdb, redis: func() redis.UniversalClient { return testRedis }, rounds: roundd.NewRoundDao(),
 		platform: platformclient.New(cfg, "test-token"), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
-		events: events.NewWriter(outboxd.NewOutboxDao()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
+		events: events.NewWriter(), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written
 	ps := &pushes{}
@@ -315,7 +315,7 @@ func (f *fixture) balance() int64 {
 func settledEvents(t *testing.T, roundID uint64) int64 {
 	t.Helper()
 	var n int64
-	require.NoError(t, testGorm.Model(&entity.Outbox{}).
+	require.NoError(t, testGorm.Table(outbox.DefaultTable).
 		Where("topic = ? AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.round_id')) = ?", events.RoundSettled, strconv.FormatUint(roundID, 10)).
 		Count(&n).Error)
 	return n

@@ -109,16 +109,6 @@ type RoundTx struct {
 
 func (*RoundTx) TableName() string { return "round_transactions" }
 
-type Outbox struct {
-	ID          uint64 `gorm:"primaryKey"`
-	Topic       string
-	Payload     string
-	CreatedAt   time.Time
-	PublishedAt *time.Time
-}
-
-func (*Outbox) TableName() string { return "outbox" }
-
 // gameCodePattern is a game code, e.g. "cosmic-cascade". The catalog and the
 // round calls share it, so every game in the catalog can be played.
 var gameCodePattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)

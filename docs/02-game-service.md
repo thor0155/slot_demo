@@ -13,7 +13,7 @@ game/internal/
 │   ├── platformclient/ HTTP client for platform's wallet (debit, credit, rollback, balance)
 │   ├── spins/     spin flow: record the round → debit → credit → push; recovery worker for unfinished rounds
 │   ├── walletsub/ NATS subscriber: platform.wallet.changed → BalanceUpdate push
-│   └── outbox/    background worker: outbox → NATS
+│   └── events/    NATS events: written to the outbox in the business transaction, published by go-framework's outbox worker
 ├── handler/     HTTP (lobby, history), WebSocket (spin), internal (for admin)
 └── dao/
 ```

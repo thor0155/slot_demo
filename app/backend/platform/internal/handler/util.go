@@ -1,21 +1,10 @@
 package handler
 
 import (
-	"strconv"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
-
-func pathID(c *gin.Context, name string) (uint64, error) {
-	id, err := strconv.ParseUint(c.Param(name), 10, 64)
-	if err != nil || id == 0 {
-		return 0, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid "+name)
-	}
-	return id, nil
-}
 
 // rangeQuery is an optional RFC 3339 time range: [from, to).
 type rangeQuery struct {

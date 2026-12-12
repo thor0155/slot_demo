@@ -49,16 +49,6 @@ type PlayerGameState struct {
 
 func (*PlayerGameState) TableName() string { return "player_game_state" }
 
-type Outbox struct {
-	ID          uint64 `gorm:"primaryKey"`
-	Topic       string
-	Payload     string
-	CreatedAt   time.Time
-	PublishedAt *time.Time
-}
-
-func (*Outbox) TableName() string { return "outbox" }
-
 type Setting struct {
 	Key       string `gorm:"primaryKey"`
 	Value     string
