@@ -16,6 +16,16 @@ export interface Lobby {
     games_state: GameState[] | null;
 }
 
+/** POST /sessions: a game session from a platform launch token. */
+export interface GameSession {
+    token: string;
+    token_type: string;
+    expires_in: number;
+    user_id: string;
+    game_code: string;
+    lang: string;
+}
+
 /** GET /games/:code: rules and paytable. */
 export interface SymbolInfo {
     id: number;
@@ -62,6 +72,11 @@ export interface PageQuery {
 
 export class GameApi {
     constructor(private readonly http: HttpClient) {}
+
+    /** Trades a one-time launch token for a game session (no auth: the token is the credential). */
+    startSession(launchToken: string): Promise<GameSession> {
+        return this.http.post('/sessions', { launch_token: launchToken }, false);
+    }
 
     lobby(): Promise<Lobby> {
         return this.http.get('/lobby');

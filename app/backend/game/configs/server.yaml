@@ -87,6 +87,9 @@ game:
   # secrets are files (mounted Secret / .secrets in development)
   jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:/secrets/auth-jwt.pub}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
+  sessionKeyFile: ${GAME_SESSION_KEY_FILE:/secrets/game-jwt.key} # signs game session tokens
+  sessionIssuer: ${GAME_SESSION_ISSUER:slotdemo-game}
+  sessionTTL: ${GAME_SESSION_TTL:2h}
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080} # wallets
   platformTimeout: ${GAME_PLATFORM_TIMEOUT:3s}
   recoveryInterval: ${GAME_RECOVERY_INTERVAL:5s} # finish rounds left unfinished

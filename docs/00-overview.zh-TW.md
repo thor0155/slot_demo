@@ -163,7 +163,7 @@ slot_demo/
 
    4.6. React 平台前端與遊戲啟動（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）：平台網站負責登入、大廳、會員中心與儲值；Cocos 客戶端只剩遊戲
    - **4.6.1** platform-web：登入、大廳、會員中心、儲值 ✅
-   - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session
+   - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session ✅
    - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions

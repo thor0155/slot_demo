@@ -44,7 +44,7 @@ task web:dev          # Vite dev server at http://localhost:5175
 task web:up           # nginx image at http://localhost:5175 (compose profile web)
 ```
 
-The image builds the site in a Node stage. `WEB_AUTH_URL`, `WEB_PLATFORM_URL`, `WEB_PAYMENT_URL` and `WEB_GAME_CLIENT_URL` override the addresses the browser uses (see [11-platform-web.md](11-platform-web.md#the-site-461)).
+The image builds the site in a Node stage. `WEB_AUTH_URL`, `WEB_PLATFORM_URL` and `WEB_PAYMENT_URL` override the addresses the browser uses (see [11-platform-web.md](11-platform-web.md#the-site-461)).
 
 With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwarded `127.0.0.1` ports); in a container it reads `configs/*.yaml` (pointing at compose service names). Any setting can be overridden by an environment variable (`${VAR:default}`).
 
@@ -82,7 +82,7 @@ task web:ui                      # platform site flows with Playwright in Chrome
 | Service | Image | Description |
 |---|---|---|
 | `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db`, `payment_db` and `platform_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
-| `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`) |
+| `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`, `platform:`) |
 | `nats` | nats:2 | Event bus and realtime broker |
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
@@ -136,7 +136,7 @@ app/backend/
 | General settings | `configs/*.yaml` + environment variables | ConfigMap |
 | Secrets (DB passwords, JWT private keys, TOTP encryption key, internal token, payment secret) | Root `.env` (not committed; `.env.example` is provided) | Secret |
 
-Development JWT key pairs are generated into `.secrets/` (git-ignored) by `task keys:generate`.
+Development JWT key pairs (auth, admin, game sessions) are generated into `.secrets/` (git-ignored) by `task keys:generate`; it keeps existing files and adds missing ones, so run it again after pulling a change that needs a new key (`game-jwt.key` from phase 4.6.2).
 
 ## Observability
 

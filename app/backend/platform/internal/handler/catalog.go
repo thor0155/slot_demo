@@ -24,6 +24,8 @@ type gameReq struct {
 	Name   string `json:"name" binding:"required,max=64"`
 	Status string `json:"status" binding:"required,oneof=active maintenance hidden"`
 	Sort   int    `json:"sort"`
+	// LaunchURL is where a launch sends the player; empty: the game cannot be launched.
+	LaunchURL string `json:"launch_url" binding:"omitempty,http_url,max=255"`
 }
 
 func (ctrl *internalController) putGame(c *gin.Context) error {
@@ -32,7 +34,7 @@ func (ctrl *internalController) putGame(c *gin.Context) error {
 		return err
 	}
 	g, err := ctrl.catalog.PutGame(c.Request.Context(), c.Param("code"),
-		catalog.GameInput{Name: req.Name, Status: req.Status, Sort: req.Sort})
+		catalog.GameInput{Name: req.Name, Status: req.Status, Sort: req.Sort, LaunchURL: req.LaunchURL})
 	if err != nil {
 		return err
 	}
@@ -108,5 +110,24 @@ func (ctrl *internalController) deleteAnnouncement(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, gin.H{})
+	return nil
+}
+
+type redeemReq struct {
+	Token string `json:"token" binding:"required,max=128"`
+}
+
+// redeemLaunch uses up a launch token for game: who is playing, at which
+// token version, which game and in which language.
+func (ctrl *internalController) redeemLaunch(c *gin.Context) error {
+	var req redeemReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	t, err := ctrl.launch.Redeem(c.Request.Context(), req.Token)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, t)
 	return nil
 }

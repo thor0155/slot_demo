@@ -104,7 +104,7 @@ sequenceDiagram
 | 30 | S→C | `Kicked` | reason（duplicate_login / banned / maintenance / admin） |
 | 99 | S→C | `Error` | code、message、req_id |
 
-- **握手**：第一則訊息必須是帶有效玩家 Access Token 的 `Hello`。否則伺服器會送出 `Error`（`InvalidRequest`、`InvalidToken`、`TokenExpired` 等），並以關閉通知「handshake rejected」關閉連線。握手逾時為 10 秒。
+- **握手**：第一則訊息必須是帶有效遊戲 session token（由平台啟動取得，見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)）的 `Hello`；在 4.6.3 之前也可以帶玩家 Access Token。否則伺服器會送出 `Error`（`InvalidRequest`、`InvalidToken`、`TokenExpired` 等），並以關閉通知「handshake rejected」關閉連線。握手逾時為 10 秒。
 - **Spin 錯誤**（`InvalidRequest`、`InsufficientBalance`、`Maintenance`、`WalletUnavailable`、`SpinCancelled`、spin 進行中的 `Conflict`）以帶 `req_id` 的 `Error` 回覆，連線不會中斷。
 - **Token 已撤銷**：玩家在握手後被封鎖或改了密碼，下一次 spin 會收到 `Error{InvalidToken}` 並被斷線。客戶端應更新 Token 後重新連線。
 - **Kicked**：收到 `Kicked` 後伺服器會關閉連線（close code `CloseNormal`）。客戶端不可自動重連，應顯示原因，否則兩個分頁會互相踢來踢去。

@@ -5,33 +5,34 @@ import (
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/roundd"
+	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
 	"slotdemo/game/internal/slot"
 
 	"github.com/gin-gonic/gin"
-	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
-// playerController serves /api/game/v1 for signed-in players.
+// playerController serves /api/game/v1 for signed-in players: a game session
+// token, or until phase 4.6.3 auth's player token.
 type playerController struct {
-	verifier *authx.Verifier
+	verifier *infra.TokenVerifier
 	rounds   *rounds.Service
 	spins    *spins.Service
 	settings *settings.Service
 	limits   limits
 }
 
-func NewPlayerController(cfg *config.Config, v *authx.Verifier, r *rounds.Service, sp *spins.Service,
+func NewPlayerController(cfg *config.Config, v *infra.TokenVerifier, r *rounds.Service, sp *spins.Service,
 	st *settings.Service, l *httpx.RateLimiter) *playerController {
 	return &playerController{verifier: v, rounds: r, spins: sp, settings: st, limits: newLimits(cfg, l)}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
-	g := rg.Group("/api/game/v1", httpx.RequireAuth(ctrl.verifier))
+	g := rg.Group("/api/game/v1", requireAuth(ctrl.verifier))
 	g.GET("/lobby", httpx.Handle(ctrl.lobby))
 	g.GET("/games/:code", httpx.Handle(ctrl.game))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
@@ -52,7 +53,7 @@ type lobbyView struct {
 }
 
 func (ctrl *playerController) lobby(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
+	uid, err := subjectID(c)
 	if err != nil {
 		return err
 	}
@@ -136,7 +137,7 @@ type roundsQuery struct {
 }
 
 func (ctrl *playerController) listRounds(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
+	uid, err := subjectID(c)
 	if err != nil {
 		return err
 	}
@@ -155,7 +156,7 @@ func (ctrl *playerController) listRounds(c *gin.Context) error {
 }
 
 func (ctrl *playerController) getRound(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
+	uid, err := subjectID(c)
 	if err != nil {
 		return err
 	}

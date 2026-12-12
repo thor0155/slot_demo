@@ -135,6 +135,7 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 | GET | `/api/platform/v1/wallet` | Balance (creates the wallet with the signup bonus on first use) |
 | GET | `/api/platform/v1/wallet/ledger` | Own ledger, newest first. `page`, `size`, `type`, `from`, `to` |
 | GET | `/api/platform/v1/rounds` | Own rounds, newest first: `{id, game_code, round_id, status, bet, win, balance_after, created_at}`. `page`, `size`, `from`, `to` |
+| POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`: the game's launch URL with a one-time token (see [11-platform-web.md](11-platform-web.md#game-launch)) |
 
 Internal API, for game, payment and admin only (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`):
 
@@ -149,12 +150,13 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`: signed manual adjustment |
 | GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
 | GET | `/internal/v1/games` | Every game, hidden ones included |
-| PUT | `/internal/v1/games/:code` | `{name, status, sort}`: add the game or replace these fields. Code: 1-32 characters of `[a-z0-9-]` |
+| PUT | `/internal/v1/games/:code` | `{name, status, sort, launch_url}`: add the game or replace these fields. Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
 | DELETE | `/internal/v1/games/:code` | Remove a game from the catalog (`404` if there is none) |
 | GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
 | DELETE | `/internal/v1/announcements/:id` | Remove one |
+| POST | `/internal/v1/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`: use up a launch token (game). `401 InvalidToken` if it is unknown, used, expired, or the player's token version has moved on |
 
 ## Database
 

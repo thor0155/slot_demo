@@ -135,6 +135,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | GET | `/api/platform/v1/wallet` | 餘額（第一次使用時建立錢包並發放註冊禮金） |
 | GET | `/api/platform/v1/wallet/ledger` | 自己的帳變，新到舊。`page`、`size`、`type`、`from`、`to` |
 | GET | `/api/platform/v1/rounds` | 自己的局紀錄，新到舊：`{id, game_code, round_id, status, bet, win, balance_after, created_at}`。`page`、`size`、`from`、`to` |
+| POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`：遊戲的啟動網址，帶一次性 token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)） |
 
 內部 API，僅供 game、payment 與 admin 使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）：
 
@@ -149,12 +150,13 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`：帶正負號的人工調整 |
 | GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
 | GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
-| PUT | `/internal/v1/games/:code` | `{name, status, sort}`：新增遊戲或取代這些欄位。code 為 1–32 個 `[a-z0-9-]` 字元 |
+| PUT | `/internal/v1/games/:code` | `{name, status, sort, launch_url}`：新增遊戲或取代這些欄位。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
 | DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲（不存在時回 `404`） |
 | GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`：新增一則；`ends_at` 必須晚於 `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |
 | DELETE | `/internal/v1/announcements/:id` | 刪除一則 |
+| POST | `/internal/v1/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`：用掉一個啟動 token（供 game 使用）。token 不存在、已用過、已過期，或玩家的 token version 已改變時回 `401 InvalidToken` |
 
 ## 資料庫
 

@@ -46,11 +46,21 @@ export interface Round {
     created_at: string;
 }
 
+export interface Launch {
+    url: string;
+    expires_in: number;
+}
+
 export class PlatformApi {
     constructor(private readonly http: HttpClient) {}
 
     lobby(): Promise<Lobby> {
         return this.http.get('/lobby');
+    }
+
+    /** The game's launch URL with a one-time token (docs/11-platform-web.md). */
+    launch(code: string, lang: string): Promise<Launch> {
+        return this.http.post(`/games/${encodeURIComponent(code)}/launch`, { lang });
     }
 
     wallet(): Promise<Wallet> {

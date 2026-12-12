@@ -15,7 +15,8 @@ import { Store } from './core/Store';
 import { ViewManager } from './core/ViewManager';
 import { HttpClient } from './net/http';
 import type { KickReason } from './net/protocol/messages';
-import { Session } from './net/session';
+import { readLaunch, stripLaunch } from './net/launch';
+import { GAME_KEY, Session } from './net/session';
 import { GameSocket } from './net/ws';
 import { DESIGN_H, DESIGN_W } from './ui/theme';
 import { ForgotPasswordView } from './views/auth/ForgotPasswordView';
@@ -33,12 +34,26 @@ const { ccclass } = _decorator;
 export class App extends Component {
     private ctx!: AppContext;
     private loggingOut = false;
+    /**
+     * Opened by a platform launch (docs/11-platform-web.md): the client holds a
+     * game session, shows the slot only, and leaves by closing instead of
+     * going to the lobby. The sign-in path stays until phase 4.6.3.
+     */
+    private launched = false;
 
     onLoad(): void {
         view.setDesignResolutionSize(DESIGN_W, DESIGN_H, ResolutionPolicy.SHOW_ALL);
 
         const config = loadConfig();
-        const session = new Session(globalThis.localStorage);
+        const launch = readLaunch(globalThis.location?.search ?? '');
+        if (launch) {
+            // the token works once: keep it out of reloads, history and copied links
+            globalThis.history?.replaceState(null, '', stripLaunch(globalThis.location.href));
+            if (launch.lang) setLang(launch.lang);
+        }
+        const gameStore = globalThis.sessionStorage;
+        this.launched = launch !== null || !!gameStore?.getItem(GAME_KEY);
+        const session = this.launched ? new Session(gameStore, GAME_KEY) : new Session(globalThis.localStorage);
         const auth = new AuthApi(new HttpClient(config.authUrl, session));
         session.setRefresher((rt) => auth.refresh(rt));
         const game = new GameApi(new HttpClient(config.gameUrl, session));
@@ -64,6 +79,10 @@ export class App extends Component {
         socket.onAuthLost = () => session.clear();
         session.onEnded = () => {
             socket.stop();
+            if (this.launched) {
+                views.dialog(t('launch.title'), t('launch.ended'), [{ text: t('launch.close'), onClick: () => this.exit() }]);
+                return;
+            }
             views.show(() => new LoginView(ctx));
             if (!this.loggingOut) views.toast(t('session.expired'), 'error', 4);
             this.loggingOut = false;
@@ -75,12 +94,45 @@ export class App extends Component {
             (globalThis as { slotDemo?: AppContext }).slotDemo = ctx;
         }
 
-        if (session.loggedIn) {
+        if (launch) {
+            void this.startLaunched(launch.token);
+        } else if (session.loggedIn) {
             socket.start();
-            views.show(() => new LobbyView(ctx));
+            views.show(() => (this.launched ? new SlotView(ctx) : new LobbyView(ctx)));
+        } else if (this.launched) {
+            views.dialog(t('launch.title'), t('launch.ended'), [{ text: t('launch.close'), onClick: () => this.exit() }]);
         } else {
             views.show(() => new LoginView(ctx));
         }
+    }
+
+    /** Trades the launch token for a game session and opens the slot. */
+    private async startLaunched(token: string): Promise<void> {
+        const { game, session, socket, views } = this.ctx;
+        try {
+            const s = await game.startSession(token);
+            session.startGame(s.token);
+        } catch {
+            views.dialog(t('launch.title'), t('launch.failed'), [{ text: t('launch.close'), onClick: () => this.exit() }]);
+            return;
+        }
+        socket.start();
+        views.show(() => new SlotView(this.ctx));
+    }
+
+    /**
+     * Leaves a launched game: closes the tab when the browser allows it, and
+     * tells the platform page. Only the iframe's parent (phase 4.6.3) gets the
+     * message: a new tab opened by the platform site has no opener, so there
+     * the site refetches the balance when its own tab gets the focus again.
+     */
+    private exit(): void {
+        const w = globalThis as unknown as Window;
+        const target = w.parent !== w ? w.parent : w.opener;
+        target?.postMessage({ type: 'close' }, '*');
+        w.close();
+        // still open (not opened by a script): say so
+        setTimeout(() => this.ctx.views.toast(t('launch.closeTab'), 'info', 5), 300);
     }
 
     onDestroy(): void {
@@ -95,7 +147,7 @@ export class App extends Component {
             verifyEmail: (email, password) => show(() => new VerifyEmailView(ctx, email, password)),
             mfa: (token) => show(() => new MfaView(ctx, token)),
             forgotPassword: (email) => show(() => new ForgotPasswordView(ctx, email)),
-            lobby: () => show(() => new LobbyView(ctx)),
+            lobby: () => (this.launched ? this.exit() : show(() => new LobbyView(ctx))),
             slot: () => show(() => new SlotView(ctx)),
             member: (tab = 'profile') => show(() => new MemberView(ctx, tab)),
             signedIn: (pair) => {
@@ -104,6 +156,11 @@ export class App extends Component {
                 show(() => new LobbyView(ctx));
             },
             logout: () => {
+                if (this.launched) {
+                    ctx.socket.stop();
+                    this.exit();
+                    return;
+                }
                 const rt = ctx.session.refreshToken;
                 this.loggingOut = true;
                 ctx.session.clear();

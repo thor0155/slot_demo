@@ -4,7 +4,7 @@ import { ApiError } from '../../src/api/errors';
 import { Session, type LockFn } from '../../src/api/session';
 import { MemStore, fakeFetch, pair } from './helpers';
 
-const config = { authUrl: 'http://auth', platformUrl: 'http://platform', paymentUrl: 'http://payment', gameClientUrl: 'http://game' };
+const config = { authUrl: 'http://auth', platformUrl: 'http://platform', paymentUrl: 'http://payment' };
 
 describe('Session', () => {
     it('keeps the access token out of storage', () => {

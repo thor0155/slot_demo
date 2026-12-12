@@ -7,7 +7,7 @@ import { I18nProvider } from '../../src/i18n';
 import Login from '../../src/pages/Login';
 import { MemStore, fakeFetch, pair } from './helpers';
 
-const config = { authUrl: 'http://auth', platformUrl: 'http://platform', paymentUrl: 'http://payment', gameClientUrl: 'http://game' };
+const config = { authUrl: 'http://auth', platformUrl: 'http://platform', paymentUrl: 'http://payment' };
 
 afterEach(cleanup);
 

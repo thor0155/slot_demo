@@ -94,18 +94,25 @@ func NewLobbyAnnouncementView(a *entity.Announcement) *LobbyAnnouncementView {
 	return &LobbyAnnouncementView{ID: id(a.ID), Text: a.Text}
 }
 
+// LaunchView is where to open a game: its launch URL with a one-time token.
+type LaunchView struct {
+	URL       string `json:"url"`
+	ExpiresIn int    `json:"expires_in"` // seconds the token can be redeemed
+}
+
 // GameView is a catalog entry for admins.
 type GameView struct {
 	Code      string    `json:"code"`
 	Name      string    `json:"name"`
 	Status    string    `json:"status"`
 	Sort      int       `json:"sort"`
+	LaunchURL string    `json:"launch_url"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func NewGameView(g *entity.Game) *GameView {
-	return &GameView{Code: g.Code, Name: g.Name, Status: g.Status, Sort: g.Sort, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
+	return &GameView{Code: g.Code, Name: g.Name, Status: g.Status, Sort: g.Sort, LaunchURL: g.LaunchURL, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
 }
 
 // AnnouncementView is an announcement for admins.

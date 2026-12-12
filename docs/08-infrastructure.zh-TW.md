@@ -44,7 +44,7 @@ task web:dev          # Vite 開發伺服器 http://localhost:5175
 task web:up           # nginx 映像 http://localhost:5175（compose profile web）
 ```
 
-映像在 Node 階段建置網站。可用 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL`、`WEB_GAME_CLIENT_URL` 覆寫瀏覽器使用的位址（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#平台網站461)）。
+映像在 Node 階段建置網站。可用 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL` 覆寫瀏覽器使用的位址（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#平台網站461)）。
 
 `go run` 時讀取各服務的 `configs/*.local.yaml`（連到轉發後的 `127.0.0.1` port）；容器內讀取 `configs/*.yaml`（連到 compose 服務名稱）。任何設定都可以用環境變數覆寫（`${VAR:default}`）。
 
@@ -82,7 +82,7 @@ task web:ui                      # 以 Chrome 執行平台網站的 Playwright �
 | 服務 | 映像 | 說明 |
 |---|---|---|
 | `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`、`payment_db`、`platform_db`，各服務使用自己的帳號。初始化腳本是冪等的：`task docker:mysql:init` 會在既有 volume 上重跑，補上之後新增的資料庫與帳號 |
-| `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`、`payment:`）區隔 |
+| `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`、`payment:`、`platform:`）區隔 |
 | `nats` | nats:2 | 事件匯流排與 realtime broker |
 | `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
@@ -136,7 +136,7 @@ app/backend/
 | 一般設定 | `configs/*.yaml` + 環境變數 | ConfigMap |
 | 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret） | 根目錄 `.env`（不進版控，提供 `.env.example`） | Secret |
 
-開發用的 JWT 金鑰對以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）。
+開發用的 JWT 金鑰對（auth、admin、遊戲 session）以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）；它會保留既有檔案、只補上缺少的，因此拉下需要新金鑰的變更後要再執行一次（4.6.2 起需要 `game-jwt.key`）。
 
 ## 可觀測性
 

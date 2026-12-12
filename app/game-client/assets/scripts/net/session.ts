@@ -2,6 +2,10 @@
 // (docs/01-auth-service.md). Both live in localStorage, a compromise for web
 // games: the access token expires in 15 minutes, and auth revokes a whole
 // refresh family when an old refresh token is reused.
+//
+// A client opened by a platform launch holds a game session instead: game's
+// own token (2 hours, no refresh token), kept in sessionStorage under another
+// key so it stays with that tab (startGame).
 import { ApiError } from './errors';
 
 export interface UserInfo {
@@ -29,7 +33,10 @@ export interface KeyValueStore {
     removeItem(key: string): void;
 }
 
-const KEY = 'slotdemo.session';
+/** Where a signed-in player's tokens are kept (localStorage). */
+export const PLAYER_KEY = 'slotdemo.session';
+/** Where a launched game session is kept (sessionStorage). */
+export const GAME_KEY = 'slotdemo.game';
 
 interface Saved {
     access: string;
@@ -47,15 +54,18 @@ export class Session {
     /** Called when the session ends: logout, or a refresh the server refused. */
     onEnded: (() => void) | null = null;
 
-    constructor(private readonly store: KeyValueStore) {
-        this.saved = Session.load(store);
+    constructor(
+        private readonly store: KeyValueStore,
+        private readonly key = PLAYER_KEY,
+    ) {
+        this.saved = Session.load(store, key);
     }
 
-    private static load(store: KeyValueStore): Saved | null {
+    private static load(store: KeyValueStore, key: string): Saved | null {
         try {
-            const raw = store.getItem(KEY);
+            const raw = store.getItem(key);
             const v = raw ? (JSON.parse(raw) as Saved) : null;
-            return v && v.access && v.refresh ? v : null;
+            return v && v.access && (v.refresh || key === GAME_KEY) ? v : null;
         } catch {
             return null;
         }
@@ -83,20 +93,26 @@ export class Session {
 
     set(pair: TokenPair): void {
         this.saved = { access: pair.access_token, refresh: pair.refresh_token, user: pair.user ?? this.saved?.user ?? null };
-        this.store.setItem(KEY, JSON.stringify(this.saved));
+        this.store.setItem(this.key, JSON.stringify(this.saved));
+    }
+
+    /** Holds a game session token from a launch: no refresh token, so it ends when it expires. */
+    startGame(token: string): void {
+        this.saved = { access: token, refresh: '', user: null };
+        this.store.setItem(this.key, JSON.stringify(this.saved));
     }
 
     setUser(user: UserInfo): void {
         if (this.saved) {
             this.saved.user = user;
-            this.store.setItem(KEY, JSON.stringify(this.saved));
+            this.store.setItem(this.key, JSON.stringify(this.saved));
         }
     }
 
     clear(): void {
         const was = this.saved !== null;
         this.saved = null;
-        this.store.removeItem(KEY);
+        this.store.removeItem(this.key);
         if (was) {
             this.onEnded?.();
         }

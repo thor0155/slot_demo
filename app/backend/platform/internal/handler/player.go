@@ -4,6 +4,7 @@ import (
 	"slotdemo/platform/internal/dao/roundd"
 	"slotdemo/platform/internal/dao/walletd"
 	"slotdemo/platform/internal/service/catalog"
+	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
 
@@ -18,10 +19,12 @@ type playerController struct {
 	wallets  *wallets.Service
 	catalog  *catalog.Service
 	rounds   *rounds.Service
+	launch   *launch.Service
 }
 
-func NewPlayerController(v *authx.Verifier, w *wallets.Service, cat *catalog.Service, r *rounds.Service) *playerController {
-	return &playerController{verifier: v, wallets: w, catalog: cat, rounds: r}
+func NewPlayerController(v *authx.Verifier, w *wallets.Service, cat *catalog.Service, r *rounds.Service,
+	l *launch.Service) *playerController {
+	return &playerController{verifier: v, wallets: w, catalog: cat, rounds: r, launch: l}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
@@ -30,6 +33,7 @@ func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g.GET("/wallet", httpx.Handle(ctrl.wallet))
 	g.GET("/wallet/ledger", httpx.Handle(ctrl.ledger))
 	g.GET("/rounds", httpx.Handle(ctrl.roundList))
+	g.POST("/games/:code/launch", httpx.Handle(ctrl.launchGame))
 }
 
 func (ctrl *playerController) lobby(c *gin.Context) error {
@@ -98,5 +102,33 @@ func (ctrl *playerController) roundList(c *gin.Context) error {
 		return err
 	}
 	httpx.List(c, list, httpx.Page{Page: q.Page, Size: q.Size, Total: total})
+	return nil
+}
+
+type launchReq struct {
+	Lang string `json:"lang" binding:"omitempty,oneof=en zh-TW"`
+}
+
+// launchGame returns the game's launch URL with a one-time token that keeps
+// the token version of the caller's access token.
+func (ctrl *playerController) launchGame(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req launchReq
+	if c.Request.ContentLength != 0 {
+		if err := httpx.Bind(c, &req); err != nil {
+			return err
+		}
+	}
+	if req.Lang == "" {
+		req.Lang = launch.Langs[0]
+	}
+	v, err := ctrl.launch.Launch(c.Request.Context(), uid, httpx.Claims(c).TokenVersion, c.Param("code"), req.Lang)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
 	return nil
 }

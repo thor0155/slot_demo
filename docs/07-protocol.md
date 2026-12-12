@@ -104,7 +104,7 @@ Each WebSocket binary message is one frame: a 9-byte header (magic `0x5754`, ver
 | 30 | S→C | `Kicked` | reason (duplicate_login / banned / maintenance / admin) |
 | 99 | S→C | `Error` | code, message, req_id |
 
-- **Handshake**: the first message must be `Hello` with a valid player access token. Otherwise the server sends `Error` (`InvalidRequest`, `InvalidToken`, `TokenExpired`, …) and closes the connection with the close notice "handshake rejected". The handshake times out after 10 seconds.
+- **Handshake**: the first message must be `Hello` with a valid game session token (from a platform launch, see [11-platform-web.md](11-platform-web.md#game-launch)) or, until phase 4.6.3, a player access token. Otherwise the server sends `Error` (`InvalidRequest`, `InvalidToken`, `TokenExpired`, …) and closes the connection with the close notice "handshake rejected". The handshake times out after 10 seconds.
 - **Spin errors** (`InvalidRequest`, `InsufficientBalance`, `Maintenance`, `WalletUnavailable`, `SpinCancelled`, `Conflict` for a spin already in progress) come back as `Error` with the `req_id`; the connection stays open.
 - **Revoked token**: if the player was banned or changed their password since the handshake, a spin gets `Error{InvalidToken}` and the connection closes. The client should refresh its token and reconnect.
 - **Kicked**: after `Kicked` the server closes the connection (close code `CloseNormal`). The client must not reconnect on its own; show the reason instead, or two tabs would keep kicking each other.

@@ -257,7 +257,6 @@ services:
       AUTH_URL: ${WEB_AUTH_URL:-http://localhost:8081/api/auth/v1}
       PLATFORM_URL: ${WEB_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
       PAYMENT_URL: ${WEB_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
-      GAME_CLIENT_URL: ${WEB_GAME_CLIENT_URL:-http://localhost:5173}
     ports: ["5175:80"]
 
 volumes:

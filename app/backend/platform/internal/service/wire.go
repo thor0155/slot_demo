@@ -5,6 +5,7 @@ import (
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/events"
 	"slotdemo/platform/internal/service/infra"
+	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/outbox"
 	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
@@ -19,6 +20,7 @@ var ProvideSet = wire.NewSet(
 	wallets.ProvideSet,
 	rounds.ProvideSet,
 	catalog.ProvideSet,
+	launch.ProvideSet,
 	outbox.ProvideSet,
 	ProvideServiceObjects,
 )
