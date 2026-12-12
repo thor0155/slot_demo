@@ -39,6 +39,8 @@ sequenceDiagram
 
 本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把。除此之外，遊戲目錄一開始是空的。
 
+**既有環境升版。** 4.6.4a 的 migration 會刪掉所有遊戲，並把每個有局紀錄的玩家連結到 `slotdemo`。升版時還沒結束的局，要等 `slotdemo` 和它的遊戲重新上架後才能完成；在那之前，game 的 recovery 會一直重送 credit 或 rollback，平台都回 404。migration 跑完請馬上執行上架（compose 中是 `platform-onboard`）。
+
 ## 請求簽名
 
 遊戲商 API 位於 `/api/platform/v1/provider`（遊戲商的伺服器可連到；下文的路徑都接在這個前綴之後）。每個請求帶三個標頭：

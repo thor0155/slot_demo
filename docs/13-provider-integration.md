@@ -39,6 +39,8 @@ A provider can be **suspended** (`status: "suspended"`): its calls are refused w
 
 In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, with the secret from `.secrets/provider-slotdemo.key` that game signs with. The catalog otherwise starts empty.
 
+**Upgrading an existing stack.** The 4.6.4a migration removes every game and links each player who has rounds to `slotdemo`. Rounds left open by the upgrade finish only after `slotdemo` and its game are onboarded again: until then, game's recovery keeps retrying their credit or rollback and the platform refuses it with 404. Run onboarding (in compose, `platform-onboard`) right after the migration.
+
 ## Signing requests
 
 The provider API is at `/api/platform/v1/provider` (reachable from the provider's servers; the paths below follow this prefix). Every request carries three headers:

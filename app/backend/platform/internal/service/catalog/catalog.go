@@ -103,20 +103,11 @@ func (s *Service) PutGame(ctx context.Context, code string, in GameInput) (*mode
 	if p == nil {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "provider: not found")
 	}
-	old, err := s.dao.FindGame(s.db(ctx), code)
-	if err != nil {
-		return nil, err
-	}
-	if old != nil && old.ProviderCode != in.Provider {
-		return nil, GameOfAnotherProviderError
-	}
 	now := time.Now()
 	g := &entity.Game{Code: code, ProviderCode: in.Provider, Name: in.Name, Status: in.Status, Sort: in.Sort,
 		LaunchURL: in.LaunchURL, CreatedAt: now, UpdatedAt: now}
-	if err := s.dao.SaveGame(s.db(ctx), g); err != nil {
-		return nil, err
-	}
-	saved, err := s.dao.FindGame(s.db(ctx), code)
+	saved, err := s.saveGame(ctx, g, map[string]any{"name": in.Name, "status": in.Status, "sort": in.Sort,
+		"launch_url": in.LaunchURL, "updated_at": now})
 	if err != nil {
 		return nil, err
 	}
@@ -143,22 +134,40 @@ func (s *Service) RegisterGame(ctx context.Context, provider, code, name, launch
 	if !entity.ValidGameCode(code) {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
-	g, err := s.dao.FindGame(s.db(ctx), code)
+	now := time.Now()
+	g := &entity.Game{Code: code, ProviderCode: provider, Name: name, Status: entity.GameHidden,
+		LaunchURL: launchURL, CreatedAt: now, UpdatedAt: now}
+	g, err := s.saveGame(ctx, g, map[string]any{"name": name, "launch_url": launchURL, "updated_at": now})
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	switch {
-	case g == nil:
-		g = &entity.Game{Code: code, ProviderCode: provider, Status: entity.GameHidden, CreatedAt: now}
-	case g.ProviderCode != provider:
-		return nil, GameOfAnotherProviderError
-	}
-	g.Name, g.LaunchURL, g.UpdatedAt = name, launchURL, now
-	if err := s.dao.SaveGame(s.db(ctx), g); err != nil {
+	return model.NewProviderGameView(g), nil
+}
+
+// saveGame inserts g, or else sets cols on the game of that code if it is
+// g's provider's, then reads the game back. The provider check is part of
+// the write, so two providers putting one code at once cannot both win.
+func (s *Service) saveGame(ctx context.Context, g *entity.Game, cols map[string]any) (*entity.Game, error) {
+	db := s.db(ctx)
+	inserted, err := s.dao.InsertGame(db, g)
+	if err != nil {
 		return nil, err
 	}
-	return model.NewProviderGameView(g), nil
+	if !inserted {
+		if err := s.dao.UpdateGame(db, g.Code, g.ProviderCode, cols); err != nil {
+			return nil, err
+		}
+	}
+	saved, err := s.dao.FindGame(db, g.Code)
+	switch {
+	case err != nil:
+		return nil, err
+	case saved == nil:
+		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
+	case saved.ProviderCode != g.ProviderCode:
+		return nil, GameOfAnotherProviderError
+	}
+	return saved, nil
 }
 
 func (s *Service) DeleteGame(ctx context.Context, code string) error {
