@@ -59,7 +59,7 @@ function newSocket(): GameSocket {
 beforeEach(() => {
     sockets = [];
     session = new Session(new MemStore());
-    session.start('access1');
+    session.start('access1', 'g');
     mock.timers.reset();
     mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
 });
@@ -194,7 +194,7 @@ test('start() with a new session connects again', async () => {
     sockets[0].open();
     sockets[0].push(MsgType.Error, { code: 'InvalidToken', message: 'bad' });
     await flush();
-    session.start('access2'); // launched again
+    session.start('access2', 'g'); // launched again
     gs.start();
     sockets[1].open();
     assert.equal(sockets[1].sent[0].body.token, 'access2');

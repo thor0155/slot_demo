@@ -27,12 +27,13 @@ test('the game session survives a reload of its tab and ends once', () => {
     const store = new MemStore();
     const s = new Session(store);
     assert.equal(s.active, false);
-    s.start('game-token');
-    assert.equal(store.getItem(GAME_KEY), JSON.stringify({ access: 'game-token' }));
+    s.start('game-token', 'cosmic-cascade');
+    assert.equal(store.getItem(GAME_KEY), JSON.stringify({ access: 'game-token', game: 'cosmic-cascade' }));
 
     const reloaded = new Session(store);
     assert.equal(reloaded.active, true);
     assert.equal(reloaded.accessToken, 'game-token');
+    assert.equal(reloaded.gameCode, 'cosmic-cascade');
     let ended = 0;
     reloaded.onEnded = () => ended++;
     reloaded.clear();
@@ -41,5 +42,8 @@ test('the game session survives a reload of its tab and ends once', () => {
     assert.equal(store.getItem(GAME_KEY), null);
 
     store.setItem(GAME_KEY, '{broken');
+    assert.equal(new Session(store).active, false);
+    // kept before sessions were bound to their game: launch again
+    store.setItem(GAME_KEY, JSON.stringify({ access: 'old-token' }));
     assert.equal(new Session(store).active, false);
 });

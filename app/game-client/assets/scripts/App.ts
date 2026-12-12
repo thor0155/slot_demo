@@ -87,7 +87,7 @@ export class App extends Component {
     private async launch(token: string): Promise<void> {
         try {
             const s = await this.ctx.game.startSession(token);
-            this.ctx.session.start(s.token);
+            this.ctx.session.start(s.token, s.game_code);
         } catch {
             this.ended('launch.failed');
             return;

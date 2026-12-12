@@ -18,7 +18,6 @@ import { GridView } from './GridView';
 import { HistoryPanel } from './HistoryPanel';
 import { SYMBOL_NAMES, symbolNode } from './symbols';
 
-export const GAME_CODE = 'cosmic-cascade';
 const COL_X = 345; // centre of the control column
 
 /** A grid to show before the first spin: every symbol, no win. */
@@ -61,7 +60,7 @@ export class SlotView extends View {
         this.buildControls(root);
 
         this.ctrl = new SlotController({
-            gameCode: GAME_CODE,
+            gameCode: this.ctx.session.gameCode,
             store: this.ctx.store,
             spin: (reqId, code, bet) => this.ctx.socket.spin(reqId, code, bet),
             presenter: {
@@ -85,7 +84,7 @@ export class SlotView extends View {
     private async load(): Promise<void> {
         let d: GameDetail;
         try {
-            d = await this.ctx.game.gameDetail(GAME_CODE);
+            d = await this.ctx.game.gameDetail(this.ctx.session.gameCode);
         } catch (err) {
             if (this.root.isValid) this.ctx.views.toast(errorText(errorCode(err)), 'error');
             return;
