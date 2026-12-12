@@ -4,7 +4,8 @@ Demonstrating the gameplay of a slot machine.
 
 A slot game platform demo, built on the engineering skeleton of `k8s_training`:
 
-- **Game client**: Cocos Creator web game (lobby + one cascade slot + member center)
+- **Platform site**: React web app (sign-in, lobby, member center, top-ups); opens games in an iframe
+- **Game client**: Cocos Creator web game (one cascade slot), launched from the platform site
 - **Admin web**: React back office (members, wallets, bets, live monitoring)
 - **Backend**: Go microservices on [go-framework](https://github.com/thor0155/go-framework) (a separate repository), plus a project `pkg` module
   - `auth`: registration, login, two-factor authentication
@@ -27,7 +28,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 3.5 | payment service, split out of game (orders, mock provider, callbacks; credits the wallet through game) | ✅ done |
 | 4 | Cocos game client (4.1 sign-in screens + lobby, 4.2 slot, 4.3 member center and top-ups) | ✅ |
 | 4.5 | platform split: wallet out of game (4.5.1 platform service + wallet, 4.5.2 debit/credit/rollback, game and payment move over, 4.5.3 lobby and catalog) | ✅ done |
-| 4.6 | platform web in React and game launch (4.6.1 platform-web ✅, 4.6.2 launch token and game session ✅, 4.6.3 Cocos client becomes the game only) | ⏳ |
+| 4.6 | platform web in React and game launch (4.6.1 platform-web ✅, 4.6.2 launch token and game session ✅, 4.6.3 Cocos client becomes the game only, in an iframe ✅, 4.6.4 more games and providers) | ⏳ |
 | 5 | admin service + React admin web | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |
 
@@ -81,7 +82,7 @@ Run `task --list` for every task.
 | auth / game / admin / payment / platform HTTP | http://localhost:8081 / 8082 / 8084 / 8086 / 8087 |
 | game / admin WebSocket | ws://localhost:8083 / 8085 |
 | Platform site (`task web:up`) | http://localhost:5175 |
-| Game client (`task client:up`) | http://localhost:5173 |
+| Game client (`task client:up`) | http://localhost:5173, opened by Play on the platform site (it needs a launch token) |
 | Mailpit (dev mail inbox) | http://127.0.0.1:8025 |
 | MySQL / Redis / NATS / SMTP (`task docker:forward` only) | 127.0.0.1: 13306 / 16379 / 14222 / 11025 |
 

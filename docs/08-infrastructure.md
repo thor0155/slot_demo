@@ -35,7 +35,7 @@ task client:build     # Cocos CLI build into app/game-client/build/web-mobile (n
 task client:up        # nginx serving the build at http://localhost:5173 (compose profile client)
 ```
 
-The Cocos build cannot run in a container, so the image only copies a build made on the host. The browser calls the services on their host ports; `CLIENT_AUTH_URL`, `CLIENT_GAME_URL`, `CLIENT_PAYMENT_URL`, `CLIENT_PLATFORM_URL` and `CLIENT_GAME_WS_URL` override them (see [05-game-client.md](05-game-client.md)).
+The Cocos build cannot run in a container, so the image only copies a build made on the host. The client calls only game, on its host ports; `CLIENT_GAME_URL` and `CLIENT_GAME_WS_URL` override them (see [05-game-client.md](05-game-client.md)).
 
 ### Platform site
 

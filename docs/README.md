@@ -11,7 +11,7 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 | [02-game-service.md](02-game-service.md) | Game service: slot engine, round states against platform's wallet, round records, realtime push |
 | [03-payment.md](03-payment.md) | Payment service: virtual credit top-ups, mock payment flow, callback signature checks, crediting through platform with retries |
 | [04-admin-service.md](04-admin-service.md) | Admin service: admin accounts and roles, member management, wallet adjustments, live monitoring |
-| [05-game-client.md](05-game-client.md) | Game client (Cocos Creator): lobby, slot, member center |
+| [05-game-client.md](05-game-client.md) | Game client (Cocos Creator): the slot game, opened by the platform site |
 | [06-admin-web.md](06-admin-web.md) | Admin web (React) |
 | [07-protocol.md](07-protocol.md) | API conventions and the WebSocket realtime protocol |
 | [08-infrastructure.md](08-infrastructure.md) | Infrastructure: docker-compose, data stores, Kubernetes and CI plans |

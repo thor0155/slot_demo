@@ -6,7 +6,7 @@
 
 以 `k8s_training` 的工程骨架（Go + wire DI + lifecycle、realtime 框架、docker-compose、Kustomize）為基礎，建構一套完整的 Slot 遊戲平台示範：
 
-- **遊戲客戶端**：Cocos Creator 網頁遊戲，包含遊戲平台（大廳）、Slot 玩法與會員中心。
+- **遊戲客戶端**：Cocos Creator 網頁遊戲，只負責 Slot 遊戲，由平台網站以 iframe 開啟。
 - **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。
 - **後端**：Go 微服務，拆成 `auth`、`platform`、`game`、`payment`、`admin` 五個服務。`platform` 於 4.5 階段從 game 拆出，擁有錢包（見 [10-platform.zh-TW.md](10-platform.zh-TW.md)）。
 
@@ -14,7 +14,8 @@
 
 ```mermaid
 flowchart TB
-    client["Cocos 遊戲客戶端 (web)<br/>大廳 / Slot / 會員中心"]
+    web["React 平台網站<br/>登入 / 大廳 / 會員 / 儲值"]
+    client["Cocos 遊戲客戶端 (web)<br/>Slot 遊戲"]
     adminweb["React 管理後台<br/>會員 / 下注 / 錢包 / 監控"]
     gw["Gateway<br/>compose：直連 · K8s：Envoy Gateway"]
     auth["auth<br/>註冊 / 登入<br/>OTP / JWT"]
@@ -30,6 +31,8 @@ flowchart TB
     platformdb[("MySQL<br/>platform_db")]
     redis[("Redis<br/>共用實例，key 前綴區分")]
 
+    web -- "HTTPS REST" --> gw
+    web -- "iframe、啟動網址" --> client
     client -- "HTTPS REST / WS" --> gw
     adminweb -- "HTTPS REST / WS" --> gw
     gw -- "/api/auth/*" --> auth
@@ -164,6 +167,7 @@ slot_demo/
    4.6. React 平台前端與遊戲啟動（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）：平台網站負責登入、大廳、會員中心與儲值；Cocos 客戶端只剩遊戲
    - **4.6.1** platform-web：登入、大廳、會員中心、儲值 ✅
    - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session ✅
-   - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟
+   - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟 ✅
+   - **4.6.4** 更多遊戲與其他遊戲商：遊戲 session 綁定遊戲、遊戲商憑證
 5. admin 服務 + React 管理後台
 6. Kubernetes + GitHub Actions

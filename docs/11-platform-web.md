@@ -2,9 +2,9 @@
 
 English | [繁體中文](11-platform-web.zh-TW.md)
 
-> **Phases 4.5.3, 4.6.1 and 4.6.2 are done**: the catalog (see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)), the site and the game launch (below). **4.6.3 is planned**: the Cocos client still has its own sign-in, lobby and member center, and the game opens in a new tab rather than an iframe.
+> **Phases 4.5.3 to 4.6.3 are done**: the catalog (see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)), the site, the game launch and the game-only client in an iframe (below). **4.6.4 is planned**: more games and other providers.
 
-Today the Cocos client is both the platform (sign-in, lobby, member center, top-ups) and the game. Casino platforms split these. The **platform site** is an ordinary web app that owns the player's account, wallet and cashier and lists games. Each **game** is its own front end from a game provider, opened by a **launch URL** that carries a one-time token. This phase does the same:
+Until phase 4.6 the Cocos client was both the platform (sign-in, lobby, member center, top-ups) and the game. Casino platforms split these. The **platform site** is an ordinary web app that owns the player's account, wallet and cashier and lists games. Each **game** is its own front end from a game provider, opened by a **launch URL** that carries a one-time token. This phase does the same:
 
 - **platform-web** (new, React): sign-in, lobby, member center, top-ups. It talks to auth, platform and payment.
 - **game-client** (Cocos): the slot game only. The platform site opens it with a launch URL, and it talks only to game.
@@ -33,7 +33,8 @@ flowchart LR
 | Route | Page |
 |---|---|
 | `/login`, `/register`, `/forgot` | Sign-in with a TOTP step, registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any other route |
-| `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games. **Play** asks platform for the game's launch URL and opens it in a new tab (an iframe from 4.6.3); a game in maintenance shows a tag instead |
+| `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games. **Play** opens `/play/:code`; a game in maintenance shows a tag instead |
+| `/play/:code` | The game in an iframe under the site's header (phase 4.6.3, see [Playing in an iframe](#playing-in-an-iframe-463)) |
 | `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal |
 | `/member/wallet` | Ledger, filtered by type, 10 per page |
 | `/member/bets` | Rounds from `GET /api/platform/v1/rounds` |
@@ -45,9 +46,9 @@ flowchart LR
 
 ```bash
 task web:dev     # Vite dev server at http://localhost:5175 (stack from task docker:up)
-task web:test    # type check and unit tests (session, HTTP refresh, i18n, sign-in)
+task web:test    # type check and unit tests (session, HTTP refresh, i18n, sign-in, lobby, game page)
 task web:up      # nginx image at http://localhost:5175 (compose profile web)
-task web:ui      # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in
+task web:ui      # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in, play in the iframe and close
 ```
 
 ## Game launch
@@ -73,16 +74,24 @@ sequenceDiagram
 - The launch token is random, single use and short lived, so a leaked URL is worth little; it never carries the player's auth token.
 - The game session token is issued and checked by game alone (its own Ed25519 key). It carries the token version (`tv`) of the player JWT that asked for the launch, never a version read later: platform stores that `tv` with the launch token, refuses to redeem it if `auth:tv:{uid}` has moved on since, and returns it to game. Each spin still compares the session's `tv` with `auth:tv:{uid}`, so a ban or password change stops play, also for a launch token obtained with a stolen access token and redeemed after the change.
 - Platform checks the game in its catalog (`games.status`, maintenance) before it issues a token.
-- The game page tells its parent page when to close (`postMessage {type: "close"}`), and the platform site refreshes the balance then (with the iframe of 4.6.3; until then the game has its own tab).
+- The game page tells its parent page when to close (`postMessage {type: "close"}`), and the platform site removes the iframe and refreshes the balance then.
 
 ### How it is built (4.6.2)
 
 - **Catalog.** `games.launch_url` is the game's front end. The migration points `cosmic-cascade` at the local game client, `http://localhost:5173`; other environments set it with `PUT /internal/v1/games/:code` (`launch_url`). A game without one cannot be launched. The URL may carry its own query; the launch adds `launch` and `lang` to it.
 - **Launch.** `POST /api/platform/v1/games/:code/launch` with `{lang}` (`en` or `zh-TW`, default `en`) answers `{url, expires_in: 60}`. A hidden or unknown game, or one without a launch URL, is `404 NotFound`; a game in maintenance is `503 Maintenance`. The token is 32 random bytes; Redis keeps the ticket `{user_id, tv, game_code, lang}` under `platform:launch:{SHA-256 of the token}`, so a copy of Redis holds no usable token.
 - **Redeem.** `POST /internal/v1/launch/redeem {token}` reads and deletes the key in one step (`GETDEL`), then compares `tv` with `auth:tv:{uid}`. Every refusal is `401 InvalidToken`. The game's status is not checked again: it was checked at launch, a minute at most before, and game enforces its own maintenance on every spin.
-- **Game session.** `POST /api/game/v1/sessions {launch_token}` needs no token of its own and is limited to 30 calls a minute per IP. It answers `{token, token_type, expires_in: 7200, user_id, game_code, lang}`; a token platform refuses is `401 InvalidToken`. The token is signed with `game-jwt.key` (issuer `slotdemo-game`, audience `game-session`). game's REST API and the WebSocket `Hello` accept it, and until 4.6.3 also auth's player token, so the Cocos sign-in keeps working. Platform does not accept game session tokens.
-- **Game client.** Opened with `?launch=`, it removes the token and language from the address bar, starts the session and opens the slot. The session token is kept in `sessionStorage`, so it stays with that tab and a reload goes on playing. The **Lobby** button closes the tab, and when the session ends the client asks the player to press Play again on the platform site.
-- **Platform site.** Play opens the tab in the click itself (so popup blockers let it through), cuts its `opener` so the game page cannot reach back into the site, and then sends it to the launch URL. Until the iframe of 4.6.3, the balance is fetched again when the player comes back to the site's tab.
+- **Game session.** `POST /api/game/v1/sessions {launch_token}` needs no token of its own and is limited to 30 calls a minute per IP. It answers `{token, token_type, expires_in: 7200, user_id, game_code, lang}`; a token platform refuses is `401 InvalidToken`. The token is signed with `game-jwt.key` (issuer `slotdemo-game`, audience `game-session`). game's REST API and the WebSocket `Hello` accept it; since 4.6.3 they accept nothing else (auth's player token is `401 InvalidToken`). Platform does not accept game session tokens.
+- **Game client.** Opened with `?launch=`, it removes the token and language from the address bar, starts the session and opens the slot. The session token is kept in `sessionStorage`, so it stays with that tab and a reload goes on playing. When the session ends the client asks the player to press Play again on the platform site.
+
+### Playing in an iframe (4.6.3)
+
+- **Play page.** `/play/:code` asks platform for the launch URL once per visit and shows the game in an iframe (16:9, the game's 1280×720 layout scaled to the page width) under the site's header, so the balance and the menu stay in view. **Back to the lobby** leaves it too.
+- **Sandbox.** The iframe has `sandbox="allow-scripts allow-same-origin"`: the game runs scripts and keeps its own origin (its `sessionStorage` and the CORS calls to game need it), but cannot open popups or navigate the site's page.
+- **Close message.** The site takes `{type: "close"}` only when it comes from its game iframe (`event.source` is the iframe's window) and from the launch URL's origin. It then removes the iframe, which ends the game's socket, refetches the wallet, lobby, ledger and rounds, and goes back to the lobby. The message carries nothing secret, so the game posts it with target `*`.
+- **Game only.** The Cocos client has no sign-in, lobby, member center or top-up screens any more, and calls game alone (see [05-game-client.md](05-game-client.md)). It keeps a bet history panel: the grid of a round is game detail, while the site's bet history lists the same rounds as money.
+- **game.** It accepts only its own session tokens; `GET /api/game/v1/lobby` is gone (the lobby is platform's).
+- **Phones.** The page is the same on a phone; opening the launch URL full page instead is possible (the client then closes its tab), but the site does not do it yet.
 
 ## Phases
 
@@ -91,7 +100,8 @@ sequenceDiagram
 | **4.5.3** platform catalog (done) | platform tables `games` (code, name, status, sort) and `announcements`; `GET /api/platform/v1/lobby` (games, announcements, balance); internal API to edit them (for admin, phase 5). game keeps its `/lobby` until 4.6.3 |
 | **4.6.1** platform-web (done) | `app/platform-web`: Vite + React + TypeScript, React Router, TanStack Query, i18n (en / zh-TW), plain CSS (visuals stay minimal). Sign-in with TOTP, register and email verification, password reset, lobby, member center (profile, security, wallet history, bet history from platform's rounds), top-ups through payment. nginx image with a generated `config.js`, compose service on port 5175. The **Play** button still opens the Cocos client as today |
 | **4.6.2** game launch (done) | `games.launch_url` and the platform launch API with Redis tokens; game `POST /sessions`, its own session key and the WS handshake on the game token; game-client starts from `?launch=` |
-| **4.6.3** game only | game-client drops its sign-in, lobby, member center and top-up screens (and `auth`, `platform`, `payment` APIs); the platform site opens it in an iframe; a balance push reaches the game over its WebSocket as today. game's `/lobby` is removed. Bet history with the grid stays in the game (an in-game history panel) |
+| **4.6.3** game only (done) | game-client drops its sign-in, lobby, member center and top-up screens (and `auth`, `platform`, `payment` APIs); the platform site opens it in an iframe; a balance push reaches the game over its WebSocket as today. game accepts only game session tokens and its `/lobby` is removed. Bet history with the grid stays in the game (an in-game history panel) |
+| **4.6.4** more games and providers | A game session is bound to the game it was launched for (game refuses spins and rounds of another game); the client opens the game named by the session and its history lists that game only. Other providers: `games.provider`, internal credentials per provider, and platform checks that a redeem, debit, credit or rollback concerns a game of the calling provider |
 
 Each phase is one PR. 4.5.3 and 4.6.1 do not change what players see in the Cocos client, so they can land in either order.
 
@@ -109,6 +119,5 @@ Each phase is one PR. 4.5.3 and 4.6.1 do not change what players see in the Coco
 
 ## Not in scope
 
-- A second game or provider (the catalog supports it; one game is enough to show the flow).
 - Server-side rendering and SEO.
 - Moving the refresh token to a cookie (see above).

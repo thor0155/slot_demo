@@ -142,7 +142,7 @@ sequenceDiagram
 - Balance pushes: platform publishes `platform.wallet.changed`; game's `walletsub` (NATS queue group `game-notify`, so one replica handles each event) pushes a `BalanceUpdate` for deposits, admin adjustments and bet rollbacks. Bets and wins are reported in `SpinResult`.
 - A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
 - During free spins the requested bet is ignored: the spin is free and uses the bet that triggered the feature.
-- A WebSocket outlives the 15-minute access token, so before every spin the session's token version is compared with auth's current one (`auth:tv:{uid}` in Redis): a banned player, or one who changed their password, gets `InvalidToken` and is disconnected.
+- A game session carries the token version of the player token that launched it, and a WebSocket can stay open for hours, so before every spin that version is compared with auth's current one (`auth:tv:{uid}` in Redis): a banned player, or one who changed their password, gets `InvalidToken` and is disconnected.
 - A player may have only one WebSocket connection at a time; a new connection kicks the old one (`Kicked{duplicate_login}`).
 - Settings (bet options, maintenance) live in the `settings` table, editable through the internal API, cached for 2 seconds; config provides the defaults. In maintenance mode spins fail with `Maintenance`.
 
@@ -154,20 +154,19 @@ sequenceDiagram
 | `player_game_state` | user_id + game_code (PK), free_spins_left, free_spin_bet, free_spin_total_win, free_spin_multiplier (accumulated), updated_at |
 | `outbox` | id, topic, payload (JSON bytes in a MEDIUMBLOB; read with `CONVERT(payload USING utf8mb4)`), created_at, published_at |
 
-Only `settled` rounds are listed. `rounds` is also the data source for the member center's bet history and for admin bet queries (indexed on user_id + created_at and on created_at).
+Only `settled` rounds are listed. `rounds` is also the data source for the in-game bet history and for admin bet queries (indexed on user_id + created_at and on created_at).
 
 ## API
 
-Public (prefix `/api/game/v1`; the balance and ledger are on platform, `/api/platform/v1/wallet*`). `POST /sessions {launch_token}` starts a game session from a platform launch and needs no token (see [11-platform-web.md](11-platform-web.md#game-launch)). The rest takes the game session token, or until phase 4.6.3 auth's player token:
+Public (prefix `/api/game/v1`; the balance and ledger are on platform, `/api/platform/v1/wallet*`). `POST /sessions {launch_token}` starts a game session from a platform launch and needs no token (see [11-platform-web.md](11-platform-web.md#game-launch)). The rest takes the game session token, and nothing else (since phase 4.6.3 auth's player token is `401 InvalidToken`; the lobby is platform's, `GET /api/platform/v1/lobby`):
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/lobby` | Lobby info: game list, announcements, balance, maintenance flag, free spin state per game (`games_state`, same fields as in `Welcome`) |
 | GET | `/games/:code` | Game config: bet options, symbols with pays (hundredths of the total bet), orb values, scatter pays, cell encoding |
 | GET | `/rounds` | Bet history (paging, date range) |
 | GET | `/rounds/:id` | Round details (grid, cascades, wins) |
 
-WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the game session token or the player access token): see [07-protocol.md](07-protocol.md). Game session tokens are signed with `game.sessionKeyFile` (`GAME_SESSION_KEY_FILE`, `.secrets/game-jwt.key`) and last `game.sessionTTL` (2 hours).
+WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the game session token): see [07-protocol.md](07-protocol.md). Game session tokens are signed with `game.sessionKeyFile` (`GAME_SESSION_KEY_FILE`, `.secrets/game-jwt.key`) and last `game.sessionTTL` (2 hours).
 
 Internal (prefix `/internal/v1`, for the admin service; requires `X-Internal-Token`; wallet adjustments and deposits are on platform):
 

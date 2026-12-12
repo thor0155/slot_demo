@@ -123,7 +123,7 @@ Platform lists the games it offers and the announcements players see (phase 4.5.
 
 - A game is `active` (playable), `maintenance` (listed, not playable) or `hidden` (not listed). The lobby lists games by `sort`, then code.
 - An announcement is shown from `starts_at` until `ends_at` (exclusive); either may be empty. The lobby lists the ones shown now by `sort`, newest first within a sort.
-- The migration adds `cosmic-cascade` and the welcome announcement game's lobby has shown so far. game's own `/lobby` stays until phase 4.6.3.
+- The migration adds `cosmic-cascade` and the welcome announcement game's lobby has shown so far. game's own `/lobby` was removed in phase 4.6.3.
 
 ## API
 

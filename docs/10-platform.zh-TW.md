@@ -123,7 +123,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 
 - 遊戲狀態為 `active`（可玩）、`maintenance`（列出但不能玩）或 `hidden`（不列出）。大廳依 `sort`、再依 code 排序。
 - 公告在 `starts_at` 到 `ends_at`（不含）之間顯示，兩者都可以留空。大廳列出目前顯示中的公告，依 `sort` 排序，同一 `sort` 內新的在前。
-- migration 會加入 `cosmic-cascade` 與 game 大廳一直以來顯示的歡迎公告。game 自己的 `/lobby` 保留到 4.6.3 階段。
+- migration 會加入 `cosmic-cascade` 與 game 大廳一直以來顯示的歡迎公告。game 自己的 `/lobby` 已在 4.6.3 階段移除。
 
 ## API
 

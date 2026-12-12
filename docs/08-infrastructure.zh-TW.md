@@ -35,7 +35,7 @@ task client:build     # 以 Cocos CLI 建置到 app/game-client/build/web-mobile
 task client:up        # 以 nginx 於 http://localhost:5173 提供建置結果（compose profile client）
 ```
 
-Cocos 建置無法在容器中執行，因此映像只複製在主機上建置好的結果。瀏覽器以主機連接埠呼叫各服務；可用 `CLIENT_AUTH_URL`、`CLIENT_GAME_URL`、`CLIENT_PAYMENT_URL`、`CLIENT_PLATFORM_URL`、`CLIENT_GAME_WS_URL` 覆寫（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
+Cocos 建置無法在容器中執行，因此映像只複製在主機上建置好的結果。客戶端只以主機連接埠呼叫 game；可用 `CLIENT_GAME_URL`、`CLIENT_GAME_WS_URL` 覆寫（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
 
 ### 平台網站
 
