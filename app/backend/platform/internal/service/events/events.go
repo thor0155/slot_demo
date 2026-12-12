@@ -4,12 +4,14 @@
 package events
 
 import (
+	"encoding/json"
 	"strconv"
 	"time"
 
 	"slotdemo/platform/internal/config"
 	"slotdemo/platform/internal/model/entity"
 
+	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/mq"
@@ -38,15 +40,24 @@ type WalletChangedEvent struct {
 }
 
 // Writer adds events to the outbox inside the caller's transaction, so the
-// event exists if and only if the business change committed. Add encodes the
-// payload as JSON.
-type Writer struct{ *outbox.Store }
+// event exists if and only if the business change committed. Payloads are
+// JSON: that is what every consumer of these subjects decodes.
+type Writer struct{ store *outbox.Store }
 
-func NewWriter() *Writer { return &Writer{Store: outbox.NewStore(outbox.DefaultTable)} }
+func NewWriter() *Writer { return &Writer{store: outbox.NewStore(outbox.DefaultTable)} }
+
+func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	return w.store.Add(tx, topic, b)
+}
 
 // ProvideWorker publishes the outbox to NATS. It is a lifecycle server.
 func ProvideWorker(cfg *config.Config, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
-	return outbox.NewWorker(outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session, outbox.NATS(nats), logger)
+	return outbox.NewWorker(outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
+		outbox.NATSHandler(outbox.NATS(nats), 0), logger)
 }
 
 // LedgerEntry adds the wallet.changed event of e.

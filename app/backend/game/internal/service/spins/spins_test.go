@@ -316,7 +316,7 @@ func settledEvents(t *testing.T, roundID uint64) int64 {
 	t.Helper()
 	var n int64
 	require.NoError(t, testGorm.Table(outbox.DefaultTable).
-		Where("topic = ? AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.round_id')) = ?", events.RoundSettled, strconv.FormatUint(roundID, 10)).
+		Where("topic = ? AND JSON_UNQUOTE(JSON_EXTRACT(CONVERT(payload USING utf8mb4), '$.round_id')) = ?", events.RoundSettled, strconv.FormatUint(roundID, 10)).
 		Count(&n).Error)
 	return n
 }
