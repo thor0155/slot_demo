@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"fmt"
 	"testing"
 	"time"
 
@@ -27,6 +28,16 @@ func (f *fakePlatform) RedeemLaunch(_ context.Context, token string) (*platformc
 	return f.launch, f.err
 }
 
+type binder map[string]string
+
+func (b binder) Bind(_ context.Context, token, game string, ttl time.Duration) error {
+	if ttl != 2*time.Hour {
+		return fmt.Errorf("ttl %s", ttl)
+	}
+	b[token] = game
+	return nil
+}
+
 type versions map[string]uint32
 
 func (v versions) GetVersion(_ context.Context, s string) (uint32, bool, error) {
@@ -36,18 +47,24 @@ func (v versions) GetVersion(_ context.Context, s string) (uint32, bool, error) 
 func (v versions) SetVersion(_ context.Context, s string, n uint32) error { v[s] = n; return nil }
 
 func setup(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier) {
+	s, v, _ := setupWithBinder(t, f)
+	return s, v
+}
+
+func setupWithBinder(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier, binder) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	issuer := &infra.SessionIssuer{Issuer: authx.NewIssuer(priv, "slotdemo-game", platform.AudienceGameSession, 2*time.Hour)}
 	verifier := authx.NewVerifier(pub, "slotdemo-game", platform.AudienceGameSession, versions{"42": 5})
-	return &Service{platform: f, issuer: issuer}, verifier
+	b := binder{}
+	return &Service{platform: f, issuer: issuer, games: b}, verifier, b
 }
 
 func TestStartSignsTheLaunchTokenVersion(t *testing.T) {
 	f := &fakePlatform{launch: &platformclient.Launch{UserID: "42", TokenVersion: 5, GameCode: "cosmic-cascade", Lang: "zh-TW"}}
-	s, verifier := setup(t, f)
+	s, verifier, bound := setupWithBinder(t, f)
 	got, err := s.Start(context.Background(), "launch-abc")
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +76,9 @@ func TestStartSignsTheLaunchTokenVersion(t *testing.T) {
 	claims, err := verifier.Verify(context.Background(), got.Token)
 	if err != nil || claims.Subject != "42" || claims.TokenVersion != 5 {
 		t.Fatalf("token: %v %+v", err, claims)
+	}
+	if bound[got.Token] != "cosmic-cascade" || len(bound) != 1 {
+		t.Fatalf("session bound to %v", bound)
 	}
 }
 

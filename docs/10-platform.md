@@ -4,19 +4,19 @@ English | [繁體中文](10-platform.zh-TW.md)
 
 The **platform service** (port 8087, database `platform_db`) is the player account management side of the system, the PAM in industry terms. It owns the player's credit wallet and its ledger. Game servers (RGS) keep game logic and round records only: they ask platform to settle each round and never touch the balance themselves. This is the "seamless wallet" model used between casino platforms and game providers.
 
-> **Phase 4.5 is done.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was retired (its balances were not carried over; its tables are archived). 4.5.3 moved the game catalog and announcements here ([lobby](#lobby-game-catalog-and-announcements)), and phase 4.6 adds the platform's own React site and game launch ([11-platform-web.md](11-platform-web.md)).
+> **Phase 4.5 is done.** 4.5.1 added platform with its own wallet. In 4.5.2 game plays every spin through debit, credit and rollback ([below](#debit-credit-and-rollback)), payment credits orders here, and game's wallet was retired (its balances were not carried over; its tables are archived). 4.5.3 moved the game catalog and announcements here ([lobby](#lobby-game-catalog-and-announcements)), and phase 4.6 adds the platform's own React site and game launch ([11-platform-web.md](11-platform-web.md)). Since 4.6.4 every game comes from a provider, game included, which calls platform through the signed provider API ([13-provider-integration.md](13-provider-integration.md)).
 
 ```mermaid
 flowchart LR
     client["Cocos client"]
-    game["game (RGS)<br/>slot engine, rounds"]
+    game["game (RGS), provider slotdemo<br/>slot engine, rounds"]
     payment["payment<br/>top-up orders"]
     admin["admin"]
     platform["platform (PAM)<br/>wallet, ledger"]
     db[("MySQL<br/>platform_db")]
     nats(["NATS"])
     client -- "/api/platform/v1/wallet" --> platform
-    game -- "settle round" --> platform
+    game -- "provider API (signed)<br/>launches, rounds" --> platform
     payment -- "deposit" --> platform
     admin -- "adjust" --> platform
     platform --> db
@@ -43,7 +43,7 @@ flowchart LR
 
 ## Settling a round
 
-`POST /internal/v1/rounds/settle` with `{user_id, game_code, round_id, bet, win}` debits the bet and credits the win **in one transaction**:
+`POST /api/platform/v1/provider/rounds/settle` (provider API, see [13-provider-integration.md](13-provider-integration.md)) with `{user_id, game_code, round_id, bet, win}` debits the bet and credits the win **in one transaction**:
 
 - A round is settled completely or not at all. If the bet cannot be paid, the win is not credited either, and the round is not recorded, so it can be settled later.
 - `bet` is 0 for a free spin, which writes only the payout. A round with bet 0 and win 0 writes no ledger entry.
@@ -54,7 +54,7 @@ flowchart LR
 sequenceDiagram
     participant G as game
     participant P as platform
-    G->>P: POST /internal/v1/rounds/settle {user_id, game_code, round_id, bet, win}
+    G->>P: POST /provider/rounds/settle {user_id, game_code, round_id, bet, win}
     rect rgba(128, 128, 128, 0.12)
         Note over P: one transaction
         P->>P: lock wallet
@@ -71,15 +71,15 @@ sequenceDiagram
 
 ## Debit, credit and rollback
 
-A single settle call is enough when a round is one spin. Platform also has the three calls that game providers use in the seamless wallet model, so a round can take the bet before the result exists and pay in more than one step (bonus games, free spins). If something fails in between, the round can also undo its bet. game uses these calls since 4.5.2. Settle stays, as a shortcut for "debit and final credit in one transaction". A round is played either with settle or with these calls, never both: mixing them on one round is `409 Conflict`.
+A single settle call is enough when a round is one spin. Platform also has the three calls that game providers use in the seamless wallet model, so a round can take the bet before the result exists and pay in more than one step (bonus games, free spins). If something fails in between, the round can also undo its bet. game uses these calls since 4.5.2. Since 4.6.4 they are part of the signed provider API, limited to the calling provider's games and to the players who opened them ([13-provider-integration.md](13-provider-integration.md#scope)). Settle stays, as a shortcut for "debit and final credit in one transaction". A round is played either with settle or with these calls, never both: mixing them on one round is `409 Conflict`.
 
 Every call carries a **transaction ID** (`tx_id`, `[A-Za-z0-9_-]{1,64}`, unique per game) as well as the round ID. A retry with the same `tx_id` returns the first answer, `{tx_id, balance, entry_id}` with the balance right after that call, and the same `tx_id` with other values is `409 Conflict`, as with settle. A round belongs to the player who opened it: a call on it for another player is `409 Conflict`.
 
 | Call | Body | Ledger entry | Notes |
 |---|---|---|---|
-| `POST /internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet` (−amount) | Opens the round if it is new. `409 InsufficientBalance` writes nothing. Refused on a closed round, and on a `tx_id` that was already rolled back |
-| `POST /internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout` (+amount, none when 0) | Never refused for balance. Opens the round if it is new (a free round has no debit). `final: true` closes the round |
-| `POST /internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback` (+amount of the debit) | Reverses one debit of an open round. Credits are never rolled back |
+| `POST /provider/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet` (−amount) | Opens the round if it is new. `409 InsufficientBalance` writes nothing. Refused on a closed round, and on a `tx_id` that was already rolled back |
+| `POST /provider/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout` (+amount, none when 0) | Never refused for balance. Opens the round if it is new (a free round has no debit). `final: true` closes the round |
+| `POST /provider/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback` (+amount of the debit) | Reverses one debit of an open round. Credits are never rolled back |
 
 Rules for rollback:
 
@@ -123,7 +123,7 @@ Platform lists the games it offers and the announcements players see (phase 4.5.
 
 - A game is `active` (playable), `maintenance` (listed, not playable) or `hidden` (not listed). The lobby lists games by `sort`, then code.
 - An announcement is shown from `starts_at` until `ends_at` (exclusive); either may be empty. The lobby lists the ones shown now by `sort`, newest first within a sort.
-- The migration adds `cosmic-cascade` and the welcome announcement game's lobby has shown so far. game's own `/lobby` was removed in phase 4.6.3.
+- Every game belongs to a provider (phase 4.6.4). The catalog starts empty: games come by onboarding their provider ([13-provider-integration.md](13-provider-integration.md#onboarding)); the local stack onboards `cosmic-cascade` of provider `slotdemo`. A migration added the welcome announcement game's lobby had shown. game's own `/lobby` was removed in phase 4.6.3.
 
 ## Reports (phase 5)
 
@@ -141,26 +141,25 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 | GET | `/api/platform/v1/rounds` | Own rounds, newest first: `{id, game_code, round_id, status, bet, win, balance_after, created_at}`. `page`, `size`, `from`, `to` |
 | POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`: the game's launch URL with a one-time token (see [11-platform-web.md](11-platform-web.md#game-launch)) |
 
-Internal API, for game, payment and admin only (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`):
+Internal API, for payment and admin only (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`). Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)):
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/internal/v1/wallets/:uid` | A player's balance |
-| POST | `/internal/v1/rounds/settle` | Settle a round (above). `user_id` is a string |
-| POST | `/internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}`: take a bet |
-| POST | `/internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}`: pay a win, `final` closes the round |
-| POST | `/internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}`: reverse a debit |
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`: credit a paid top-up order |
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`: signed manual adjustment |
 | GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
 | GET | `/internal/v1/games` | Every game, hidden ones included |
-| PUT | `/internal/v1/games/:code` | `{name, status, sort, launch_url}`: add the game or replace these fields. Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
+| PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`409`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
 | DELETE | `/internal/v1/games/:code` | Remove a game from the catalog (`404` if there is none) |
 | GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
 | DELETE | `/internal/v1/announcements/:id` | Remove one |
-| POST | `/internal/v1/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`: use up a launch token (game). `401 InvalidToken` if it is unknown, used, expired, or the player's token version has moved on |
+| GET | `/internal/v1/providers` | Every provider: `{code, name, status, has_secret}` (never the secret) |
+| PUT | `/internal/v1/providers/:code` | `{name, status}`: add a provider or replace these fields; `status` is `active` or `suspended` |
+| POST | `/internal/v1/providers/:code/secret` | `{secret}` imports one; an empty body makes a random one. Answers `{provider, secret}`, the only time it is shown; the old secret stops working |
+| DELETE | `/internal/v1/providers/:code` | Remove a provider without games (`409` while it has some) |
 
 ## Database
 
@@ -172,7 +171,9 @@ Internal API, for game, payment and admin only (`X-Internal-Token`, never routed
 | `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `operator`, `remark`, `idempotency_key` (unique), `created_at` |
 | `rounds` | One row per round: `game_code` + `round_id` (unique), `user_id`, `status` (`open` / `closed`), `mode` (`settle` / `tx`), net `bet`, `win`, `balance_after` |
 | `round_transactions` | One row per call: `game_code` + `tx_id` (unique), `round_id`, `user_id`, `type` (`debit` / `credit` / `rollback`), `amount`, `ref_tx_id` (unique per game), `final`, ledger entry ID, `balance_after` |
-| `games` | `code` (PK), `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, timestamps |
+| `games` | `code` (PK), `provider_code`, `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, `launch_url`, timestamps |
+| `providers` | `code` (PK), `name`, `status` (`active` / `suspended`), `secret_enc` (the API secret sealed with AES-256-GCM, key `.secrets/provider-secrets.key`: checking a signature needs the secret itself, so it is sealed rather than hashed), timestamps |
+| `provider_players` | `provider_code` + `user_id` (PK): players who opened the provider's games, the only ones it reaches |
 | `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, timestamps |
 | `outbox` | Events waiting to be published |
 

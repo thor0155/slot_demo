@@ -7,6 +7,7 @@ package sessions
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/platformclient"
@@ -24,13 +25,19 @@ type Redeemer interface {
 	RedeemLaunch(ctx context.Context, token string) (*platformclient.Launch, error)
 }
 
+// GameBinder records which game a session token was launched for.
+type GameBinder interface {
+	Bind(ctx context.Context, token, game string, ttl time.Duration) error
+}
+
 type Service struct {
 	platform Redeemer
 	issuer   *infra.SessionIssuer
+	games    GameBinder
 }
 
-func NewService(p *platformclient.Client, issuer *infra.SessionIssuer) *Service {
-	return &Service{platform: p, issuer: issuer}
+func NewService(p *platformclient.Client, issuer *infra.SessionIssuer, games *infra.SessionGames) *Service {
+	return &Service{platform: p, issuer: issuer, games: games}
 }
 
 // Session is a started game session.
@@ -44,7 +51,7 @@ type Session struct {
 }
 
 // Start redeems the launch token and signs a session token for its player,
-// at the token version the launch was asked with. A token platform refuses
+// at the token version the launch was asked with, bound to the launched game. A token platform refuses
 // (unknown, used, expired, or the player's tokens revoked since) is
 // InvalidToken.
 func (s *Service) Start(ctx context.Context, launchToken string) (*Session, error) {
@@ -63,6 +70,9 @@ func (s *Service) Start(ctx context.Context, launchToken string) (*Session, erro
 	}
 	token, _, err := s.issuer.Issue(l.UserID, l.TokenVersion)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.games.Bind(ctx, token, l.GameCode, s.issuer.TTL()); err != nil {
 		return nil, err
 	}
 	return &Session{Token: token, TokenType: "Bearer", ExpiresIn: int(s.issuer.TTL().Seconds()),

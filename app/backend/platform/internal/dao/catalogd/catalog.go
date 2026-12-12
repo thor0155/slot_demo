@@ -19,8 +19,14 @@ type CatalogDao interface {
 	// ListGames lists games by sort, then code; hidden ones only if asked.
 	ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, error)
 	FindGame(db *gorm.DB, code string) (*entity.Game, error)
-	// SaveGame inserts the game or updates its name, status, sort and launch URL.
-	SaveGame(db *gorm.DB, g *entity.Game) error
+	// ProviderGames lists a provider's games by code, hidden ones included.
+	ProviderGames(db *gorm.DB, provider string) ([]*entity.Game, error)
+	// InsertGame adds the game and reports false if its code is taken.
+	InsertGame(db *gorm.DB, g *entity.Game) (bool, error)
+	// UpdateGame sets the given columns of the game only if it belongs to
+	// the provider. Read the game again to see what it holds: an update that
+	// changes nothing affects no rows either.
+	UpdateGame(db *gorm.DB, code, provider string, cols map[string]any) error
 	// DeleteGame reports whether a game was deleted.
 	DeleteGame(db *gorm.DB, code string) (bool, error)
 	// ListAnnouncements lists announcements by sort, newest first within a
@@ -48,10 +54,19 @@ func (*catalogDao) FindGame(db *gorm.DB, code string) (*entity.Game, error) {
 	return gormtool.Take[entity.Game](db.Where("code = ?", code))
 }
 
-func (*catalogDao) SaveGame(db *gorm.DB, g *entity.Game) error {
-	return errors.WithStack(db.Clauses(clause.OnConflict{
-		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "sort", "launch_url", "updated_at"}),
-	}).Create(g).Error)
+func (*catalogDao) ProviderGames(db *gorm.DB, provider string) ([]*entity.Game, error) {
+	var list []*entity.Game
+	return list, errors.WithStack(db.Where("provider_code = ?", provider).Order("code").Find(&list).Error)
+}
+
+func (*catalogDao) InsertGame(db *gorm.DB, g *entity.Game) (bool, error) {
+	res := db.Clauses(clause.OnConflict{DoNothing: true}).Create(g)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*catalogDao) UpdateGame(db *gorm.DB, code, provider string, cols map[string]any) error {
+	return errors.WithStack(db.Model(&entity.Game{}).
+		Where("code = ? AND provider_code = ?", code, provider).Updates(cols).Error)
 }
 
 func (*catalogDao) DeleteGame(db *gorm.DB, code string) (bool, error) {

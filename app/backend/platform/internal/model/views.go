@@ -103,6 +103,7 @@ type LaunchView struct {
 // GameView is a catalog entry for admins.
 type GameView struct {
 	Code      string    `json:"code"`
+	Provider  string    `json:"provider"`
 	Name      string    `json:"name"`
 	Status    string    `json:"status"`
 	Sort      int       `json:"sort"`
@@ -112,7 +113,7 @@ type GameView struct {
 }
 
 func NewGameView(g *entity.Game) *GameView {
-	return &GameView{Code: g.Code, Name: g.Name, Status: g.Status, Sort: g.Sort, LaunchURL: g.LaunchURL, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
+	return &GameView{Code: g.Code, Provider: g.ProviderCode, Name: g.Name, Status: g.Status, Sort: g.Sort, LaunchURL: g.LaunchURL, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
 }
 
 // AnnouncementView is an announcement for admins.
@@ -148,4 +149,32 @@ type RoundView struct {
 func NewRoundView(r *entity.Round) *RoundView {
 	return &RoundView{ID: id(r.ID), GameCode: r.GameCode, RoundID: r.RoundID, Status: r.Status, Bet: r.Bet, Win: r.Win,
 		BalanceAfter: r.BalanceAfter, CreatedAt: r.CreatedAt}
+}
+
+// ProviderView is a game provider for admins. The secret is never shown,
+// only whether one is set.
+type ProviderView struct {
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	Status    string    `json:"status"`
+	HasSecret bool      `json:"has_secret"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func NewProviderView(p *entity.Provider) *ProviderView {
+	return &ProviderView{Code: p.Code, Name: p.Name, Status: p.Status, HasSecret: len(p.SecretEnc) > 0,
+		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+}
+
+// ProviderGameView is one of a provider's games, as the provider sees it.
+type ProviderGameView struct {
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	LaunchURL string `json:"launch_url"`
+}
+
+func NewProviderGameView(g *entity.Game) *ProviderGameView {
+	return &ProviderGameView{Code: g.Code, Name: g.Name, Status: g.Status, LaunchURL: g.LaunchURL}
 }

@@ -97,7 +97,7 @@ test('a launch token becomes a game session, once', async () => {
     const s = await c.game.startSession(token);
     assert.equal(s.game_code, 'cosmic-cascade');
     assert.equal(s.lang, 'en');
-    c.session.start(s.token);
+    c.session.start(s.token, s.game_code);
     await assert.rejects(c.game.startSession(token), (e: unknown) => e instanceof ApiError && e.code === 'InvalidToken');
     assert.equal(c.session.active, true, 'a refused launch is not the session ending');
 });
@@ -156,7 +156,7 @@ test('history panel: rounds page and round detail', async () => {
 
 test("game refuses auth's player token, which ends the session", async () => {
     const other = client();
-    other.session.start(playerToken);
+    other.session.start(playerToken, 'cosmic-cascade');
     let ended = 0;
     other.session.onEnded = () => ended++;
     await assert.rejects(other.game.rounds({ page: 1 }), (e: unknown) => e instanceof ApiError && e.code === 'InvalidToken');
@@ -166,7 +166,7 @@ test("game refuses auth's player token, which ends the session", async () => {
 
 test('WebSocket: bad token at handshake ends the session', async () => {
     const other = client();
-    other.session.start('garbage');
+    other.session.start('garbage', 'cosmic-cascade');
     const gs = new GameSocket({ url: wsURL, session: other.session, clientVersion: 'e2e' });
     sockets.push(gs);
     const lost = new Promise<void>((resolve) => { gs.onAuthLost = resolve; });

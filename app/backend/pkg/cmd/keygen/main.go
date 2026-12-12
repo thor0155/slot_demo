@@ -28,6 +28,8 @@ func main() {
 	randomSecret(*dir, "totp.key", 32)       // AES-256-GCM key for TOTP secrets
 	randomSecret(*dir, "internal.token", 32) // service-to-service shared secret
 	randomSecret(*dir, "payment-mock.key", 32)
+	randomSecret(*dir, "provider-secrets.key", 32)  // AES-256-GCM key for provider API secrets (platform)
+	randomSecret(*dir, "provider-slotdemo.key", 32) // the API secret of our own game provider (game, onboarding)
 	fmt.Println("secrets ready in", *dir)
 }
 

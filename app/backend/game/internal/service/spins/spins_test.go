@@ -5,8 +5,10 @@ package spins
 // is which calls reach platform. Skipped with -short or without Docker.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +29,7 @@ import (
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/slot"
 	"slotdemo/pkg/apierr"
+	"slotdemo/pkg/providerapi"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/redis/go-redis/v9"
@@ -115,8 +118,18 @@ func (f *fakePlatform) deposit(userID uint64, amount int64) {
 	f.balance[strconv.FormatUint(userID, 10)] += amount
 }
 
+// testSecret is the provider secret the fake platform checks signatures with.
+const testSecret = "test-provider-secret-0123456789abcdef"
+
 func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
-	const wallets = "/internal/v1/wallets/"
+	body, _ := io.ReadAll(r.Body)
+	if r.Header.Get(providerapi.HeaderProvider) != "slotdemo" || !providerapi.Verify(testSecret, "slotdemo",
+		r.Header.Get(providerapi.HeaderTimestamp), r.Method, r.URL.RequestURI(), body, r.Header.Get(providerapi.HeaderSignature), time.Now()) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	const wallets = providerapi.PathPrefix + "/wallets/"
 	if len(r.URL.Path) > len(wallets) && r.URL.Path[:len(wallets)] == wallets {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -134,7 +147,7 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 		Amount  int64  `json:"amount"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
-	op := r.URL.Path[len("/internal/v1/rounds/"):]
+	op := r.URL.Path[len(providerapi.PathPrefix+"/rounds/"):]
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call{op, in.TxID, in.RefTxID})
@@ -220,11 +233,11 @@ func setup(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
 	rdb := redisEnv.Client(t)
 	fp, srv := newFakePlatform(t)
-	cfg := &config.Config{Bets: []int64{1, 2, 5}, PlatformInternalURL: srv.URL, PlatformTimeout: 2 * time.Second}
+	cfg := &config.Config{Bets: []int64{1, 2, 5}, PlatformURL: srv.URL, PlatformTimeout: 2 * time.Second, ProviderCode: "slotdemo"}
 	mdb := testDB{g: g}
 	svc := &Service{
 		mysql: mdb, redis: func() redis.UniversalClient { return rdb }, rounds: roundd.NewRoundDao(),
-		platform: platformclient.New(cfg, "test-token"), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
+		platform: platformclient.New(cfg, testSecret), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
 		events: events.NewWriter(events.ProvideStore()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written

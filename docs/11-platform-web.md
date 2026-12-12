@@ -2,7 +2,7 @@
 
 English | [繁體中文](11-platform-web.zh-TW.md)
 
-> **Phases 4.5.3 to 4.6.3 are done**: the catalog (see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)), the site, the game launch and the game-only client in an iframe (below). **4.6.4 is planned**: more games and other providers.
+> **Phases 4.5.3 to 4.6.3 are done**: the catalog (see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)), the site, the game launch and the game-only client in an iframe (below). **4.6.4** brings games in through providers ([13-provider-integration.md](13-provider-integration.md)); 4.6.4a is done.
 
 Until phase 4.6 the Cocos client was both the platform (sign-in, lobby, member center, top-ups) and the game. Casino platforms split these. The **platform site** is an ordinary web app that owns the player's account, wallet and cashier and lists games. Each **game** is its own front end from a game provider, opened by a **launch URL** that carries a one-time token. This phase does the same:
 
@@ -64,7 +64,7 @@ sequenceDiagram
     P-->>W: {url: "{game launch_url}?launch=…&lang=…"}
     W->>C: open the URL in an iframe
     C->>G: POST /api/game/v1/sessions {launch_token}
-    G->>P: POST /internal/v1/launch/redeem {token}
+    G->>P: POST /provider/launch/redeem {token} (signed)
     P->>P: delete the token (single use); refuse if tv ≠ auth:tv:{uid}
     P-->>G: {user_id, tv, game_code, lang}
     G-->>C: game session token (JWT signed by game, 2 h, carries tv)
@@ -80,9 +80,9 @@ sequenceDiagram
 
 - **Catalog.** `games.launch_url` is the game's front end. The migration points `cosmic-cascade` at the local game client, `http://localhost:5173`; other environments set it with `PUT /internal/v1/games/:code` (`launch_url`). A game without one cannot be launched. The URL may carry its own query; the launch adds `launch` and `lang` to it.
 - **Launch.** `POST /api/platform/v1/games/:code/launch` with `{lang}` (`en` or `zh-TW`, default `en`) answers `{url, expires_in: 60}`. A hidden or unknown game, or one without a launch URL, is `404 NotFound`; a game in maintenance is `503 Maintenance`. The token is 32 random bytes; Redis keeps the ticket `{user_id, tv, game_code, lang}` under `platform:launch:{SHA-256 of the token}`, so a copy of Redis holds no usable token.
-- **Redeem.** `POST /internal/v1/launch/redeem {token}` reads and deletes the key in one step (`GETDEL`), then compares `tv` with `auth:tv:{uid}`. Every refusal is `401 InvalidToken`. The game's status is not checked again: it was checked at launch, a minute at most before, and game enforces its own maintenance on every spin.
+- **Redeem.** `POST /api/platform/v1/provider/launch/redeem {token}`, signed by the game's provider ([13-provider-integration.md](13-provider-integration.md)), reads and deletes the key in one step (`GETDEL`), then compares `tv` with `auth:tv:{uid}`. Every refusal is `401 InvalidToken`, also a token for another provider's game. A redeemed token links the player to the provider. The game's status is not checked again: it was checked at launch, a minute at most before, and game enforces its own maintenance on every spin.
 - **Game session.** `POST /api/game/v1/sessions {launch_token}` needs no token of its own and is limited to 30 calls a minute per IP. It answers `{token, token_type, expires_in: 7200, user_id, game_code, lang}`; a token platform refuses is `401 InvalidToken`. The token is signed with `game-jwt.key` (issuer `slotdemo-game`, audience `game-session`). game's REST API and the WebSocket `Hello` accept it; since 4.6.3 they accept nothing else (auth's player token is `401 InvalidToken`). Platform does not accept game session tokens.
-- **Game client.** Opened with `?launch=`, it removes the token and language from the address bar, starts the session and opens the slot. The session token is kept in `sessionStorage`, so it stays with that tab and a reload goes on playing. When the session ends the client asks the player to press Play again on the platform site.
+- **Game client.** Opened with `?launch=`, it removes the token and language from the address bar, starts the session and opens the slot. The session token and its game are kept in `sessionStorage`, so it stays with that tab and a reload goes on playing. When the session ends the client asks the player to press Play again on the platform site.
 
 ### Playing in an iframe (4.6.3)
 
@@ -101,7 +101,9 @@ sequenceDiagram
 | **4.6.1** platform-web (done) | `app/platform-web`: Vite + React + TypeScript, React Router, TanStack Query, i18n (en / zh-TW), plain CSS (visuals stay minimal). Sign-in with TOTP, register and email verification, password reset, lobby, member center (profile, security, wallet history, bet history from platform's rounds), top-ups through payment. nginx image with a generated `config.js`, compose service on port 5175. The **Play** button still opens the Cocos client as today |
 | **4.6.2** game launch (done) | `games.launch_url` and the platform launch API with Redis tokens; game `POST /sessions`, its own session key and the WS handshake on the game token; game-client starts from `?launch=` |
 | **4.6.3** game only (done) | game-client drops its sign-in, lobby, member center and top-up screens (and `auth`, `platform`, `payment` APIs); the platform site opens it in an iframe; a balance push reaches the game over its WebSocket as today. game accepts only game session tokens and its `/lobby` is removed. Bet history with the grid stays in the game (an in-game history panel) |
-| **4.6.4** more games and providers | A game session is bound to the game it was launched for (game refuses spins and rounds of another game); the client opens the game named by the session and its history lists that game only. Other providers: `games.provider`, internal credentials per provider, and platform checks that a redeem, debit, credit or rollback concerns a game of the calling provider |
+| **4.6.4a** providers (done) | `providers` and `games.provider_code`; the signed provider API (redeem, wallet, debit, credit, rollback, settle, own games), limited to the provider's games and the players it was sent; game calls it as provider `slotdemo`; a game session is bound to its game, and the client opens the game named by its session. See [13-provider-integration.md](13-provider-integration.md) |
+| **4.6.4b** balance callbacks | Platform sends providers the balance changes made outside their rounds (top-ups, adjustments) as signed callbacks; game takes them instead of subscribing to NATS |
+| **4.6.4c** onboarding tools | An onboarding command and a conformance checker a provider runs against the platform |
 
 Each phase is one PR. 4.5.3 and 4.6.1 do not change what players see in the Cocos client, so they can land in either order.
 

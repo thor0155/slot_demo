@@ -43,6 +43,30 @@ func TestPlayerTokenRefused(t *testing.T) {
 	}
 }
 
+// A game session plays the game it was launched for (phase 4.6.4): its
+// Welcome carries that game's state only, and other games are refused.
+func TestSessionPlaysItsGame(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "game")
+	tok := token(t, p)
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(tok)), 200, "")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/other-game", nil, e2ekit.Bearer(tok)), 404, "NotFound")
+
+	w, wel := loginWith(t, tok)
+	if len(wel.GamesState) != 1 || wel.GamesState[0].GameCode != game {
+		t.Fatalf("welcome games %+v", wel.GamesState)
+	}
+	id := reqID()
+	w.send(tSpinRequest, map[string]any{"req_id": id, "game_code": "other-game", "bet": credit})
+	m := w.read()
+	if e := decode[wsError](t, m); m.Type != tError || e.Code != "Forbidden" || e.ReqID != id {
+		t.Fatalf("want Forbidden for %s, got %d %+v", id, m.Type, e)
+	}
+	// the connection stays usable for its own game
+	if m := w.spin(reqID(), credit); m.Type != tSpinResult {
+		t.Fatalf("spin after refusal: %d", m.Type)
+	}
+}
+
 // The wallets moved to platform: game no longer serves them.
 func TestWalletMovedToPlatform(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")

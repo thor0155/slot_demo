@@ -81,7 +81,8 @@ flowchart TB
 | Client → service | Ordinary requests (login, queries, top-ups) | HTTPS REST/JSON |
 | Client ⇄ game | Spins, balance push, kicks | WebSocket (realtime framework, binary frames + msgpack) |
 | Admin web ⇄ admin | Live monitoring push | WebSocket (realtime framework) |
-| Service → service (sync) | admin looks up members and adjusts wallets; game looks up player status and debits and credits rounds; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
+| Service → service (sync) | admin looks up members and adjusts wallets; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
+| Game provider → platform | game, as provider `slotdemo`, redeems launches and debits and credits rounds ([13-provider-integration.md](13-provider-integration.md)) | Provider API (`/api/platform/v1/provider/*`, signed per provider) |
 | Service → service (async) | Round settlement and wallet change events | NATS (game and platform publish through a transactional outbox) |
 
 > Why the client does not use WebTransport: Cocos Creator officially provides only HTTP and WebSocket, native platforms do not support WebTransport, and a slot game is request/response and not latency-sensitive. The realtime framework keeps its WebTransport implementation; it is just configured as `websocket`.
@@ -168,7 +169,10 @@ slot_demo/
    - **4.6.1** platform-web: sign-in, lobby, member center, top-ups ✅
    - **4.6.2** game launch: one-time launch token from platform, game issues its own session ✅
    - **4.6.3** game-client keeps the game only, opened in an iframe from the platform site ✅
-   - **4.6.4** more games and other providers: game sessions bound to their game, provider credentials
+   - **4.6.4** provider integration: any game, third-party or our own, joins through one flow (see [13-provider-integration.md](13-provider-integration.md))
+     - **4.6.4a** providers and the signed provider API, scope checks, game as provider `slotdemo`, sessions bound to their game
+     - **4.6.4b** balance callbacks to providers, replacing game's NATS subscription
+     - **4.6.4c** onboarding command, conformance checker
 5. admin service + React admin web, with the accounting reports (see [12-accounting.md](12-accounting.md))
    - **5.1** admin base: admin accounts, TOTP, roles, audit log, admin web shell
    - **5.2** operations: members, wallets and adjustments, bets and ledger, top-up orders, catalog and announcements, live dashboard

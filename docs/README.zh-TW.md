@@ -19,6 +19,7 @@
 | [10-platform.zh-TW.md](10-platform.zh-TW.md) | platform 服務（4.5 階段）：玩家錢包與帳變、局結算、單一錢包 API、遊戲目錄與公告 |
 | [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md) | 平台前端（React）與遊戲啟動（4.6 階段） |
 | [12-accounting.zh-TW.md](12-accounting.zh-TW.md) | 帳務與報表（5 階段規劃）：由 platform 帳變算出 GGR 與 NGR、payment 的金流報表與對帳、admin 的財務頁面 |
+| [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md) | 遊戲商串接（4.6.4 階段）：遊戲商上架流程、簽名的遊戲商 API、遊戲商能存取的範圍 |
 
 開發流程：
 

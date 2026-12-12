@@ -21,9 +21,10 @@ func (ctrl *internalController) games(c *gin.Context) error {
 }
 
 type gameReq struct {
-	Name   string `json:"name" binding:"required,max=64"`
-	Status string `json:"status" binding:"required,oneof=active maintenance hidden"`
-	Sort   int    `json:"sort"`
+	Provider string `json:"provider" binding:"required,max=32"`
+	Name     string `json:"name" binding:"required,max=64"`
+	Status   string `json:"status" binding:"required,oneof=active maintenance hidden"`
+	Sort     int    `json:"sort"`
 	// LaunchURL is where a launch sends the player; empty: the game cannot be launched.
 	LaunchURL string `json:"launch_url" binding:"omitempty,http_url,max=255"`
 }
@@ -34,7 +35,7 @@ func (ctrl *internalController) putGame(c *gin.Context) error {
 		return err
 	}
 	g, err := ctrl.catalog.PutGame(c.Request.Context(), c.Param("code"),
-		catalog.GameInput{Name: req.Name, Status: req.Status, Sort: req.Sort, LaunchURL: req.LaunchURL})
+		catalog.GameInput{Provider: req.Provider, Name: req.Name, Status: req.Status, Sort: req.Sort, LaunchURL: req.LaunchURL})
 	if err != nil {
 		return err
 	}
@@ -113,21 +114,62 @@ func (ctrl *internalController) deleteAnnouncement(c *gin.Context) error {
 	return nil
 }
 
-type redeemReq struct {
-	Token string `json:"token" binding:"required,max=128"`
-}
-
-// redeemLaunch uses up a launch token for game: who is playing, at which
-// token version, which game and in which language.
-func (ctrl *internalController) redeemLaunch(c *gin.Context) error {
-	var req redeemReq
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	t, err := ctrl.launch.Redeem(c.Request.Context(), req.Token)
+func (ctrl *internalController) listProviders(c *gin.Context) error {
+	list, err := ctrl.providers.List(c.Request.Context())
 	if err != nil {
 		return err
 	}
-	httpx.OK(c, t)
+	httpx.OK(c, list)
+	return nil
+}
+
+type providerReq struct {
+	Name   string `json:"name" binding:"required,max=64"`
+	Status string `json:"status" binding:"required,oneof=active suspended"`
+}
+
+// putProvider adds a provider or replaces its name and status. A new
+// provider has no secret: set one with setProviderSecret.
+func (ctrl *internalController) putProvider(c *gin.Context) error {
+	var req providerReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	p, err := ctrl.providers.Put(c.Request.Context(), c.Param("code"), req.Name, req.Status)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, p)
+	return nil
+}
+
+type secretReq struct {
+	// Secret to import; empty asks platform for a new random one.
+	Secret string `json:"secret" binding:"max=128"`
+}
+
+// setProviderSecret replaces a provider's API secret and answers it, the only
+// time platform shows it. The previous secret stops working at once.
+func (ctrl *internalController) setProviderSecret(c *gin.Context) error {
+	var req secretReq
+	if c.Request.ContentLength != 0 {
+		if err := httpx.Bind(c, &req); err != nil {
+			return err
+		}
+	}
+	secret, err := ctrl.providers.SetSecret(c.Request.Context(), c.Param("code"), req.Secret)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{"provider": c.Param("code"), "secret": secret})
+	return nil
+}
+
+// deleteProvider removes a provider whose games are all gone.
+func (ctrl *internalController) deleteProvider(c *gin.Context) error {
+	if err := ctrl.providers.Delete(c.Request.Context(), c.Param("code")); err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{})
 	return nil
 }

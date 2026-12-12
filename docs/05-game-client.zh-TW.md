@@ -66,7 +66,7 @@ flowchart LR
 ```
 
 - **啟動**：平台網站以 `?launch=<token>&lang=<en|zh-TW>` 開啟客戶端（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)）。客戶端先從網址列移除這兩個參數，再用 token 換取遊戲 session（`POST /api/game/v1/sessions`），並以指定的語言進入 Slot。
-- **Session**：遊戲 session token（2 小時，沒有 refresh token）存在 `sessionStorage` 的 `slotdemo.game`，只屬於該分頁或 iframe，重新整理後仍可繼續遊戲。game 拒絕它時（過期，或因停權、改密碼而被撤銷：REST 或連線握手收到 `TokenExpired` / `InvalidToken`），session 結束，並以對話框請玩家回到平台網站重新按下開始遊戲。啟動 token 被拒時也會顯示類似的對話框。
+- **Session**：遊戲 session token（2 小時，沒有 refresh token）連同它被啟動的遊戲一起存在 `sessionStorage` 的 `slotdemo.game`（`{access, game}`；Slot 開啟該遊戲，沒有遊戲的舊 session 視為沒有 session），只屬於該分頁或 iframe，重新整理後仍可繼續遊戲。game 拒絕它時（過期，或因停權、改密碼而被撤銷：REST 或連線握手收到 `TokenExpired` / `InvalidToken`），session 結束，並以對話框請玩家回到平台網站重新按下開始遊戲。啟動 token 被拒時也會顯示類似的對話框。
 - **關閉**：上方列的 **關閉**，以及上述對話框的按鈕，會停止連線並對父頁面送出 `{type: "close"}`；平台網站收到後移除 iframe 並重新讀取餘額。若不是在 iframe 中、而是單獨開啟（例如手機以整頁開啟啟動網址），客戶端會嘗試 `window.close()`，並提示可以關閉分頁。
 - **被踢線**：`duplicate_login` 提供**在此繼續**（重新連線，會踢掉另一個），`maintenance` 與 `admin` 提供**重新連線**，兩者也都提供**關閉**。`banned` 直接結束 session。被踢後客戶端不會自行重連。
 

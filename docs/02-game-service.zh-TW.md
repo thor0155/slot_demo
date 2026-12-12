@@ -76,13 +76,13 @@ game/internal/
 
 ## 錢包（在 platform）
 
-game 不保存任何餘額。錢包、帳變流水與加鎖都在 platform 的 `platform_db`（[10-platform.md](10-platform.zh-TW.md)）；每次 spin，game 都呼叫 platform 的內部 seamless wallet API：
+game 不保存任何餘額。錢包、帳變流水與加鎖都在 platform 的 `platform_db`（[10-platform.md](10-platform.zh-TW.md)）；game 是平台上的一家遊戲商（`slotdemo`，見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)），每次 spin 都以 `game.providerSecretFile`（`GAME_PROVIDER_SECRET_FILE`，`.secrets/provider-slotdemo.key`）的密鑰簽名，呼叫 `game.platformURL`（`PLATFORM_URL`）上的遊戲商 API：
 
 | 呼叫 | 時機 | platform 交易 ID |
 |---|---|---|
-| `POST /internal/v1/rounds/debit` | 付費 spin 扣總注（Free Spin 不呼叫） | `{round_ref}-bet` |
-| `POST /internal/v1/rounds/credit`（`final: true`） | 每次 spin 都派彩（含 0），同時在 platform 關閉這一局 | `{round_ref}-win` |
-| `POST /internal/v1/rounds/rollback` | 取消結果不明的扣款 | `{round_ref}-rb` |
+| `POST /provider/rounds/debit` | 付費 spin 扣總注（Free Spin 不呼叫） | `{round_ref}-bet` |
+| `POST /provider/rounds/credit`（`final: true`） | 每次 spin 都派彩（含 0），同時在 platform 關閉這一局 | `{round_ref}-win` |
+| `POST /provider/rounds/rollback` | 取消結果不明的扣款 | `{round_ref}-rb` |
 
 `round_ref` 是存在局紀錄上的 24 字元隨機 token，也是 platform 的局 ID。每個呼叫都以交易 ID 冪等，因此 game 可以任意重試。被拒絕（4xx：餘額不足、局已關閉、已回滾）是確定結果；逾時或 5xx 則是結果不明。game 原本的錢包已由 4.5.2 的 migration 停用，餘額沒有搬過去：資料表改名封存為 `wallets_legacy_202612` 與 `wallet_ledger_legacy_202612`（保留供對帳；down migration 會還原）。platform 會在第一次使用時建立錢包並發放體驗金。
 
@@ -143,6 +143,7 @@ sequenceDiagram
 - 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。
 - Free Spin 期間忽略請求中的 bet：不扣款，沿用觸發時的注額。
 - WebSocket 連線會比 15 分鐘的 Access Token 活得久，因此每次 spin 前都會比對連線的 token version 與 auth 目前的版本（Redis `auth:tv:{uid}`）：被封鎖或改過密碼的玩家會收到 `InvalidToken` 並被斷線。
+- 遊戲 session 只能玩它被啟動的那款遊戲（4.6.4 階段）。token 本身不帶遊戲，所以 game 在 Redis 以 `game:session:{sha256(token)}` → 遊戲代碼保存到 token 到期。其他遊戲的 REST 呼叫回 `404`，下注紀錄只列這款遊戲，`Welcome` 只帶這款遊戲的狀態，其他遊戲的 spin 回 `Forbidden`。綁定已遺失的 session 回 `InvalidToken`。
 - 同一玩家同時只允許一條 WebSocket 連線；新連線會踢掉舊連線（`Kicked{duplicate_login}`）。
 - 設定（下注選項、維護模式）存在 `settings` 資料表，可透過內部 API 修改，快取 2 秒；預設值來自設定檔。維護模式下 spin 會回 `Maintenance`。
 

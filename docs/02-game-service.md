@@ -76,13 +76,13 @@ The platform offers **one** slot game, using the most popular mechanic combinati
 
 ## Wallet (on platform)
 
-Game keeps no balances. The wallet, its ledger and its locking live in platform's `platform_db` ([10-platform.md](10-platform.md)); game calls platform's internal seamless-wallet API for every spin:
+Game keeps no balances. The wallet, its ledger and its locking live in platform's `platform_db` ([10-platform.md](10-platform.md)); game is a provider on the platform (`slotdemo`, see [13-provider-integration.md](13-provider-integration.md)) and calls platform's signed provider API for every spin, with the secret in `game.providerSecretFile` (`GAME_PROVIDER_SECRET_FILE`, `.secrets/provider-slotdemo.key`) at `game.platformURL` (`PLATFORM_URL`):
 
 | Call | When | Platform transaction ID |
 |---|---|---|
-| `POST /internal/v1/rounds/debit` | A paid spin takes its bet (free spins skip it) | `{round_ref}-bet` |
-| `POST /internal/v1/rounds/credit` (`final: true`) | Every spin pays its win, 0 included, which closes the round on platform | `{round_ref}-win` |
-| `POST /internal/v1/rounds/rollback` | A debit whose outcome is unknown is cancelled | `{round_ref}-rb` |
+| `POST /provider/rounds/debit` | A paid spin takes its bet (free spins skip it) | `{round_ref}-bet` |
+| `POST /provider/rounds/credit` (`final: true`) | Every spin pays its win, 0 included, which closes the round on platform | `{round_ref}-win` |
+| `POST /provider/rounds/rollback` | A debit whose outcome is unknown is cancelled | `{round_ref}-rb` |
 
 `round_ref` is a random 24-character token stored on the round, and platform's round ID too. Every call is idempotent on its transaction ID, so game may retry any of them. A refusal (4xx: insufficient balance, round closed, rolled back) is final; a timeout or 5xx is an unknown outcome. Game's own wallet was retired by the 4.5.2 migration without carrying its balances over: its tables are archived as `wallets_legacy_202612` and `wallet_ledger_legacy_202612` (kept for reconciliation; the down migration restores them). Platform creates a wallet, with its signup bonus, on first use.
 
@@ -143,6 +143,7 @@ sequenceDiagram
 - A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
 - During free spins the requested bet is ignored: the spin is free and uses the bet that triggered the feature.
 - A game session carries the token version of the player token that launched it, and a WebSocket can stay open for hours, so before every spin that version is compared with auth's current one (`auth:tv:{uid}` in Redis): a banned player, or one who changed their password, gets `InvalidToken` and is disconnected.
+- A game session plays the game it was launched for (phase 4.6.4). The token carries no game, so game keeps `game:session:{sha256(token)}` → game code in Redis for the token's lifetime. REST calls for another game are `404`, the round history lists that game only, the `Welcome` carries that game's state only, and a spin for another game is `Forbidden`. A session whose binding is gone is `InvalidToken`.
 - A player may have only one WebSocket connection at a time; a new connection kicks the old one (`Kicked{duplicate_login}`).
 - Settings (bet options, maintenance) live in the `settings` table, editable through the internal API, cached for 2 seconds; config provides the defaults. In maintenance mode spins fail with `Maintenance`.
 

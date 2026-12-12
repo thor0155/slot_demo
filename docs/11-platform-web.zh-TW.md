@@ -2,7 +2,7 @@
 
 [English](11-platform-web.md) | 繁體中文
 
-> **4.5.3 至 4.6.3 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）、平台網站、遊戲啟動，以及只剩遊戲、在 iframe 中開啟的客戶端（見下文）。**4.6.4 規劃中**：更多遊戲與其他遊戲商。
+> **4.5.3 至 4.6.3 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）、平台網站、遊戲啟動，以及只剩遊戲、在 iframe 中開啟的客戶端（見下文）。**4.6.4** 讓遊戲透過遊戲商上架（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）；4.6.4a 已完成。
 
 在 4.6 階段之前，Cocos 客戶端同時是平台（登入、大廳、會員中心、儲值）與遊戲。業界的平台會把兩者分開：**平台網站**是一般的網頁應用，負責玩家帳號、錢包與收銀台，並列出遊戲；每款**遊戲**則是遊戲商自己的前端，透過帶有一次性 token 的**啟動網址**開啟。本階段採用同樣的做法：
 
@@ -64,7 +64,7 @@ sequenceDiagram
     P-->>W: {url: "{遊戲的 launch_url}?launch=…&lang=…"}
     W->>C: 以 iframe 開啟網址
     C->>G: POST /api/game/v1/sessions {launch_token}
-    G->>P: POST /internal/v1/launch/redeem {token}
+    G->>P: POST /provider/launch/redeem {token}（簽名）
     P->>P: 刪除 token（只能用一次）；tv ≠ auth:tv:{uid} 時拒絕
     P-->>G: {user_id, tv, game_code, lang}
     G-->>C: 遊戲 session token（game 簽發的 JWT，2 小時，帶 tv）
@@ -80,9 +80,9 @@ sequenceDiagram
 
 - **遊戲目錄。** `games.launch_url` 是遊戲的前端位址。migration 把 `cosmic-cascade` 指向本機的遊戲客戶端 `http://localhost:5173`；其他環境以 `PUT /internal/v1/games/:code`（`launch_url`）設定。沒有啟動網址的遊戲無法啟動。網址可以自帶 query，啟動時會在後面加上 `launch` 與 `lang`。
 - **啟動。** `POST /api/platform/v1/games/:code/launch`，body 為 `{lang}`（`en` 或 `zh-TW`，預設 `en`），回傳 `{url, expires_in: 60}`。隱藏、不存在或沒有啟動網址的遊戲回 `404 NotFound`；維護中的遊戲回 `503 Maintenance`。token 為 32 個隨機位元組；Redis 以 `platform:launch:{token 的 SHA-256}` 保存 `{user_id, tv, game_code, lang}`，因此 Redis 的副本裡沒有可用的 token。
-- **兌換。** `POST /internal/v1/launch/redeem {token}` 以一個步驟讀取並刪除該 key（`GETDEL`），再比對 `tv` 與 `auth:tv:{uid}`。所有拒絕都回 `401 InvalidToken`。這裡不再檢查遊戲狀態：啟動時已檢查過（最多一分鐘前），而 game 每次 spin 都會檢查自己的維護設定。
+- **兌換。** `POST /api/platform/v1/provider/launch/redeem {token}`，由遊戲的遊戲商簽名（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)），以一個步驟讀取並刪除該 key（`GETDEL`），再比對 `tv` 與 `auth:tv:{uid}`。所有拒絕都回 `401 InvalidToken`，其他遊戲商遊戲的 token 也一樣。兌換成功會讓玩家與該遊戲商建立關聯。這裡不再檢查遊戲狀態：啟動時已檢查過（最多一分鐘前），而 game 每次 spin 都會檢查自己的維護設定。
 - **遊戲 session。** `POST /api/game/v1/sessions {launch_token}` 不需要另外的 token，每個 IP 每分鐘限 30 次。回傳 `{token, token_type, expires_in: 7200, user_id, game_code, lang}`；platform 拒絕的 token 回 `401 InvalidToken`。token 以 `game-jwt.key` 簽發（issuer `slotdemo-game`、audience `game-session`）。game 的 REST API 與 WebSocket `Hello` 都接受它；從 4.6.3 起只接受它（auth 的玩家 token 回 `401 InvalidToken`）。platform 不接受遊戲 session token。
-- **遊戲客戶端。** 以 `?launch=` 開啟時，會先從網址列移除 token 與語言，再建立 session 並進入 Slot。session token 存在 `sessionStorage`，只屬於該分頁，重新整理後仍可繼續遊戲。session 結束時，客戶端會請玩家回到平台網站重新按下開始遊戲。
+- **遊戲客戶端。** 以 `?launch=` 開啟時，會先從網址列移除 token 與語言，再建立 session 並進入 Slot。session token 與它的遊戲存在 `sessionStorage`，只屬於該分頁，重新整理後仍可繼續遊戲。session 結束時，客戶端會請玩家回到平台網站重新按下開始遊戲。
 
 ### 在 iframe 中遊戲（4.6.3）
 
@@ -101,7 +101,9 @@ sequenceDiagram
 | **4.6.1** platform-web（已完成） | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
 | **4.6.2** 遊戲啟動（已完成） | `games.launch_url`，以及 platform 的啟動 API 與 Redis token；game 的 `POST /sessions`、自己的 session 金鑰，以及以遊戲 token 進行的 WS 握手；game-client 改從 `?launch=` 啟動 |
 | **4.6.3** 只剩遊戲（已完成） | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。game 只接受遊戲 session token，並移除 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
-| **4.6.4** 更多遊戲與遊戲商 | 遊戲 session 綁定啟動時的遊戲（game 拒絕其他遊戲的 Spin 與下注紀錄）；客戶端依 session 開啟對應的遊戲，紀錄只列該遊戲。其他遊戲商：`games.provider`、每家遊戲商各自的 internal 憑證，platform 確認兌換、扣款、派彩與退款都屬於呼叫方遊戲商的遊戲 |
+| **4.6.4a** 遊戲商（已完成） | `providers` 與 `games.provider_code`；簽名的遊戲商 API（兌換、錢包、扣款、派彩、撤銷、結算、自己的遊戲），只限遊戲商自己的遊戲與它被送來的玩家；game 以遊戲商 `slotdemo` 呼叫；遊戲 session 綁定遊戲，客戶端依 session 開啟對應遊戲。見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md) |
+| **4.6.4b** 餘額回呼 | platform 把局以外的餘額變動（儲值、人工調整）以簽名回呼送給遊戲商；game 改收回呼，不再訂閱 NATS |
+| **4.6.4c** 上架工具 | 上架指令，以及遊戲商對平台執行的串接檢查工具 |
 
 每個階段一個 PR。4.5.3 與 4.6.1 都不會改變玩家在 Cocos 客戶端看到的內容，兩者先後順序可以互換。
 

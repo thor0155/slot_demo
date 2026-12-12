@@ -335,22 +335,22 @@ func (s *Service) lock(ctx context.Context, userID uint64) (func(), error) {
 	}, nil
 }
 
-// State returns the player's feature state for each game.
-func (s *Service) State(ctx context.Context, userID uint64) ([]protocol.GameState, error) {
-	out := make([]protocol.GameState, 0, len(Games))
-	for code := range Games {
-		st, err := s.rounds.FindState(s.db(ctx), userID, code)
-		if err != nil {
-			return nil, err
-		}
-		g := protocol.GameState{GameCode: code}
-		if st != nil {
-			g.FreeSpinsLeft, g.FreeSpinBet = int(st.FreeSpinsLeft), st.FreeSpinBet
-			g.FreeSpinTotalWin, g.FreeSpinMultiplier = st.FreeSpinTotalWin, int(st.FreeSpinMultiplier)
-		}
-		out = append(out, g)
+// State returns the player's feature state in the game (one entry: a
+// session plays one game).
+func (s *Service) State(ctx context.Context, userID uint64, code string) ([]protocol.GameState, error) {
+	if _, ok := Games[code]; !ok {
+		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "unknown game")
 	}
-	return out, nil
+	st, err := s.rounds.FindState(s.db(ctx), userID, code)
+	if err != nil {
+		return nil, err
+	}
+	g := protocol.GameState{GameCode: code}
+	if st != nil {
+		g.FreeSpinsLeft, g.FreeSpinBet = int(st.FreeSpinsLeft), st.FreeSpinBet
+		g.FreeSpinTotalWin, g.FreeSpinMultiplier = st.FreeSpinTotalWin, int(st.FreeSpinMultiplier)
+	}
+	return []protocol.GameState{g}, nil
 }
 
 // Balance returns the player's balance from platform.

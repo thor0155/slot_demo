@@ -2,8 +2,10 @@ package handler
 
 import (
 	"strconv"
+	"strings"
 
 	"slotdemo/game/internal/dao/roundd"
+	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
@@ -16,21 +18,39 @@ import (
 )
 
 // playerController serves /api/game/v1 for players with a game session token.
+// A session plays the game it was launched for, and sees that game's rounds
+// only.
 type playerController struct {
 	verifier *authx.Verifier
+	games    *infra.SessionGames
 	rounds   *rounds.Service
 	spins    *spins.Service
 	settings *settings.Service
 	limiter  *httpx.RateLimiter
 }
 
-func NewPlayerController(v *authx.Verifier, r *rounds.Service, sp *spins.Service,
+func NewPlayerController(v *authx.Verifier, sg *infra.SessionGames, r *rounds.Service, sp *spins.Service,
 	st *settings.Service, l *httpx.RateLimiter) *playerController {
-	return &playerController{verifier: v, rounds: r, spins: sp, settings: st, limiter: l}
+	return &playerController{verifier: v, games: sg, rounds: r, spins: sp, settings: st, limiter: l}
+}
+
+const keySessionGame = "session_game"
+
+// sessionGame finds the game the session was launched for; RequireAuth has
+// checked the token already.
+func (ctrl *playerController) sessionGame(c *gin.Context) {
+	token, _ := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	g, err := ctrl.games.Game(c.Request.Context(), token)
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	c.Set(keySessionGame, g)
+	c.Next()
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
-	g := rg.Group("/api/game/v1", httpx.RequireAuth(ctrl.verifier))
+	g := rg.Group("/api/game/v1", httpx.RequireAuth(ctrl.verifier), ctrl.sessionGame)
 	g.GET("/games/:code", httpx.Handle(ctrl.game))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
 	g.GET("/rounds/:id", httpx.Handle(ctrl.getRound))
@@ -61,7 +81,7 @@ type gameView struct {
 
 func (ctrl *playerController) game(c *gin.Context) error {
 	m, ok := spins.Games[c.Param("code")]
-	if !ok {
+	if !ok || m.Code != c.GetString(keySessionGame) {
 		return errorx.NotFoundError
 	}
 	set, err := ctrl.settings.Get(c.Request.Context())
@@ -105,7 +125,7 @@ func (ctrl *playerController) listRounds(c *gin.Context) error {
 	}
 	q.Normalize()
 	list, total, err := ctrl.rounds.List(c.Request.Context(), roundd.RoundFilter{
-		UserID: uid, From: q.From, To: q.To, Offset: q.Offset(), Limit: q.Size})
+		UserID: uid, GameCode: c.GetString(keySessionGame), From: q.From, To: q.To, Offset: q.Offset(), Limit: q.Size})
 	if err != nil {
 		return err
 	}
@@ -125,6 +145,9 @@ func (ctrl *playerController) getRound(c *gin.Context) error {
 	r, err := ctrl.rounds.Get(c.Request.Context(), id, uid)
 	if err != nil {
 		return err
+	}
+	if r.GameCode != c.GetString(keySessionGame) {
+		return errorx.NotFoundError
 	}
 	httpx.OK(c, r)
 	return nil

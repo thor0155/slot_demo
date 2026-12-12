@@ -30,7 +30,9 @@ func TestInternalNeedsToken(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
 	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, nil), 403, "Forbidden")
 	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, map[string]string{"X-Internal-Token": "wrong"}), 403, "Forbidden")
-	e2ekit.Expect(t, settle(t, settleBody(p, roundID(), credit, 0)), 200, "") // the helper sends the token
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, e2ekit.Internal(t)), 200, "")
+	// the money calls are the provider API's, not internal ones any more
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/rounds/settle", map[string]any{}, e2ekit.Internal(t)), 404, "")
 }
 
 // A new player's first game requests reach the wallet together (game's
@@ -94,15 +96,16 @@ func TestSignupBonus(t *testing.T) {
 }
 
 func TestSettle(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
+	s := newStage(t)
+	p := s.player(t)
 	round := roundID()
-	r := settle(t, settleBody(p, round, 5*credit, 12*credit))
+	r := s.settle(t, s.settleBody(p, round, 5*credit, 12*credit))
 	e2ekit.Expect(t, r, 200, "")
-	var s settled
-	r.Into(t, &s)
+	var got settled
+	r.Into(t, &got)
 	want := int64(signupBonus - 5*credit + 12*credit)
-	if s.Balance != want || s.BetEntry == "" || s.WinEntry == "" {
-		t.Fatalf("settle %+v, want balance %d", s, want)
+	if got.Balance != want || got.BetEntry == "" || got.WinEntry == "" {
+		t.Fatalf("settle %+v, want balance %d", got, want)
 	}
 	if b := e2ekit.Balance(t, p); b != want {
 		t.Fatalf("balance %d, want %d", b, want)
@@ -113,20 +116,20 @@ func TestSettle(t *testing.T) {
 	if total != 3 {
 		t.Fatalf("ledger total %d", total)
 	}
-	ref := game + ":" + round
+	ref := s.game + ":" + round
 	bet, win := list[1], list[0]
-	if bet.Type != "bet" || bet.Amount != -5*credit || bet.BalanceAfter != signupBonus-5*credit || bet.RefType != "round" || bet.RefID != ref || bet.ID != s.BetEntry {
+	if bet.Type != "bet" || bet.Amount != -5*credit || bet.BalanceAfter != signupBonus-5*credit || bet.RefType != "round" || bet.RefID != ref || bet.ID != got.BetEntry {
 		t.Fatalf("bet entry %+v", bet)
 	}
-	if win.Type != "payout" || win.Amount != 12*credit || win.BalanceAfter != want || win.RefID != ref || win.ID != s.WinEntry {
+	if win.Type != "payout" || win.Amount != 12*credit || win.BalanceAfter != want || win.RefID != ref || win.ID != got.WinEntry {
 		t.Fatalf("payout entry %+v", win)
 	}
-	if l, n := ledger(t, p, "type=bet"); n != 1 || l[0].ID != s.BetEntry {
+	if l, n := ledger(t, p, "type=bet"); n != 1 || l[0].ID != got.BetEntry {
 		t.Fatalf("type filter %d %+v", n, l)
 	}
 
 	// a losing round writes only the bet
-	r = settle(t, settleBody(p, roundID(), 2*credit, 0))
+	r = s.settle(t, s.settleBody(p, roundID(), 2*credit, 0))
 	e2ekit.Expect(t, r, 200, "")
 	var lose settled
 	r.Into(t, &lose)
@@ -137,17 +140,18 @@ func TestSettle(t *testing.T) {
 
 // A retry answers the first settlement, even after the balance moved on.
 func TestSettleIdempotent(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
-	body := settleBody(p, roundID(), 3*credit, 7*credit)
+	s := newStage(t)
+	p := s.player(t)
+	body := s.settleBody(p, roundID(), 3*credit, 7*credit)
 	var first settled
-	r := settle(t, body)
+	r := s.settle(t, body)
 	e2ekit.Expect(t, r, 200, "")
 	r.Into(t, &first)
 
-	e2ekit.Expect(t, settle(t, settleBody(p, roundID(), credit, 0)), 200, "") // another round in between
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), credit, 0)), 200, "") // another round in between
 
 	var again settled
-	r = settle(t, body)
+	r = s.settle(t, body)
 	e2ekit.Expect(t, r, 200, "")
 	r.Into(t, &again)
 	if again != first {
@@ -160,8 +164,9 @@ func TestSettleIdempotent(t *testing.T) {
 
 // Concurrent retries of one round settle it once.
 func TestSettleConcurrentRetries(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
-	body := settleBody(p, roundID(), 4*credit, 9*credit)
+	s := newStage(t)
+	p := s.player(t)
+	body := s.settleBody(p, roundID(), 4*credit, 9*credit)
 	const n = 8
 	out := make([]settled, n)
 	var wg sync.WaitGroup
@@ -169,7 +174,7 @@ func TestSettleConcurrentRetries(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r := settle(t, body)
+			r := s.settle(t, body)
 			if r.Status != 200 {
 				t.Errorf("retry %d: %d %s", i, r.Status, r.Raw)
 				return
@@ -193,13 +198,14 @@ func TestSettleConcurrentRetries(t *testing.T) {
 
 // A retry that describes another settlement is refused and changes nothing.
 func TestSettleConflict(t *testing.T) {
-	p, other := e2ekit.NewPlayer(t, "platform"), e2ekit.NewPlayer(t, "platform")
+	s := newStage(t)
+	p, other := s.player(t), s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, settle(t, settleBody(p, round, credit, 2*credit)), 200, "")
-	e2ekit.Expect(t, settle(t, settleBody(p, round, credit, 3*credit)), 409, "Conflict")
-	e2ekit.Expect(t, settle(t, settleBody(p, round, 2*credit, 2*credit)), 409, "Conflict")
-	e2ekit.Expect(t, settle(t, settleBody(p, round, credit, 0)), 409, "Conflict")
-	e2ekit.Expect(t, settle(t, settleBody(other, round, credit, 2*credit)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 2*credit)), 200, "")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 3*credit)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 2*credit, 2*credit)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 0)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(other, round, credit, 2*credit)), 409, "Conflict")
 	if b := e2ekit.Balance(t, p); b != signupBonus+credit {
 		t.Fatalf("balance %d", b)
 	}
@@ -207,16 +213,17 @@ func TestSettleConflict(t *testing.T) {
 		t.Fatalf("other balance %d", b)
 	}
 	// the same round id in another game is another round
-	b := settleBody(p, round, credit, 0)
-	b["game_code"] = "other-game"
-	e2ekit.Expect(t, settle(t, b), 200, "")
+	b := s.settleBody(p, round, credit, 0)
+	b["game_code"] = s.prov.AddGame(t, launchURL)
+	e2ekit.Expect(t, s.settle(t, b), 200, "")
 }
 
 // An insufficient balance settles nothing, not even the win.
 func TestSettleInsufficientBalance(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
+	s := newStage(t)
+	p := s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, settle(t, settleBody(p, round, signupBonus+credit, 100*credit)), 409, "InsufficientBalance")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, signupBonus+credit, 100*credit)), 409, "InsufficientBalance")
 	if b := e2ekit.Balance(t, p); b != signupBonus {
 		t.Fatalf("balance %d", b)
 	}
@@ -224,33 +231,34 @@ func TestSettleInsufficientBalance(t *testing.T) {
 		t.Fatalf("ledger total %d", total)
 	}
 	// the round was not recorded, so it can be settled once affordable
-	e2ekit.Expect(t, settle(t, settleBody(p, round, signupBonus, 0)), 200, "")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, signupBonus, 0)), 200, "")
 	if b := e2ekit.Balance(t, p); b != 0 {
 		t.Fatalf("balance %d", b)
 	}
 }
 
 func TestSettleFreeSpin(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
-	body := settleBody(p, roundID(), 0, 6*credit)
-	r := settle(t, body)
+	s := newStage(t)
+	p := s.player(t)
+	body := s.settleBody(p, roundID(), 0, 6*credit)
+	r := s.settle(t, body)
 	e2ekit.Expect(t, r, 200, "")
-	var s settled
-	r.Into(t, &s)
-	if s.Balance != signupBonus+6*credit || s.BetEntry != "" || s.WinEntry == "" {
-		t.Fatalf("free spin %+v", s)
+	var got settled
+	r.Into(t, &got)
+	if got.Balance != signupBonus+6*credit || got.BetEntry != "" || got.WinEntry == "" {
+		t.Fatalf("free spin %+v", got)
 	}
 	var again settled
-	r = settle(t, body)
+	r = s.settle(t, body)
 	e2ekit.Expect(t, r, 200, "")
 	r.Into(t, &again)
-	if again != s {
-		t.Fatalf("retry %+v, first %+v", again, s)
+	if again != got {
+		t.Fatalf("retry %+v, first %+v", again, got)
 	}
-	e2ekit.Expect(t, settle(t, settleBody(p, body["round_id"].(string), credit, 6*credit)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, body["round_id"].(string), credit, 6*credit)), 409, "Conflict")
 
 	// a free spin that wins nothing writes no ledger entry
-	r = settle(t, settleBody(p, roundID(), 0, 0))
+	r = s.settle(t, s.settleBody(p, roundID(), 0, 0))
 	e2ekit.Expect(t, r, 200, "")
 	var none settled
 	r.Into(t, &none)
@@ -265,13 +273,14 @@ func TestSettleFreeSpin(t *testing.T) {
 // A round that moved no money is still recorded: a later retry with other
 // amounts or another player is a conflict, not a second settlement.
 func TestSettleEmptyRoundIsRecorded(t *testing.T) {
-	p, other := e2ekit.NewPlayer(t, "platform"), e2ekit.NewPlayer(t, "platform")
+	s := newStage(t)
+	p, other := s.player(t), s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, settle(t, settleBody(p, round, 0, 0)), 200, "")
-	e2ekit.Expect(t, settle(t, settleBody(p, round, 0, 0)), 200, "") // retry
-	e2ekit.Expect(t, settle(t, settleBody(p, round, 0, 500*credit)), 409, "Conflict")
-	e2ekit.Expect(t, settle(t, settleBody(p, round, credit, 0)), 409, "Conflict")
-	e2ekit.Expect(t, settle(t, settleBody(other, round, 0, 0)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 0, 0)), 200, "")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 0, 0)), 200, "") // retry
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 0, 500*credit)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 0)), 409, "Conflict")
+	e2ekit.Expect(t, s.settle(t, s.settleBody(other, round, 0, 0)), 409, "Conflict")
 	if b := e2ekit.Balance(t, p); b != signupBonus {
 		t.Fatalf("balance %d", b)
 	}
@@ -282,7 +291,8 @@ func TestSettleEmptyRoundIsRecorded(t *testing.T) {
 
 // Two players racing on one round ID: exactly one settles it.
 func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
-	players := []e2ekit.Player{e2ekit.NewPlayer(t, "platform"), e2ekit.NewPlayer(t, "platform"), e2ekit.NewPlayer(t, "platform"), e2ekit.NewPlayer(t, "platform")}
+	s := newStage(t)
+	players := []e2ekit.Player{s.player(t), s.player(t), s.player(t), s.player(t)}
 	for _, p := range players {
 		e2ekit.Balance(t, p) // create the wallets first, so only the round is contended
 	}
@@ -293,7 +303,7 @@ func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r := settle(t, settleBody(p, round, credit, 3*credit))
+			r := s.settle(t, s.settleBody(p, round, credit, 3*credit))
 			status[i] = r.Status
 			if r.Status != 200 && r.Error.Code != "Conflict" {
 				t.Errorf("player %d: %d %s", i, r.Status, r.Raw)
@@ -318,16 +328,17 @@ func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
 }
 
 func TestSettleValidation(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
+	s := newStage(t)
+	p := s.player(t)
 	for name, b := range map[string]map[string]any{
-		"negative bet": settleBody(p, roundID(), -credit, 0),
-		"negative win": settleBody(p, roundID(), 0, -credit),
+		"negative bet": s.settleBody(p, roundID(), -credit, 0),
+		"negative win": s.settleBody(p, roundID(), 0, -credit),
 		"bad game":     {"user_id": p.ID, "game_code": "Bad Game", "round_id": roundID(), "bet": credit},
-		"bad round":    {"user_id": p.ID, "game_code": game, "round_id": "a:b", "bet": credit},
-		"no user":      {"game_code": game, "round_id": roundID(), "bet": credit},
-		"numeric user": {"user_id": 1, "game_code": game, "round_id": roundID(), "bet": credit},
+		"bad round":    {"user_id": p.ID, "game_code": s.game, "round_id": "a:b", "bet": credit},
+		"no user":      {"game_code": s.game, "round_id": roundID(), "bet": credit},
+		"numeric user": {"user_id": 1, "game_code": s.game, "round_id": roundID(), "bet": credit},
 	} {
-		if r := settle(t, b); r.Status != 400 {
+		if r := s.settle(t, b); r.Status != 400 {
 			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
 		}
 	}
@@ -399,6 +410,7 @@ func TestAdjust(t *testing.T) {
 //	task docker:forward
 //	NATS_URL=nats://127.0.0.1:14222 task platform:e2e
 func TestWalletEvents(t *testing.T) {
+	s := newStage(t)
 	natsURL := os.Getenv("NATS_URL")
 	if natsURL == "" {
 		t.Skip("NATS_URL not set (run task docker:forward)")
@@ -416,9 +428,9 @@ func TestWalletEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := e2ekit.NewPlayer(t, "platform")
+	p := s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, settle(t, settleBody(p, round, 2*credit, 5*credit)), 200, "") // creates the wallet too
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 2*credit, 5*credit)), 200, "") // creates the wallet too
 
 	want := map[string]int64{"signup_bonus": signupBonus, "bet": -2 * credit, "payout": 5 * credit}
 	deadline := time.After(10 * time.Second)
@@ -440,7 +452,7 @@ func TestWalletEvents(t *testing.T) {
 			if a, ok := want[ev.Type]; !ok || a != ev.Amount || ev.LedgerID == "" {
 				t.Fatalf("event %s", m.Data)
 			}
-			if ev.Type != "signup_bonus" && ev.RefID != game+":"+round {
+			if ev.Type != "signup_bonus" && ev.RefID != s.game+":"+round {
 				t.Fatalf("event ref %s", m.Data)
 			}
 			delete(want, ev.Type)

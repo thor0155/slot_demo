@@ -18,7 +18,7 @@ function json(status: number, body: unknown): Response {
 
 function newSession(): Session {
     const s = new Session(new MemStore());
-    s.start('access1');
+    s.start('access1', 'g');
     return s;
 }
 

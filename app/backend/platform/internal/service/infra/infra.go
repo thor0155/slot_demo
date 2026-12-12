@@ -1,5 +1,6 @@
 // Package infra builds the shared building blocks of the platform service from
-// its config: the player token verifier and the internal token.
+// its config: the player token verifier, the internal token and the box
+// that seals provider secrets.
 package infra
 
 import (
@@ -23,6 +24,7 @@ var ProvideSet = wire.NewSet(
 	wire.Bind(new(authx.TokenVersionStore), new(*authx.RedisVersionStore)),
 	ProvideVerifier,
 	ProvideInternalToken,
+	ProvideProviderSecretBox,
 )
 
 func ProvideVersionStore(rdb db.RedisDB) *authx.RedisVersionStore {
@@ -35,6 +37,16 @@ func ProvideVerifier(cfg *config.Config, store authx.TokenVersionStore) (*authx.
 		return nil, err
 	}
 	return authx.NewVerifier(key, cfg.AuthIssuer, platform.AudiencePlayer, store), nil
+}
+
+// ProviderSecretBox seals the providers' API secrets at rest. Platform
+// needs a secret itself to check a signature, so it keeps it sealed rather
+// than hashed.
+type ProviderSecretBox struct{ *security.SecretBox }
+
+func ProvideProviderSecretBox(cfg *config.Config) (*ProviderSecretBox, error) {
+	b, err := security.NewSecretBoxFromFile(cfg.ProviderSecretKeyFile)
+	return &ProviderSecretBox{b}, err
 }
 
 func ProvideInternalToken(cfg *config.Config) (InternalToken, error) {

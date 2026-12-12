@@ -59,7 +59,7 @@ task web:up           # nginx 映像 http://localhost:5175（compose profile web
 | payment HTTP | 8086 | 8086 |
 | platform HTTP | 8087 | 8087 |
 
-開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`PLATFORM_INTERNAL_URL`（預設 `http://platform:8080`）是 payment 為已付款訂單入帳時呼叫的位址（game 由設定檔的 `platformInternalURL` 讀取同一個位址）。
+開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`PLATFORM_INTERNAL_URL`（預設 `http://platform:8080`）是 payment 為已付款訂單入帳時呼叫的位址；game 則在 `PLATFORM_URL`（預設相同）呼叫 platform 的遊戲商 API。一次性的 `platform-onboard` 服務（映像檔 `curlimages/curl`，腳本 `app/infra/onboard/slotdemo.sh`）會在 platform 啟動後、每次 `up` 時上架遊戲商 `slotdemo` 與它的遊戲 `cosmic-cascade`（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）。
 
 ### 測試
 
@@ -134,7 +134,7 @@ app/backend/
 | 類型 | 本機 | Kubernetes |
 |---|---|---|
 | 一般設定 | `configs/*.yaml` + 環境變數 | ConfigMap |
-| 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret） | 根目錄 `.env`（不進版控，提供 `.env.example`） | Secret |
+| 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret、遊戲商密鑰的加密金鑰與遊戲商密鑰） | 根目錄 `.env`（不進版控，提供 `.env.example`） | Secret |
 
 開發用的 JWT 金鑰對（auth、admin、遊戲 session）以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）；它會保留既有檔案、只補上缺少的，因此拉下需要新金鑰的變更後要再執行一次（4.6.2 起需要 `game-jwt.key`）。
 

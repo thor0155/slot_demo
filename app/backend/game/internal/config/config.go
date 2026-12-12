@@ -22,9 +22,13 @@ type Config struct {
 	// Default bet options until an admin stores settings, in credits.
 	Bets []int64 `mapstructure:"bets"`
 
-	// Platform owns the wallets: game debits bets and credits wins there.
-	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
-	PlatformTimeout     time.Duration `mapstructure:"platformTimeout"`
+	// Platform owns the wallets: game debits bets and credits wins there,
+	// through the provider API, as provider ProviderCode signing with the
+	// secret in ProviderSecretFile (docs/13-provider-integration.md).
+	PlatformURL        string        `mapstructure:"platformURL"`
+	PlatformTimeout    time.Duration `mapstructure:"platformTimeout"`
+	ProviderCode       string        `mapstructure:"providerCode"`
+	ProviderSecretFile string        `mapstructure:"providerSecretFile"`
 	// RecoveryInterval is how often unfinished rounds are looked for, and
 	// RecoveryAge how long a round must have been left before the worker
 	// finishes it (longer than a spin can take).
@@ -43,7 +47,8 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		SessionIssuer:       "slotdemo-game",
 		SessionTTL:          2 * time.Hour,
 		Bets:                []int64{1, 2, 5, 10, 20, 50, 100},
-		PlatformInternalURL: "http://platform:8080",
+		PlatformURL:         "http://platform:8080",
+		ProviderCode:        "slotdemo",
 		PlatformTimeout:     3 * time.Second,
 		RecoveryInterval:    5 * time.Second,
 		RecoveryAge:         30 * time.Second,

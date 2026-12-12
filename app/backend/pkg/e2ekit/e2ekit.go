@@ -18,9 +18,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"slotdemo/pkg/providerapi"
 )
 
 var (
@@ -254,4 +257,95 @@ func Balance(t *testing.T, p Player) int64 {
 	var w struct{ Balance int64 }
 	r.Into(t, &w)
 	return w.Balance
+}
+
+// ------------------------------------------------------------------ providers
+
+// Provider is a game provider calling platform's provider API
+// (docs/13-provider-integration.md), every request signed with its secret.
+type Provider struct {
+	Code   string
+	Secret string
+}
+
+// SlotDemo is the stack's own provider, onboarded by platform-onboard with
+// the secret game signs with.
+func SlotDemo(t *testing.T) Provider {
+	t.Helper()
+	return Provider{Code: "slotdemo", Secret: Secret(t, "provider-slotdemo.key")}
+}
+
+// NewProvider adds a provider of the test's own, with a secret platform
+// makes, and removes it (with its games) afterwards.
+func NewProvider(t *testing.T) Provider {
+	t.Helper()
+	code := fmt.Sprintf("e2e-p%d", time.Now().UnixNano()%1e12)
+	Expect(t, Call(t, "PUT", PlatformURL+"/internal/v1/providers/"+code,
+		map[string]any{"name": "E2E Provider", "status": "active"}, Internal(t)), 200, "")
+	r := Call(t, "POST", PlatformURL+"/internal/v1/providers/"+code+"/secret", nil, Internal(t))
+	Expect(t, r, 200, "")
+	var s struct{ Secret string }
+	r.Into(t, &s)
+	p := Provider{Code: code, Secret: s.Secret}
+	t.Cleanup(func() {
+		r := Call(t, "GET", PlatformURL+"/internal/v1/games", nil, Internal(t))
+		var games []struct{ Code, Provider string }
+		_ = json.Unmarshal(r.Data, &games)
+		for _, g := range games {
+			if g.Provider == code {
+				Call(t, "DELETE", PlatformURL+"/internal/v1/games/"+g.Code, nil, Internal(t))
+			}
+		}
+		Call(t, "DELETE", PlatformURL+"/internal/v1/providers/"+code, nil, Internal(t))
+	})
+	return p
+}
+
+// Call signs and sends a call to the provider API; path follows
+// providerapi.PathPrefix.
+func (p Provider) Call(t *testing.T, method, path string, body any) Resp {
+	t.Helper()
+	var raw []byte
+	if body != nil {
+		b, err := json.Marshal(body) // Call marshals body again: the same bytes
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = b
+	}
+	full := providerapi.PathPrefix + path
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	return Call(t, method, PlatformURL+full, body, map[string]string{
+		providerapi.HeaderProvider:  p.Code,
+		providerapi.HeaderTimestamp: ts,
+		providerapi.HeaderSignature: providerapi.Sign(p.Secret, p.Code, ts, method, full, raw),
+	})
+}
+
+// AddGame registers a game of the provider's and lists it (active, launched
+// at launchURL), as onboarding does. NewProvider's cleanup removes it.
+func (p Provider) AddGame(t *testing.T, launchURL string) string {
+	t.Helper()
+	code := fmt.Sprintf("e2e-g%d", time.Now().UnixNano()%1e12)
+	Expect(t, p.Call(t, "PUT", "/games/"+code, map[string]any{"name": "E2E Game", "launch_url": launchURL}), 200, "")
+	Expect(t, Call(t, "PUT", PlatformURL+"/internal/v1/games/"+code, map[string]any{"provider": p.Code,
+		"name": "E2E Game", "status": "active", "sort": 99, "launch_url": launchURL}, Internal(t)), 200, "")
+	return code
+}
+
+// Launch opens the game for the player and redeems the launch token as the
+// provider, which links the player to it. It returns the redeemed ticket.
+func (p Provider) Launch(t *testing.T, player Player, game string) map[string]any {
+	t.Helper()
+	r := Call(t, "POST", PlatformURL+"/api/platform/v1/games/"+game+"/launch", map[string]any{"lang": "en"}, Bearer(player.Access))
+	Expect(t, r, 200, "")
+	var v struct{ URL string }
+	r.Into(t, &v)
+	u, err := url.Parse(v.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = p.Call(t, "POST", "/launch/redeem", map[string]any{"token": u.Query().Get("launch")})
+	Expect(t, r, 200, "")
+	return r.Map(t)
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"slotdemo/platform/internal/dao/catalogd"
+	"slotdemo/platform/internal/dao/providerd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/wallets"
@@ -21,13 +22,14 @@ import (
 var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
-	mysql   db.MysqlDB
-	dao     catalogd.CatalogDao
-	wallets *wallets.Service
+	mysql     db.MysqlDB
+	dao       catalogd.CatalogDao
+	providers providerd.ProviderDao
+	wallets   *wallets.Service
 }
 
-func NewService(mysql db.MysqlDB, dao catalogd.CatalogDao, w *wallets.Service) *Service {
-	return &Service{mysql: mysql, dao: dao, wallets: w}
+func NewService(mysql db.MysqlDB, dao catalogd.CatalogDao, pd providerd.ProviderDao, w *wallets.Service) *Service {
+	return &Service{mysql: mysql, dao: dao, providers: pd, wallets: w}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -78,28 +80,94 @@ func (s *Service) Games(ctx context.Context) ([]*model.GameView, error) {
 }
 
 type GameInput struct {
+	Provider  string
 	Name      string
 	Status    string
 	Sort      int
 	LaunchURL string
 }
 
+// GameOfAnotherProviderError: a game code is taken by another provider.
+var GameOfAnotherProviderError = errorx.NewCodeError(errorx.ErrorCodeConflict, "game code taken by another provider")
+
 // PutGame adds the game or replaces its name, status, sort and launch URL.
+// The provider must exist; a game never moves to another provider.
 func (s *Service) PutGame(ctx context.Context, code string, in GameInput) (*model.GameView, error) {
 	if !entity.ValidGameCode(code) {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
-	now := time.Now()
-	g := &entity.Game{Code: code, Name: in.Name, Status: in.Status, Sort: in.Sort, LaunchURL: in.LaunchURL,
-		CreatedAt: now, UpdatedAt: now}
-	if err := s.dao.SaveGame(s.db(ctx), g); err != nil {
+	p, err := s.providers.Find(s.db(ctx), in.Provider)
+	if err != nil {
 		return nil, err
 	}
-	saved, err := s.dao.FindGame(s.db(ctx), code)
+	if p == nil {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "provider: not found")
+	}
+	now := time.Now()
+	g := &entity.Game{Code: code, ProviderCode: in.Provider, Name: in.Name, Status: in.Status, Sort: in.Sort,
+		LaunchURL: in.LaunchURL, CreatedAt: now, UpdatedAt: now}
+	saved, err := s.saveGame(ctx, g, map[string]any{"name": in.Name, "status": in.Status, "sort": in.Sort,
+		"launch_url": in.LaunchURL, "updated_at": now})
 	if err != nil {
 		return nil, err
 	}
 	return model.NewGameView(saved), nil
+}
+
+// ProviderGames lists a provider's games.
+func (s *Service) ProviderGames(ctx context.Context, provider string) ([]*model.ProviderGameView, error) {
+	list, err := s.dao.ProviderGames(s.db(ctx), provider)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.ProviderGameView, len(list))
+	for i, g := range list {
+		out[i] = model.NewProviderGameView(g)
+	}
+	return out, nil
+}
+
+// RegisterGame is a provider adding or updating one of its own games: its
+// name and launch URL. A new game is hidden until the platform lists it;
+// the provider never changes a game's status or sort.
+func (s *Service) RegisterGame(ctx context.Context, provider, code, name, launchURL string) (*model.ProviderGameView, error) {
+	if !entity.ValidGameCode(code) {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
+	}
+	now := time.Now()
+	g := &entity.Game{Code: code, ProviderCode: provider, Name: name, Status: entity.GameHidden,
+		LaunchURL: launchURL, CreatedAt: now, UpdatedAt: now}
+	g, err := s.saveGame(ctx, g, map[string]any{"name": name, "launch_url": launchURL, "updated_at": now})
+	if err != nil {
+		return nil, err
+	}
+	return model.NewProviderGameView(g), nil
+}
+
+// saveGame inserts g, or else sets cols on the game of that code if it is
+// g's provider's, then reads the game back. The provider check is part of
+// the write, so two providers putting one code at once cannot both win.
+func (s *Service) saveGame(ctx context.Context, g *entity.Game, cols map[string]any) (*entity.Game, error) {
+	db := s.db(ctx)
+	inserted, err := s.dao.InsertGame(db, g)
+	if err != nil {
+		return nil, err
+	}
+	if !inserted {
+		if err := s.dao.UpdateGame(db, g.Code, g.ProviderCode, cols); err != nil {
+			return nil, err
+		}
+	}
+	saved, err := s.dao.FindGame(db, g.Code)
+	switch {
+	case err != nil:
+		return nil, err
+	case saved == nil:
+		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
+	case saved.ProviderCode != g.ProviderCode:
+		return nil, GameOfAnotherProviderError
+	}
+	return saved, nil
 }
 
 func (s *Service) DeleteGame(ctx context.Context, code string) error {
