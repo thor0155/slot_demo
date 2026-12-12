@@ -2,9 +2,7 @@
 // (window.slotDemo, see App.ts) and click them on the canvas.
 export const env = {
   authUrl: process.env.AUTH_URL ?? 'http://localhost:8081',
-  gameUrl: process.env.GAME_URL ?? 'http://localhost:8082',
   platformUrl: process.env.PLATFORM_URL ?? 'http://localhost:8087',
-  wsUrl: process.env.GAME_WS_URL ?? 'ws://localhost:8083/ws',
   mailpitUrl: process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025',
 };
 
@@ -87,16 +85,13 @@ export async function walletBalance(accessToken) {
   return (await res.json()).data.balance;
 }
 
-/** RFC 6238 code (SHA-1, 6 digits, 30 s) for a base32 secret, at unix seconds `at`. */
-export async function totp(secret, at = Date.now() / 1000) {
-  const { createHmac } = await import('node:crypto');
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let bits = '';
-  for (const ch of secret.replace(/[\s=]/g, '').toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
-  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30)));
-  const h = createHmac('sha1', key).update(counter).digest();
-  const o = h[h.length - 1] & 0xf;
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+/** What the platform site does on Play: a launch URL for the game client. */
+export async function launchUrl(accessToken, lang = 'en') {
+  const res = await fetch(`${env.platformUrl}/api/platform/v1/games/cosmic-cascade/launch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ lang }),
+  });
+  if (!res.ok) throw new Error(`launch: ${res.status} ${await res.text()}`);
+  return (await res.json()).data.url;
 }

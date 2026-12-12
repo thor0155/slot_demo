@@ -1,7 +1,7 @@
 // UI built in code (docs/05-game-client.md): shapes are drawn with Graphics,
 // so the client needs no art assets.
 import {
-    Button, Color, EditBox, Graphics, HorizontalTextAlignment, Label, Layers, Node, UITransform, Vec3,
+    Button, Color, Graphics, HorizontalTextAlignment, Label, Layers, Node, UITransform, Vec3,
     VerticalTextAlignment,
 } from 'cc';
 
@@ -135,60 +135,6 @@ export function button(parent: Node, text: string, w: number, h: number, onClick
             l.string = s;
         },
     };
-}
-
-export interface InputOptions {
-    password?: boolean;
-    maxLength?: number;
-    numeric?: boolean;
-    email?: boolean;
-    onSubmit?: () => void;
-}
-
-/** A single-line text field. The EditBox sits on a child node because the
- * background node already has a renderer (Graphics). */
-export function input(parent: Node, placeholder: string, w: number, opts: InputOptions = {}): EditBox {
-    const h = 52;
-    const box = makeNode('Input', parent, w, h);
-    drawBox(box, Colors.input, 10, Colors.inputBorder);
-    const field = makeNode('EditBox', box, w - 24, h);
-    // EditBox adopts children with these names instead of creating its own,
-    // so the labels are styled before the component first lays them out.
-    for (const [name, color] of [['TEXT_LABEL', Colors.text], ['PLACEHOLDER_LABEL', Colors.placeholder]] as const) {
-        const ln = makeNode(name, field, w - 24, h);
-        ln.getComponent(UITransform)!.setAnchorPoint(0, 1); // EditBox lays labels out from the top-left
-        const l = ln.addComponent(Label);
-        l.fontSize = FontSize.body;
-        l.lineHeight = FontSize.body + 8;
-        l.color = color;
-        l.overflow = Label.Overflow.CLAMP;
-        l.cacheMode = Label.CacheMode.CHAR;
-        l.verticalAlign = VerticalTextAlignment.CENTER;
-        l.horizontalAlign = HorizontalTextAlignment.LEFT;
-    }
-    const eb = field.addComponent(EditBox);
-    eb.placeholder = placeholder;
-    eb.maxLength = opts.maxLength ?? 254;
-    eb.inputMode = opts.numeric ? EditBox.InputMode.NUMERIC
-        : opts.email ? EditBox.InputMode.EMAIL_ADDR : EditBox.InputMode.SINGLE_LINE;
-    eb.inputFlag = opts.password ? EditBox.InputFlag.PASSWORD : EditBox.InputFlag.DEFAULT;
-    eb.returnType = EditBox.KeyboardReturnType.DONE;
-    if (opts.onSubmit) {
-        const submit = opts.onSubmit;
-        field.on(EditBox.EventType.EDITING_RETURN, () => submit());
-    }
-    return eb;
-}
-
-/** Positions children top to bottom, centred on x, starting at top. Returns the y below the last one. */
-export function stack(nodes: Node[], top: number, gap: number, x = 0): number {
-    let y = top;
-    for (const n of nodes) {
-        const { h } = sizeOf(n);
-        setPos(n, x, y - h / 2);
-        y -= h + gap;
-    }
-    return y + gap;
 }
 
 /** A transparent node that swallows touches, under dialogs and toasts. */

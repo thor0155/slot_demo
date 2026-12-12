@@ -15,6 +15,7 @@ import { AUTO_COUNTS, Banner, SlotController, Snapshot } from '../../slot/SlotCo
 import { Colors, DESIGN_H, DESIGN_W, FontSize } from '../../ui/theme';
 import { blocker, button, drawBox, label, makeNode, panel, setPos, UIButton } from '../../ui/widgets';
 import { GridView } from './GridView';
+import { HistoryPanel } from './HistoryPanel';
 import { SYMBOL_NAMES, symbolNode } from './symbols';
 
 export const GAME_CODE = 'cosmic-cascade';
@@ -36,6 +37,7 @@ export class SlotView extends View {
     private back!: UIButton;
     private langBtn!: UIButton;
     private paytable!: UIButton;
+    private history!: UIButton;
     private minus!: UIButton;
     private plus!: UIButton;
     private spinBtn!: UIButton;
@@ -100,17 +102,19 @@ export class SlotView extends View {
         const bar = makeNode('TopBar', root, DESIGN_W, 72);
         drawBox(bar, Colors.panel, 0);
         setPos(bar, 0, DESIGN_H / 2 - 36);
-        this.back = button(bar, `‹ ${t('slot.back')}`, 130, 46, () => this.ctx.nav.lobby(), 'secondary', FontSize.small);
+        this.back = button(bar, `‹ ${t('slot.close')}`, 130, 46, () => this.ctx.nav.exit(), 'secondary', FontSize.small);
         setPos(this.back.node, -DESIGN_W / 2 + 95, 0);
         const title = label(bar, 'Cosmic Cascade', { size: FontSize.heading, bold: true, align: 'left' });
         setPos(title.node, -DESIGN_W / 2 + 185, 0);
         this.conn = label(bar, '', { size: FontSize.small, color: Colors.warn, align: 'left', width: 200 });
         setPos(this.conn.node, -DESIGN_W / 2 + 430, 0);
 
-        const balLabel = label(bar, t('lobby.balance'), { size: FontSize.small, color: Colors.textDim, align: 'right', width: 200 });
-        setPos(balLabel.node, 300, 14);
+        const balLabel = label(bar, t('slot.balance'), { size: FontSize.small, color: Colors.textDim, align: 'right', width: 200 });
+        setPos(balLabel.node, 60, 14);
         this.balance = label(bar, '', { size: 28, bold: true, color: Colors.gold, align: 'right' });
-        setPos(this.balance.node, 300, -13);
+        setPos(this.balance.node, 60, -13);
+        this.history = button(bar, t('slot.history'), 130, 46, () => new HistoryPanel(this.ctx, this.root), 'secondary', FontSize.small);
+        setPos(this.history.node, DESIGN_W / 2 - 390, 0);
         this.paytable = button(bar, t('slot.paytable'), 130, 46, () => this.showPaytable(), 'secondary', FontSize.small);
         setPos(this.paytable.node, DESIGN_W / 2 - 250, 0);
         const lang = button(bar, t('lang.switch'), 80, 46, () => this.ctx.nav.toggleLang(), 'secondary', FontSize.small);
@@ -182,6 +186,7 @@ export class SlotView extends View {
         this.plus.setEnabled(!s.locked && !free && i < s.bets.length - 1);
         for (const b of this.autoBtns) b.setEnabled(!s.locked && !free);
         this.back.setEnabled(!s.locked);
+        this.history.setEnabled(!s.locked);
         this.langBtn.setEnabled(!s.locked);
         this.paytable.setEnabled(this.detail !== null);
         this.turbo.setEnabled(true);

@@ -7,13 +7,12 @@ export interface StoreState {
     balance: number;
     gamesState: GameState[];
     conn: SocketState;
-    maintenance: boolean;
 }
 
 type Listener = (s: StoreState) => void;
 
 export class Store {
-    private s: StoreState = { balance: 0, gamesState: [], conn: 'idle', maintenance: false };
+    private s: StoreState = { balance: 0, gamesState: [], conn: 'idle' };
     private readonly listeners = new Set<Listener>();
 
     get state(): Readonly<StoreState> {

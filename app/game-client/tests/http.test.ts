@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { ApiError } from '../assets/scripts/net/errors';
 import { HttpClient } from '../assets/scripts/net/http';
-import { KeyValueStore, Session, TokenPair } from '../assets/scripts/net/session';
+import { KeyValueStore, Session } from '../assets/scripts/net/session';
 
 class MemStore implements KeyValueStore {
     m = new Map<string, string>();
@@ -12,18 +12,13 @@ class MemStore implements KeyValueStore {
     removeItem(k: string) { this.m.delete(k); }
 }
 
-const user = { id: '1', email: 'a@b.c', nickname: 'n', status: 'active', totp_enabled: false };
-const pair = (n: number): TokenPair => ({
-    access_token: `access${n}`, refresh_token: `refresh${n}`, token_type: 'Bearer', expires_in: 900, user,
-});
-
 function json(status: number, body: unknown): Response {
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
 function newSession(): Session {
     const s = new Session(new MemStore());
-    s.set(pair(1));
+    s.start('access1');
     return s;
 }
 
@@ -41,9 +36,9 @@ test('unwraps data and page, sends bearer and query', async () => {
 
 test('error envelope becomes ApiError', async () => {
     const http = new HttpClient('http://x', null, async () =>
-        json(401, { error: { code: 'InvalidCredentials', message: 'invalid credentials', request_id: 'r1' } }));
-    await assert.rejects(http.post('/login', {}, false), (e: unknown) =>
-        e instanceof ApiError && e.code === 'InvalidCredentials' && e.status === 401 && e.requestId === 'r1');
+        json(401, { error: { code: 'InvalidToken', message: 'invalid token', request_id: 'r1' } }));
+    await assert.rejects(http.post('/sessions', {}, false), (e: unknown) =>
+        e instanceof ApiError && e.code === 'InvalidToken' && e.status === 401 && e.requestId === 'r1');
 });
 
 test('network failure and non-JSON answers', async () => {
@@ -55,55 +50,31 @@ test('network failure and non-JSON answers', async () => {
 
 test('204 resolves undefined', async () => {
     const http = new HttpClient('http://x', null, async () => new Response(null, { status: 204 }));
-    assert.equal(await http.post('/logout', {}, false), undefined);
+    assert.equal(await http.post('/x', {}, false), undefined);
 });
 
-test('expired access token: one shared refresh, then retry', async () => {
-    const session = newSession();
-    let refreshes = 0;
-    session.setRefresher(async (rt) => {
-        assert.equal(rt, 'refresh1');
-        refreshes++;
-        await new Promise((r) => setTimeout(r, 10));
-        return pair(2);
+for (const code of ['TokenExpired', 'InvalidToken']) {
+    test(`${code} ends the game session: there is no refresh token`, async () => {
+        const session = newSession();
+        let ended = 0;
+        session.onEnded = () => ended++;
+        const http = new HttpClient('http://x', session, async () => json(401, { error: { code, message: 'no' } }));
+        await assert.rejects(http.get('/a'), (e: unknown) => e instanceof ApiError && e.code === code);
+        assert.equal(session.active, false);
+        assert.equal(ended, 1);
     });
-    const http = new HttpClient('http://x', session, async (_url, init) => {
-        const auth = (init!.headers as Record<string, string>).Authorization;
-        return auth === 'Bearer access2'
-            ? json(200, { data: { ok: true } })
-            : json(401, { error: { code: 'TokenExpired', message: 'token expired' } });
-    });
-    const results = await Promise.all([http.get('/a'), http.get('/b'), http.get('/c')]);
-    assert.deepEqual(results, [{ ok: true }, { ok: true }, { ok: true }]);
-    assert.equal(refreshes, 1, 'rotating refresh tokens must not be sent twice');
-    assert.equal(session.refreshToken, 'refresh2');
-});
+}
 
-test('refused refresh ends the session', async () => {
+test('other errors keep the session', async () => {
     const session = newSession();
-    let ended = 0;
-    session.onEnded = () => ended++;
-    session.setRefresher(async () => { throw new ApiError('Unauthorized', 'revoked', 401); });
-    const http = new HttpClient('http://x', session, async () =>
-        json(401, { error: { code: 'TokenExpired', message: 'token expired' } }));
-    await assert.rejects(http.get('/a'), (e: unknown) => e instanceof ApiError && e.code === 'TokenExpired');
-    assert.equal(session.loggedIn, false);
-    assert.equal(ended, 1);
+    const http = new HttpClient('http://x', session, async () => json(503, { error: { code: 'Maintenance', message: 'later' } }));
+    await assert.rejects(http.get('/a'), (e: unknown) => e instanceof ApiError && e.code === 'Maintenance');
+    assert.equal(session.active, true);
 });
 
-test('refresh that cannot reach auth keeps the session', async () => {
+test('a request without the token (the launch) does not end the session', async () => {
     const session = newSession();
-    session.setRefresher(async () => { throw new ApiError('NetworkError', 'down'); });
-    await assert.rejects(session.refresh());
-    assert.equal(session.loggedIn, true);
-});
-
-test('session survives a reload', () => {
-    const store = new MemStore();
-    new Session(store).set(pair(3));
-    const s = new Session(store);
-    assert.equal(s.accessToken, 'access3');
-    assert.equal(s.user?.nickname, 'n');
-    store.setItem('slotdemo.session', '{broken');
-    assert.equal(new Session(store).loggedIn, false);
+    const http = new HttpClient('http://x', session, async () => json(401, { error: { code: 'InvalidToken', message: 'used' } }));
+    await assert.rejects(http.post('/sessions', { launch_token: 'x' }, false));
+    assert.equal(session.active, true);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { readLaunch, stripLaunch } from '../assets/scripts/net/launch';
-import { GAME_KEY, KeyValueStore, PLAYER_KEY, Session } from '../assets/scripts/net/session';
+import { GAME_KEY, KeyValueStore, Session } from '../assets/scripts/net/session';
 
 class MemStore implements KeyValueStore {
     m = new Map<string, string>();
@@ -23,20 +23,23 @@ test('strips the launch token and language, keeps the rest', () => {
     assert.equal(stripLaunch('http://g.example/?launch=abc'), 'http://g.example/');
 });
 
-test('a game session has no refresh token and survives a reload of its tab', async () => {
+test('the game session survives a reload of its tab and ends once', () => {
     const store = new MemStore();
-    const s = new Session(store, GAME_KEY);
-    s.startGame('game-token');
-    assert.equal(s.accessToken, 'game-token');
-    assert.equal(store.getItem(PLAYER_KEY), null);
+    const s = new Session(store);
+    assert.equal(s.active, false);
+    s.start('game-token');
+    assert.equal(store.getItem(GAME_KEY), JSON.stringify({ access: 'game-token' }));
 
-    const reloaded = new Session(store, GAME_KEY);
-    assert.equal(reloaded.loggedIn, true);
+    const reloaded = new Session(store);
+    assert.equal(reloaded.active, true);
     assert.equal(reloaded.accessToken, 'game-token');
-    // nothing to refresh with: the session ends instead of calling auth
-    assert.equal(await reloaded.refresh(), false);
+    let ended = 0;
+    reloaded.onEnded = () => ended++;
+    reloaded.clear();
+    reloaded.clear();
+    assert.equal(ended, 1);
+    assert.equal(store.getItem(GAME_KEY), null);
 
-    // a player session still needs its refresh token
-    store.setItem(PLAYER_KEY, JSON.stringify({ access: 'a', refresh: '', user: null }));
-    assert.equal(new Session(store).loggedIn, false);
+    store.setItem(GAME_KEY, '{broken');
+    assert.equal(new Session(store).active, false);
 });

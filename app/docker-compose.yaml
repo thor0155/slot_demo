@@ -234,17 +234,15 @@ services:
 
   # ---------------------------------------------------------------- client
   # Serves the prebuilt Cocos web build (task client:build first); its own
-  # profile, so the backend stack does not need Cocos Creator. The browser
-  # calls the services on their host ports.
+  # profile, so the backend stack does not need Cocos Creator. It is the game
+  # only, opened by the platform site's launch URL, and the browser calls game
+  # on its host ports.
   game-client:
     image: slot-game-client:${TAG:-latest}
     profiles: [client]
     build: ./game-client
     environment:
-      AUTH_URL: ${CLIENT_AUTH_URL:-http://localhost:8081/api/auth/v1}
       GAME_URL: ${CLIENT_GAME_URL:-http://localhost:8082/api/game/v1}
-      PAYMENT_URL: ${CLIENT_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
-      PLATFORM_URL: ${CLIENT_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
       GAME_WS_URL: ${CLIENT_GAME_WS_URL:-ws://localhost:8083/ws}
     ports: ["5173:80"]
 

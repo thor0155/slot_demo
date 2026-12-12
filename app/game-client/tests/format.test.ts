@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { credits, dateTime, groupSecret, pageCount, signedCredits, isEmail, isOtp, isStrongPassword, newReqId } from '../assets/scripts/core/format';
+import { credits, dateTime, pageCount, newReqId } from '../assets/scripts/core/format';
 import { Store } from '../assets/scripts/core/Store';
 
 test('credits formats cents', () => {
@@ -11,26 +11,6 @@ test('credits formats cents', () => {
     assert.equal(credits(1_000_000), '10,000.00');
     assert.equal(credits(123_456_789), '1,234,567.89');
     assert.equal(credits(-250), '-2.50');
-});
-
-test('password policy mirrors the auth service', () => {
-    assert.equal(isStrongPassword('abcdefg1'), true);
-    assert.equal(isStrongPassword('abcdefgh'), false, 'no digit');
-    assert.equal(isStrongPassword('12345678'), false, 'no letter');
-    assert.equal(isStrongPassword('abc1'), false, 'too short');
-    assert.equal(isStrongPassword('密碼密碼密碼密1'), true, 'Unicode letters count, length in characters');
-    assert.equal(isStrongPassword('😀😀😀😀😀😀a1'), true, 'astral characters count once');
-    assert.equal(isStrongPassword('a1'.repeat(64)), true);
-    assert.equal(isStrongPassword('a1'.repeat(64) + 'x'), false, 'over 128');
-});
-
-test('email and code checks', () => {
-    assert.equal(isEmail('a@b.cc'), true);
-    assert.equal(isEmail('a@b'), false);
-    assert.equal(isEmail('a b@c.dd'), false);
-    assert.equal(isOtp('012345'), true);
-    assert.equal(isOtp('12345'), false);
-    assert.equal(isOtp('12345a'), false);
 });
 
 test('req ids satisfy the protocol', () => {
@@ -52,12 +32,6 @@ test('store notifies subscribers until they leave', () => {
     assert.equal(s.state.balance, 9);
 });
 
-test('signedCredits marks gains', () => {
-    assert.equal(signedCredits(150), '+1.50');
-    assert.equal(signedCredits(-100), '-1.00');
-    assert.equal(signedCredits(0), '0.00');
-});
-
 test('dateTime shows local minutes; bad input is empty', () => {
     const d = new Date(2026, 11, 1, 9, 5); // local time
     assert.equal(dateTime(d.toISOString()), '2026-12-01 09:05');
@@ -66,8 +40,7 @@ test('dateTime shows local minutes; bad input is empty', () => {
     assert.equal(dateTime('nope'), '');
 });
 
-test('groupSecret and pageCount', () => {
-    assert.equal(groupSecret('JBSWY3DPEHPK3PXPAB'), 'JBSW Y3DP EHPK 3PXP AB');
+test('pageCount', () => {
     assert.equal(pageCount(0, 20), 1);
     assert.equal(pageCount(41, 20), 3);
 });

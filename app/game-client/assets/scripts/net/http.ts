@@ -1,6 +1,6 @@
-// fetch wrapper for the REST APIs (docs/07-protocol.md): unwraps the
-// {data} / {error} envelope, adds the bearer token and, when the access token
-// has expired, refreshes it once and retries.
+// fetch wrapper for game's REST API (docs/07-protocol.md): unwraps the
+// {data} / {error} envelope and adds the game session token. A game session
+// cannot be refreshed: a token the server refuses ends it.
 import { ApiError, ClientCode } from './errors';
 import { Session } from './session';
 
@@ -23,6 +23,9 @@ interface Options {
     /** Sends the access token (default true). */
     auth?: boolean;
 }
+
+/** Codes that mean the session token is no longer good. */
+const AUTH_ENDED = new Set(['TokenExpired', 'InvalidToken']);
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -48,17 +51,13 @@ export class HttpClient {
         return this.send<T>('POST', path, { body, auth }).then((r) => r.data);
     }
 
-    patch<T>(path: string, body?: unknown): Promise<T> {
-        return this.send<T>('PATCH', path, { body }).then((r) => r.data);
-    }
-
     private async send<T>(method: string, path: string, opts: Options): Promise<{ data: T; page?: PageInfo }> {
         const auth = opts.auth !== false && this.session !== null;
         try {
             return await this.once<T>(method, path, opts, auth);
         } catch (err) {
-            if (auth && err instanceof ApiError && err.code === 'TokenExpired' && (await this.session!.refresh())) {
-                return this.once<T>(method, path, opts, auth);
+            if (auth && err instanceof ApiError && AUTH_ENDED.has(err.code)) {
+                this.session!.clear();
             }
             throw err;
         }

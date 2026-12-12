@@ -1,8 +1,9 @@
-// Lobby → slot → paytable → bet up → spin → turbo → auto 10, stopped early
-// → back to the lobby. The balance on screen must match the server's wallet.
+// Launched as the platform site does it → slot → paytable → bet up → spin →
+// turbo → auto 10, stopped early → bet history and a round's detail → Close.
+// The balance on screen must match the server's wallet.
 import { randomBytes } from 'node:crypto';
 
-import { signUp, ui, walletBalance } from './helpers.mjs';
+import { launchUrl, signUp, ui, walletBalance } from './helpers.mjs';
 
 const credits = (c) => `${Math.floor(c / 100).toLocaleString('en-US')}.${String(c % 100).padStart(2, '0')}`;
 
@@ -19,13 +20,11 @@ export default async function (page) {
     throw new Error('the spin never finished');
   };
 
-  await page.goto();
-  await page.eval(`localStorage.clear(); localStorage.setItem('slotdemo.lang', 'en')`);
-  await page.goto();
-  await page.eval(`window.slotDemo.nav.signedIn(${JSON.stringify(pair)})`);
-  await u.see('Online');
-  await u.click('Play');
+  const url = new URL(await launchUrl(pair.access_token, 'en'));
+  url.searchParams.set('uitest', '1'); // the debug handle (App.ts)
+  await page.goto(url.toString());
   await u.see('SPIN', 'the slot screen');
+  if ((await page.eval('location.search')).includes('launch=')) throw new Error('the launch token stayed in the address bar');
   await u.see('1.00', 'the smallest bet');
 
   await u.click('Paytable');
@@ -60,6 +59,13 @@ export default async function (page) {
   const after = await walletBalance(pair.access_token);
   await u.see(credits(after), `the server balance ${credits(after)} after auto play`);
 
-  await u.click('‹ Lobby');
-  await u.see('Games', 'back in the lobby');
+  await u.click('History');
+  await u.see('Bet history');
+  await u.see((s) => /^Page 1 \/ \d+$/.test(s), 'the first page');
+  await page.shot('history');
+  await u.click('Close');
+
+  // opened on its own (not in the platform site's iframe): it asks to close the tab
+  await u.click('‹ Close');
+  await u.see((s) => s.includes('close this tab'), 'the close-tab hint');
 }

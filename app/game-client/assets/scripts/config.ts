@@ -1,22 +1,17 @@
 // Runtime configuration. The nginx container writes config.js from
 // environment variables at start (docs/05-game-client.md); without it (editor
-// preview) the client talks to the local docker-compose stack.
+// preview) the client talks to the local docker-compose stack. The client
+// talks to game only: the platform site owns sign-in, wallet and top-ups.
 
 export interface AppConfig {
-    authUrl: string;
     gameUrl: string;
-    paymentUrl: string;
-    platformUrl: string;
     wsUrl: string;
 }
 
-export const CLIENT_VERSION = '0.1.0';
+export const CLIENT_VERSION = '0.2.0';
 
 const defaults: AppConfig = {
-    authUrl: 'http://localhost:8081/api/auth/v1',
     gameUrl: 'http://localhost:8082/api/game/v1',
-    paymentUrl: 'http://localhost:8086/api/payment/v1',
-    platformUrl: 'http://localhost:8087/api/platform/v1',
     wsUrl: 'ws://localhost:8083/ws',
 };
 
