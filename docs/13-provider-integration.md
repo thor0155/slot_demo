@@ -92,7 +92,7 @@ A player's balance also changes outside the provider's rounds: a top-up, an admi
 - **At least once and not in order**: deduplicate by `ledger_id`, and do not trust the `balance_after` of a late callback over a newer balance. Slot Demo's game reads the balance again (`GET /wallets/:uid`) before pushing it to the player.
 - **Only changes outside rounds**: a round's debit, credit and rollback answer the provider that made them, and another provider's rounds are not told. A suspended provider, or one with no `callback_url`, gets no callbacks.
 
-Each callback is written in the same transaction as the ledger entry, one per provider, so it exists if and only if the change committed. Callbacks to one provider do not wait for another's.
+Each callback is written in the same transaction as the ledger entry, one per provider, so it exists if and only if the change committed. Each provider's callbacks are sent by a delivery of its own, up to 10 at once, so callbacks to one provider do not wait for another's.
 
 | Method | Path (internal API) | |
 |---|---|---|
