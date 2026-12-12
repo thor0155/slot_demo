@@ -11,6 +11,7 @@ import Forgot from './pages/Forgot';
 import Lobby from './pages/Lobby';
 import Login from './pages/Login';
 import Member from './pages/member/Member';
+import Play from './pages/Play';
 import Register from './pages/Register';
 
 export default function App() {
@@ -36,6 +37,7 @@ export default function App() {
         <Shell header={<Header />}>
             <Routes>
                 <Route path="/" element={<Lobby />} />
+                <Route path="/play/:code" element={<Play />} />
                 <Route path="/member" element={<Navigate to="/member/profile" replace />} />
                 <Route path="/member/:tab" element={<Member />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

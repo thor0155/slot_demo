@@ -1,30 +1,8 @@
-// Player tokens: a short-lived access token and a rotating refresh token
-// (docs/01-auth-service.md). Both live in localStorage, a compromise for web
-// games: the access token expires in 15 minutes, and auth revokes a whole
-// refresh family when an old refresh token is reused.
-//
-// A client opened by a platform launch holds a game session instead: game's
-// own token (2 hours, no refresh token), kept in sessionStorage under another
-// key so it stays with that tab (startGame).
-import { ApiError } from './errors';
-
-export interface UserInfo {
-    id: string;
-    email: string;
-    nickname: string;
-    status: string;
-    totp_enabled: boolean;
-    last_login_at?: string;
-    created_at?: string;
-}
-
-export interface TokenPair {
-    access_token: string;
-    refresh_token: string;
-    token_type: string;
-    expires_in: number;
-    user: UserInfo;
-}
+// The game session (docs/11-platform-web.md): game's own token from a
+// platform launch, 2 hours, with no refresh token. It is kept in
+// sessionStorage so it stays with the tab (or iframe) that was launched, and a
+// reload goes on playing. When it expires or is revoked the session ends and
+// the player launches the game again from the platform site.
 
 /** The part of Storage the session uses, so tests can pass a Map-backed one. */
 export interface KeyValueStore {
@@ -33,126 +11,52 @@ export interface KeyValueStore {
     removeItem(key: string): void;
 }
 
-/** Where a signed-in player's tokens are kept (localStorage). */
-export const PLAYER_KEY = 'slotdemo.session';
-/** Where a launched game session is kept (sessionStorage). */
+/** Where the game session is kept (sessionStorage). */
 export const GAME_KEY = 'slotdemo.game';
 
-interface Saved {
-    access: string;
-    refresh: string;
-    user: UserInfo | null;
-}
-
-/** Calls POST /token/refresh; injected so the session does not depend on the HTTP client. */
-export type RefreshFn = (refreshToken: string) => Promise<TokenPair>;
-
 export class Session {
-    private saved: Saved | null;
-    private refreshing: Promise<boolean> | null = null;
-    private refreshFn: RefreshFn | null = null;
-    /** Called when the session ends: logout, or a refresh the server refused. */
+    private token: string;
+    /** Called when the session ends: expired, revoked or left. */
     onEnded: (() => void) | null = null;
 
     constructor(
         private readonly store: KeyValueStore,
-        private readonly key = PLAYER_KEY,
+        private readonly key = GAME_KEY,
     ) {
-        this.saved = Session.load(store, key);
+        this.token = Session.load(store, key);
     }
 
-    private static load(store: KeyValueStore, key: string): Saved | null {
+    private static load(store: KeyValueStore, key: string): string {
         try {
             const raw = store.getItem(key);
-            const v = raw ? (JSON.parse(raw) as Saved) : null;
-            return v && v.access && (v.refresh || key === GAME_KEY) ? v : null;
+            const v = raw ? (JSON.parse(raw) as { access?: unknown }) : null;
+            return typeof v?.access === 'string' ? v.access : '';
         } catch {
-            return null;
+            return '';
         }
-    }
-
-    setRefresher(fn: RefreshFn): void {
-        this.refreshFn = fn;
     }
 
     get accessToken(): string {
-        return this.saved?.access ?? '';
+        return this.token;
     }
 
-    get refreshToken(): string {
-        return this.saved?.refresh ?? '';
+    get active(): boolean {
+        return this.token !== '';
     }
 
-    get user(): UserInfo | null {
-        return this.saved?.user ?? null;
+    /** Holds the game session token a launch was traded for. */
+    start(token: string): void {
+        this.token = token;
+        this.store.setItem(this.key, JSON.stringify({ access: token }));
     }
 
-    get loggedIn(): boolean {
-        return this.saved !== null;
-    }
-
-    set(pair: TokenPair): void {
-        this.saved = { access: pair.access_token, refresh: pair.refresh_token, user: pair.user ?? this.saved?.user ?? null };
-        this.store.setItem(this.key, JSON.stringify(this.saved));
-    }
-
-    /** Holds a game session token from a launch: no refresh token, so it ends when it expires. */
-    startGame(token: string): void {
-        this.saved = { access: token, refresh: '', user: null };
-        this.store.setItem(this.key, JSON.stringify(this.saved));
-    }
-
-    setUser(user: UserInfo): void {
-        if (this.saved) {
-            this.saved.user = user;
-            this.store.setItem(this.key, JSON.stringify(this.saved));
-        }
-    }
-
+    /** Forgets the token; onEnded runs if there was one. */
     clear(): void {
-        const was = this.saved !== null;
-        this.saved = null;
+        const was = this.active;
+        this.token = '';
         this.store.removeItem(this.key);
         if (was) {
             this.onEnded?.();
-        }
-    }
-
-    /**
-     * Exchanges the refresh token for a new pair. Concurrent callers share one
-     * request: refresh tokens rotate, so a second request with the same token
-     * would look like reuse and revoke the whole family.
-     * Resolves false (and ends the session) when the server refuses the token;
-     * a network failure rejects and keeps the session for a later retry.
-     */
-    refresh(): Promise<boolean> {
-        if (!this.refreshing) {
-            this.refreshing = this.doRefresh().finally(() => {
-                this.refreshing = null;
-            });
-        }
-        return this.refreshing;
-    }
-
-    private async doRefresh(): Promise<boolean> {
-        const token = this.refreshToken;
-        if (!token || !this.refreshFn) {
-            return false;
-        }
-        try {
-            const pair = await this.refreshFn(token);
-            if (this.refreshToken === token) {
-                this.set(pair);
-            }
-            return true;
-        } catch (err) {
-            if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
-                if (this.refreshToken === token) {
-                    this.clear();
-                }
-                return false;
-            }
-            throw err;
         }
     }
 }

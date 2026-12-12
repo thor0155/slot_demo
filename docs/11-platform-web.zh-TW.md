@@ -2,9 +2,9 @@
 
 [English](11-platform-web.md) | 繁體中文
 
-> **4.5.3、4.6.1 與 4.6.2 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）、平台網站與遊戲啟動（見下文）。**4.6.3 規劃中**：Cocos 客戶端仍保有自己的登入、大廳與會員中心，遊戲也仍以新分頁而非 iframe 開啟。
+> **4.5.3 至 4.6.3 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）、平台網站、遊戲啟動，以及只剩遊戲、在 iframe 中開啟的客戶端（見下文）。**4.6.4 規劃中**：更多遊戲與其他遊戲商。
 
-目前 Cocos 客戶端同時是平台（登入、大廳、會員中心、儲值）與遊戲。業界的平台會把兩者分開：**平台網站**是一般的網頁應用，負責玩家帳號、錢包與收銀台，並列出遊戲；每款**遊戲**則是遊戲商自己的前端，透過帶有一次性 token 的**啟動網址**開啟。本階段採用同樣的做法：
+在 4.6 階段之前，Cocos 客戶端同時是平台（登入、大廳、會員中心、儲值）與遊戲。業界的平台會把兩者分開：**平台網站**是一般的網頁應用，負責玩家帳號、錢包與收銀台，並列出遊戲；每款**遊戲**則是遊戲商自己的前端，透過帶有一次性 token 的**啟動網址**開啟。本階段採用同樣的做法：
 
 - **platform-web**（新增，React）：登入、大廳、會員中心、儲值，呼叫 auth、platform 與 payment。
 - **game-client**（Cocos）：只剩 Slot 遊戲本身，由平台網站以啟動網址開啟，只呼叫 game。
@@ -33,7 +33,8 @@ flowchart LR
 | 路由 | 頁面 |
 |---|---|
 | `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入、以 Email 驗證碼註冊、重設密碼。以未驗證的 Email 登入時，驗證碼步驟直接顯示在登入頁；密碼只留在頁面的 state，不會進入 URL 或 history state。未登入時造訪其他路由都會被導到 `/login` |
-| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲。**開始遊戲** 會向 platform 取得遊戲的啟動網址，並在新分頁開啟（4.6.3 起改為 iframe）；維護中的遊戲改顯示標籤 |
+| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲。**開始遊戲** 開啟 `/play/:code`；維護中的遊戲改顯示標籤 |
+| `/play/:code` | 在平台網站上方列下方的 iframe 中玩遊戲（4.6.3 階段，見[在 iframe 中遊戲](#在-iframe-中遊戲463)） |
 | `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除 |
 | `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
 | `/member/bets` | 局紀錄，來自 `GET /api/platform/v1/rounds` |
@@ -45,9 +46,9 @@ flowchart LR
 
 ```bash
 task web:dev     # Vite 開發伺服器 http://localhost:5175（需先以 task docker:up 啟動 stack）
-task web:test    # 型別檢查與單元測試（session、HTTP refresh、i18n、登入）
+task web:test    # 型別檢查與單元測試（session、HTTP refresh、i18n、登入、大廳、遊戲頁）
 task web:up      # nginx 映像 http://localhost:5175（compose profile web）
-task web:ui      # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入
+task web:ui      # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉
 ```
 
 ## 遊戲啟動
@@ -73,16 +74,24 @@ sequenceDiagram
 - 啟動 token 是隨機、一次性、短效的，網址外洩也沒什麼用處；網址中不會帶玩家的 auth token。
 - 遊戲 session token 只由 game 簽發與驗證（game 自己的 Ed25519 金鑰）。它帶的是發起啟動的那顆玩家 JWT 的 token version（`tv`），而不是之後才讀到的值：platform 把這個 `tv` 和啟動 token 一起存起來，兌換時若 `auth:tv:{uid}` 已經改變就拒絕，否則回傳給 game。每次 spin 仍會比對 session 的 `tv` 與 `auth:tv:{uid}`，因此封鎖或改密碼都會讓遊戲中斷；即使啟動 token 是用偷來的 access token 取得、並在改密碼之後才兌換也一樣。
 - platform 發出 token 前，會先確認遊戲在目錄中可用（`games.status`、維護模式）。
-- 遊戲頁面以 `postMessage {type: "close"}` 通知外層頁面關閉，平台網站隨即重新讀取餘額（4.6.3 改用 iframe 後生效；在那之前遊戲在自己的分頁中）。
+- 遊戲頁面以 `postMessage {type: "close"}` 通知外層頁面關閉，平台網站隨即移除 iframe 並重新讀取餘額。
 
 ### 實作方式（4.6.2）
 
 - **遊戲目錄。** `games.launch_url` 是遊戲的前端位址。migration 把 `cosmic-cascade` 指向本機的遊戲客戶端 `http://localhost:5173`；其他環境以 `PUT /internal/v1/games/:code`（`launch_url`）設定。沒有啟動網址的遊戲無法啟動。網址可以自帶 query，啟動時會在後面加上 `launch` 與 `lang`。
 - **啟動。** `POST /api/platform/v1/games/:code/launch`，body 為 `{lang}`（`en` 或 `zh-TW`，預設 `en`），回傳 `{url, expires_in: 60}`。隱藏、不存在或沒有啟動網址的遊戲回 `404 NotFound`；維護中的遊戲回 `503 Maintenance`。token 為 32 個隨機位元組；Redis 以 `platform:launch:{token 的 SHA-256}` 保存 `{user_id, tv, game_code, lang}`，因此 Redis 的副本裡沒有可用的 token。
 - **兌換。** `POST /internal/v1/launch/redeem {token}` 以一個步驟讀取並刪除該 key（`GETDEL`），再比對 `tv` 與 `auth:tv:{uid}`。所有拒絕都回 `401 InvalidToken`。這裡不再檢查遊戲狀態：啟動時已檢查過（最多一分鐘前），而 game 每次 spin 都會檢查自己的維護設定。
-- **遊戲 session。** `POST /api/game/v1/sessions {launch_token}` 不需要另外的 token，每個 IP 每分鐘限 30 次。回傳 `{token, token_type, expires_in: 7200, user_id, game_code, lang}`；platform 拒絕的 token 回 `401 InvalidToken`。token 以 `game-jwt.key` 簽發（issuer `slotdemo-game`、audience `game-session`）。game 的 REST API 與 WebSocket `Hello` 都接受它；在 4.6.3 之前也接受 auth 的玩家 token，讓 Cocos 的登入流程照常運作。platform 不接受遊戲 session token。
-- **遊戲客戶端。** 以 `?launch=` 開啟時，會先從網址列移除 token 與語言，再建立 session 並進入 Slot。session token 存在 `sessionStorage`，只屬於該分頁，重新整理後仍可繼續遊戲。**大廳** 按鈕會關閉分頁；session 結束時，客戶端會請玩家回到平台網站重新按下開始遊戲。
-- **平台網站。** 按下開始遊戲時，在點擊當下就開啟分頁（避免被彈出視窗阻擋），切斷它的 `opener`，讓遊戲頁面無法回頭操作平台網站，再把分頁導向啟動網址。在 4.6.3 改用 iframe 之前，玩家回到平台網站的分頁時會重新讀取餘額。
+- **遊戲 session。** `POST /api/game/v1/sessions {launch_token}` 不需要另外的 token，每個 IP 每分鐘限 30 次。回傳 `{token, token_type, expires_in: 7200, user_id, game_code, lang}`；platform 拒絕的 token 回 `401 InvalidToken`。token 以 `game-jwt.key` 簽發（issuer `slotdemo-game`、audience `game-session`）。game 的 REST API 與 WebSocket `Hello` 都接受它；從 4.6.3 起只接受它（auth 的玩家 token 回 `401 InvalidToken`）。platform 不接受遊戲 session token。
+- **遊戲客戶端。** 以 `?launch=` 開啟時，會先從網址列移除 token 與語言，再建立 session 並進入 Slot。session token 存在 `sessionStorage`，只屬於該分頁，重新整理後仍可繼續遊戲。session 結束時，客戶端會請玩家回到平台網站重新按下開始遊戲。
+
+### 在 iframe 中遊戲（4.6.3）
+
+- **遊戲頁。** `/play/:code` 每次進入只向 platform 取得一次啟動網址，並在平台網站上方列下方以 iframe 顯示遊戲（16:9，遊戲的 1280×720 版面依頁寬縮放），餘額與選單都保持在畫面上。**回到大廳** 也能離開。
+- **Sandbox。** iframe 設定 `sandbox="allow-scripts allow-same-origin"`：遊戲可以執行腳本並保有自己的 origin（它的 `sessionStorage` 與對 game 的 CORS 呼叫都需要），但不能開啟彈出視窗，也不能把平台網站的頁面導走。
+- **關閉訊息。** 平台網站只接受來自自己遊戲 iframe（`event.source` 是 iframe 的 window）且來自啟動網址 origin 的 `{type: "close"}`。收到後回到大廳，iframe 隨之移除，遊戲的連線也結束。不論玩家以何種方式離開遊戲頁（關閉訊息、返回連結、瀏覽器上一頁或上方列連結），網站都會重新讀取錢包、大廳、帳變與下注紀錄。訊息不含機密，因此遊戲以 `*` 為目標送出。
+- **只剩遊戲。** Cocos 客戶端不再有登入、大廳、會員中心與儲值畫面，只呼叫 game（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。它保留下注紀錄面板：單局盤面屬於遊戲細節，平台網站的下注紀錄則以金額列出同樣的局。
+- **game。** 只接受自己的 session token；`GET /api/game/v1/lobby` 已移除（大廳屬於 platform）。
+- **手機。** 手機上使用同一個頁面；也可以改為整頁開啟啟動網址（客戶端會關閉自己的分頁），但平台網站目前還沒有這麼做。
 
 ## 階段
 
@@ -91,7 +100,8 @@ sequenceDiagram
 | **4.5.3** 平台遊戲目錄（已完成） | platform 新增 `games`（code、name、status、sort）與 `announcements` 資料表；`GET /api/platform/v1/lobby`（遊戲、公告、餘額）；供 admin（階段 5）編輯的內部 API。game 的 `/lobby` 保留到 4.6.3 |
 | **4.6.1** platform-web（已完成） | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
 | **4.6.2** 遊戲啟動（已完成） | `games.launch_url`，以及 platform 的啟動 API 與 Redis token；game 的 `POST /sessions`、自己的 session 金鑰，以及以遊戲 token 進行的 WS 握手；game-client 改從 `?launch=` 啟動 |
-| **4.6.3** 只剩遊戲 | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。移除 game 的 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
+| **4.6.3** 只剩遊戲（已完成） | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。game 只接受遊戲 session token，並移除 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
+| **4.6.4** 更多遊戲與遊戲商 | 遊戲 session 綁定啟動時的遊戲（game 拒絕其他遊戲的 Spin 與下注紀錄）；客戶端依 session 開啟對應的遊戲，紀錄只列該遊戲。其他遊戲商：`games.provider`、每家遊戲商各自的 internal 憑證，platform 確認兌換、扣款、派彩與退款都屬於呼叫方遊戲商的遊戲 |
 
 每個階段一個 PR。4.5.3 與 4.6.1 都不會改變玩家在 Cocos 客戶端看到的內容，兩者先後順序可以互換。
 
@@ -104,11 +114,10 @@ sequenceDiagram
 | 瀏覽器中的 token | access token 放記憶體，refresh token 放 `localStorage`，與目前 Cocos 客戶端相同 | 改用 `HttpOnly` cookie 需要 auth 設定 cookie 並處理 CSRF，列為之後的強化項目 |
 | 嵌入遊戲 | 在平台網站中使用 iframe | 玩家留在平台的頁面與頁首；手機版可改為整頁開啟 |
 | 下注紀錄 | 平台顯示自己的局紀錄（下注、派彩、時間），盤面回放留在遊戲內 | 平台管錢、遊戲管遊戲細節，與真實平台和遊戲商的分工相同 |
-| 遊戲中的餘額 | 遊戲以 spin 結果與推播顯示；平台網站在回到頁面與關閉遊戲時重新讀取 | Demo 不需要第二條推播通道 |
+| 遊戲中的餘額 | 遊戲以 spin 結果與推播顯示；平台網站在回到頁面與離開遊戲時重新讀取 | Demo 不需要第二條推播通道 |
 | 測試 | 元件用 Vitest + Testing Library；瀏覽器流程用 Playwright 搭配已安裝的 Chrome（不另外下載瀏覽器） | 取代移走那些畫面的 Cocos UI 流程測試 |
 
 ## 不在範圍內
 
-- 第二款遊戲或第二家遊戲商（目錄已支援，一款遊戲足以展示流程）。
 - 伺服器端渲染與 SEO。
 - 把 refresh token 改放 cookie（見上方）。

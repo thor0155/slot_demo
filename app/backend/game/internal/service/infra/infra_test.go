@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"slotdemo/game/internal/config"
 	"slotdemo/pkg/platform"
 
 	"github.com/thor0155/go-framework/authx"
@@ -29,15 +30,14 @@ func keys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	return pub, priv
 }
 
-func TestTokenVerifier(t *testing.T) {
+// The verifier takes game session tokens only: auth's player tokens, which
+// the Cocos client used before phase 4.6.3, are refused.
+func TestVerifier(t *testing.T) {
 	store := versions{"7": 3}
-	gamePub, gamePriv := keys(t)
-	authPub, authPriv := keys(t)
-	_, adminPriv := keys(t)
-	v := NewTokenVerifier(
-		authx.NewVerifier(gamePub, "slotdemo-game", platform.AudienceGameSession, store),
-		authx.NewVerifier(authPub, "slotdemo-auth", platform.AudiencePlayer, store),
-	)
+	_, authPriv := keys(t)
+	_, gamePriv := keys(t)
+	cfg := &config.Config{SessionIssuer: "slotdemo-game"}
+	v := ProvideVerifier(cfg, SessionKey(gamePriv), store)
 	issue := func(key ed25519.PrivateKey, iss, aud string, ttl time.Duration, tv uint32) string {
 		tok, _, err := authx.NewIssuer(key, iss, aud, ttl).Issue("7", tv)
 		if err != nil {
@@ -47,26 +47,20 @@ func TestTokenVerifier(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	for name, tok := range map[string]string{
-		"game session": issue(gamePriv, "slotdemo-game", platform.AudienceGameSession, time.Hour, 3),
-		"auth player":  issue(authPriv, "slotdemo-auth", platform.AudiencePlayer, time.Hour, 3),
-	} {
-		c, err := v.Verify(ctx, tok)
-		if err != nil || c.Subject != "7" || c.TokenVersion != 3 {
-			t.Fatalf("%s: %v %+v", name, err, c)
-		}
+	c, err := v.Verify(ctx, issue(gamePriv, "slotdemo-game", platform.AudienceGameSession, time.Hour, 3))
+	if err != nil || c.Subject != "7" || c.TokenVersion != 3 {
+		t.Fatalf("game session: %v %+v", err, c)
 	}
 
 	for name, c := range map[string]struct {
 		tok  string
 		code errorx.ErrorCode
 	}{
+		"auth player token":     {issue(authPriv, "slotdemo-auth", platform.AudiencePlayer, time.Hour, 3), errorx.ErrorCodeInvalidToken},
+		"player aud, game key":  {issue(gamePriv, "slotdemo-game", platform.AudiencePlayer, time.Hour, 3), errorx.ErrorCodeInvalidToken},
+		"session with auth key": {issue(authPriv, "slotdemo-game", platform.AudienceGameSession, time.Hour, 3), errorx.ErrorCodeInvalidToken},
 		"revoked session":       {issue(gamePriv, "slotdemo-game", platform.AudienceGameSession, time.Hour, 2), errorx.ErrorCodeInvalidToken},
 		"expired session":       {issue(gamePriv, "slotdemo-game", platform.AudienceGameSession, -time.Minute, 3), errorx.ErrorCodeTokenExpired},
-		"expired player":        {issue(authPriv, "slotdemo-auth", platform.AudiencePlayer, -time.Minute, 3), errorx.ErrorCodeTokenExpired},
-		"admin token":           {issue(adminPriv, "slotdemo-auth", platform.AudienceAdmin, time.Hour, 3), errorx.ErrorCodeInvalidToken},
-		"session with auth key": {issue(authPriv, "slotdemo-game", platform.AudienceGameSession, time.Hour, 3), errorx.ErrorCodeInvalidToken},
-		"player with game key":  {issue(gamePriv, "slotdemo-auth", platform.AudiencePlayer, time.Hour, 3), errorx.ErrorCodeInvalidToken},
 		"garbage":               {"not-a-token", errorx.ErrorCodeInvalidToken},
 	} {
 		if _, err := v.Verify(ctx, c.tok); errorx.GetCode(err) != c.code {

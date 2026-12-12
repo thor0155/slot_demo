@@ -26,7 +26,6 @@ game:
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://127.0.0.1:8087} # platform via `task platform:run` or the stack
   rateLimitMultiplier: ${GAME_RATE_LIMIT_MULTIPLIER:20}
   # <repo>/.secrets, created by `task keys:generate`
-  jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:../../../.secrets/auth-jwt.pub}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
   sessionKeyFile: ${GAME_SESSION_KEY_FILE:../../../.secrets/game-jwt.key} # signs game session tokens
   sessionIssuer: ${GAME_SESSION_ISSUER:slotdemo-game}

@@ -11,7 +11,7 @@
 | [02-game-service.zh-TW.md](02-game-service.zh-TW.md) | 遊戲服務：Slot 引擎、透過 platform 錢包推進的局狀態、局紀錄、即時推播 |
 | [03-payment.zh-TW.md](03-payment.zh-TW.md) | payment 服務：虛擬點數儲值、Mock 金流流程、回呼驗簽、透過 platform 入帳與重試 |
 | [04-admin-service.zh-TW.md](04-admin-service.zh-TW.md) | 管理員服務：管理員帳號與權限、會員管理、錢包調整、即時監控 |
-| [05-game-client.zh-TW.md](05-game-client.zh-TW.md) | 遊戲客戶端（Cocos Creator）：大廳、Slot、會員中心 |
+| [05-game-client.zh-TW.md](05-game-client.zh-TW.md) | 遊戲客戶端（Cocos Creator）：Slot 遊戲，由平台網站開啟 |
 | [06-admin-web.zh-TW.md](06-admin-web.zh-TW.md) | 管理後台（React） |
 | [07-protocol.zh-TW.md](07-protocol.zh-TW.md) | API 慣例與 WebSocket 即時協定 |
 | [08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md) | 基礎設施：docker-compose、資料庫、Kubernetes 與 CI 規劃 |

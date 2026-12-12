@@ -6,7 +6,7 @@ English | [繁體中文](00-overview.zh-TW.md)
 
 Build a complete slot game platform demo on top of the engineering skeleton of `k8s_training` (Go with wire DI and lifecycle, the realtime framework, docker-compose, Kustomize):
 
-- **Game client**: a Cocos Creator web game containing the game platform (lobby), the slot game and the member center.
+- **Game client**: a Cocos Creator web game, the slot game only; the platform site opens it in an iframe.
 - **Admin web**: React, for managing members, watching play activity and looking up bets and wallets.
 - **Backend**: Go microservices, split into five services: `auth`, `platform`, `game`, `payment` and `admin`. `platform` was split out of game in phase 4.5 and owns the wallet (see [10-platform.md](10-platform.md)).
 
@@ -14,7 +14,8 @@ Build a complete slot game platform demo on top of the engineering skeleton of `
 
 ```mermaid
 flowchart TB
-    client["Cocos game client (web)<br/>lobby / slot / member center"]
+    web["React platform site<br/>sign-in / lobby / member / top-up"]
+    client["Cocos game client (web)<br/>slot game"]
     adminweb["React admin web<br/>members / bets / wallets / monitoring"]
     gw["Gateway<br/>compose: direct · K8s: Envoy Gateway"]
     auth["auth<br/>register / login<br/>OTP / JWT"]
@@ -30,6 +31,8 @@ flowchart TB
     platformdb[("MySQL<br/>platform_db")]
     redis[("Redis<br/>shared, key prefixes")]
 
+    web -- "HTTPS REST" --> gw
+    web -- "iframe, launch URL" --> client
     client -- "HTTPS REST / WS" --> gw
     adminweb -- "HTTPS REST / WS" --> gw
     gw -- "/api/auth/*" --> auth
@@ -164,6 +167,7 @@ slot_demo/
    4.6. platform web in React and game launch (see [11-platform-web.md](11-platform-web.md)): the platform site owns sign-in, lobby, member center and top-ups; the Cocos client becomes the game only
    - **4.6.1** platform-web: sign-in, lobby, member center, top-ups ✅
    - **4.6.2** game launch: one-time launch token from platform, game issues its own session ✅
-   - **4.6.3** game-client keeps the game only, opened in an iframe from the platform site
+   - **4.6.3** game-client keeps the game only, opened in an iframe from the platform site ✅
+   - **4.6.4** more games and other providers: game sessions bound to their game, provider credentials
 5. admin service + React admin web
 6. Kubernetes + GitHub Actions

@@ -154,20 +154,19 @@ sequenceDiagram
 | `player_game_state` | user_id + game_code（PK）、free_spins_left、free_spin_bet、free_spin_total_win、free_spin_multiplier（累積倍數）、updated_at |
 | `outbox` | id、topic、payload（JSON 位元組，存成 MEDIUMBLOB；以 `CONVERT(payload USING utf8mb4)` 讀取）、created_at、published_at |
 
-只列出 `settled` 的局。`rounds` 同時是會員中心「下注紀錄」與 admin 下注查詢的資料來源（以 user_id + created_at、created_at 建立索引）。
+只列出 `settled` 的局。`rounds` 同時是遊戲內「下注紀錄」與 admin 下注查詢的資料來源（以 user_id + created_at、created_at 建立索引）。
 
 ## API
 
-公開（前綴 `/api/game/v1`；餘額與帳變流水在 platform 的 `/api/platform/v1/wallet*`）。`POST /sessions {launch_token}` 以 platform 的啟動 token 建立遊戲 session，不需要 Token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)）。其餘端點接受遊戲 session token；在 4.6.3 之前也接受 auth 的玩家 Token：
+公開（前綴 `/api/game/v1`；餘額與帳變流水在 platform 的 `/api/platform/v1/wallet*`）。`POST /sessions {launch_token}` 以 platform 的啟動 token 建立遊戲 session，不需要 Token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)）。其餘端點只接受遊戲 session token（從 4.6.3 起 auth 的玩家 Token 回 `401 InvalidToken`；大廳屬於 platform，`GET /api/platform/v1/lobby`）：
 
 | Method | Path | 說明 |
 |---|---|---|
-| GET | `/lobby` | 大廳資訊：遊戲列表、公告、餘額、維護旗標、各遊戲的 Free Spin 狀態（`games_state`，欄位與 `Welcome` 相同） |
 | GET | `/games/:code` | 遊戲設定：下注選項、符號與賠率（單位為總注的百分之一）、能量球數值、Scatter 獎金、格子編碼 |
 | GET | `/rounds` | 下注紀錄（分頁、日期區間） |
 | GET | `/rounds/:id` | 單局詳情（盤面、消除過程、中獎） |
 
-WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 或玩家 Access Token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。遊戲 session token 以 `game.sessionKeyFile`（`GAME_SESSION_KEY_FILE`，`.secrets/game-jwt.key`）簽發，有效期為 `game.sessionTTL`（2 小時）。
+WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。遊戲 session token 以 `game.sessionKeyFile`（`GAME_SESSION_KEY_FILE`，`.secrets/game-jwt.key`）簽發，有效期為 `game.sessionTTL`（2 小時）。
 
 內部（前綴 `/internal/v1`，供 admin 服務使用，需帶 `X-Internal-Token`；錢包加減款與入帳在 platform）：
 

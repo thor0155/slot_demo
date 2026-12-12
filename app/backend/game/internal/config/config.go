@@ -11,9 +11,6 @@ import (
 const CreditCents = 100
 
 type Config struct {
-	// Player tokens are issued by auth and verified here with its public key.
-	AuthIssuer        string `mapstructure:"authIssuer"`
-	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
 
 	// Game sessions: after a launch, game signs its own session token with
@@ -43,7 +40,6 @@ type Config struct {
 
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	cfg := Config{
-		AuthIssuer:          "slotdemo-auth",
 		SessionIssuer:       "slotdemo-game",
 		SessionTTL:          2 * time.Hour,
 		Bets:                []int64{1, 2, 5, 10, 20, 50, 100},

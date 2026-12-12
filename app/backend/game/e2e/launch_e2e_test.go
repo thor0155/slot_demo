@@ -58,7 +58,7 @@ func loginWith(t *testing.T, token string) (*wsConn, welcome) {
 }
 
 // The launch path: platform's one-time token becomes a game session token,
-// which works for game's REST API and the WebSocket like a player token.
+// which works for game's REST API and the WebSocket.
 func TestLaunchedSession(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	s := sessionFor(t, p)

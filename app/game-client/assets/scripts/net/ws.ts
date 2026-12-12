@@ -50,14 +50,13 @@ export class GameSocket {
     onWelcome: ((w: Welcome) => void) | null = null;
     onBalance: ((b: BalanceUpdate) => void) | null = null;
     onKicked: ((reason: KickReason) => void) | null = null;
-    /** The session can no longer authenticate (refresh refused): log in again. */
+    /** The server refused the session token: the game session has ended. */
     onAuthLost: (() => void) | null = null;
 
     private ws: WebSocketLike | null = null;
     private _state: SocketState = 'idle';
     private welcomed = false;
     private attempt = 0;
-    private authRetried = false;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private pingTimer: ReturnType<typeof setInterval> | null = null;
     private silenceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,7 +74,6 @@ export class GameSocket {
     start(): void {
         if (this._state === 'idle' || this._state === 'stopped' || this._state === 'kicked') {
             this.attempt = 0;
-            this.authRetried = false; // a new session starts with a fresh refresh allowance
             this.connect();
         }
     }
@@ -150,7 +148,6 @@ export class GameSocket {
                 const w = unpackPayload<Welcome>(f.payload);
                 this.welcomed = true;
                 this.attempt = 0;
-                this.authRetried = false;
                 this.setState('open');
                 this.startPing();
                 this.onWelcome?.(w);
@@ -190,8 +187,8 @@ export class GameSocket {
     private onServerError(e: ServerError): void {
         if (AUTH_CODES.has(e.code)) {
             // Rejected handshake, or a token revoked since it: the server closes
-            // the connection. Refresh once, then reconnect without backoff.
-            void this.recoverAuth();
+            // the connection, and the game session is over.
+            this.recoverAuth();
             return;
         }
         if (e.req_id) {
@@ -203,31 +200,14 @@ export class GameSocket {
         }
     }
 
-    private async recoverAuth(): Promise<void> {
+    private recoverAuth(): void {
         const ws = this.ws;
         this.ws = null; // ignore the close that follows
         ws?.close();
         this.stopTimers();
         if (this.isFinal()) return;
-        if (this.authRetried) {
-            this.lostAuth();
-            return;
-        }
-        this.authRetried = true;
-        let ok: boolean;
-        try {
-            ok = await this.opts.session.refresh();
-        } catch {
-            this.authRetried = false; // refresh never reached auth: the next handshake may refresh again
-            if (!this.isFinal()) this.scheduleReconnect(); // auth unreachable: try again later
-            return;
-        }
-        if (this.isFinal()) return; // stopped or kicked while refreshing
-        if (ok) {
-            this.connect();
-        } else {
-            this.lostAuth();
-        }
+        // a game session has no refresh token: launch again from the platform site
+        this.lostAuth();
     }
 
     private lostAuth(): void {

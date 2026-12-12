@@ -1,20 +1,7 @@
-// game service, /api/game/v1 (docs/02-game-service.md). The wallet is
-// platform's (platformApi.ts).
+// game service, /api/game/v1 (docs/02-game-service.md): the game session, the
+// game's rules and the player's rounds. Wallet and lobby are the platform site's.
 import { HttpClient, ListResult } from '../net/http';
-import { GameState, SpinResult } from '../net/protocol/messages';
-
-export interface GameSummary {
-    code: string;
-    name: string;
-}
-
-export interface Lobby {
-    games: GameSummary[];
-    announcements: string[];
-    balance: number;
-    maintenance: boolean;
-    games_state: GameState[] | null;
-}
+import { SpinResult } from '../net/protocol/messages';
 
 /** POST /sessions: a game session from a platform launch token. */
 export interface GameSession {
@@ -76,10 +63,6 @@ export class GameApi {
     /** Trades a one-time launch token for a game session (no auth: the token is the credential). */
     startSession(launchToken: string): Promise<GameSession> {
         return this.http.post('/sessions', { launch_token: launchToken }, false);
-    }
-
-    lobby(): Promise<Lobby> {
-        return this.http.get('/lobby');
     }
 
     gameDetail(code: string): Promise<GameDetail> {
