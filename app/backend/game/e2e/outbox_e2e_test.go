@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"slotdemo/pkg/e2ekit"
+
 	"github.com/nats-io/nats.go"
 )
 
@@ -33,7 +35,7 @@ func TestOutboxPublishesEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p := newPlayer(t)
+	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
 	res := decode[spinResult](t, w.spin(reqID(), credit))
 

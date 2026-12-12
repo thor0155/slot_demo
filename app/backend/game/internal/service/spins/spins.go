@@ -37,6 +37,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -187,7 +188,7 @@ func (s *Service) record(ctx context.Context, userID uint64, game *slot.Model, r
 // so the round is dropped. An unknown outcome is rolled back; if that fails
 // too, the round stays pending and the recovery worker rolls it back.
 func (s *Service) debitFailed(ctx context.Context, round *entity.Round, err error) error {
-	if refused, ok := platformclient.AsRefused(err); ok {
+	if refused, ok := httpx.AsRefused(err); ok {
 		if derr := s.rounds.DeletePending(s.db(ctx), round.ID); derr != nil {
 			s.logger.Warn("delete refused round", zap.Uint64("round", round.ID), zap.Error(derr))
 		}

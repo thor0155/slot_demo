@@ -3,7 +3,6 @@ package handler
 import (
 	"time"
 
-	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/service/sessions"
 
 	"github.com/gin-gonic/gin"
@@ -18,15 +17,15 @@ var limitSessions = httpx.Limit{Max: 30, Window: time.Minute}
 // token of its own.
 type sessionController struct {
 	sessions *sessions.Service
-	limits   limits
+	limiter  *httpx.RateLimiter
 }
 
-func NewSessionController(cfg *config.Config, s *sessions.Service, l *httpx.RateLimiter) *sessionController {
-	return &sessionController{sessions: s, limits: newLimits(cfg, l)}
+func NewSessionController(s *sessions.Service, l *httpx.RateLimiter) *sessionController {
+	return &sessionController{sessions: s, limiter: l}
 }
 
 func (ctrl *sessionController) Register(rg *gin.RouterGroup) {
-	rg.POST("/api/game/v1/sessions", ctrl.limits.byIP("sessions", limitSessions), httpx.Handle(ctrl.start))
+	rg.POST("/api/game/v1/sessions", ctrl.limiter.ByIP("sessions", limitSessions), httpx.Handle(ctrl.start))
 }
 
 type sessionReq struct {

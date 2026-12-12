@@ -11,189 +11,26 @@
 package e2e
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"slotdemo/pkg/e2ekit"
 )
 
-var (
-	authURL     = env("AUTH_URL", "http://localhost:8081")
-	platformURL = env("PLATFORM_URL", "http://localhost:8087")
-	paymentURL  = env("PAYMENT_URL", "http://localhost:8086")
-	mailpitURL  = env("MAILPIT_URL", "http://127.0.0.1:8025")
-	secretsDir  = env("SECRETS_DIR", "../../../../.secrets") // relative to payment/e2e
-	httpClient  = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	codeRe = regexp.MustCompile(`\b(\d{6})\b`)
-)
+var paymentURL = e2ekit.Env("PAYMENT_URL", "http://localhost:8086")
 
 const credit = 100 // cents
 
-func env(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
-}
-
-func secret(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(secretsDir, name))
-	if err != nil {
-		t.Fatalf("read secret %s: %v", name, err)
-	}
-	return strings.TrimSpace(string(b))
-}
-
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
-
-// ------------------------------------------------------------------ HTTP
-
-type resp struct {
-	Status int
-	Data   json.RawMessage
-	Error  struct {
-		Code string `json:"code"`
-	}
-	Page struct {
-		Total int64 `json:"total"`
-	}
-	raw []byte
-}
-
-func (r resp) into(t *testing.T, v any) {
-	t.Helper()
-	if err := json.Unmarshal(r.Data, v); err != nil {
-		t.Fatalf("decode %s: %v", r.raw, err)
-	}
-}
-
-func call(t *testing.T, method, url string, body any, headers map[string]string) resp {
-	t.Helper()
-	var rd io.Reader
-	if body != nil {
-		b, _ := json.Marshal(body)
-		rd = bytes.NewReader(b)
-	}
-	req, _ := http.NewRequest(method, url, rd)
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	res, err := httpClient.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, url, err)
-	}
-	defer res.Body.Close()
-	out := resp{Status: res.StatusCode}
-	out.raw, _ = io.ReadAll(res.Body)
-	var env struct {
-		Data  json.RawMessage `json:"data"`
-		Error json.RawMessage `json:"error"`
-		Page  json.RawMessage `json:"page"`
-	}
-	_ = json.Unmarshal(out.raw, &env)
-	out.Data = env.Data
-	_ = json.Unmarshal(env.Error, &out.Error)
-	_ = json.Unmarshal(env.Page, &out.Page)
-	return out
-}
-
-func expect(t *testing.T, r resp, status int, code string) {
-	t.Helper()
-	if r.Status != status || (code != "" && r.Error.Code != code) {
-		t.Fatalf("want %d %s, got %d %s", status, code, r.Status, r.raw)
-	}
-}
-
-func bearer(tok string) map[string]string { return map[string]string{"Authorization": "Bearer " + tok} }
-
-func internal(t *testing.T) map[string]string {
-	return map[string]string{"X-Internal-Token": secret(t, "internal.token")}
-}
-
-// ------------------------------------------------------------------ players
-
-type player struct {
-	ID     string
-	Access string
-}
-
-// newPlayer registers and verifies a player through auth and Mailpit.
-func newPlayer(t *testing.T) player {
-	t.Helper()
-	email := fmt.Sprintf("e2e-pay-%d@example.test", time.Now().UnixNano())
-	pw := "Passw0rd!"
-	expect(t, call(t, "POST", authURL+"/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Payer"}, nil), 202, "")
-	code := mailCode(t, email)
-	r := call(t, "POST", authURL+"/api/auth/v1/register/verify", map[string]any{"email": email, "password": pw, "code": code}, nil)
-	expect(t, r, 200, "")
-	var tokens struct {
-		AccessToken string `json:"access_token"`
-	}
-	r.into(t, &tokens)
-	me := call(t, "GET", authURL+"/api/auth/v1/me", nil, bearer(tokens.AccessToken))
-	var u struct{ ID string }
-	me.into(t, &u)
-	return player{ID: u.ID, Access: tokens.AccessToken}
-}
-
-func mailCode(t *testing.T, to string) string {
-	t.Helper()
-	q := url.QueryEscape(fmt.Sprintf(`to:"%s"`, to))
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		res, err := httpClient.Get(mailpitURL + "/api/v1/search?query=" + q)
-		if err == nil {
-			var list struct {
-				Messages []struct {
-					ID string `json:"ID"`
-				} `json:"messages"`
-			}
-			_ = json.NewDecoder(res.Body).Decode(&list)
-			res.Body.Close()
-			if len(list.Messages) > 0 {
-				r2, err := httpClient.Get(mailpitURL + "/api/v1/message/" + list.Messages[0].ID)
-				if err == nil {
-					var msg struct{ Text string }
-					_ = json.NewDecoder(r2.Body).Decode(&msg)
-					r2.Body.Close()
-					if c := codeRe.FindString(msg.Text); c != "" {
-						return c
-					}
-				}
-			}
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	t.Fatalf("no verification mail for %s", to)
-	return ""
-}
-
-// balance reads the player's wallet from the platform service (it owns wallets).
-func balance(t *testing.T, p player) int64 {
-	t.Helper()
-	r := call(t, "GET", platformURL+"/api/platform/v1/wallet", nil, bearer(p.Access))
-	expect(t, r, 200, "")
-	var w struct{ Balance int64 }
-	r.into(t, &w)
-	return w.Balance
-}
 
 // ------------------------------------------------------------------ orders
 
@@ -208,26 +45,26 @@ type order struct {
 	CreditedAt *time.Time `json:"credited_at"`
 }
 
-func createOrder(t *testing.T, p player, pack string) order {
+func createOrder(t *testing.T, p e2ekit.Player, pack string) order {
 	t.Helper()
-	r := call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": pack}, bearer(p.Access))
-	expect(t, r, 201, "")
+	r := e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": pack}, e2ekit.Bearer(p.Access))
+	e2ekit.Expect(t, r, 201, "")
 	var o order
-	r.into(t, &o)
+	r.Into(t, &o)
 	return o
 }
 
-func getOrder(t *testing.T, p player, id string) order {
+func getOrder(t *testing.T, p e2ekit.Player, id string) order {
 	t.Helper()
-	r := call(t, "GET", paymentURL+"/api/payment/v1/orders/"+id, nil, bearer(p.Access))
-	expect(t, r, 200, "")
+	r := e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/orders/"+id, nil, e2ekit.Bearer(p.Access))
+	e2ekit.Expect(t, r, 200, "")
 	var o order
-	r.into(t, &o)
+	r.Into(t, &o)
 	return o
 }
 
 // waitStatus polls the order until it has status want.
-func waitStatus(t *testing.T, p player, id, want string, within time.Duration) order {
+func waitStatus(t *testing.T, p e2ekit.Player, id, want string, within time.Duration) order {
 	t.Helper()
 	deadline := time.Now().Add(within)
 	for {
@@ -247,7 +84,7 @@ func waitStatus(t *testing.T, p player, id, want string, within time.Duration) o
 func notify(t *testing.T, orderID string, amount int64, status, key string) (int, string) {
 	t.Helper()
 	if key == "" {
-		key = secret(t, "payment-mock.key")
+		key = e2ekit.Secret(t, "payment-mock.key")
 	}
 	v := url.Values{"order_id": {orderID}, "amount": {itoa(amount)}, "status": {status}, "trade_no": {"E2E" + itoa(time.Now().UnixNano())}}
 	keys := make([]string, 0, len(v))
@@ -262,7 +99,7 @@ func notify(t *testing.T, orderID string, amount int64, status, key string) (int
 	h := hmac.New(sha256.New, []byte(key))
 	h.Write([]byte(strings.Join(pairs, "&")))
 	v.Set("sig", hex.EncodeToString(h.Sum(nil)))
-	res, err := httpClient.PostForm(paymentURL+"/api/payment/v1/mock/notify", v)
+	res, err := e2ekit.HTTP.PostForm(paymentURL+"/api/payment/v1/mock/notify", v)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +110,7 @@ func notify(t *testing.T, orderID string, amount int64, status, key string) (int
 
 func get(t *testing.T, u string) (int, string) {
 	t.Helper()
-	res, err := httpClient.Get(u)
+	res, err := e2ekit.HTTP.Get(u)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +121,7 @@ func get(t *testing.T, u string) (int, string) {
 
 func postForm(t *testing.T, u string, v url.Values) *http.Response {
 	t.Helper()
-	res, err := httpClient.PostForm(u, v)
+	res, err := e2ekit.HTTP.PostForm(u, v)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,12 +130,12 @@ func postForm(t *testing.T, u string, v url.Values) *http.Response {
 }
 
 // depositEntries returns the player's deposit ledger entries in platform.
-func depositEntries(t *testing.T, h map[string]string, p player) []ledgerEntry {
+func depositEntries(t *testing.T, h map[string]string, p e2ekit.Player) []ledgerEntry {
 	t.Helper()
-	r := call(t, "GET", platformURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
-	expect(t, r, 200, "")
+	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
+	e2ekit.Expect(t, r, 200, "")
 	var list []ledgerEntry
-	r.into(t, &list)
+	r.Into(t, &list)
 	return list
 }
 

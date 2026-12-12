@@ -1,14 +1,12 @@
 package spins
 
-// The spin state machine against a real MySQL and Redis (testcontainers) and
+// The spin state machine against a real MySQL and Redis (go-framework testenv) and
 // a fake platform: the status guards and row locks are SQL, and what matters
 // is which calls reach platform. Skipped with -short or without Docker.
 
 import (
 	"context"
 	"encoding/json"
-	"flag"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,7 +18,6 @@ import (
 
 	"slotdemo/game/cmd/migrate/migration"
 	"slotdemo/game/internal/config"
-	"slotdemo/game/internal/dao/outboxd"
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/dao/settingd"
 	"slotdemo/game/internal/model/entity"
@@ -35,83 +32,27 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/outbox"
+	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
-	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 var (
-	testGorm   *gorm.DB
-	testRedis  redis.UniversalClient
-	skipReason string
-	nextUser   atomic.Uint64
+	mysqlEnv = testenv.MySQL{Init: func(g *gorm.DB) error {
+		return gormigrate.New(g, gormigrate.DefaultOptions, migration.GetGormMigrations()).Migrate()
+	}}
+	redisEnv testenv.Redis
+	nextUser atomic.Uint64
 )
 
 func TestMain(m *testing.M) {
-	flag.Parse()
-	var stops []func()
-	if testing.Short() {
-		skipReason = "short mode"
-	} else if err := start(&stops); err != nil {
-		skipReason = err.Error()
-	}
 	code := m.Run()
-	for _, stop := range stops {
-		stop()
-	}
+	mysqlEnv.Stop()
+	redisEnv.Stop()
 	os.Exit(code)
-}
-
-func container(ctx context.Context, image, port string, env map[string]string, stops *[]func()) (string, error) {
-	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image: image, ExposedPorts: []string{port}, Env: env,
-			WaitingFor: wait.ForListeningPort(port).WithStartupTimeout(2 * time.Minute),
-		},
-		Started: true,
-	})
-	if err != nil {
-		return "", fmt.Errorf("docker unavailable: %w", err)
-	}
-	*stops = append(*stops, func() { _ = c.Terminate(context.Background()) })
-	return c.Endpoint(ctx, "")
-}
-
-func start(stops *[]func()) error {
-	ctx := context.Background()
-	ep, err := container(ctx, "mysql:8.4", "3306/tcp",
-		map[string]string{"MYSQL_ROOT_PASSWORD": "test", "MYSQL_DATABASE": "game_test"}, stops)
-	if err != nil {
-		return err
-	}
-	dsn := "root:test@tcp(" + ep + ")/game_test?parseTime=true&loc=UTC&charset=utf8mb4"
-	// the port opens before MySQL accepts logins (init runs a temporary server)
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		if testGorm, err = gorm.Open(mysql.Open(dsn), &gorm.Config{Logger: logger.Discard}); err == nil {
-			if sqlDB, _ := testGorm.DB(); sqlDB.Ping() == nil {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("mysql not ready: %v", err)
-		}
-		time.Sleep(time.Second)
-	}
-	if err := gormigrate.New(testGorm, gormigrate.DefaultOptions, migration.GetGormMigrations()).Migrate(); err != nil {
-		return err
-	}
-	rep, err := container(ctx, "redis:7-alpine", "6379/tcp", nil, stops)
-	if err != nil {
-		return err
-	}
-	testRedis = redis.NewClient(&redis.Options{Addr: rep})
-	return nil
 }
 
 // testDB serves the container's connection as the service's MysqlDB.
@@ -242,6 +183,7 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 type fixture struct {
+	db       *gorm.DB
 	svc      *Service
 	recovery *Recovery
 	platform *fakePlatform
@@ -275,21 +217,20 @@ func (p *pushes) all() []push {
 
 func setup(t *testing.T) *fixture {
 	t.Helper()
-	if skipReason != "" {
-		t.Skip(skipReason)
-	}
+	g := mysqlEnv.DB(t)
+	rdb := redisEnv.Client(t)
 	fp, srv := newFakePlatform(t)
 	cfg := &config.Config{Bets: []int64{1, 2, 5}, PlatformInternalURL: srv.URL, PlatformTimeout: 2 * time.Second}
-	mdb := testDB{g: testGorm}
+	mdb := testDB{g: g}
 	svc := &Service{
-		mysql: mdb, redis: func() redis.UniversalClient { return testRedis }, rounds: roundd.NewRoundDao(),
+		mysql: mdb, redis: func() redis.UniversalClient { return rdb }, rounds: roundd.NewRoundDao(),
 		platform: platformclient.New(cfg, "test-token"), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
-		events: events.NewWriter(outboxd.NewOutboxDao()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
+		events: events.NewWriter(events.ProvideStore()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written
 	ps := &pushes{}
 	rec := &Recovery{spins: svc, push: ps, age: -time.Second, logger: zap.NewNop()}
-	return &fixture{svc: svc, recovery: rec, platform: fp, pushes: ps, user: 1_000_000 + nextUser.Add(1)}
+	return &fixture{db: g, svc: svc, recovery: rec, platform: fp, pushes: ps, user: 1_000_000 + nextUser.Add(1)}
 }
 
 func (f *fixture) spin(t *testing.T, reqID string, bet int64) (*protocol.SpinResult, error) {
@@ -300,7 +241,7 @@ func (f *fixture) spin(t *testing.T, reqID string, bet int64) (*protocol.SpinRes
 // round reads the player's round by req_id; nil when there is none.
 func (f *fixture) round(t *testing.T, reqID string) *entity.Round {
 	t.Helper()
-	r, err := f.svc.rounds.FindByReqID(testGorm, strconv.FormatUint(f.user, 10)+":"+reqID)
+	r, err := f.svc.rounds.FindByReqID(f.db, strconv.FormatUint(f.user, 10)+":"+reqID)
 	require.NoError(t, err)
 	return r
 }
@@ -312,11 +253,11 @@ func (f *fixture) balance() int64 {
 }
 
 // settledEvents counts the round.settled outbox rows of a round.
-func settledEvents(t *testing.T, roundID uint64) int64 {
+func (f *fixture) settledEvents(t *testing.T, roundID uint64) int64 {
 	t.Helper()
 	var n int64
-	require.NoError(t, testGorm.Model(&entity.Outbox{}).
-		Where("topic = ? AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.round_id')) = ?", events.RoundSettled, strconv.FormatUint(roundID, 10)).
+	require.NoError(t, f.db.Table(outbox.DefaultTable).
+		Where("topic = ? AND JSON_UNQUOTE(JSON_EXTRACT(CONVERT(payload USING utf8mb4), '$.round_id')) = ?", events.RoundSettled, strconv.FormatUint(roundID, 10)).
 		Count(&n).Error)
 	return n
 }
@@ -340,7 +281,7 @@ func TestSpinSettles(t *testing.T) {
 	assert.Equal(t, []string{"debit", "credit"}, f.platform.ops())
 	assert.Equal(t, f.balance(), res.Balance)
 	assert.Equal(t, int64(1_000_00)-bet+r.Win, res.Balance)
-	assert.EqualValues(t, 1, settledEvents(t, r.ID))
+	assert.EqualValues(t, 1, f.settledEvents(t, r.ID))
 
 	// a retry answers from the round and calls nothing
 	again, err := f.spin(t, "settle-0001", bet)
@@ -357,7 +298,7 @@ func TestDebitRefusedDropsTheRound(t *testing.T) {
 
 	assert.Nil(t, f.round(t, "refused-001"), "a refused round is deleted")
 	assert.Equal(t, []string{"debit"}, f.platform.ops(), "nothing to roll back")
-	st, err := f.svc.rounds.FindState(testGorm, f.user, slot.CosmicCascade.Code)
+	st, err := f.svc.rounds.FindState(f.db, f.user, slot.CosmicCascade.Code)
 	require.NoError(t, err)
 	if st != nil {
 		assert.Zero(t, st.FreeSpinsLeft, "feature state not advanced")
@@ -376,7 +317,7 @@ func TestDebitUnknownIsRolledBack(t *testing.T) {
 	assert.Equal(t, []string{"debit", "rollback"}, f.platform.ops())
 	assert.Equal(t, r.DebitTxID(), f.platform.calls[1].RefTxID)
 	assert.Equal(t, int64(1_000_00), f.balance(), "the bet is refunded")
-	assert.Zero(t, settledEvents(t, r.ID))
+	assert.Zero(t, f.settledEvents(t, r.ID))
 
 	_, err = f.spin(t, "unknown-001", bet)
 	assertCode(t, err, apierr.CodeSpinCancelled)
@@ -415,7 +356,7 @@ func TestCreditFailureIsRecovered(t *testing.T) {
 	assert.Equal(t, entity.RoundDebited, r.Status)
 	assert.Equal(t, int64(1_000_00)-bet, f.balance())
 	assert.Equal(t, f.balance()+r.Win, res.Balance)
-	assert.Zero(t, settledEvents(t, r.ID))
+	assert.Zero(t, f.settledEvents(t, r.ID))
 
 	f.platform.set("credit", ok)
 	f.recovery.run(context.Background())
@@ -424,14 +365,14 @@ func TestCreditFailureIsRecovered(t *testing.T) {
 	assert.Equal(t, entity.RoundSettled, r.Status)
 	assert.Equal(t, int64(1_000_00)-bet+r.Win, f.balance())
 	assert.Equal(t, f.balance(), r.BalanceAfter)
-	assert.EqualValues(t, 1, settledEvents(t, r.ID))
+	assert.EqualValues(t, 1, f.settledEvents(t, r.ID))
 	assert.Equal(t, []string{"debit", "credit", "credit"}, f.platform.ops())
 	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonPayout}}, f.pushes.all(), "pushed once")
 }
 
 func TestFreeSpinSkipsDebit(t *testing.T) {
 	f := setup(t)
-	require.NoError(t, testGorm.Create(&entity.PlayerGameState{
+	require.NoError(t, f.db.Create(&entity.PlayerGameState{
 		UserID: f.user, GameCode: slot.CosmicCascade.Code, FreeSpinsLeft: 3, FreeSpinBet: bet, FreeSpinMultiplier: 0, UpdatedAt: time.Now(),
 	}).Error)
 
@@ -461,7 +402,7 @@ func TestFreeSpinSkipsDebit(t *testing.T) {
 // until the worker pays the win and pushes it.
 func TestFreeSpinCreditFailureStillAnswers(t *testing.T) {
 	f := setup(t)
-	require.NoError(t, testGorm.Create(&entity.PlayerGameState{
+	require.NoError(t, f.db.Create(&entity.PlayerGameState{
 		UserID: f.user, GameCode: slot.CosmicCascade.Code, FreeSpinsLeft: 1, FreeSpinBet: bet, UpdatedAt: time.Now(),
 	}).Error)
 	f.platform.set("credit", fail)
@@ -471,7 +412,7 @@ func TestFreeSpinCreditFailureStillAnswers(t *testing.T) {
 	assert.True(t, res.BalancePending)
 	assert.Zero(t, res.Balance)
 	require.NotNil(t, res.FreeSpin)
-	st, err := f.svc.rounds.FindState(testGorm, f.user, slot.CosmicCascade.Code)
+	st, err := f.svc.rounds.FindState(f.db, f.user, slot.CosmicCascade.Code)
 	require.NoError(t, err)
 	assert.Equal(t, int(st.FreeSpinsLeft), res.FreeSpin.Left, "the result tells the client what is left")
 

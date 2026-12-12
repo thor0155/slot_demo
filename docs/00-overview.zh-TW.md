@@ -115,7 +115,7 @@ slot_demo/
 ├── app/
 │   ├── backend/
 │   │   ├── go.work.example    # 本機 workspace 範本（見 08-infrastructure）
-│   │   ├── pkg/               # 本專案共用規則：錯誤碼、token audience、keygen
+│   │   ├── pkg/               # 本專案共用規則：錯誤碼、token audience、e2e 測試工具、keygen
 │   │   ├── auth/              # cmd/{server,migrate}、configs、internal/{handler,service,dao,model}
 │   │   ├── game/              # 同上 + internal/slot（數學引擎）
 │   │   ├── payment/           # 儲值訂單、mock 金流商

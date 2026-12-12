@@ -1,20 +1,23 @@
 // Package events defines the NATS events of the game service and writes them
-// to the transactional outbox (see service/outbox for publishing).
+// to the transactional outbox, which go-framework's outbox.Worker publishes.
 package events
 
 import (
 	"encoding/json"
 	"time"
 
-	"slotdemo/game/internal/dao/outboxd"
-	"slotdemo/game/internal/model/entity"
+	"slotdemo/game/internal/config"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/mq"
+	"github.com/thor0155/go-framework/outbox"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
-var ProvideSet = wire.NewSet(NewWriter)
+var ProvideSet = wire.NewSet(ProvideStore, NewWriter, ProvideWorker)
 
 // Subjects. Wallet events are platform's (platform.wallet.changed).
 const (
@@ -35,15 +38,27 @@ type RoundSettledEvent struct {
 }
 
 // Writer adds events to the outbox inside the caller's transaction, so the
-// event exists if and only if the business change committed.
-type Writer struct{ dao outboxd.OutboxDao }
+// event exists if and only if the business change committed. Payloads are
+// JSON: that is what every consumer of these subjects decodes.
+type Writer struct{ store *outbox.Store }
 
-func NewWriter(dao outboxd.OutboxDao) *Writer { return &Writer{dao: dao} }
+// ProvideStore is the service's outbox table, shared by the Writer and the
+// Worker.
+func ProvideStore() *outbox.Store { return outbox.NewStore(outbox.DefaultTable) }
+
+func NewWriter(store *outbox.Store) *Writer { return &Writer{store: store} }
 
 func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	return w.dao.Add(tx, &entity.Outbox{Topic: topic, Payload: string(b), CreatedAt: time.Now()})
+	return w.store.Add(tx, topic, b)
+}
+
+// ProvideWorker publishes every outbox topic to NATS. It is a lifecycle
+// server.
+func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
+	return outbox.NewWorker(store, outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
+		outbox.NATSHandler(outbox.NATS(nats), 0), logger)
 }

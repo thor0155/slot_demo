@@ -1,14 +1,12 @@
 package orders
 
-// Crediting state machine against a real MySQL (testcontainers): the row
+// Crediting state machine against a real MySQL (go-framework testenv): the row
 // locks, SKIP LOCKED claims and "status = paid" guards are SQL, so a fake
 // DAO would not test them. Skipped with -short or without Docker.
 
 import (
 	"context"
 	"errors"
-	"flag"
-	"fmt"
 	"os"
 	"strconv"
 	"sync"
@@ -22,79 +20,19 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
-	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
-var (
-	testGorm   *gorm.DB
-	skipReason string
-)
+var mysqlEnv = testenv.MySQL{Init: v202612100000.GormMigration.Migrate}
 
 func TestMain(m *testing.M) {
-	flag.Parse()
-	var stop func()
-	if testing.Short() {
-		skipReason = "short mode"
-	} else if g, s, err := startMySQL(); err != nil {
-		skipReason = err.Error()
-	} else {
-		testGorm, stop = g, s
-	}
 	code := m.Run()
-	if stop != nil {
-		stop()
-	}
+	mysqlEnv.Stop()
 	os.Exit(code)
-}
-
-func startMySQL() (*gorm.DB, func(), error) {
-	ctx := context.Background()
-	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "mysql:8.4",
-			ExposedPorts: []string{"3306/tcp"},
-			Env:          map[string]string{"MYSQL_ROOT_PASSWORD": "test", "MYSQL_DATABASE": "payment_test"},
-			WaitingFor:   wait.ForListeningPort("3306/tcp").WithStartupTimeout(2 * time.Minute),
-		},
-		Started: true,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("docker unavailable: %w", err)
-	}
-	stop := func() { _ = c.Terminate(context.Background()) }
-	ep, err := c.Endpoint(ctx, "")
-	if err != nil {
-		stop()
-		return nil, nil, err
-	}
-	dsn := "root:test@tcp(" + ep + ")/payment_test?parseTime=true&loc=UTC&charset=utf8mb4"
-	// the port opens before MySQL accepts logins (init runs a temporary server)
-	var g *gorm.DB
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		if g, err = gorm.Open(mysql.Open(dsn), &gorm.Config{Logger: logger.Discard}); err == nil {
-			if sqlDB, _ := g.DB(); sqlDB.Ping() == nil {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			stop()
-			return nil, nil, fmt.Errorf("mysql not ready: %v", err)
-		}
-		time.Sleep(time.Second)
-	}
-	if err := v202612100000.GormMigration.Migrate(g); err != nil {
-		stop()
-		return nil, nil, err
-	}
-	return g, stop, nil
 }
 
 // testDB serves the container's connection as the service's MysqlDB.
@@ -161,6 +99,7 @@ func (w *fakeWallets) total() int {
 
 type fixture struct {
 	t       *testing.T
+	db      *gorm.DB
 	s       *Service
 	dao     orderd.OrderDao
 	wallets *fakeWallets
@@ -171,19 +110,17 @@ var errPlatformDown = errors.New("platform unreachable")
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	if testGorm == nil {
-		t.Skipf("mysql integration test: %s", skipReason)
-	}
-	require.NoError(t, testGorm.Exec("TRUNCATE TABLE payment_orders").Error)
-	f := &fixture{t: t, dao: orderd.NewOrderDao(), wallets: &fakeWallets{},
+	g := mysqlEnv.DB(t)
+	require.NoError(t, g.Exec("TRUNCATE TABLE payment_orders").Error)
+	f := &fixture{t: t, db: g, dao: orderd.NewOrderDao(), wallets: &fakeWallets{},
 		clock: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
 	cfg := &config.Config{CreditTimeout: 5 * time.Second}
-	f.s = NewService(cfg, testDB{g: testGorm}, f.dao, nil, f.wallets, zap.NewNop())
+	f.s = NewService(cfg, testDB{g: g}, f.dao, nil, f.wallets, zap.NewNop())
 	f.s.now = func() time.Time { return f.clock }
 	return f
 }
 
-func (f *fixture) gdb() *gorm.DB { return testGorm.Session(&gorm.Session{NewDB: true}) }
+func (f *fixture) gdb() *gorm.DB { return f.db.Session(&gorm.Session{NewDB: true}) }
 
 // order inserts an order with the given status (credits 100000, amount 100).
 func (f *fixture) order(status string) *entity.PaymentOrder {

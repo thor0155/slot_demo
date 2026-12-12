@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/accounts"
 
 	"github.com/gin-gonic/gin"
@@ -12,11 +11,11 @@ import (
 type meController struct {
 	accounts *accounts.Service
 	verifier *authx.Verifier
-	limits   limits
+	limiter  *httpx.RateLimiter
 }
 
-func NewMeController(cfg *config.Config, a *accounts.Service, v *authx.Verifier, l *httpx.RateLimiter) *meController {
-	return &meController{accounts: a, verifier: v, limits: newLimits(cfg, l)}
+func NewMeController(a *accounts.Service, v *authx.Verifier, l *httpx.RateLimiter) *meController {
+	return &meController{accounts: a, verifier: v, limiter: l}
 }
 
 func (ctrl *meController) Register(rg *gin.RouterGroup) {
@@ -25,7 +24,7 @@ func (ctrl *meController) Register(rg *gin.RouterGroup) {
 	g.PATCH("", httpx.Handle(ctrl.update))
 	// These check a password or a TOTP code (or start doing so): limit them
 	// per player so a stolen access token cannot be used to brute-force them.
-	sensitive := g.Group("", ctrl.limits.bySubject("me", limitSensitive))
+	sensitive := g.Group("", ctrl.limiter.BySubject("me", limitSensitive))
 	sensitive.POST("/password", httpx.Handle(ctrl.changePassword))
 	sensitive.POST("/totp/setup", httpx.Handle(ctrl.totpSetup))
 	sensitive.POST("/totp/enable", httpx.Handle(ctrl.totpEnable))

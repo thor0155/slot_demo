@@ -13,7 +13,7 @@ game/internal/
 │   ├── platformclient/ HTTP client for platform's wallet (debit, credit, rollback, balance)
 │   ├── spins/     spin flow: record the round → debit → credit → push; recovery worker for unfinished rounds
 │   ├── walletsub/ NATS subscriber: platform.wallet.changed → BalanceUpdate push
-│   └── outbox/    background worker: outbox → NATS
+│   └── events/    NATS events: written to the outbox in the business transaction, published by go-framework's outbox worker
 ├── handler/     HTTP (lobby, history), WebSocket (spin), internal (for admin)
 └── dao/
 ```
@@ -152,7 +152,7 @@ sequenceDiagram
 |---|---|
 | `rounds` | id, round_ref (unique, platform's round ID), user_id, game_code, req_id (unique), status (pending / debited / settled / rolled_back), bet, win, is_free_spin, result (JSON), balance_after, created_at, updated_at |
 | `player_game_state` | user_id + game_code (PK), free_spins_left, free_spin_bet, free_spin_total_win, free_spin_multiplier (accumulated), updated_at |
-| `outbox` | id, topic, payload (JSON), created_at, published_at |
+| `outbox` | id, topic, payload (JSON bytes in a MEDIUMBLOB; read with `CONVERT(payload USING utf8mb4)`), created_at, published_at |
 
 Only `settled` rounds are listed. `rounds` is also the data source for the member center's bet history and for admin bet queries (indexed on user_id + created_at and on created_at).
 
@@ -186,7 +186,7 @@ Internal (prefix `/internal/v1`, for the admin service; requires `X-Internal-Tok
 |---|---|---|
 | `game.round.settled` | Every settled round | round_id, user_id, game_code, bet, win, multiplier, is_free_spin, created_at |
 
-Events are published through a **transactional outbox**: written to `outbox` in the same transaction as the business data and sent by a background worker, so "data written means event sent" (at least once). The worker locks pending rows with `FOR UPDATE SKIP LOCKED`, so several replicas can run it, and marks them published only after NATS has flushed them. Consumers must deduplicate by round_id. Wallet events (`platform.wallet.changed`) come from platform.
+Events are published through a **transactional outbox**: written to `outbox` in the same transaction as the business data and sent by a background worker, so "data written means event sent" (at least once). The worker locks pending rows with `FOR UPDATE SKIP LOCKED`, so several replicas can run it, and marks them published only after NATS has flushed them. Published rows are deleted after 7 days. Consumers must deduplicate by round_id. Wallet events (`platform.wallet.changed`) come from platform.
 
 ## Tests
 

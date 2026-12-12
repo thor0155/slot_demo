@@ -109,7 +109,7 @@ Each call is stored in `round_transactions` with its answer. A settled round kee
 
 ## Events
 
-Each ledger entry writes an outbox row in the same transaction. A worker publishes the rows to NATS every `PLATFORM_OUTBOX_INTERVAL` (default 500 ms), so an event is never lost and is published at least once.
+Each ledger entry writes an outbox row in the same transaction. A worker publishes the rows to NATS every `PLATFORM_OUTBOX_INTERVAL` (default 500 ms), so an event is never lost and is published at least once. Payloads are JSON stored as bytes (MEDIUMBLOB), and published rows are deleted after 7 days.
 
 | Subject | Payload |
 |---|---|

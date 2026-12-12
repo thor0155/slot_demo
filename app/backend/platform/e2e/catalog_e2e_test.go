@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"slotdemo/pkg/e2ekit"
 )
 
 type lobby struct {
@@ -21,12 +23,12 @@ type lobby struct {
 	Balance int64 `json:"balance"`
 }
 
-func getLobby(t *testing.T, p player) lobby {
+func getLobby(t *testing.T, p e2ekit.Player) lobby {
 	t.Helper()
-	r := call(t, "GET", platformURL+"/api/platform/v1/lobby", nil, bearer(p.Access))
-	expect(t, r, 200, "")
+	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/lobby", nil, e2ekit.Bearer(p.Access))
+	e2ekit.Expect(t, r, 200, "")
 	var l lobby
-	r.into(t, &l)
+	r.Into(t, &l)
 	return l
 }
 
@@ -48,9 +50,9 @@ func (l lobby) announced(id string) bool {
 	return false
 }
 
-func internalCall(t *testing.T, method, path string, body any) resp {
+func internalCall(t *testing.T, method, path string, body any) e2ekit.Resp {
 	t.Helper()
-	return call(t, method, platformURL+"/internal/v1"+path, body, internal(t))
+	return e2ekit.Call(t, method, e2ekit.PlatformURL+"/internal/v1"+path, body, e2ekit.Internal(t))
 }
 
 // testGame adds a game of its own to the catalog for the test, so the real
@@ -58,7 +60,7 @@ func internalCall(t *testing.T, method, path string, body any) resp {
 func testGame(t *testing.T) string {
 	t.Helper()
 	code := fmt.Sprintf("e2e-%d", time.Now().UnixNano())
-	expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "sort": 99}), 200, "")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "sort": 99}), 200, "")
 	t.Cleanup(func() { internalCall(t, "DELETE", "/games/"+code, nil) })
 	return code
 }
@@ -66,8 +68,8 @@ func testGame(t *testing.T) string {
 // The lobby lists the seeded game with the player's balance, created on
 // first use with the signup bonus.
 func TestLobby(t *testing.T) {
-	expect(t, call(t, "GET", platformURL+"/api/platform/v1/lobby", nil, nil), 401, "")
-	p := newPlayer(t)
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/lobby", nil, nil), 401, "")
+	p := e2ekit.NewPlayer(t, "platform")
 	l := getLobby(t, p)
 	if st, ok := l.game(game); !ok || st != "active" {
 		t.Fatalf("lobby games %+v", l.Games)
@@ -82,25 +84,25 @@ func TestLobby(t *testing.T) {
 
 // A game in maintenance is listed with its status; a hidden one is not.
 func TestLobbyGameStatus(t *testing.T) {
-	p := newPlayer(t)
+	p := e2ekit.NewPlayer(t, "platform")
 	code := testGame(t)
 	if st, _ := getLobby(t, p).game(code); st != "active" {
 		t.Fatalf("new game status %q", st)
 	}
-	expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "maintenance", "sort": 99}), 200, "")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "maintenance", "sort": 99}), 200, "")
 	if st, _ := getLobby(t, p).game(code); st != "maintenance" {
 		t.Fatalf("status %q, want maintenance", st)
 	}
-	expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "hidden", "sort": 99}), 200, "")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "hidden", "sort": 99}), 200, "")
 	if _, ok := getLobby(t, p).game(code); ok {
 		t.Fatalf("hidden game listed")
 	}
 
 	// admin still sees it
 	r := internalCall(t, "GET", "/games", nil)
-	expect(t, r, 200, "")
+	e2ekit.Expect(t, r, 200, "")
 	var all []struct{ Code, Status string }
-	r.into(t, &all)
+	r.Into(t, &all)
 	found := false
 	for _, g := range all {
 		found = found || g.Code == code && g.Status == "hidden"
@@ -109,28 +111,28 @@ func TestLobbyGameStatus(t *testing.T) {
 		t.Fatalf("admin list %+v", all)
 	}
 
-	expect(t, internalCall(t, "DELETE", "/games/"+code, nil), 200, "")
-	expect(t, internalCall(t, "DELETE", "/games/"+code, nil), 404, "NotFound")
+	e2ekit.Expect(t, internalCall(t, "DELETE", "/games/"+code, nil), 200, "")
+	e2ekit.Expect(t, internalCall(t, "DELETE", "/games/"+code, nil), 404, "NotFound")
 }
 
 func TestGameValidation(t *testing.T) {
-	expect(t, internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"name": "x", "status": "active"}), 400, "InvalidRequest")
-	expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "open"}), 400, "InvalidRequest")
-	expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"status": "active"}), 400, "InvalidRequest")
-	expect(t, call(t, "GET", platformURL+"/internal/v1/games", nil, nil), 403, "Forbidden")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"name": "x", "status": "active"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "open"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"status": "active"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/games", nil, nil), 403, "Forbidden")
 }
 
 // Announcements are shown within their window only.
 func TestAnnouncementWindow(t *testing.T) {
-	p := newPlayer(t)
+	p := e2ekit.NewPlayer(t, "platform")
 	now := time.Now().UTC()
 	create := func(body map[string]any) string {
 		t.Helper()
 		body["operator"] = "e2e"
 		r := internalCall(t, "POST", "/announcements", body)
-		expect(t, r, 200, "")
+		e2ekit.Expect(t, r, 200, "")
 		var a struct{ ID string }
-		r.into(t, &a)
+		r.Into(t, &a)
 		t.Cleanup(func() { internalCall(t, "DELETE", "/announcements/"+a.ID, nil) })
 		return a.ID
 	}
@@ -147,24 +149,24 @@ func TestAnnouncementWindow(t *testing.T) {
 	}
 
 	// moving the window shows it
-	expect(t, internalCall(t, "PUT", "/announcements/"+future,
+	e2ekit.Expect(t, internalCall(t, "PUT", "/announcements/"+future,
 		map[string]any{"text": "e2e later", "starts_at": now.Add(-time.Minute), "operator": "e2e"}), 200, "")
 	if !getLobby(t, p).announced(future) {
 		t.Fatalf("updated announcement not shown")
 	}
 
-	expect(t, internalCall(t, "DELETE", "/announcements/"+always, nil), 200, "")
+	e2ekit.Expect(t, internalCall(t, "DELETE", "/announcements/"+always, nil), 200, "")
 	if getLobby(t, p).announced(always) {
 		t.Fatalf("deleted announcement shown")
 	}
-	expect(t, internalCall(t, "DELETE", "/announcements/"+always, nil), 404, "NotFound")
-	expect(t, internalCall(t, "PUT", "/announcements/"+always, map[string]any{"text": "x", "operator": "e2e"}), 404, "NotFound")
+	e2ekit.Expect(t, internalCall(t, "DELETE", "/announcements/"+always, nil), 404, "NotFound")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/announcements/"+always, map[string]any{"text": "x", "operator": "e2e"}), 404, "NotFound")
 }
 
 func TestAnnouncementValidation(t *testing.T) {
 	now := time.Now().UTC()
-	expect(t, internalCall(t, "POST", "/announcements", map[string]any{"operator": "e2e"}), 400, "InvalidRequest")
-	expect(t, internalCall(t, "POST", "/announcements", map[string]any{"text": "x"}), 400, "InvalidRequest")
-	expect(t, internalCall(t, "POST", "/announcements",
+	e2ekit.Expect(t, internalCall(t, "POST", "/announcements", map[string]any{"operator": "e2e"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "POST", "/announcements", map[string]any{"text": "x"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "POST", "/announcements",
 		map[string]any{"text": "x", "operator": "e2e", "starts_at": now, "ends_at": now}), 400, "InvalidRequest")
 }

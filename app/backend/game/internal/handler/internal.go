@@ -65,7 +65,7 @@ func (ctrl *internalController) listRounds(c *gin.Context) error {
 }
 
 func (ctrl *internalController) getRound(c *gin.Context) error {
-	id, err := pathID(c, "id")
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ type kickReq struct {
 }
 
 func (ctrl *internalController) kick(c *gin.Context) error {
-	uid, err := pathID(c, "uid")
+	uid, err := httpx.PathUint64(c, "uid")
 	if err != nil {
 		return err
 	}

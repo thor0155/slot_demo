@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -9,12 +8,14 @@ import (
 	"github.com/thor0155/go-framework/httpx"
 )
 
+// pathID reads an id path parameter. Ids start at 1: a 0 would otherwise
+// reach the wallet endpoints, which create a missing wallet.
 func pathID(c *gin.Context, name string) (uint64, error) {
-	id, err := strconv.ParseUint(c.Param(name), 10, 64)
-	if err != nil || id == 0 {
-		return 0, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid "+name)
+	id, err := httpx.PathUint64(c, name)
+	if err == nil && id == 0 {
+		err = errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid "+name)
 	}
-	return id, nil
+	return id, err
 }
 
 // rangeQuery is an optional RFC 3339 time range: [from, to).

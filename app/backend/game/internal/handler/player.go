@@ -3,7 +3,6 @@ package handler
 import (
 	"strconv"
 
-	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/rounds"
@@ -23,12 +22,12 @@ type playerController struct {
 	rounds   *rounds.Service
 	spins    *spins.Service
 	settings *settings.Service
-	limits   limits
+	limiter  *httpx.RateLimiter
 }
 
-func NewPlayerController(cfg *config.Config, v *infra.TokenVerifier, r *rounds.Service, sp *spins.Service,
+func NewPlayerController(v *infra.TokenVerifier, r *rounds.Service, sp *spins.Service,
 	st *settings.Service, l *httpx.RateLimiter) *playerController {
-	return &playerController{verifier: v, rounds: r, spins: sp, settings: st, limits: newLimits(cfg, l)}
+	return &playerController{verifier: v, rounds: r, spins: sp, settings: st, limiter: l}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
@@ -53,7 +52,7 @@ type lobbyView struct {
 }
 
 func (ctrl *playerController) lobby(c *gin.Context) error {
-	uid, err := subjectID(c)
+	uid, err := httpx.SubjectID(c)
 	if err != nil {
 		return err
 	}
@@ -137,7 +136,7 @@ type roundsQuery struct {
 }
 
 func (ctrl *playerController) listRounds(c *gin.Context) error {
-	uid, err := subjectID(c)
+	uid, err := httpx.SubjectID(c)
 	if err != nil {
 		return err
 	}
@@ -156,11 +155,11 @@ func (ctrl *playerController) listRounds(c *gin.Context) error {
 }
 
 func (ctrl *playerController) getRound(c *gin.Context) error {
-	uid, err := subjectID(c)
+	uid, err := httpx.SubjectID(c)
 	if err != nil {
 		return err
 	}
-	id, err := pathID(c, "id")
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}

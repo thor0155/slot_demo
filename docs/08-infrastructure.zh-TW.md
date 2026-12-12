@@ -122,8 +122,8 @@ app/backend/
 └── platform/go.mod
 ```
 
-- 通用程式庫是獨立的 repo [`github.com/thor0155/go-framework`](https://github.com/thor0155/go-framework)：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、限流）與 ticker（以生命週期物件執行的定時背景工作）。它不含任何本專案的規則，各 `go.mod` 都 require 已標記的版本。
-- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）與 `cmd/keygen`，服務以 `replace ../pkg` 引用。
+- 通用程式庫是獨立的 repo [`github.com/thor0155/go-framework`](https://github.com/thor0155/go-framework)：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、每 IP 或每位玩家限流、呼叫其他服務內部 API 的 client）、outbox（發布到 NATS 的 transactional outbox）與 ticker（以生命週期物件執行的定時背景工作）。它不含任何本專案的規則，各 `go.mod` 都 require 已標記的版本。
+- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）、`e2ekit`（各服務 e2e 測試共用的部分：stack 網址、機密檔、envelope 呼叫、Mailpit、註冊好的玩家）與 `cmd/keygen`，服務以 `replace ../pkg` 引用。
 - `go.work` 只在本機：`task backend:work` 從 `go.work.example` 建立。它把各模組串起來給 gopls 使用，並以 replace 把 go-framework 指向 slot_demo 旁邊的本地 checkout（`../go-framework`），修改框架不必發版就能立即生效。沒有本地 checkout 時，`task backend:work` 會自動移除該 replace，改用已發佈的版本。
 - Docker 建置與 `task backend:tidy` 都以 `GOWORK=off` 執行，因此一律使用 `go.mod` 中的 go-framework 版本。
 - 升級框架：先在 go-framework 打 tag 發版，再於 `pkg` 與各服務執行 `go get github.com/thor0155/go-framework@vX.Y.Z`（之後跑 `task backend:tidy`）。

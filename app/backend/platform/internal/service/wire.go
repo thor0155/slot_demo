@@ -6,12 +6,12 @@ import (
 	"slotdemo/platform/internal/service/events"
 	"slotdemo/platform/internal/service/infra"
 	"slotdemo/platform/internal/service/launch"
-	"slotdemo/platform/internal/service/outbox"
 	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/obj"
+	"github.com/thor0155/go-framework/outbox"
 )
 
 var ProvideSet = wire.NewSet(
@@ -21,7 +21,6 @@ var ProvideSet = wire.NewSet(
 	rounds.ProvideSet,
 	catalog.ProvideSet,
 	launch.ProvideSet,
-	outbox.ProvideSet,
 	ProvideServiceObjects,
 )
 

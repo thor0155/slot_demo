@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"slotdemo/payment/internal/config"
 	"slotdemo/payment/internal/service/orders"
 
 	"github.com/gin-gonic/gin"
@@ -18,17 +17,17 @@ var limitCreateOrder = httpx.Limit{Max: 10, Window: time.Minute}
 type playerController struct {
 	verifier *authx.Verifier
 	orders   *orders.Service
-	limits   limits
+	limiter  *httpx.RateLimiter
 }
 
-func NewPlayerController(cfg *config.Config, v *authx.Verifier, o *orders.Service, l *httpx.RateLimiter) *playerController {
-	return &playerController{verifier: v, orders: o, limits: newLimits(cfg, l)}
+func NewPlayerController(v *authx.Verifier, o *orders.Service, l *httpx.RateLimiter) *playerController {
+	return &playerController{verifier: v, orders: o, limiter: l}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/payment/v1", httpx.RequireAuth(ctrl.verifier))
 	g.GET("/packs", httpx.Handle(ctrl.packs))
-	g.POST("/orders", ctrl.limits.bySubject("order", limitCreateOrder), httpx.Handle(ctrl.createOrder))
+	g.POST("/orders", ctrl.limiter.BySubject("order", limitCreateOrder), httpx.Handle(ctrl.createOrder))
 	g.GET("/orders", httpx.Handle(ctrl.listOrders))
 	g.GET("/orders/:id", httpx.Handle(ctrl.getOrder))
 }
@@ -82,7 +81,7 @@ func (ctrl *playerController) getOrder(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	id, err := pathID(c, "id")
+	id, err := httpx.PathUint64(c, "id")
 	if err != nil {
 		return err
 	}

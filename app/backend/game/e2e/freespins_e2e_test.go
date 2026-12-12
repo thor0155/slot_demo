@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"slotdemo/pkg/e2ekit"
 )
 
 // TestFreeSpinsFeature spins until free spins trigger (about 1 in 380 paid
@@ -17,7 +19,7 @@ func TestFreeSpinsFeature(t *testing.T) {
 	if os.Getenv("E2E_LONG") == "" {
 		t.Skip("set E2E_LONG=1")
 	}
-	p := newPlayer(t)
+	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
 	const bet = 2 * credit
 

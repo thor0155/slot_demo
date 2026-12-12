@@ -13,7 +13,7 @@ game/internal/
 │   ├── platformclient/ platform 錢包的 HTTP client（debit、credit、rollback、餘額）
 │   ├── spins/     Spin 流程：寫入局紀錄 → 扣款 → 派彩 → 推播；未完成局的補償 worker
 │   ├── walletsub/ NATS 訂閱：platform.wallet.changed → 推送 BalanceUpdate
-│   └── outbox/    背景 worker：outbox → NATS
+│   └── events/    NATS 事件：在業務交易中寫入 outbox，由 go-framework 的 outbox worker 發布
 ├── handler/     HTTP（大廳、歷史查詢）、WebSocket（spin）、internal（給 admin）
 └── dao/
 ```
@@ -152,7 +152,7 @@ sequenceDiagram
 |---|---|
 | `rounds` | id、round_ref（unique，platform 的局 ID）、user_id、game_code、req_id（unique）、status（pending / debited / settled / rolled_back）、bet、win、is_free_spin、result（JSON）、balance_after、created_at、updated_at |
 | `player_game_state` | user_id + game_code（PK）、free_spins_left、free_spin_bet、free_spin_total_win、free_spin_multiplier（累積倍數）、updated_at |
-| `outbox` | id、topic、payload（JSON）、created_at、published_at |
+| `outbox` | id、topic、payload（JSON 位元組，存成 MEDIUMBLOB；以 `CONVERT(payload USING utf8mb4)` 讀取）、created_at、published_at |
 
 只列出 `settled` 的局。`rounds` 同時是會員中心「下注紀錄」與 admin 下注查詢的資料來源（以 user_id + created_at、created_at 建立索引）。
 
@@ -186,7 +186,7 @@ WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 或玩家 Ac
 |---|---|---|
 | `game.round.settled` | 每局結算 | round_id、user_id、game_code、bet、win、multiplier、is_free_spin、created_at |
 
-事件透過 **transactional outbox** 發布：與業務資料同一交易寫入 `outbox`，由背景 worker 發送，確保「資料已寫入就一定會發事件」（至少一次）。worker 以 `FOR UPDATE SKIP LOCKED` 鎖定待發送的資料列，因此可以多個副本同時執行；NATS flush 成功後才標記為已發送。消費端須以 round_id 去重。錢包事件（`platform.wallet.changed`）由 platform 發布。
+事件透過 **transactional outbox** 發布：與業務資料同一交易寫入 `outbox`，由背景 worker 發送，確保「資料已寫入就一定會發事件」（至少一次）。worker 以 `FOR UPDATE SKIP LOCKED` 鎖定待發送的資料列，因此可以多個副本同時執行；NATS flush 成功後才標記為已發送。已發送的資料列保留 7 天後刪除。消費端須以 round_id 去重。錢包事件（`platform.wallet.changed`）由 platform 發布。
 
 ## 測試
 

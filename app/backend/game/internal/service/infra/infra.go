@@ -110,6 +110,7 @@ func ProvideInternalToken(cfg *config.Config) (InternalToken, error) {
 	return InternalToken(t), err
 }
 
-func ProvideRateLimiter(rdb db.RedisDB) *httpx.RateLimiter {
-	return httpx.NewRateLimiter(rdb.Client, RedisPrefix+"rl:")
+// ProvideRateLimiter scales every limit by rateLimitMultiplier.
+func ProvideRateLimiter(cfg *config.Config, rdb db.RedisDB) *httpx.RateLimiter {
+	return httpx.NewRateLimiter(rdb.Client, RedisPrefix+"rl:").Scaled(cfg.RateLimitMultiplier)
 }

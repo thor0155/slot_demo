@@ -3,7 +3,6 @@ package handler
 import (
 	"net/http"
 
-	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/service/accounts"
 	"slotdemo/auth/internal/service/sessions"
 
@@ -14,24 +13,24 @@ import (
 type authController struct {
 	accounts *accounts.Service
 	sessions *sessions.Service
-	limits   limits
+	limiter  *httpx.RateLimiter
 }
 
-func NewAuthController(cfg *config.Config, a *accounts.Service, s *sessions.Service, l *httpx.RateLimiter) *authController {
-	return &authController{accounts: a, sessions: s, limits: newLimits(cfg, l)}
+func NewAuthController(a *accounts.Service, s *sessions.Service, l *httpx.RateLimiter) *authController {
+	return &authController{accounts: a, sessions: s, limiter: l}
 }
 
 func (ctrl *authController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/auth/v1")
-	g.POST("/register", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.register))
-	g.POST("/register/verify", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.verify))
-	g.POST("/register/resend", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.resend))
-	g.POST("/login", ctrl.limits.byIP("login", limitLogin), httpx.Handle(ctrl.login))
-	g.POST("/login/mfa", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.loginMFA))
-	g.POST("/token/refresh", ctrl.limits.byIP("refresh", limitRefresh), httpx.Handle(ctrl.refresh))
-	g.POST("/logout", ctrl.limits.byIP("refresh", limitRefresh), httpx.Handle(ctrl.logout))
-	g.POST("/password/forgot", ctrl.limits.byIP("register", limitRegister), httpx.Handle(ctrl.forgot))
-	g.POST("/password/reset", ctrl.limits.byIP("verify", limitVerify), httpx.Handle(ctrl.reset))
+	g.POST("/register", ctrl.limiter.ByIP("register", limitRegister), httpx.Handle(ctrl.register))
+	g.POST("/register/verify", ctrl.limiter.ByIP("verify", limitVerify), httpx.Handle(ctrl.verify))
+	g.POST("/register/resend", ctrl.limiter.ByIP("register", limitRegister), httpx.Handle(ctrl.resend))
+	g.POST("/login", ctrl.limiter.ByIP("login", limitLogin), httpx.Handle(ctrl.login))
+	g.POST("/login/mfa", ctrl.limiter.ByIP("verify", limitVerify), httpx.Handle(ctrl.loginMFA))
+	g.POST("/token/refresh", ctrl.limiter.ByIP("refresh", limitRefresh), httpx.Handle(ctrl.refresh))
+	g.POST("/logout", ctrl.limiter.ByIP("refresh", limitRefresh), httpx.Handle(ctrl.logout))
+	g.POST("/password/forgot", ctrl.limiter.ByIP("register", limitRegister), httpx.Handle(ctrl.forgot))
+	g.POST("/password/reset", ctrl.limiter.ByIP("verify", limitVerify), httpx.Handle(ctrl.reset))
 }
 
 var accepted = gin.H{"status": "accepted"}

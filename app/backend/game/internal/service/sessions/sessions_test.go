@@ -13,6 +13,7 @@ import (
 
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
 )
 
 type fakePlatform struct {
@@ -66,7 +67,7 @@ func TestStartRefusals(t *testing.T) {
 		f    *fakePlatform
 		code errorx.ErrorCode
 	}{
-		"refused by platform": {&fakePlatform{err: &platformclient.Refused{Status: 401, Code: "InvalidToken"}}, errorx.ErrorCodeInvalidToken},
+		"refused by platform": {&fakePlatform{err: &httpx.Refused{Status: 401, Code: "InvalidToken"}}, errorx.ErrorCodeInvalidToken},
 		"unknown game":        {&fakePlatform{launch: &platformclient.Launch{UserID: "42", GameCode: "other"}}, errorx.ErrorCodeNotFound},
 		"bad user id":         {&fakePlatform{launch: &platformclient.Launch{UserID: "x", GameCode: "cosmic-cascade"}}, errorx.ErrorCodeInvalidToken},
 	} {

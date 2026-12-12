@@ -4,11 +4,11 @@ package catalogd
 import (
 	"time"
 
-	"slotdemo/platform/internal/dao/daoutil"
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -45,7 +45,7 @@ func (*catalogDao) ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, erro
 }
 
 func (*catalogDao) FindGame(db *gorm.DB, code string) (*entity.Game, error) {
-	return daoutil.Take[entity.Game](db.Where("code = ?", code))
+	return gormtool.Take[entity.Game](db.Where("code = ?", code))
 }
 
 func (*catalogDao) SaveGame(db *gorm.DB, g *entity.Game) error {
@@ -69,7 +69,7 @@ func (*catalogDao) ListAnnouncements(db *gorm.DB, at *time.Time) ([]*entity.Anno
 }
 
 func (*catalogDao) FindAnnouncement(db *gorm.DB, id uint64) (*entity.Announcement, error) {
-	return daoutil.Take[entity.Announcement](db.Where("id = ?", id))
+	return gormtool.Take[entity.Announcement](db.Where("id = ?", id))
 }
 
 func (*catalogDao) SaveAnnouncement(db *gorm.DB, a *entity.Announcement) error {
