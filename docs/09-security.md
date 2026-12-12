@@ -29,6 +29,7 @@ A summary of the security measures across systems; see each service's document f
 | Item | Approach |
 |---|---|
 | Internal APIs | `/internal/v1/*` never goes through the gateway; requires `X-Internal-Token` (compared in constant time) |
+| Provider API | Each game provider signs every request with its own secret (HMAC-SHA256 over provider, time, method, path and body; 5-minute window). Secrets are sealed at rest with AES-256-GCM. A provider reaches only its own games and the players who opened them ([13-provider-integration.md](13-provider-integration.md)) |
 | K8s | NetworkPolicy restricts callers; secrets live in Secrets |
 | Events | NATS is reachable only inside the cluster; can add username/password |
 

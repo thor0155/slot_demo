@@ -81,7 +81,8 @@ flowchart TB
 | 客戶端 → 服務 | 一般請求（登入、查詢、儲值） | HTTPS REST/JSON |
 | 客戶端 ⇄ game | Spin、餘額推播、踢線 | WebSocket（realtime 框架，二進位 frame + msgpack） |
 | 後台 ⇄ admin | 即時監控推送 | WebSocket（realtime 框架） |
-| 服務 → 服務（同步） | admin 查會員、調錢包；game 查玩家狀態、為遊戲局扣款與派彩；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
+| 服務 → 服務（同步） | admin 查會員、調錢包；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
+| 遊戲商 → platform | game 以遊戲商 `slotdemo` 的身分兌換啟動 token、為遊戲局扣款與派彩（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)） | 遊戲商 API（`/api/platform/v1/provider/*`，每家遊戲商各自簽名） |
 | 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 與 platform 以 transactional outbox 發布） |
 
 > 為何客戶端不用 WebTransport：Cocos Creator 官方只提供 HTTP 與 WebSocket，原生平台不支援 WebTransport，Slot 也屬於請求/回應型、對延遲不敏感的玩法。realtime 框架仍保留 WebTransport 實作，只是設定為 `websocket`。
@@ -168,7 +169,10 @@ slot_demo/
    - **4.6.1** platform-web：登入、大廳、會員中心、儲值 ✅
    - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session ✅
    - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟 ✅
-   - **4.6.4** 更多遊戲與其他遊戲商：遊戲 session 綁定遊戲、遊戲商憑證
+   - **4.6.4** 遊戲商串接：任何遊戲，第三方或我們自己的，都透過同一套流程上架（見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）
+     - **4.6.4a** 遊戲商與簽名的遊戲商 API、範圍檢查、game 成為遊戲商 `slotdemo`、session 綁定遊戲
+     - **4.6.4b** 對遊戲商的餘額回呼，取代 game 的 NATS 訂閱
+     - **4.6.4c** 上架指令、串接檢查工具
 5. admin 服務 + React 管理後台，含帳務報表（見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md)）
    - **5.1** admin 基礎：管理員帳號、TOTP、角色、稽核紀錄、管理後台框架
    - **5.2** 營運：會員、錢包與調整、下注與帳變、儲值訂單、遊戲目錄與公告、即時儀表板

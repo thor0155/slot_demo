@@ -1,0 +1,94 @@
+# 13 Provider integration
+
+English | [繁體中文](13-provider-integration.zh-TW.md)
+
+The platform runs no games of its own. Every game comes from a **game provider**, a third-party studio or one of our own, and reaches players through the same integration: the platform lists the game, opens it for a player, and keeps the player's money; the provider runs the game and asks the platform to take bets and pay wins. Slot Demo's own game service is the first provider (`slotdemo`, game `cosmic-cascade`) and has no access the next provider would not have.
+
+> **Phase 4.6.4.** 4.6.4a (this document) adds providers, the signed provider API and its scope checks. 4.6.4b adds balance callbacks to providers; 4.6.4c adds an onboarding command and a conformance checker.
+
+```mermaid
+sequenceDiagram
+    participant W as Platform site
+    participant P as platform
+    participant C as Game front end (provider)
+    participant G as Game server (provider)
+    W->>P: POST /api/platform/v1/games/:code/launch
+    P-->>W: launch_url?launch=<token>&lang=
+    W->>C: open in an iframe
+    C->>G: the launch token
+    G->>P: POST /provider/launch/redeem {token} (signed)
+    P-->>G: {user_id, tv, game_code, lang}
+    Note over P: the player is now linked to the provider
+    loop each round
+        G->>P: debit / credit / rollback (signed)
+        P-->>G: balance
+    end
+```
+
+## Onboarding
+
+| Step | Who | How |
+|---|---|---|
+| 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active"}` |
+| 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
+| 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden** |
+| 4. Test the integration | Provider | Against the platform, with the game still hidden (4.6.4c adds a conformance checker) |
+| 5. List the game | Platform | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
+
+A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
+
+In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, with the secret from `.secrets/provider-slotdemo.key` that game signs with. The catalog otherwise starts empty.
+
+## Signing requests
+
+The provider API is at `/api/platform/v1/provider` (reachable from the provider's servers; the paths below follow this prefix). Every request carries three headers:
+
+| Header | Value |
+|---|---|
+| `X-Provider` | The provider code, e.g. `slotdemo` |
+| `X-Timestamp` | Unix time in seconds |
+| `X-Signature` | `hex(HMAC-SHA256(secret, provider + "\n" + timestamp + "\n" + method + "\n" + path + "\n" + hex(SHA-256(body))))` |
+
+- `path` is the full path with the query string, as sent (`/api/platform/v1/provider/wallets/42`).
+- The body is hashed as sent; an empty body hashes the empty string.
+- The secret is used as text, as it was handed over (not decoded).
+- A timestamp more than 5 minutes from the platform's clock is refused. Within that window a captured request could be replayed; that changes nothing, since every money call is idempotent.
+- Every refusal (unknown or suspended provider, no secret, bad signature, stale time) is the same `401 Unauthorized`.
+
+Test vector: secret `secret`, provider `acme`, timestamp `1765584000`, `POST /api/platform/v1/provider/rounds/debit`, body `{"a":1}` → `e6368a8bcf31ced29268d093790f758386034c606969eb446812d71e86bb1ec4`.
+
+Go providers can use `slotdemo/pkg/providerapi`: `providerapi.Transport` signs every request of an `http.Client`.
+
+## API
+
+| Method | Path | Body → answer |
+|---|---|---|
+| POST | `/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`: use up a launch token. Links the player to the provider |
+| GET | `/wallets/:uid` | `{user_id, balance}` |
+| POST | `/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` → `{tx_id, balance, entry_id}`: take a bet |
+| POST | `/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` → the same: pay a win, `final` closes the round |
+| POST | `/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` → the same: reverse a debit |
+| POST | `/rounds/settle` | `{user_id, game_code, round_id, bet, win}` → `{balance, bet_entry_id, win_entry_id}`: a whole round in one call |
+| GET | `/games` | The provider's own games, hidden ones included |
+| PUT | `/games/:code` | `{name, launch_url}`: add a game (hidden) or update its name and launch URL. Never changes its status |
+
+The money calls and their rules (idempotency on `tx_id` and `round_id`, rollback before debit, closed rounds) are in [10-platform.md](10-platform.md#debit-credit-and-rollback). Amounts are int64 cents; `user_id` is a string. Answers use the usual envelope (`{data}` or `{error: {code, message}}`, see [07-protocol.md](07-protocol.md)).
+
+**Retries.** A 4xx means the call was refused and nothing was written: retrying the same call gets the same answer. A timeout, network error or 5xx is an unknown outcome: retry with the same `tx_id` until there is an answer, or roll the debit back.
+
+## Scope
+
+| Rule | Refusal |
+|---|---|
+| A launch token can be redeemed only by the provider of its game | `401 InvalidToken` (the token is used up) |
+| Round calls name a game of the calling provider. The game's status does not matter, so rounds started before maintenance can be finished | `404 NotFound` "game not found" |
+| A provider reaches a player only after redeeming a launch token for them | `404 NotFound` "player not found" |
+| A game code belongs to one provider for good | `409 Conflict` |
+
+Refusals do not say whether a game or player exists elsewhere, so one provider learns nothing about another's.
+
+## What the provider keeps
+
+The platform keeps the money; everything about the game is the provider's: its math, rounds and their grids, feature state (free spins), its own player sessions and its maintenance. A provider's session should be bound to the game it was launched for, as game's is (see [02-game-service.md](02-game-service.md)).
+
+The platform's player JWT never reaches a provider: it only gets the launch token, and the player ID and token version the token stands for. The token version lets a provider stop play when the player's tokens are revoked (ban, password change); Slot Demo's game reads it from the shared Redis, which a third-party provider would not have. 4.6.4b will send providers the balance changes made on the platform (top-ups, adjustments) as signed callbacks.

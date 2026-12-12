@@ -4,19 +4,19 @@
 
 **platform 服務**（port 8087，資料庫 `platform_db`）是系統中的玩家帳戶管理端，業界稱為 PAM。它擁有玩家的點數錢包與帳變紀錄。遊戲伺服器（RGS）只保留遊戲邏輯與局紀錄：每一局都請 platform 結算，自己從不動餘額。這是賭場平台與遊戲供應商之間常用的「單一錢包（seamless wallet）」模式。
 
-> **4.5 階段已完成。** 4.5.1 新增 platform 與它自己的錢包。4.5.2 中 game 的每次 spin 都透過扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）進行，payment 在這裡入帳，game 的錢包已停用（餘額沒有搬過來，資料表封存保留）。4.5.3 把遊戲目錄與公告移到這裡（[大廳](#大廳遊戲目錄與公告)），4.6 階段則新增平台自己的 React 網站與遊戲啟動（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）。
+> **4.5 階段已完成。** 4.5.1 新增 platform 與它自己的錢包。4.5.2 中 game 的每次 spin 都透過扣款、派彩與撤銷（[見下方](#扣款派彩與撤銷)）進行，payment 在這裡入帳，game 的錢包已停用（餘額沒有搬過來，資料表封存保留）。4.5.3 把遊戲目錄與公告移到這裡（[大廳](#大廳遊戲目錄與公告)），4.6 階段則新增平台自己的 React 網站與遊戲啟動（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）。自 4.6.4 起每款遊戲都來自一家遊戲商（game 也是），透過簽名的遊戲商 API 呼叫 platform（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）。
 
 ```mermaid
 flowchart LR
     client["Cocos 客戶端"]
-    game["game (RGS)<br/>老虎機引擎、局紀錄"]
+    game["game (RGS)，遊戲商 slotdemo<br/>老虎機引擎、局紀錄"]
     payment["payment<br/>儲值訂單"]
     admin["admin"]
     platform["platform (PAM)<br/>錢包、帳變"]
     db[("MySQL<br/>platform_db")]
     nats(["NATS"])
     client -- "/api/platform/v1/wallet" --> platform
-    game -- "結算一局" --> platform
+    game -- "遊戲商 API（簽名）<br/>啟動、局" --> platform
     payment -- "入帳" --> platform
     admin -- "調整" --> platform
     platform --> db
@@ -43,7 +43,7 @@ flowchart LR
 
 ## 結算一局
 
-`POST /internal/v1/rounds/settle`，內容 `{user_id, game_code, round_id, bet, win}`，**在同一個交易中**扣除押注並加上贏分：
+`POST /api/platform/v1/provider/rounds/settle`（遊戲商 API，見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)），內容 `{user_id, game_code, round_id, bet, win}`，**在同一個交易中**扣除押注並加上贏分：
 
 - 一局要嘛完整結算，要嘛完全不結算。押注付不起時贏分也不會入帳，該局也不會被記錄，之後仍可再結算。
 - 免費遊戲的 `bet` 為 0，只寫入派彩。押注 0 且贏分 0 的局不寫入帳變。
@@ -54,7 +54,7 @@ flowchart LR
 sequenceDiagram
     participant G as game
     participant P as platform
-    G->>P: POST /internal/v1/rounds/settle {user_id, game_code, round_id, bet, win}
+    G->>P: POST /provider/rounds/settle {user_id, game_code, round_id, bet, win}
     rect rgba(128, 128, 128, 0.12)
         Note over P: 同一個交易
         P->>P: 鎖定錢包
@@ -71,15 +71,15 @@ sequenceDiagram
 
 ## 扣款、派彩與撤銷
 
-一局只有一次轉動時，單次結算就夠用。platform 另外提供遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 自 4.5.2 起使用這三個呼叫。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。一局只能用結算或這三個呼叫其中一種方式進行，混用會回 `409 Conflict`。
+一局只有一次轉動時，單次結算就夠用。platform 另外提供遊戲商在 seamless wallet 模式下常用的三個呼叫：可以在結果產生前先扣下注，也可以分多次派彩（bonus 遊戲、免費旋轉）。若中間出錯，還能撤銷已扣的下注。game 自 4.5.2 起使用這三個呼叫。自 4.6.4 起它們屬於簽名的遊戲商 API，只能用在呼叫者自己的遊戲，以及開啟過這些遊戲的玩家（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#範圍)）。結算呼叫保留，作為「扣款加最終派彩在同一個交易內」的簡便寫法。一局只能用結算或這三個呼叫其中一種方式進行，混用會回 `409 Conflict`。
 
 每個呼叫除了局 ID，還帶有**交易 ID**（`tx_id`，`[A-Za-z0-9_-]{1,64}`，在同一款遊戲內唯一）。用同一個 `tx_id` 重送會得到第一次的回應 `{tx_id, balance, entry_id}`，其中餘額是該次呼叫後的餘額；同一個 `tx_id` 但內容不同則回 `409 Conflict`，與結算相同。一局屬於開啟它的玩家，以其他玩家呼叫回 `409 Conflict`。
 
 | 呼叫 | Body | 帳變 | 說明 |
 |---|---|---|---|
-| `POST /internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet`（−amount） | 新的局會自動開啟。餘額不足回 `409 InsufficientBalance`，不寫入任何資料。已結束的局、以及已被撤銷的 `tx_id` 都會被拒絕 |
-| `POST /internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout`（+amount，為 0 時不寫） | 不會因餘額被拒。新的局會自動開啟（免費局沒有扣款）。`final: true` 結束這一局 |
-| `POST /internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback`（+該筆扣款金額） | 撤銷進行中局裡的一筆扣款。派彩永遠不能撤銷 |
+| `POST /provider/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` | `bet`（−amount） | 新的局會自動開啟。餘額不足回 `409 InsufficientBalance`，不寫入任何資料。已結束的局、以及已被撤銷的 `tx_id` 都會被拒絕 |
+| `POST /provider/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` | `payout`（+amount，為 0 時不寫） | 不會因餘額被拒。新的局會自動開啟（免費局沒有扣款）。`final: true` 結束這一局 |
+| `POST /provider/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` | `bet_rollback`（+該筆扣款金額） | 撤銷進行中局裡的一筆扣款。派彩永遠不能撤銷 |
 
 撤銷的規則：
 
@@ -123,7 +123,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 
 - 遊戲狀態為 `active`（可玩）、`maintenance`（列出但不能玩）或 `hidden`（不列出）。大廳依 `sort`、再依 code 排序。
 - 公告在 `starts_at` 到 `ends_at`（不含）之間顯示，兩者都可以留空。大廳列出目前顯示中的公告，依 `sort` 排序，同一 `sort` 內新的在前。
-- migration 會加入 `cosmic-cascade` 與 game 大廳一直以來顯示的歡迎公告。game 自己的 `/lobby` 已在 4.6.3 階段移除。
+- 每款遊戲都屬於一家遊戲商（4.6.4 階段）。遊戲目錄一開始是空的：遊戲透過遊戲商上架流程加入（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）；本機環境會上架遊戲商 `slotdemo` 的 `cosmic-cascade`。歡迎公告由 migration 加入，就是 game 大廳原本顯示的那則。game 自己的 `/lobby` 已在 4.6.3 階段移除。
 
 ## 報表（5 階段）
 
@@ -141,26 +141,25 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | GET | `/api/platform/v1/rounds` | 自己的局紀錄，新到舊：`{id, game_code, round_id, status, bet, win, balance_after, created_at}`。`page`、`size`、`from`、`to` |
 | POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`：遊戲的啟動網址，帶一次性 token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)） |
 
-內部 API，僅供 game、payment 與 admin 使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）：
+內部 API，僅供 payment 與 admin 使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）：
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
 | GET | `/internal/v1/wallets/:uid` | 玩家餘額 |
-| POST | `/internal/v1/rounds/settle` | 結算一局（見上方）。`user_id` 為字串 |
-| POST | `/internal/v1/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}`：扣下注 |
-| POST | `/internal/v1/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}`：派彩，`final` 結束這一局 |
-| POST | `/internal/v1/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}`：撤銷一筆扣款 |
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`：為已付款的儲值訂單入帳 |
 | POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`：帶正負號的人工調整 |
 | GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
 | GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
-| PUT | `/internal/v1/games/:code` | `{name, status, sort, launch_url}`：新增遊戲或取代這些欄位。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
+| PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`409`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
 | DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲（不存在時回 `404`） |
 | GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`：新增一則；`ends_at` 必須晚於 `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |
 | DELETE | `/internal/v1/announcements/:id` | 刪除一則 |
-| POST | `/internal/v1/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`：用掉一個啟動 token（供 game 使用）。token 不存在、已用過、已過期，或玩家的 token version 已改變時回 `401 InvalidToken` |
+| GET | `/internal/v1/providers` | 所有遊戲商：`{code, name, status, has_secret}`（不會顯示密鑰） |
+| PUT | `/internal/v1/providers/:code` | `{name, status}`：新增遊戲商或取代這些欄位；`status` 為 `active` 或 `suspended` |
+| POST | `/internal/v1/providers/:code/secret` | 帶 `{secret}` 為匯入；空的 body 則產生隨機密鑰。回應 `{provider, secret}`，這是唯一一次顯示；舊密鑰立即失效 |
+| DELETE | `/internal/v1/providers/:code` | 刪除沒有遊戲的遊戲商（仍有遊戲時回 `409`） |
 
 ## 資料庫
 
@@ -172,7 +171,9 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
 | `rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`status`（`open` / `closed`）、`mode`（`settle` / `tx`）、扣除撤銷後的 `bet`、`win`、`balance_after` |
 | `round_transactions` | 每個呼叫一列：`game_code` + `tx_id`（唯一）、`round_id`、`user_id`、`type`（`debit` / `credit` / `rollback`）、`amount`、`ref_tx_id`（同一款遊戲內唯一）、`final`、帳變 ID、`balance_after` |
-| `games` | `code`（PK）、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、時間戳記 |
+| `games` | `code`（PK）、`provider_code`、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、`launch_url`、時間戳記 |
+| `providers` | `code`（PK）、`name`、`status`（`active` / `suspended`）、`secret_enc`（以 AES-256-GCM 加密的 API 密鑰，金鑰為 `.secrets/provider-secrets.key`：驗簽需要密鑰本身，所以加密保存而非雜湊）、時間戳記 |
+| `provider_players` | `provider_code` + `user_id`（PK）：開啟過該遊戲商遊戲的玩家，也是它唯一能存取的玩家 |
 | `announcements` | `text`、`sort`、`starts_at`、`ends_at`（皆可為空）、`operator`、時間戳記 |
 | `outbox` | 等待發佈的事件 |
 

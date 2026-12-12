@@ -59,7 +59,7 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | payment HTTP | 8086 | 8086 |
 | platform HTTP | 8087 | 8087 |
 
-The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `PLATFORM_INTERNAL_URL` (default `http://platform:8080`) is where payment credits paid orders (game reads the same address from `platformInternalURL` in its config).
+The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `PLATFORM_INTERNAL_URL` (default `http://platform:8080`) is where payment credits paid orders; game calls platform's provider API at `PLATFORM_URL` (same default). The one-shot `platform-onboard` service (image `curlimages/curl`, script `app/infra/onboard/slotdemo.sh`) onboards provider `slotdemo` and its game `cosmic-cascade` after platform starts, on every `up` ([13-provider-integration.md](13-provider-integration.md#onboarding)).
 
 ### Tests
 
@@ -134,7 +134,7 @@ app/backend/
 | Kind | Local | Kubernetes |
 |---|---|---|
 | General settings | `configs/*.yaml` + environment variables | ConfigMap |
-| Secrets (DB passwords, JWT private keys, TOTP encryption key, internal token, payment secret) | Root `.env` (not committed; `.env.example` is provided) | Secret |
+| Secrets (DB passwords, JWT private keys, TOTP encryption key, internal token, payment secret, provider secret key and provider secrets) | Root `.env` (not committed; `.env.example` is provided) | Secret |
 
 Development JWT key pairs (auth, admin, game sessions) are generated into `.secrets/` (git-ignored) by `task keys:generate`; it keeps existing files and adds missing ones, so run it again after pulling a change that needs a new key (`game-jwt.key` from phase 4.6.2).
 

@@ -1,0 +1,94 @@
+# 13 遊戲商串接
+
+[English](13-provider-integration.md) | 繁體中文
+
+平台本身不經營任何遊戲。每款遊戲都來自一家**遊戲商**，可能是第三方工作室，也可能是我們自己，並透過同一套串接方式到達玩家：平台負責上架遊戲、為玩家開啟遊戲、保管玩家的錢；遊戲商負責執行遊戲，並請平台扣注與派彩。Slot Demo 自己的 game 服務是第一家遊戲商（`slotdemo`，遊戲 `cosmic-cascade`），它沒有任何下一家遊戲商拿不到的權限。
+
+> **4.6.4 階段。** 4.6.4a（本文件）新增遊戲商、簽名的遊戲商 API 與範圍檢查。4.6.4b 新增對遊戲商的餘額回呼；4.6.4c 新增上架指令與串接檢查工具。
+
+```mermaid
+sequenceDiagram
+    participant W as 平台網站
+    participant P as platform
+    participant C as 遊戲前端（遊戲商）
+    participant G as 遊戲伺服器（遊戲商）
+    W->>P: POST /api/platform/v1/games/:code/launch
+    P-->>W: launch_url?launch=<token>&lang=
+    W->>C: 在 iframe 中開啟
+    C->>G: 啟動 token
+    G->>P: POST /provider/launch/redeem {token}（簽名）
+    P-->>G: {user_id, tv, game_code, lang}
+    Note over P: 玩家從此與遊戲商建立關聯
+    loop 每一局
+        G->>P: debit / credit / rollback（簽名）
+        P-->>G: 餘額
+    end
+```
+
+## 上架流程
+
+| 步驟 | 誰 | 方式 |
+|---|---|---|
+| 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active"}` |
+| 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
+| 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏** |
+| 4. 測試串接 | 遊戲商 | 在遊戲仍隱藏時對平台測試（4.6.4c 會新增串接檢查工具） |
+| 5. 上架遊戲 | 平台 | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
+
+遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
+
+本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把。除此之外，遊戲目錄一開始是空的。
+
+## 請求簽名
+
+遊戲商 API 位於 `/api/platform/v1/provider`（遊戲商的伺服器可連到；下文的路徑都接在這個前綴之後）。每個請求帶三個標頭：
+
+| 標頭 | 值 |
+|---|---|
+| `X-Provider` | 遊戲商代碼，例如 `slotdemo` |
+| `X-Timestamp` | Unix 時間（秒） |
+| `X-Signature` | `hex(HMAC-SHA256(secret, provider + "\n" + timestamp + "\n" + method + "\n" + path + "\n" + hex(SHA-256(body))))` |
+
+- `path` 是實際送出的完整路徑，包含查詢字串（`/api/platform/v1/provider/wallets/42`）。
+- body 依實際送出的內容雜湊；沒有 body 時雜湊空字串。
+- 密鑰以交付時的文字直接使用（不解碼）。
+- 時間戳與平台時鐘相差超過 5 分鐘即拒絕。在這段時間內被擷取的請求可能被重送，但不會造成任何改變，因為每個金額呼叫都是冪等的。
+- 所有拒絕（未知或停權的遊戲商、沒有密鑰、簽名錯誤、時間過舊）都是同樣的 `401 Unauthorized`。
+
+測試向量：密鑰 `secret`、遊戲商 `acme`、時間戳 `1765584000`、`POST /api/platform/v1/provider/rounds/debit`、body `{"a":1}` → `e6368a8bcf31ced29268d093790f758386034c606969eb446812d71e86bb1ec4`。
+
+Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Transport` 會為 `http.Client` 的每個請求簽名。
+
+## API
+
+| 方法 | 路徑 | Body → 回應 |
+|---|---|---|
+| POST | `/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`：使用掉一個啟動 token，並把玩家與遊戲商建立關聯 |
+| GET | `/wallets/:uid` | `{user_id, balance}` |
+| POST | `/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` → `{tx_id, balance, entry_id}`：扣注 |
+| POST | `/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` → 同上：派彩，`final` 結束這一局 |
+| POST | `/rounds/rollback` | `{user_id, game_code, round_id, tx_id, ref_tx_id}` → 同上：撤銷一筆扣注 |
+| POST | `/rounds/settle` | `{user_id, game_code, round_id, bet, win}` → `{balance, bet_entry_id, win_entry_id}`：一次結算整局 |
+| GET | `/games` | 遊戲商自己的遊戲，含隱藏的 |
+| PUT | `/games/:code` | `{name, launch_url}`：新增遊戲（隱藏）或更新名稱與啟動網址，不會改變狀態 |
+
+金額呼叫與其規則（以 `tx_id`、`round_id` 冪等、撤銷先於扣注、已結束的局）見 [10-platform.zh-TW.md](10-platform.zh-TW.md#扣款派彩與撤銷)。金額為 int64 的分；`user_id` 是字串。回應使用一般的封裝格式（`{data}` 或 `{error: {code, message}}`，見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md)）。
+
+**重試。** 4xx 表示呼叫被拒絕、沒有寫入任何東西：用同樣的呼叫重試會得到同樣的回應。逾時、網路錯誤或 5xx 表示結果未知：以同一個 `tx_id` 重試直到有回應，或撤銷該筆扣注。
+
+## 範圍
+
+| 規則 | 拒絕 |
+|---|---|
+| 啟動 token 只能由其遊戲的遊戲商兌換 | `401 InvalidToken`（token 仍會被用掉） |
+| 局的呼叫必須是呼叫者自己的遊戲。不看遊戲狀態，所以進入維護前開始的局仍可完成 | `404 NotFound`「game not found」 |
+| 遊戲商只有在為玩家兌換過啟動 token 之後才能存取該玩家 | `404 NotFound`「player not found」 |
+| 遊戲代碼永遠屬於同一家遊戲商 | `409 Conflict` |
+
+拒絕不會透露遊戲或玩家是否存在於別處，因此一家遊戲商無從得知另一家的任何資訊。
+
+## 遊戲商自己保管的
+
+錢由平台保管；遊戲的一切都屬於遊戲商：數學、局與盤面、功能狀態（免費遊戲）、自己的玩家 session 與自己的維護。遊戲商的 session 應該綁定它被啟動的那款遊戲，就像 game 的做法（見 [02-game-service.zh-TW.md](02-game-service.zh-TW.md)）。
+
+平台的玩家 JWT 永遠不會到達遊戲商：遊戲商只拿到啟動 token，以及 token 代表的玩家 ID 與 token 版本。token 版本讓遊戲商能在玩家的 token 被撤銷時（封鎖、改密碼）停止遊戲；Slot Demo 的 game 從共用的 Redis 讀取，第三方遊戲商不會有這個管道。4.6.4b 會把平台上發生的餘額變動（儲值、人工調整）以簽名回呼送給遊戲商。
