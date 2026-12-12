@@ -2,6 +2,11 @@
 // memory only, and the rotating refresh token in localStorage so a reload or
 // a new tab stays signed in. A page load starts without an access token and
 // gets one with the refresh token on its first request (http.ts).
+//
+// Every tab shares the stored refresh token, and each refresh rotates it. A
+// tab that sent a token another tab has already rotated would look like reuse
+// and revoke the whole family, so refreshes run one at a time across tabs (a
+// Web Lock) and each one reads the token from storage first.
 import { ApiError } from './errors';
 
 export interface UserInfo {
@@ -39,6 +44,15 @@ interface Saved {
 /** Calls POST /token/refresh; injected so the session does not depend on the HTTP client. */
 export type RefreshFn = (refreshToken: string) => Promise<TokenPair>;
 
+/** Runs fn while holding a lock shared by every tab of the site. */
+export type LockFn = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/** The Web Locks API where the browser has it; otherwise no cross-tab lock. */
+export const webLock: LockFn = (fn) => {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request('slotdemo.platform.refresh', fn) : fn();
+};
+
 export class Session {
     private saved: Saved | null;
     private access = '';
@@ -46,8 +60,30 @@ export class Session {
     private refreshFn: RefreshFn | null = null;
     private listeners = new Set<() => void>();
 
-    constructor(private readonly store: KeyValueStore) {
+    constructor(
+        private readonly store: KeyValueStore,
+        private readonly lock: LockFn = webLock,
+    ) {
         this.saved = Session.load(store);
+    }
+
+    /** Follows sign-ins, rotations and sign-outs made in other tabs. */
+    listen(target: Pick<Window, 'addEventListener'>): void {
+        target.addEventListener('storage', (e: StorageEvent) => {
+            if (e.key === KEY || e.key === null) this.sync();
+        });
+    }
+
+    /**
+     * Re-reads the stored session, which another tab may have changed. The
+     * access token is dropped when the session ended or belongs to someone else.
+     */
+    sync(): void {
+        const next = Session.load(this.store);
+        if (next?.refresh === this.saved?.refresh && next?.user?.id === this.saved?.user?.id) return;
+        if (!next || next.user?.id !== this.saved?.user?.id) this.access = '';
+        this.saved = next;
+        this.changed();
     }
 
     private static load(store: KeyValueStore): Saved | null {
@@ -129,25 +165,32 @@ export class Session {
         return this.refreshing;
     }
 
-    private async doRefresh(): Promise<boolean> {
-        const token = this.refreshToken;
-        if (!token || !this.refreshFn) {
-            return false;
-        }
-        try {
-            const pair = await this.refreshFn(token);
-            if (this.refreshToken === token) {
-                this.set(pair);
-            }
-            return true;
-        } catch (err) {
-            if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
-                if (this.refreshToken === token) {
-                    this.clear();
-                }
+    private doRefresh(): Promise<boolean> {
+        return this.lock(async () => {
+            // the token another tab rotated to while this one waited for the lock
+            this.sync();
+            const token = this.refreshToken;
+            if (!token || !this.refreshFn) {
                 return false;
             }
-            throw err;
-        }
+            try {
+                const pair = await this.refreshFn(token);
+                this.sync();
+                if (this.refreshToken !== token) {
+                    return false; // signed out meanwhile
+                }
+                this.set(pair);
+                return true;
+            } catch (err) {
+                if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+                    this.sync();
+                    if (this.refreshToken === token) {
+                        this.clear();
+                    }
+                    return false;
+                }
+                throw err;
+            }
+        });
     }
 }

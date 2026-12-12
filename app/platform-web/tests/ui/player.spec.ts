@@ -78,8 +78,16 @@ test('a player signs up, tops up and signs in again', async ({ page }) => {
     await expect(page.getByRole('link', { name: '會員中心' })).toBeVisible();
     await page.getByRole('button', { name: 'English' }).click();
 
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    // a second tab: its first request rotates the shared refresh token; the
+    // first tab follows (it would otherwise send the rotated token later and
+    // auth would revoke the session), and signing out in one ends both
+    const tab2 = await page.context().newPage();
+    await tab2.goto('/member/wallet');
+    await expect(tab2.getByTestId('balance')).toHaveText(balance!);
+    await tab2.getByRole('button', { name: 'Sign out' }).click();
+    await expect(tab2.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await tab2.close();
     await signIn(page, email, 'wrong-password1');
     await expect(page.getByRole('alert')).toBeVisible();
     await signIn(page, email, password);

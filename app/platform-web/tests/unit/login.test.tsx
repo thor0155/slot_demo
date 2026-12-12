@@ -21,7 +21,6 @@ function setup(handler: Parameters<typeof fakeFetch>[0]) {
                     <Routes>
                         <Route path="/login" element={<Login />} />
                         <Route path="/" element={<p>lobby page</p>} />
-                        <Route path="/register" element={<p>register page</p>} />
                     </Routes>
                 </MemoryRouter>
             </I18nProvider>
@@ -61,15 +60,21 @@ describe('Login', () => {
         expect(alert.textContent).not.toBe('raw');
     });
 
-    it('sends an unverified player to verify the email', async () => {
-        const { calls } = setup((c) => {
+    it('verifies an unverified email on the sign-in page (the password never leaves its state)', async () => {
+        const { api, calls } = setup((c) => {
             if (c.url.endsWith('/login')) return { status: 403, body: { error: { code: 'EmailNotVerified', message: 'no' } } };
+            if (c.url.endsWith('/register/verify')) return { status: 200, body: { data: pair(1) } };
             return { status: 204 };
         });
         fill('Email', 'a@b.c');
         fill('Password', 'secret123');
         fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-        await screen.findByText('register page');
+        await screen.findByText('We sent a 6-digit code to a@b.c.');
         expect(calls[1].url).toBe('http://auth/register/resend');
+        fill('Code', '654321');
+        fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+        await screen.findByText('lobby page');
+        expect(calls[2].body).toEqual({ email: 'a@b.c', password: 'secret123', code: '654321' });
+        expect(api.session.accessToken).toBe('access-1');
     });
 });

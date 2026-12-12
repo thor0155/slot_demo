@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApi } from '../../src/api';
-import { Session } from '../../src/api/session';
+import { ApiError } from '../../src/api/errors';
+import { Session, type LockFn } from '../../src/api/session';
 import { MemStore, fakeFetch, pair } from './helpers';
 
 const config = { authUrl: 'http://auth', platformUrl: 'http://platform', paymentUrl: 'http://payment', gameClientUrl: 'http://game' };
@@ -44,6 +45,77 @@ describe('Session', () => {
         off();
         s.set(pair(2));
         expect(n).toBe(2);
+    });
+});
+
+/** A lock shared by sessions in one test, like the Web Lock shared by tabs. */
+function sharedLock(): LockFn {
+    let tail: Promise<unknown> = Promise.resolve();
+    return (fn) => {
+        const run = tail.then(fn, fn);
+        tail = run.catch(() => undefined);
+        return run;
+    };
+}
+
+describe('Session across tabs', () => {
+    /** auth's rotation: each refresh token works once; a reused one is refused. */
+    function rotatingAuth() {
+        let n = 1;
+        const sent: string[] = [];
+        const refresh = async (token: string) => {
+            sent.push(token);
+            await new Promise((r) => setTimeout(r, 5));
+            if (token !== `refresh-${n}`) throw new ApiError('TokenReused', 'reuse', 401);
+            n++;
+            return pair(n);
+        };
+        return { refresh, sent };
+    }
+
+    it('refreshes with the token another tab rotated to', async () => {
+        const store = new MemStore();
+        const auth = rotatingAuth();
+        const a = new Session(store, sharedLock());
+        a.setRefresher(auth.refresh);
+        a.set(pair(1));
+        const b = new Session(store, sharedLock());
+        b.setRefresher(auth.refresh);
+
+        expect(await b.refresh()).toBe(true); // the new tab rotates refresh-1 to refresh-2
+        expect(await a.refresh()).toBe(true); // the old tab must not send refresh-1 again
+        expect(auth.sent).toEqual(['refresh-1', 'refresh-2']);
+        expect(a.loggedIn && b.loggedIn).toBe(true);
+    });
+
+    it('serializes refreshes that two tabs start together', async () => {
+        const store = new MemStore();
+        const auth = rotatingAuth();
+        const lock = sharedLock();
+        const a = new Session(store, lock);
+        a.set(pair(1));
+        const b = new Session(store, lock);
+        a.setRefresher(auth.refresh);
+        b.setRefresher(auth.refresh);
+
+        expect(await Promise.all([a.refresh(), b.refresh()])).toEqual([true, true]);
+        expect(auth.sent).toEqual(['refresh-1', 'refresh-2']);
+    });
+
+    it('follows a sign-out in another tab', () => {
+        const store = new MemStore();
+        const a = new Session(store);
+        a.set(pair(1));
+        const b = new Session(store);
+        let changed = 0;
+        b.subscribe(() => changed++);
+        const listeners: ((e: StorageEvent) => void)[] = [];
+        b.listen({ addEventListener: (_: string, fn: (e: StorageEvent) => void) => listeners.push(fn) } as never);
+
+        a.clear();
+        listeners.forEach((fn) => fn({ key: 'slotdemo.platform.session' } as StorageEvent));
+        expect(b.loggedIn).toBe(false);
+        expect(changed).toBe(1);
     });
 });
 

@@ -32,14 +32,14 @@ flowchart LR
 
 | Route | Page |
 |---|---|
-| `/login`, `/register`, `/forgot` | Sign-in with a TOTP step, registration with the email code, password reset. A signed-out visitor is sent to `/login` from any other route |
+| `/login`, `/register`, `/forgot` | Sign-in with a TOTP step, registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any other route |
 | `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games. **Play** opens the Cocos client in a new tab until 4.6.2; a game in maintenance shows a tag instead |
 | `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal |
 | `/member/wallet` | Ledger, filtered by type, 10 per page |
 | `/member/bets` | Rounds from `GET /api/platform/v1/rounds` |
 | `/member/topup` | Packs from payment; the order is polled every 2 s until it is credited, failed or expired. The header balance and the wallet pages refresh when it is credited |
 
-**Tokens.** The access token lives in memory only. The refresh token and the user are kept in `localStorage`, so a reload or a new tab stays signed in: the first request after a page load refreshes first. Concurrent requests share one refresh, because refresh tokens rotate and a second refresh with the same token would look like reuse. A request that gets `TokenExpired` refreshes once and retries. A refresh the server refuses (4xx) ends the session; a network failure keeps it.
+**Tokens.** The access token lives in memory only. The refresh token and the user are kept in `localStorage`, so a reload or a new tab stays signed in: the first request after a page load refreshes first. Refresh tokens rotate, and a second refresh with the same token would look like reuse and revoke the whole family. So concurrent requests share one refresh, and across tabs refreshes run one at a time under a Web Lock, each reading the latest token from storage first. Tabs follow each other through the `storage` event: a sign-out in one tab signs out all of them. A request that gets `TokenExpired` refreshes once and retries. A refresh the server refuses (4xx) ends the session; a network failure keeps it.
 
 **Runtime config.** The nginx image writes `config.js` (`window.__APP_CONFIG__`) at container start from `AUTH_URL`, `PLATFORM_URL`, `PAYMENT_URL` and `GAME_CLIENT_URL`, so one image runs everywhere. An empty value keeps the docker-compose default on localhost. In compose they are set by `WEB_AUTH_URL`, `WEB_PLATFORM_URL`, `WEB_PAYMENT_URL` and `WEB_GAME_CLIENT_URL`. nginx sends every unknown path to `index.html` (client-side routes) and never caches `config.js`.
 

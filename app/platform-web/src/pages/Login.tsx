@@ -4,6 +4,7 @@ import { ApiError } from '../api/errors';
 import { AsyncForm, Field, Notice } from '../components';
 import { useApp } from '../context';
 import { useI18n } from '../i18n';
+import VerifyEmail from './VerifyEmail';
 
 /** Email and password, then a TOTP code when two-step verification is on. */
 export default function Login() {
@@ -15,6 +16,7 @@ export default function Login() {
     const [password, setPassword] = useState('');
     const [mfaToken, setMfaToken] = useState('');
     const [code, setCode] = useState('');
+    const [verifying, setVerifying] = useState(false);
 
     async function login() {
         try {
@@ -26,10 +28,10 @@ export default function Login() {
                 navigate('/', { replace: true });
             }
         } catch (err) {
-            // right password, unverified email: send a new code and verify
+            // right password, unverified email: send a new code and verify here
             if (err instanceof ApiError && err.code === 'EmailNotVerified') {
                 await api.auth.resend(email.trim()).catch(() => undefined);
-                navigate('/register', { state: { verify: true, email: email.trim(), password } });
+                setVerifying(true);
                 return;
             }
             throw err;
@@ -41,6 +43,9 @@ export default function Login() {
         navigate('/', { replace: true });
     }
 
+    if (verifying) {
+        return <VerifyEmail email={email.trim()} password={password} />;
+    }
     return (
         <section className="card narrow">
             <h1>{t('login.title')}</h1>

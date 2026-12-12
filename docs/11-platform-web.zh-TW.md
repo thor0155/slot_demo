@@ -32,14 +32,14 @@ flowchart LR
 
 | 路由 | 頁面 |
 |---|---|
-| `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入、以 Email 驗證碼註冊、重設密碼。未登入時造訪其他路由都會被導到 `/login` |
+| `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入、以 Email 驗證碼註冊、重設密碼。以未驗證的 Email 登入時，驗證碼步驟直接顯示在登入頁；密碼只留在頁面的 state，不會進入 URL 或 history state。未登入時造訪其他路由都會被導到 `/login` |
 | `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲。在 4.6.2 之前，**開始遊戲** 會在新分頁開啟 Cocos 客戶端；維護中的遊戲改顯示標籤 |
 | `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除 |
 | `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
 | `/member/bets` | 局紀錄，來自 `GET /api/platform/v1/rounds` |
 | `/member/topup` | payment 的儲值方案；每 2 秒輪詢訂單，直到入帳、失敗或逾期。入帳後頁首餘額與錢包頁面會重新整理 |
 
-**Token。** access token 只存在記憶體中。refresh token 與使用者資料存在 `localStorage`，因此重新整理頁面或開新分頁仍保持登入：頁面載入後的第一個請求會先 refresh。同時發出的請求共用同一次 refresh，因為 refresh token 會輪替，用同一個 token 再 refresh 一次會被視為重複使用。收到 `TokenExpired` 的請求會 refresh 一次後重試。伺服器拒絕的 refresh（4xx）會結束登入狀態；網路錯誤則保留。
+**Token。** access token 只存在記憶體中。refresh token 與使用者資料存在 `localStorage`，因此重新整理頁面或開新分頁仍保持登入：頁面載入後的第一個請求會先 refresh。refresh token 會輪替，用同一個 token 再 refresh 一次會被視為重複使用，並撤銷整個 family。因此同時發出的請求共用同一次 refresh；跨分頁則以 Web Lock 讓 refresh 依序進行，每次都先從 storage 讀取最新的 token。各分頁透過 `storage` 事件同步：在一個分頁登出，所有分頁都會登出。收到 `TokenExpired` 的請求會 refresh 一次後重試。伺服器拒絕的 refresh（4xx）會結束登入狀態；網路錯誤則保留。
 
 **執行期設定。** nginx 映像在容器啟動時，依 `AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL`、`GAME_CLIENT_URL` 產生 `config.js`（`window.__APP_CONFIG__`），同一個映像可用於各個環境。值為空時沿用 localhost 上的 docker-compose 預設。compose 中以 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL`、`WEB_GAME_CLIENT_URL` 設定。nginx 會把不存在的路徑都導向 `index.html`（前端路由），且不快取 `config.js`。
 

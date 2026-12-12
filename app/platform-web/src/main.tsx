@@ -12,6 +12,7 @@ import './styles.css';
 
 const config = loadConfig();
 const api = createApi(config, window.localStorage);
+api.session.listen(window);
 const queries = new QueryClient({
     defaultOptions: {
         queries: {
