@@ -12,7 +12,7 @@ game/internal/
 ├── service/
 │   ├── platformclient/ HTTP client for platform's wallet (debit, credit, rollback, balance)
 │   ├── spins/     spin flow: record the round → debit → credit → push; recovery worker for unfinished rounds
-│   ├── walletsub/ NATS subscriber: platform.wallet.changed → BalanceUpdate push
+│   ├── balancecb/ platform's balance callbacks → BalanceUpdate push
 │   └── events/    NATS events: written to the outbox in the business transaction, published by go-framework's outbox worker
 ├── handler/     HTTP (lobby, history), WebSocket (spin), internal (for admin)
 └── dao/
@@ -139,7 +139,7 @@ sequenceDiagram
 - **Recovery worker**: every `recoveryInterval` (5s) it picks rounds still `pending` or `debited` after `recoveryAge` (30s), from a crash, a timeout or a failed rollback. It rolls `pending` rounds back and settles `debited` ones; both are idempotent, so several replicas may run it.
 - A retry of a round rolled back gets `SpinCancelled`; a retry while the round is still pending gets a conflict "spin in progress" and may try again.
 - Once the bet is taken the spin has happened, so a failed credit still answers with the result: a paid spin with the balance it will make, a free spin with `balance_pending` (no balance is known yet). The recovery worker pays the win, then reads the player's current balance from platform and pushes it as `BalanceUpdate{payout}` (not the credit's answer: a retried credit answers the balance of its first attempt).
-- Balance pushes: platform publishes `platform.wallet.changed`; game's `walletsub` (NATS queue group `game-notify`, so one replica handles each event) pushes a `BalanceUpdate` for deposits, admin adjustments and bet rollbacks. Bets and wins are reported in `SpinResult`.
+- Balance pushes: platform sends game, as provider `slotdemo`, a signed balance callback for each change outside its rounds (`POST /callbacks/v1/balance`, see [13-provider-integration.md](13-provider-integration.md#balance-callbacks)). game checks the signature, reads the balance again (a retried callback can be late), deduplicates by `ledger_id` in Redis and pushes a `BalanceUpdate` for deposits and admin adjustments. Bets and wins are reported in `SpinResult`; a refunded bet (rollback) and a win paid late by the recovery worker are pushed by game itself.
 - A retry with the same `req_id` returns the existing round result and moves no money (idempotent). `req_id` is namespaced per player (`rounds.req_id` stores `{user_id}:{req_id}`).
 - During free spins the requested bet is ignored: the spin is free and uses the bet that triggered the feature.
 - A game session carries the token version of the player token that launched it, and a WebSocket can stay open for hours, so before every spin that version is compared with auth's current one (`auth:tv:{uid}` in Redis): a banned player, or one who changed their password, gets `InvalidToken` and is disconnected.

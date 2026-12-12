@@ -4,7 +4,7 @@ English | [繁體中文](13-provider-integration.zh-TW.md)
 
 The platform runs no games of its own. Every game comes from a **game provider**, a third-party studio or one of our own, and reaches players through the same integration: the platform lists the game, opens it for a player, and keeps the player's money; the provider runs the game and asks the platform to take bets and pay wins. Slot Demo's own game service is the first provider (`slotdemo`, game `cosmic-cascade`) and has no access the next provider would not have.
 
-> **Phase 4.6.4.** 4.6.4a (this document) adds providers, the signed provider API and its scope checks. 4.6.4b adds balance callbacks to providers; 4.6.4c adds an onboarding command and a conformance checker.
+> **Phase 4.6.4.** 4.6.4a adds providers, the signed provider API and its scope checks; 4.6.4b adds balance callbacks to providers. 4.6.4c will add an onboarding command and a conformance checker.
 
 ```mermaid
 sequenceDiagram
@@ -29,7 +29,7 @@ sequenceDiagram
 
 | Step | Who | How |
 |---|---|---|
-| 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active"}` |
+| 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`: `callback_url` (optional) receives its [balance callbacks](#balance-callbacks) |
 | 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
 | 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden** |
 | 4. Test the integration | Provider | Against the platform, with the game still hidden (4.6.4c adds a conformance checker) |
@@ -37,7 +37,7 @@ sequenceDiagram
 
 A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
 
-In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, with the secret from `.secrets/provider-slotdemo.key` that game signs with. The catalog otherwise starts empty.
+In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`). The catalog otherwise starts empty.
 
 **Upgrading an existing stack.** The 4.6.4a migration removes every game and links each player who has rounds to `slotdemo`. Rounds left open by the upgrade finish only after `slotdemo` and its game are onboarded again: until then, game's recovery keeps retrying their credit or rollback and the platform refuses it with 404. Run onboarding (in compose, `platform-onboard`) right after the migration.
 
@@ -78,6 +78,27 @@ The money calls and their rules (idempotency on `tx_id` and `round_id`, rollback
 
 **Retries.** A 4xx means the call was refused and nothing was written: retrying the same call gets the same answer. A timeout, network error or 5xx is an unknown outcome: retry with the same `tx_id` until there is an answer, or roll the debit back.
 
+## Balance callbacks
+
+A player's balance also changes outside the provider's rounds: a top-up, an admin adjustment, the signup bonus when the wallet is made. The platform tells each provider the player is linked to (it redeemed a launch token for them) by POSTing a callback to the provider's `callback_url`:
+
+```json
+{"event": "balance.changed", "ledger_id": "5797", "user_id": "2133", "type": "admin_adjust",
+ "amount": 50000, "balance_after": 1050000, "ref_type": "admin", "ref_id": "…", "created_at": "2026-12-12T17:38:19.837Z"}
+```
+
+- **Signed like the provider's own requests**, with the provider's code in `X-Provider` and its secret; `path` is the callback URL's path and query. Check it with `providerapi.Verify` and refuse anything else.
+- **Answer 2xx** once the change is taken. Any other answer, a redirect or no answer within 10 seconds is retried after 5s, 10s, 20s… (at most 10 minutes apart) for 24 hours; after that the callback is `failed`.
+- **At least once and not in order**: deduplicate by `ledger_id`, and do not trust the `balance_after` of a late callback over a newer balance. Slot Demo's game reads the balance again (`GET /wallets/:uid`) before pushing it to the player.
+- **Only changes outside rounds**: a round's debit, credit and rollback answer the provider that made them, and another provider's rounds are not told. A suspended provider, or one with no `callback_url`, gets no callbacks.
+
+Each callback is written in the same transaction as the ledger entry, one per provider, so it exists if and only if the change committed. Callbacks to one provider do not wait for another's.
+
+| Method | Path (internal API) | |
+|---|---|---|
+| GET | `/internal/v1/providers/:code/callbacks?status=&limit=` | The provider's latest callbacks: status (`pending`, `delivered`, `failed`), attempts, last error, payload |
+| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | Send a `failed` callback again, for another 24 hours |
+
 ## Scope
 
 | Rule | Refusal |
@@ -93,4 +114,4 @@ Refusals do not say whether a game or player exists elsewhere, so one provider l
 
 The platform keeps the money; everything about the game is the provider's: its math, rounds and their grids, feature state (free spins), its own player sessions and its maintenance. A provider's session should be bound to the game it was launched for, as game's is (see [02-game-service.md](02-game-service.md)).
 
-The platform's player JWT never reaches a provider: it only gets the launch token, and the player ID and token version the token stands for. The token version lets a provider stop play when the player's tokens are revoked (ban, password change); Slot Demo's game reads it from the shared Redis, which a third-party provider would not have. 4.6.4b will send providers the balance changes made on the platform (top-ups, adjustments) as signed callbacks.
+The platform's player JWT never reaches a provider: it only gets the launch token, and the player ID and token version the token stands for. The token version lets a provider stop play when the player's tokens are revoked (ban, password change); Slot Demo's game reads it from the shared Redis, which a third-party provider would not have.

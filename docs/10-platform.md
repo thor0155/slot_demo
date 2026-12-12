@@ -21,6 +21,7 @@ flowchart LR
     admin -- "adjust" --> platform
     platform --> db
     platform -- "platform.wallet.changed" --> nats
+    platform -- "balance callbacks (signed)" --> game
 ```
 
 ## Wallet
@@ -115,7 +116,7 @@ Each ledger entry writes an outbox row in the same transaction. A worker publish
 |---|---|
 | `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
 
-game subscribes to this subject (queue group `game-notify`) and pushes deposits, admin adjustments and bet rollbacks to the player's WebSocket as `BalanceUpdate`. Bets and wins need no push, since the spin result already carries the balance.
+No service subscribes to it yet; it is there for platform's own consumers (accounting, monitoring). Providers, game included, hear of balance changes through **balance callbacks** instead (phase 4.6.4b): each ledger entry outside a round writes, in the same transaction, one row in `provider_callbacks` per active provider with a `callback_url` that the player is linked to. A worker POSTs them, signed, every `PLATFORM_CALLBACK_INTERVAL` (default 1 s), and retries with a growing delay for `PLATFORM_CALLBACK_MAX_AGE` (default 24 h). They are not sent through the outbox: its worker hands rows over in order, so one provider that is down would hold back the others. See [13-provider-integration.md](13-provider-integration.md#balance-callbacks).
 
 ## Lobby (game catalog and announcements)
 
@@ -157,9 +158,11 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
 | DELETE | `/internal/v1/announcements/:id` | Remove one |
 | GET | `/internal/v1/providers` | Every provider: `{code, name, status, has_secret}` (never the secret) |
-| PUT | `/internal/v1/providers/:code` | `{name, status}`: add a provider or replace these fields; `status` is `active` or `suspended` |
+| PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`: add a provider or replace these fields; `status` is `active` or `suspended`; `callback_url` (optional) receives its balance callbacks |
 | POST | `/internal/v1/providers/:code/secret` | `{secret}` imports one; an empty body makes a random one. Answers `{provider, secret}`, the only time it is shown; the old secret stops working |
 | DELETE | `/internal/v1/providers/:code` | Remove a provider without games (`409` while it has some) |
+| GET | `/internal/v1/providers/:code/callbacks` | `?status=pending\|delivered\|failed&limit=` (default 50): the provider's latest balance callbacks |
+| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | Send a `failed` callback again (`404` for any other) |
 
 ## Database
 
@@ -172,8 +175,9 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | `rounds` | One row per round: `game_code` + `round_id` (unique), `user_id`, `status` (`open` / `closed`), `mode` (`settle` / `tx`), net `bet`, `win`, `balance_after` |
 | `round_transactions` | One row per call: `game_code` + `tx_id` (unique), `round_id`, `user_id`, `type` (`debit` / `credit` / `rollback`), `amount`, `ref_tx_id` (unique per game), `final`, ledger entry ID, `balance_after` |
 | `games` | `code` (PK), `provider_code`, `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, `launch_url`, timestamps |
-| `providers` | `code` (PK), `name`, `status` (`active` / `suspended`), `secret_enc` (the API secret sealed with AES-256-GCM, key `.secrets/provider-secrets.key`: checking a signature needs the secret itself, so it is sealed rather than hashed), timestamps |
+| `providers` | `code` (PK), `name`, `status` (`active` / `suspended`), `callback_url`, `secret_enc` (the API secret sealed with AES-256-GCM, key `.secrets/provider-secrets.key`: checking a signature needs the secret itself, so it is sealed rather than hashed), timestamps |
 | `provider_players` | `provider_code` + `user_id` (PK): players who opened the provider's games, the only ones it reaches |
+| `provider_callbacks` | One balance callback to one provider: `provider_code` + `ledger_id` (unique), `payload`, `status` (`pending` / `delivered` / `failed`), `attempts`, `next_attempt_at`, `expires_at`, `last_error`, `delivered_at`. Delivered ones are deleted after 7 days |
 | `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, timestamps |
 | `outbox` | Events waiting to be published |
 
