@@ -12,17 +12,20 @@ Provides the API for the admin web: the admins' own account system, member manag
 
 ### Roles (RBAC)
 
-| Permission | super_admin | operator | viewer |
-|---|:-:|:-:|:-:|
-| View dashboard, members, bets, ledger, orders | ✓ | ✓ | ✓ |
-| Ban/unban, kick | ✓ | ✓ | |
-| Wallet adjustment (≤ 100,000 credits per entry) | ✓ | ✓ | |
-| Wallet adjustment (no limit) | ✓ | | |
-| Game settings (bet options, maintenance mode) | ✓ | | |
-| Game catalog and announcements | ✓ | ✓ | |
-| Manage admin accounts, view audit logs | ✓ | | |
+| Permission | super_admin | finance | operator | viewer |
+|---|:-:|:-:|:-:|:-:|
+| View dashboard, members, bets, ledger, orders | ✓ | ✓ | ✓ | ✓ |
+| Ban/unban, kick | ✓ | | ✓ | |
+| Wallet correction (≤ 100,000 credits per entry) | ✓ | | ✓ | |
+| Wallet correction (no limit) | ✓ | | | |
+| Bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
+| Bonus (no limit) | ✓ | | | |
+| Revenue and payment reports, reconciliation, CSV export | ✓ | ✓ | | |
+| Game settings (bet options, maintenance mode) | ✓ | | | |
+| Game catalog and announcements | ✓ | | ✓ | |
+| Manage admin accounts, view audit logs | ✓ | | | |
 
-Phase 5 also adds a **finance** role for the revenue and payment reports, reconciliation and bonuses ([12-accounting.md](12-accounting.md#roles)).
+The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md](12-accounting.md#roles)).
 
 ## Features and data sources
 

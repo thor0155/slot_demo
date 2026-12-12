@@ -47,7 +47,8 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
 | **NGR** | GGR − Bonuses | |
 | Adjustments | `admin_adjust` entries: corrections, shown apart and not in NGR | platform ledger |
 | Deposits (credits) | `deposit` entries | platform ledger |
-| Rounds, active players | Rounds with a bet or a win; distinct players with one | platform `rounds`, ledger |
+| Rounds | Rounds opened that day (`rounds.created_at`), so a round over midnight counts once | platform `rounds` |
+| Active players | Distinct players with a round that day, or in the period | platform `rounds` |
 | Cash-in | Amount of orders paid, by the day they were paid | payment orders |
 | Orders | Created, paid, credited, failed and expired | payment orders |
 
@@ -56,7 +57,8 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
   - Platform's adjust call gets `kind: bonus | correction`. A bonus is positive only and writes a `bonus` entry; a correction writes `admin_adjust` as now.
   - Only bonuses lower NGR.
 - **By entry time.** A figure belongs to the day its ledger entry was written, not the day its round started. A round over midnight splits its bet and win across two days, the way wallet-based books work.
-- **Reporting day.** A day runs from midnight to midnight in `REPORT_TIMEZONE` (default `Asia/Taipei`). Timestamps stay in UTC. Months and years are sums of days, so they always match the daily rows.
+- **Reporting day.** A day runs from midnight to midnight in `REPORT_TIMEZONE` (default `Asia/Taipei`). Timestamps stay in UTC.
+- **Months and years.** Amounts and rounds are sums of days, so they always match the daily rows. Active players are not: one player on 30 days is one player in the month. A month or year counts distinct `user_id`s in `report_player_daily` over its days.
 - **Not counted.** Withdrawals (there are none: credits cannot be cashed out), taxes, provider fees and currencies other than credits.
 
 ## platform: gaming reports
@@ -78,7 +80,7 @@ Phase 4.6.4 adds providers to the catalog. The report rows keep `game_code`, and
 | Table | Grain and columns |
 |---|---|
 | `report_days` | `day` (PK), `status` (`open` / `closed`), `rebuilt_at`, totals of the day for a quick check |
-| `report_player_daily` | `day`, `user_id`, `game_code`: `bets`, `wins`, `rollbacks`, `rounds`. Unique on the three keys. Game totals and active players come from this table |
+| `report_player_daily` | `day`, `user_id`, `game_code`: `bets`, `wins`, `rollbacks` (by entry time), `rounds` (opened that day). Unique on the three keys; a row exists when the player had an entry or a round that day. Game totals and active players come from this table |
 | `report_wallet_daily` | `day`, `type` (every ledger entry type): `entries`, `amount`. Bonuses, adjustments and deposits come from here |
 
 ### Internal report API
@@ -90,7 +92,7 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
 | GET | `/internal/v1/reports/games?from&to` | One row per game (per provider after 4.6.4) with the same gaming measures |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
-| GET | `/internal/v1/reports/deposits?day` | Every `deposit` entry of the day: `order_id`, `user_id`, `amount`, `ledger_id`, `created_at`. Used by reconciliation |
+| GET | `/internal/v1/reports/deposits?from&to` | Every `deposit` entry of those days: `order_id`, `user_id`, `amount`, `ledger_id`, `created_at`. Used by reconciliation |
 
 A range is limited to 400 days by day, 36 months by month and 10 years by year.
 
@@ -113,20 +115,29 @@ Money is checked across both boundaries it crosses:
 | `provider` | The provider's daily statement against our orders | `provider_trade_no` | Charged by the provider but not `paid` here (callback lost or rejected); `paid` here but not on the statement; amounts that differ |
 | `platform` | Our `credited` orders against platform's deposits of the day | `order_id` | Credited here but no deposit; a deposit with no credited order; credits that differ; an order still `paid` (not credited) one hour after it was paid |
 
-- **Provider statement.** The `Provider` interface gets `Statement(ctx, day) ([]StatementLine, error)`. Each line holds the trade number, the order ID, the amount, the status and the time.
+- **Matching across midnight.** A payment crosses midnight easily: platform writes the deposit at 23:59:59.95 and payment marks the order credited at 00:00:00.1. Each side's records are therefore matched by key, not by day:
+  - A run for day D takes the records of D on each side and looks each key up on the other side over D−1 to D+1.
+  - A record found on an adjacent day is a match, not an issue. Each pair is checked once, in the run for the earlier of its two days.
+  - At 01:30, D+1 holds only its first minutes, which is enough for the seconds a payment takes.
+  - The provider's `charged_at` and our `paid_at` are matched the same way.
+- **Provider statement.** The `Provider` interface gets `Statement(ctx, day) ([]StatementLine, error)`; a run fetches the statements of D−1, D and D+1. Each line holds the trade number, the order ID, the amount, the status and the time.
   - Real providers publish a settlement file each day.
   - The mock provider builds its statement from its own records: a `mock_charges` table written when its checkout page charges, not from our orders. This keeps the two sides independent.
 - **Making mismatches on purpose.** So reconciliation has something to find, the mock checkout page gets two more buttons:
   - **Pay, lose the callback**: charged, but no callback arrives. The order expires.
   - **Pay a wrong amount**: the callback carries another amount and is rejected.
   - Both show up as "charged by the provider, not paid here".
-- **When it runs.** Each day at `PAYMENT_RECON_AT` (default 01:30 in the reporting timezone) for the day before. An admin can also start a run for any day; a new run for a day replaces that day's open issues.
+- **When it runs.** Each day at `PAYMENT_RECON_AT` (default 01:30 in the reporting timezone) for the day before. An admin can also start a run for any day, as often as needed.
+- **Issues outlive runs.** An issue is one row per day, kind, issue type and key (`trade_no` or `order_id`), unique on those four, and a run updates the rows it finds instead of adding new ones:
+  - found again while open: it stays open, with the latest values and run.
+  - found again after being resolved: it stays resolved. The fix usually leaves the mismatch in place (a manual credit does not make an expired order paid), so finance never has to resolve it twice, nor credit twice.
+  - no longer found while open: the run closes it as `cleared`, for example when a late callback finally credited the order.
 - **Resolving.** An issue stays open until an admin resolves it with a note. The fix itself goes through existing tools, for example a manual credit in platform for a charge that never reached the wallet. Refunds and chargebacks are out of scope.
 
 | Table (payment_db) | Columns |
 |---|---|
 | `recon_runs` | `id`, `day`, `kind` (`provider` / `platform`), `status` (`running` / `done` / `failed`), `matched`, `issues`, `started_by` (`schedule` or admin), `started_at`, `finished_at` |
-| `recon_items` | `id`, `run_id`, `issue`, `order_id`, `trade_no`, `ours` (JSON), `theirs` (JSON), `resolved_by`, `resolved_at`, `note` |
+| `recon_items` | `id`, `day`, `kind`, `issue`, `key`, `order_id`, `trade_no`, `ours` (JSON), `theirs` (JSON), `status` (`open` / `resolved` / `cleared`), `first_run_id`, `last_run_id`, `resolved_by`, `resolved_at`, `note`. Unique on `day`, `kind`, `issue`, `key` |
 | `mock_charges` | The mock provider's own records: `trade_no`, `order_id`, `amount`, `status`, `charged_at` |
 
 ### Internal API
@@ -137,7 +148,7 @@ Money is checked across both boundaries it crosses:
 | GET | `/internal/v1/orders` | Every order, filtered by `user_id`, `status`, `from`, `to` (the admin order list, already planned) |
 | GET | `/internal/v1/reconciliations?from&to&kind` | Runs, newest first |
 | POST | `/internal/v1/reconciliations` | `{day, kind, operator}`: start a run; `409` while one for that day and kind is running |
-| GET | `/internal/v1/reconciliations/:id/items?open` | The run's issues |
+| GET | `/internal/v1/reconciliations/:id/items?status` | The issues the run found or cleared |
 | POST | `/internal/v1/reconciliations/items/:id/resolve` | `{note, operator}`: resolve an issue |
 
 ## admin: finance pages
@@ -153,13 +164,14 @@ admin calls the two report APIs and keeps nothing but its audit log. Its figures
 
 ### Roles
 
-A **finance** role joins the three in [04-admin-service.md](04-admin-service.md#roles-rbac):
+A **finance** role joins the three in [04-admin-service.md](04-admin-service.md#roles-rbac), which shows it too. Its bonus limit is the operator's adjustment limit; bigger bonuses need a super admin:
 
 | Permission | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
 | Revenue, top players and payment reports, CSV export | ✓ | ✓ | | |
 | Reconciliation: view, start a run, resolve an issue | ✓ | ✓ | | |
-| Give a bonus | ✓ | ✓ | | |
+| Give a bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
+| Give a bonus (no limit) | ✓ | | | |
 | The live dashboard (today, from events) | ✓ | ✓ | ✓ | ✓ |
 | Members, bets, wallets and orders, as now | ✓ | ✓ (view) | ✓ | ✓ (view) |
 
@@ -185,7 +197,7 @@ Starting a run, resolving an issue, giving a bonus and every CSV export are writ
   - rollbacks, free spins, a round over midnight, bonus against correction, the reporting timezone.
   - A rebuild run twice gives the same rows.
   - Closed days are left alone by the worker and changed by `report rebuild`.
-- **payment:** reconciliation against a made-up statement and made-up platform deposits, with one case for each issue; the mock statement built from `mock_charges`.
+- **payment:** reconciliation against a made-up statement and made-up platform deposits, with one case for each issue, a payment over midnight that is no issue, and a resolved issue that stays resolved in the next run; the mock statement built from `mock_charges`.
 - **e2e:**
   - Play rounds and pay orders on the stack, rebuild today, and check the summary against the ledger and the orders.
   - The two mock checkout buttons produce the expected reconciliation issues.

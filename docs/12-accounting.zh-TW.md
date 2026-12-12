@@ -47,7 +47,8 @@ flowchart LR
 | **NGR** | GGR − 贈點 | |
 | 調整 | `admin_adjust` 帳變：更正用，另外列出，不計入 NGR | platform 帳變 |
 | 入帳（點數） | `deposit` 帳變 | platform 帳變 |
-| 局數、活躍玩家 | 有下注或派彩的局；有這種局的不重複玩家 | platform `rounds`、帳變 |
+| 局數 | 當天開局的局（`rounds.created_at`），跨午夜的局只算一次 | platform `rounds` |
+| 活躍玩家 | 當天（或期間內）有局的不重複玩家 | platform `rounds` |
 | 入金 | 已付款訂單的金額，以付款當日計 | payment 訂單 |
 | 訂單 | 建立、已付款、已入帳、失敗與逾期 | payment 訂單 |
 
@@ -56,7 +57,8 @@ flowchart LR
   - platform 的調整 API 新增 `kind: bonus | correction`。贈點只能為正數，寫入 `bonus` 帳變；更正照舊寫入 `admin_adjust`。
   - 只有贈點會減少 NGR。
 - **以帳變時間計。** 金額歸入帳變寫入的那一天，而不是局開始的那一天。跨午夜的局，下注與派彩會分在兩天，這是以錢包為準的帳務的一般做法。
-- **報表日。** 一天是 `REPORT_TIMEZONE`（預設 `Asia/Taipei`）的午夜到午夜。時間戳記仍存 UTC。月與年是各日的加總，因此一定與每日的列一致。
+- **報表日。** 一天是 `REPORT_TIMEZONE`（預設 `Asia/Taipei`）的午夜到午夜。時間戳記仍存 UTC。
+- **月與年。** 金額與局數是各日的加總，因此一定與每日的列一致。活躍玩家不是：同一位玩家玩 30 天，在月報中仍是一位。月或年的活躍玩家，是 `report_player_daily` 在那些日子中不重複的 `user_id` 數。
 - **不計入。** 提領（沒有：點數不能兌現）、稅、遊戲商費用，以及點數以外的幣別。
 
 ## platform：遊戲報表
@@ -78,7 +80,7 @@ flowchart LR
 | 資料表 | 粒度與欄位 |
 |---|---|
 | `report_days` | `day`（PK）、`status`（`open` / `closed`）、`rebuilt_at`、當日總額（供快速核對） |
-| `report_player_daily` | `day`、`user_id`、`game_code`：`bets`、`wins`、`rollbacks`、`rounds`。三個鍵唯一。遊戲總額與活躍玩家都由此表算出 |
+| `report_player_daily` | `day`、`user_id`、`game_code`：`bets`、`wins`、`rollbacks`（以帳變時間計）、`rounds`（當天開局）。三個鍵唯一；玩家當天有帳變或有局時才有這一列。遊戲總額與活躍玩家都由此表算出 |
 | `report_wallet_daily` | `day`、`type`（每種帳變類型）：`entries`、`amount`。贈點、調整與入帳由此表算出 |
 
 ### 內部報表 API
@@ -90,7 +92,7 @@ flowchart LR
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
 | GET | `/internal/v1/reports/games?from&to` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標 |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
-| GET | `/internal/v1/reports/deposits?day` | 當日每筆 `deposit` 帳變：`order_id`、`user_id`、`amount`、`ledger_id`、`created_at`。供對帳使用 |
+| GET | `/internal/v1/reports/deposits?from&to` | 那些日子的每筆 `deposit` 帳變：`order_id`、`user_id`、`amount`、`ledger_id`、`created_at`。供對帳使用 |
 
 期間上限：按日 400 天、按月 36 個月、按年 10 年。
 
@@ -113,20 +115,29 @@ flowchart LR
 | `provider` | 金流商的每日對帳單與我方訂單 | `provider_trade_no` | 金流商已扣款但我方不是 `paid`（回呼遺失或被拒）；我方 `paid` 但對帳單上沒有；金額不同 |
 | `platform` | 我方 `credited` 的訂單與 platform 當日的入帳 | `order_id` | 我方已入帳但沒有入帳帳變；有入帳帳變卻沒有對應的已入帳訂單；點數不同；付款一小時後仍是 `paid`（未入帳）的訂單 |
 
-- **金流商對帳單。** `Provider` 介面新增 `Statement(ctx, day) ([]StatementLine, error)`。每一行有交易編號、訂單 ID、金額、狀態與時間。
+- **跨午夜的比對。** 一筆付款很容易跨過午夜：platform 在 23:59:59.95 寫入入帳帳變，payment 在 00:00:00.1 才把訂單標為已入帳。因此兩邊的紀錄以鍵比對，而不是以日期：
+  - D 日的批次取兩邊 D 日的紀錄，再到另一邊的 D−1 至 D+1 查每個鍵。
+  - 在相鄰日找到的紀錄算相符，不算差異。每一對只在兩者中較早那天的批次檢查一次。
+  - 01:30 時 D+1 只有最初幾分鐘的資料，對一筆只需幾秒的付款已經足夠。
+  - 金流商的 `charged_at` 與我方的 `paid_at` 也以同樣方式比對。
+- **金流商對帳單。** `Provider` 介面新增 `Statement(ctx, day) ([]StatementLine, error)`；一個批次取 D−1、D 與 D+1 的對帳單。每一行有交易編號、訂單 ID、金額、狀態與時間。
   - 真實的金流商每天會提供清算檔。
   - mock 金流商從自己的紀錄產生對帳單：它的付款頁扣款時寫入 `mock_charges` 資料表，而不是讀我方的訂單。這樣兩邊的資料才互相獨立。
 - **刻意製造差異。** 為了讓對帳有東西可找，mock 付款頁多兩個按鈕：
   - **付款但遺失回呼**：已扣款，但不會收到回呼，訂單最後逾期。
   - **付款金額錯誤**：回呼帶著不同的金額，會被拒絕。
   - 兩者都會顯示為「金流商已扣款，我方未付款」。
-- **執行時機。** 每天 `PAYMENT_RECON_AT`（預設報表時區 01:30）核對前一天。admin 也能為任一天啟動一次對帳；同一天的新批次會取代那天尚未處理的差異。
+- **執行時機。** 每天 `PAYMENT_RECON_AT`（預設報表時區 01:30）核對前一天。admin 也能為任一天啟動對帳，次數不限。
+- **差異獨立於批次。** 每個日期、種類、差異類型與鍵（`trade_no` 或 `order_id`）只有一筆差異，四者唯一。批次更新它找到的那一筆，而不是新增：
+  - 再次找到且尚未處理：維持未處理，更新為最新的值與批次。
+  - 再次找到但已處理：維持已處理。修正通常不會讓差異消失（手動補點不會讓逾期的訂單變成已付款），因此 finance 不必重複處理，也不會重複補點。
+  - 未處理但這次沒找到：批次將它關閉為 `cleared`，例如遲到的回呼終於讓訂單入帳。
 - **處理。** 差異在 admin 填寫備註並標為已處理之前，都保持未處理。實際的修正透過既有工具完成，例如在 platform 為沒進到錢包的扣款手動加點。退款與拒付不在範圍內。
 
 | 資料表（payment_db） | 欄位 |
 |---|---|
 | `recon_runs` | `id`、`day`、`kind`（`provider` / `platform`）、`status`（`running` / `done` / `failed`）、`matched`、`issues`、`started_by`（`schedule` 或 admin）、`started_at`、`finished_at` |
-| `recon_items` | `id`、`run_id`、`issue`、`order_id`、`trade_no`、`ours`（JSON）、`theirs`（JSON）、`resolved_by`、`resolved_at`、`note` |
+| `recon_items` | `id`、`day`、`kind`、`issue`、`key`、`order_id`、`trade_no`、`ours`（JSON）、`theirs`（JSON）、`status`（`open` / `resolved` / `cleared`）、`first_run_id`、`last_run_id`、`resolved_by`、`resolved_at`、`note`。`day`、`kind`、`issue`、`key` 唯一 |
 | `mock_charges` | mock 金流商自己的紀錄：`trade_no`、`order_id`、`amount`、`status`、`charged_at` |
 
 ### 內部 API
@@ -137,7 +148,7 @@ flowchart LR
 | GET | `/internal/v1/orders` | 所有訂單，可依 `user_id`、`status`、`from`、`to` 篩選（admin 的訂單列表，原本已規劃） |
 | GET | `/internal/v1/reconciliations?from&to&kind` | 對帳批次，新的在前 |
 | POST | `/internal/v1/reconciliations` | `{day, kind, operator}`：啟動一次對帳；同一天同種類正在執行時回 `409` |
-| GET | `/internal/v1/reconciliations/:id/items?open` | 該批次的差異 |
+| GET | `/internal/v1/reconciliations/:id/items?status` | 該批次找到或關閉的差異 |
 | POST | `/internal/v1/reconciliations/items/:id/resolve` | `{note, operator}`：標記差異已處理 |
 
 ## admin：財務頁面
@@ -153,13 +164,14 @@ admin 呼叫這兩組報表 API，除了稽核日誌之外什麼都不存。它�
 
 ### 角色
 
-在 [04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#角色rbac) 的三種角色之外新增 **finance**：
+在 [04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#角色rbac) 的三種角色之外新增 **finance**（該表也列出了它）。它的贈點上限與 operator 的調整上限相同，更大的贈點需要 super admin：
 
 | 權限 | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
 | 營收、玩家排行與金流報表，CSV 匯出 | ✓ | ✓ | | |
 | 對帳：檢視、啟動、處理差異 | ✓ | ✓ | | |
-| 發放贈點 | ✓ | ✓ | | |
+| 發放贈點（單筆 ≤ 100,000 點） | ✓ | ✓ | | |
+| 發放贈點（不限額） | ✓ | | | |
 | 即時儀表板（今天，來自事件） | ✓ | ✓ | ✓ | ✓ |
 | 會員、下注、錢包與訂單，與現在相同 | ✓ | ✓（檢視） | ✓ | ✓（檢視） |
 
@@ -185,7 +197,7 @@ admin 呼叫這兩組報表 API，除了稽核日誌之外什麼都不存。它�
   - 退回、免費遊戲、跨午夜的局、贈點與更正、報表時區。
   - 重算兩次得到相同的列。
   - worker 不動已關帳的日子，`report rebuild` 會改。
-- **payment：** 用自訂的對帳單與自訂的 platform 入帳測試對帳，每種差異一個案例；以及從 `mock_charges` 產生的 mock 對帳單。
+- **payment：** 用自訂的對帳單與自訂的 platform 入帳測試對帳，每種差異一個案例，加上跨午夜但不算差異的付款，以及已處理的差異在下一次批次仍維持已處理；以及從 `mock_charges` 產生的 mock 對帳單。
 - **e2e：**
   - 在整套環境中遊玩並支付訂單，重算今天，核對總表與帳變及訂單一致。
   - mock 付款頁的兩個按鈕會產生預期的對帳差異。
