@@ -169,5 +169,10 @@ slot_demo/
    - **4.6.2** game launch: one-time launch token from platform, game issues its own session ✅
    - **4.6.3** game-client keeps the game only, opened in an iframe from the platform site ✅
    - **4.6.4** more games and other providers: game sessions bound to their game, provider credentials
-5. admin service + React admin web
+5. admin service + React admin web, with the accounting reports (see [12-accounting.md](12-accounting.md))
+   - **5.1** admin base: admin accounts, TOTP, roles, audit log, admin web shell
+   - **5.2** operations: members, wallets and adjustments, bets and ledger, top-up orders, catalog and announcements, live dashboard
+   - **5.3** platform gaming reports: daily bets, wins, GGR, bonuses and NGR, internal report API, bonuses apart from corrections
+   - **5.4** payment cash reports and reconciliation, against the mock provider's statement and against platform's deposits
+   - **5.5** admin finance pages: revenue, top players, payments, reconciliation, and a finance role
 6. Kubernetes + GitHub Actions

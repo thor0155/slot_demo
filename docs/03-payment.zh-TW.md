@@ -139,6 +139,15 @@ id、user_id、pack_code、amount（價格）、credits（點數，單位：分�
 
 階段 3.5 之前由 game 自己販售儲值方案。那些訂單沒有搬移：game 的 migration `202612100000` 會刪除 game 的 `payment_orders`，這些入帳紀錄在 game 舊的帳變流水中，4.5.2 時封存為 `wallet_ledger_legacy_202612`（餘額沒有搬到 platform）。
 
+## 報表與對帳（5 階段）
+
+5 階段新增每日金流報表（依方案與金流商的訂單與入金），以及兩種對帳批次：
+
+- **provider：** 金流商的每日對帳單對我方訂單。mock 金流商為此保存自己的扣款紀錄，它的付款頁也多了遺失回呼與付款金額錯誤的按鈕，讓對帳有東西可找。
+- **platform：** 我方已入帳的訂單對 platform 的入帳。
+
+兩者都由 admin 顯示。見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md#payment金流報表與對帳)。
+
 ## 測試
 
 - 單元測試：platform client（token、路徑、body、錯誤處理）、backoff，以及在 testcontainers MySQL 上測試入帳狀態機（`-short` 或沒有 Docker 時跳過）：重試排程、只入帳一次、已結束的訂單不會入帳、失敗紀錄不會蓋掉已入帳的訂單、租約與 `SKIP LOCKED`、逾時。

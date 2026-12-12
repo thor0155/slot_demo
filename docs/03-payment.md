@@ -139,6 +139,15 @@ id, user_id, pack_code, amount (price), credits (in cents), status (pending/paid
 
 Before phase 3.5 game sold packs itself. Those orders were not migrated: game's migration `202612100000` drops its `payment_orders`. Their deposits are in game's former wallet ledger, archived in phase 4.5.2 as `wallet_ledger_legacy_202612` (balances were not carried over to platform).
 
+## Reports and reconciliation (phase 5)
+
+Phase 5 adds a daily cash report (orders and cash-in by pack and provider) and two reconciliation runs:
+
+- **provider:** the provider's daily statement against our orders. The mock provider keeps its own charges for this, and its checkout page gets buttons that lose the callback or pay a wrong amount, so there is something to find.
+- **platform:** our credited orders against platform's deposits.
+
+Admin shows both. See [12-accounting.md](12-accounting.md#payment-cash-reports-and-reconciliation).
+
 ## Tests
 
 - Unit: the platform client (token, path, body, error handling), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, expiry.

@@ -17,7 +17,8 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 | [08-infrastructure.md](08-infrastructure.md) | Infrastructure: docker-compose, data stores, Kubernetes and CI plans |
 | [09-security.md](09-security.md) | Security design summary |
 | [10-platform.md](10-platform.md) | Platform service (phase 4.5): player wallet and ledger, round settlement, seamless wallet API, game catalog and announcements |
-| [11-platform-web.md](11-platform-web.md) | Platform web (React) and game launch (phase 4.6 planned; 4.5.3 catalog done) |
+| [11-platform-web.md](11-platform-web.md) | Platform web (React) and game launch (phase 4.6) |
+| [12-accounting.md](12-accounting.md) | Accounting and reports (phase 5 plan): GGR and NGR from platform's ledger, cash reports and reconciliation in payment, finance pages in admin |
 
 Development process:
 

@@ -27,6 +27,10 @@ The back office used by operators. It calls the admin service API and receives l
 | Bets | Search by player, time, amount range; open a round to see its grid | viewer |
 | Ledger | Search by player, type, time | viewer |
 | Top-up orders | Search by status, time | viewer |
+| Revenue | Bets, wins, GGR, RTP, bonuses, NGR and active players by day, month or year; trend chart; by game; CSV export ([12-accounting.md](12-accounting.md#admin-finance-pages)) | finance |
+| Top players | By GGR, bets or wins over a range | finance |
+| Payments | Cash-in and orders by period and pack; CSV export | finance |
+| Reconciliation | Runs against the provider and platform, their issues side by side, start a run, resolve an issue | finance |
 | Game settings | Bet options, maintenance mode switch | super_admin |
 | Admins | Create/disable admins, assign roles, reset TOTP | super_admin |
 | Audit logs | Record of every write | super_admin |

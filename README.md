@@ -29,7 +29,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 4 | Cocos game client (4.1 sign-in screens + lobby, 4.2 slot, 4.3 member center and top-ups) | ✅ |
 | 4.5 | platform split: wallet out of game (4.5.1 platform service + wallet, 4.5.2 debit/credit/rollback, game and payment move over, 4.5.3 lobby and catalog) | ✅ done |
 | 4.6 | platform web in React and game launch (4.6.1 platform-web ✅, 4.6.2 launch token and game session ✅, 4.6.3 Cocos client becomes the game only, in an iframe ✅, 4.6.4 more games and providers) | ⏳ |
-| 5 | admin service + React admin web | ⏳ |
+| 5 | admin service + React admin web (5.1 admin base, 5.2 operations, 5.3 platform gaming reports, 5.4 payment cash reports and reconciliation, 5.5 finance pages; see [docs/12-accounting.md](docs/12-accounting.md)) | ⏳ |
 | 6 | Kubernetes + GitHub Actions | ⏳ |
 
 ## Prerequisites

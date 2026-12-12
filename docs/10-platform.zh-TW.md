@@ -125,6 +125,10 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 - 公告在 `starts_at` 到 `ends_at`（不含）之間顯示，兩者都可以留空。大廳列出目前顯示中的公告，依 `sort` 排序，同一 `sort` 內新的在前。
 - migration 會加入 `cosmic-cascade` 與 game 大廳一直以來顯示的歡迎公告。game 自己的 `/lobby` 已在 4.6.3 階段移除。
 
+## 報表（5 階段）
+
+5 階段新增遊戲帳。worker 由帳變重算每日報表（下注、派彩、GGR、贈點、NGR，按遊戲與按玩家），內部報表 API 提供給 admin。人工加點分成 `bonus`（贈點）與 `admin_adjust`（更正），帳變也新增 `game_code` 欄位。見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md#platform遊戲報表)。
+
 ## API
 
 玩家 API，使用 auth 發的 access token（`Authorization: Bearer`）：

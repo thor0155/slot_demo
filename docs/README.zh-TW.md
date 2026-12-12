@@ -17,7 +17,8 @@
 | [08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md) | 基礎設施：docker-compose、資料庫、Kubernetes 與 CI 規劃 |
 | [09-security.zh-TW.md](09-security.zh-TW.md) | 安全設計總整理 |
 | [10-platform.zh-TW.md](10-platform.zh-TW.md) | platform 服務（4.5 階段）：玩家錢包與帳變、局結算、單一錢包 API、遊戲目錄與公告 |
-| [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md) | 平台前端（React）與遊戲啟動（4.6 階段規劃中；4.5.3 遊戲目錄已完成） |
+| [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md) | 平台前端（React）與遊戲啟動（4.6 階段） |
+| [12-accounting.zh-TW.md](12-accounting.zh-TW.md) | 帳務與報表（5 階段規劃）：由 platform 帳變算出 GGR 與 NGR、payment 的金流報表與對帳、admin 的財務頁面 |
 
 開發流程：
 

@@ -125,6 +125,10 @@ Platform lists the games it offers and the announcements players see (phase 4.5.
 - An announcement is shown from `starts_at` until `ends_at` (exclusive); either may be empty. The lobby lists the ones shown now by `sort`, newest first within a sort.
 - The migration adds `cosmic-cascade` and the welcome announcement game's lobby has shown so far. game's own `/lobby` was removed in phase 4.6.3.
 
+## Reports (phase 5)
+
+Phase 5 adds the gaming books. A worker rebuilds daily report rows from the ledger (bets, wins, GGR, bonuses, NGR, by game and by player) and an internal report API serves them to admin. Manual credits are split into `bonus` and `admin_adjust` (correction), and the ledger gets a `game_code` column. See [12-accounting.md](12-accounting.md#platform-gaming-reports).
+
 ## API
 
 Player API, with the access token from auth (`Authorization: Bearer`):

@@ -22,6 +22,8 @@
 | 遊戲目錄與公告 | ✓ | ✓ | |
 | 管理員帳號管理、檢視稽核紀錄 | ✓ | | |
 
+5 階段另外新增 **finance** 角色，負責營收與金流報表、對帳與贈點（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#角色)）。
+
 ## 功能與資料來源
 
 | 功能 | 資料來源 |
@@ -33,6 +35,7 @@
 | 儲值訂單 | payment `/internal/v1/orders`（階段 5 新增） |
 | 線上玩家、踢線 | game `/internal/v1/players*` |
 | 即時監控 | NATS `game.round.settled`、`platform.wallet.changed` |
+| 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
 所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。
@@ -70,6 +73,8 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | 錢包 | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust` |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
+| 報表 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments` |
+| 對帳 | GET/POST | `/reconciliations`、`/reconciliations/:id/items`、`/reconciliations/items/:id/resolve` |
 | 設定 | GET/PUT | `/settings` |
 | 管理員 | GET/POST/PUT | `/admins`、`/admins/:id` |
 | 稽核 | GET | `/audit-logs` |
