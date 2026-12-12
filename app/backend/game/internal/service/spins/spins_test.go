@@ -284,7 +284,7 @@ func setup(t *testing.T) *fixture {
 	svc := &Service{
 		mysql: mdb, redis: func() redis.UniversalClient { return testRedis }, rounds: roundd.NewRoundDao(),
 		platform: platformclient.New(cfg, "test-token"), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
-		events: events.NewWriter(), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
+		events: events.NewWriter(events.ProvideStore()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written
 	ps := &pushes{}

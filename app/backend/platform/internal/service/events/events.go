@@ -20,7 +20,7 @@ import (
 	"gorm.io/gorm"
 )
 
-var ProvideSet = wire.NewSet(NewWriter, ProvideWorker)
+var ProvideSet = wire.NewSet(ProvideStore, NewWriter, ProvideWorker)
 
 // WalletChanged is published once per ledger entry. Game forwards top-ups
 // and admin adjustments to the player's WebSocket as BalanceUpdate.
@@ -44,7 +44,11 @@ type WalletChangedEvent struct {
 // JSON: that is what every consumer of these subjects decodes.
 type Writer struct{ store *outbox.Store }
 
-func NewWriter() *Writer { return &Writer{store: outbox.NewStore(outbox.DefaultTable)} }
+// ProvideStore is the service's outbox table, shared by the Writer and the
+// Worker.
+func ProvideStore() *outbox.Store { return outbox.NewStore(outbox.DefaultTable) }
+
+func NewWriter(store *outbox.Store) *Writer { return &Writer{store: store} }
 
 func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 	b, err := json.Marshal(payload)
@@ -54,9 +58,10 @@ func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 	return w.store.Add(tx, topic, b)
 }
 
-// ProvideWorker publishes the outbox to NATS. It is a lifecycle server.
-func ProvideWorker(cfg *config.Config, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
-	return outbox.NewWorker(outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
+// ProvideWorker publishes every outbox topic to NATS. It is a lifecycle
+// server.
+func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
+	return outbox.NewWorker(store, outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
 		outbox.NATSHandler(outbox.NATS(nats), 0), logger)
 }
 
