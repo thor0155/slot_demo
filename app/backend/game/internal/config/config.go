@@ -16,6 +16,12 @@ type Config struct {
 	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
 
+	// Game sessions: after a launch, game signs its own session token with
+	// this key (docs/11-platform-web.md).
+	SessionKeyFile string        `mapstructure:"sessionKeyFile"`
+	SessionIssuer  string        `mapstructure:"sessionIssuer"`
+	SessionTTL     time.Duration `mapstructure:"sessionTTL"`
+
 	// Default bet options until an admin stores settings, in credits.
 	Bets []int64 `mapstructure:"bets"`
 
@@ -38,6 +44,8 @@ type Config struct {
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	cfg := Config{
 		AuthIssuer:          "slotdemo-auth",
+		SessionIssuer:       "slotdemo-game",
+		SessionTTL:          2 * time.Hour,
 		Bets:                []int64{1, 2, 5, 10, 20, 50, 100},
 		PlatformInternalURL: "http://platform:8080",
 		PlatformTimeout:     3 * time.Second,

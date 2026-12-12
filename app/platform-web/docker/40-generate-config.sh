@@ -8,7 +8,6 @@ cat > /usr/share/nginx/html/config.js <<CONF
 window.__APP_CONFIG__ = {
   authUrl: "${AUTH_URL:-}",
   platformUrl: "${PLATFORM_URL:-}",
-  paymentUrl: "${PAYMENT_URL:-}",
-  gameClientUrl: "${GAME_CLIENT_URL:-}"
+  paymentUrl: "${PAYMENT_URL:-}"
 };
 CONF

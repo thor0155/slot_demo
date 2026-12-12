@@ -158,7 +158,7 @@ sequenceDiagram
 
 ## API
 
-公開（前綴 `/api/game/v1`，需玩家 Token；餘額與帳變流水在 platform 的 `/api/platform/v1/wallet*`）：
+公開（前綴 `/api/game/v1`；餘額與帳變流水在 platform 的 `/api/platform/v1/wallet*`）。`POST /sessions {launch_token}` 以 platform 的啟動 token 建立遊戲 session，不需要 Token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)）。其餘端點接受遊戲 session token；在 4.6.3 之前也接受 auth 的玩家 Token：
 
 | Method | Path | 說明 |
 |---|---|---|
@@ -167,7 +167,7 @@ sequenceDiagram
 | GET | `/rounds` | 下注紀錄（分頁、日期區間） |
 | GET | `/rounds/:id` | 單局詳情（盤面、消除過程、中獎） |
 
-WebSocket（`/ws`，連線後第一則訊息帶 Access Token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。
+WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 或玩家 Access Token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。遊戲 session token 以 `game.sessionKeyFile`（`GAME_SESSION_KEY_FILE`，`.secrets/game-jwt.key`）簽發，有效期為 `game.sessionTTL`（2 小時）。
 
 內部（前綴 `/internal/v1`，供 admin 服務使用，需帶 `X-Internal-Token`；錢包加減款與入帳在 platform）：
 

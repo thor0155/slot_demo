@@ -74,6 +74,10 @@ flowchart LR
 - Signing in with an unverified email (right password) sends a new code and continues at the verification screen.
 - `Kicked` shows a dialog: `duplicate_login` offers **Play here** (reconnect, which kicks the other tab), `maintenance` and `admin` offer **Reconnect**, `banned` ends the session. The client never reconnects on its own after a kick.
 
+### Launched from the platform site (phase 4.6.2)
+
+Opened with `?launch=<token>&lang=<en|zh-TW>` (see [11-platform-web.md](11-platform-web.md#game-launch)), the client skips the screens above: it removes the token from the address bar, trades it for a game session (`POST /api/game/v1/sessions`), and opens the slot in the given language. The game session token is kept in `sessionStorage` under `slotdemo.game`, apart from a signed-in player's tokens, so it stays with that tab and a reload goes on playing. **Lobby** closes the tab (and posts `{type: "close"}` to the page that opened it). A session that ends, or a launch token that is refused, shows a message asking the player to press Play again on the platform site. Phase 4.6.3 removes the sign-in path.
+
 ## Slot screen (phase 4.2)
 
 | Element | Behaviour |
@@ -112,7 +116,7 @@ The balance itself comes from game's `BalanceUpdate` push after payment credits 
 | Feature | How |
 |---|---|
 | Sign-in, queries, top-ups | REST (`http.ts`). On `TokenExpired` it refreshes once and retries. Concurrent requests share one refresh: refresh tokens rotate, and sending one twice would look like reuse and revoke the whole family |
-| Spins, balance push, kick notices | WebSocket (`ws.ts`); the Hello handshake carries the access token |
+| Spins, balance push, kick notices | WebSocket (`ws.ts`); the Hello handshake carries the access token, or the game session token after a launch |
 | Heartbeat | Ping every 15 seconds; no frame for 45 seconds means disconnected |
 | Reconnect | Exponential backoff (1 s → 30 s). `Welcome` after a reconnect re-syncs the balance and free spin state |
 | Expired or revoked token on the socket | Refresh once and reconnect at once; if auth refuses the refresh, the session ends |

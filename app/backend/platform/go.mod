@@ -8,15 +8,13 @@ require (
 	github.com/go-gormigrate/gormigrate/v2 v2.1.6
 	github.com/google/wire v0.7.0
 	github.com/nats-io/nats.go v1.56.0
+	github.com/redis/go-redis/v9 v9.22.0
 	go.uber.org/zap v1.28.0
 	gorm.io/gorm v1.31.2
 	slotdemo/pkg v0.0.0
 )
 
-require (
-	github.com/redis/go-redis/v9 v9.22.0 // indirect
-	github.com/stretchr/testify v1.11.1 // indirect
-)
+require github.com/stretchr/testify v1.11.1 // indirect
 
 require (
 	dario.cat/mergo v1.0.2 // indirect

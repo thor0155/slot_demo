@@ -182,6 +182,11 @@ const en = {
     'err.NotFound': 'Not found.',
 
     'session.expired': 'Your session has ended. Please sign in again.',
+    'launch.title': 'Slot Demo',
+    'launch.failed': 'The game could not start. Go back to the platform and press Play again.',
+    'launch.ended': 'Your game session has ended. Go back to the platform and press Play again.',
+    'launch.close': 'Close',
+    'launch.closeTab': 'You can close this tab now.',
 
     'err.InvalidCredentials': 'Wrong email or password.',
     'err.InvalidOTP': 'Wrong code.',
@@ -386,6 +391,11 @@ const zhTW: Record<MessageKey, string> = {
     'err.NotFound': '找不到資料。',
 
     'session.expired': '登入已失效，請重新登入。',
+    'launch.title': 'Slot Demo',
+    'launch.failed': '遊戲無法啟動，請回到平台重新按下開始遊戲。',
+    'launch.ended': '遊戲連線已結束，請回到平台重新按下開始遊戲。',
+    'launch.close': '關閉',
+    'launch.closeTab': '現在可以關閉這個分頁。',
 
     'err.InvalidCredentials': 'Email 或密碼錯誤。',
     'err.InvalidOTP': '驗證碼錯誤。',

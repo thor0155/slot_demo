@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"slotdemo/game/internal/protocol"
+	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/spins"
 
@@ -23,14 +24,14 @@ const (
 
 // wsHandler serves the player WebSocket (docs/07-protocol.md).
 type wsHandler struct {
-	verifier *authx.Verifier
+	verifier *infra.TokenVerifier
 	versions authx.TokenVersionStore
 	spins    *spins.Service
 	notifier *notify.Notifier
 	logger   *zap.Logger
 }
 
-func NewWSHandler(v *authx.Verifier, versions authx.TokenVersionStore, sp *spins.Service,
+func NewWSHandler(v *infra.TokenVerifier, versions authx.TokenVersionStore, sp *spins.Service,
 	n *notify.Notifier, logger *zap.Logger) *wsHandler {
 	return &wsHandler{verifier: v, versions: versions, spins: sp, notifier: n, logger: logger.Named("ws")}
 }
@@ -50,7 +51,8 @@ func sendError(s realtime.Session, err error, reqID string) {
 	_ = s.SendSync(protocol.TypeError, b)
 }
 
-// hello authenticates the first message. Latest login wins: the player's
+// hello authenticates the first message, with a game session token or, until
+// phase 4.6.3, auth's player token. Latest login wins: the player's
 // other sessions, on any node, are kicked before this one binds.
 //
 // Every failure is wrapped in realtime.Terminate: the framework rejects the

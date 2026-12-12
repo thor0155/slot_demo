@@ -22,7 +22,7 @@ func main() {
 	flag.Parse()
 	must(os.MkdirAll(*dir, 0o700))
 
-	for _, name := range []string{"auth-jwt", "admin-jwt"} {
+	for _, name := range []string{"auth-jwt", "admin-jwt", "game-jwt"} {
 		ed25519Pair(*dir, name)
 	}
 	randomSecret(*dir, "totp.key", 32)       // AES-256-GCM key for TOTP secrets

@@ -110,6 +110,20 @@ func (c *Client) Balance(ctx context.Context, userID uint64) (int64, error) {
 	return w.Balance, err
 }
 
+// Launch is what a redeemed launch token stands for (docs/11-platform-web.md).
+type Launch struct {
+	UserID       string `json:"user_id"`
+	TokenVersion uint32 `json:"tv"`
+	GameCode     string `json:"game_code"`
+	Lang         string `json:"lang"`
+}
+
+// RedeemLaunch uses up a one-time launch token issued by platform.
+func (c *Client) RedeemLaunch(ctx context.Context, token string) (*Launch, error) {
+	var l Launch
+	return &l, c.do(ctx, http.MethodPost, "/internal/v1/launch/redeem", map[string]any{"token": token}, &l)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
 	var rd io.Reader
 	if body != nil {

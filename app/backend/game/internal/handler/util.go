@@ -35,11 +35,11 @@ func newLimits(cfg *config.Config, l *httpx.RateLimiter) limits {
 	return limits{limiter: l, scale: max(cfg.RateLimitMultiplier, 1)}
 }
 
-// bySubject limits per player; it must run after httpx.RequireAuth.
+// bySubject limits per player; it must run after requireAuth.
 func (ls limits) bySubject(scope string, l httpx.Limit) gin.HandlerFunc {
 	l.Max *= ls.scale
 	return func(c *gin.Context) {
-		uid, err := httpx.SubjectID(c)
+		uid, err := subjectID(c)
 		if err == nil {
 			err = ls.limiter.Allow(c.Request.Context(), scope, strconv.FormatUint(uid, 10), l)
 		}

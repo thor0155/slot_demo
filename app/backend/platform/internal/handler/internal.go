@@ -4,6 +4,7 @@ import (
 	"slotdemo/platform/internal/dao/walletd"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/infra"
+	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
 
@@ -17,11 +18,13 @@ type internalController struct {
 	wallets *wallets.Service
 	rounds  *rounds.Service
 	catalog *catalog.Service
+	launch  *launch.Service
 	token   infra.InternalToken
 }
 
-func NewInternalController(w *wallets.Service, r *rounds.Service, cat *catalog.Service, token infra.InternalToken) *internalController {
-	return &internalController{wallets: w, rounds: r, catalog: cat, token: token}
+func NewInternalController(w *wallets.Service, r *rounds.Service, cat *catalog.Service, l *launch.Service,
+	token infra.InternalToken) *internalController {
+	return &internalController{wallets: w, rounds: r, catalog: cat, launch: l, token: token}
 }
 
 func (ctrl *internalController) Register(rg *gin.RouterGroup) {
@@ -41,6 +44,7 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.POST("/announcements", httpx.Handle(ctrl.createAnnouncement))
 	g.PUT("/announcements/:id", httpx.Handle(ctrl.updateAnnouncement))
 	g.DELETE("/announcements/:id", httpx.Handle(ctrl.deleteAnnouncement))
+	g.POST("/launch/redeem", httpx.Handle(ctrl.redeemLaunch))
 }
 
 func (ctrl *internalController) wallet(c *gin.Context) error {

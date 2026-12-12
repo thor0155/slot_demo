@@ -59,6 +59,11 @@ func (s *Service) Lobby(ctx context.Context, userID uint64) (*model.LobbyView, e
 	return out, nil
 }
 
+// FindGame returns the game, or nil when there is none.
+func (s *Service) FindGame(ctx context.Context, code string) (*entity.Game, error) {
+	return s.dao.FindGame(s.db(ctx), code)
+}
+
 // Games lists every game, hidden ones included.
 func (s *Service) Games(ctx context.Context) ([]*model.GameView, error) {
 	list, err := s.dao.ListGames(s.db(ctx), true)
@@ -73,18 +78,20 @@ func (s *Service) Games(ctx context.Context) ([]*model.GameView, error) {
 }
 
 type GameInput struct {
-	Name   string
-	Status string
-	Sort   int
+	Name      string
+	Status    string
+	Sort      int
+	LaunchURL string
 }
 
-// PutGame adds the game or replaces its name, status and sort.
+// PutGame adds the game or replaces its name, status, sort and launch URL.
 func (s *Service) PutGame(ctx context.Context, code string, in GameInput) (*model.GameView, error) {
 	if !entity.ValidGameCode(code) {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
 	now := time.Now()
-	g := &entity.Game{Code: code, Name: in.Name, Status: in.Status, Sort: in.Sort, CreatedAt: now, UpdatedAt: now}
+	g := &entity.Game{Code: code, Name: in.Name, Status: in.Status, Sort: in.Sort, LaunchURL: in.LaunchURL,
+		CreatedAt: now, UpdatedAt: now}
 	if err := s.dao.SaveGame(s.db(ctx), g); err != nil {
 		return nil, err
 	}

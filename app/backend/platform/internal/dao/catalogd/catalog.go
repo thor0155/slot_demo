@@ -19,7 +19,7 @@ type CatalogDao interface {
 	// ListGames lists games by sort, then code; hidden ones only if asked.
 	ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, error)
 	FindGame(db *gorm.DB, code string) (*entity.Game, error)
-	// SaveGame inserts the game or updates its name, status and sort.
+	// SaveGame inserts the game or updates its name, status, sort and launch URL.
 	SaveGame(db *gorm.DB, g *entity.Game) error
 	// DeleteGame reports whether a game was deleted.
 	DeleteGame(db *gorm.DB, code string) (bool, error)
@@ -50,7 +50,7 @@ func (*catalogDao) FindGame(db *gorm.DB, code string) (*entity.Game, error) {
 
 func (*catalogDao) SaveGame(db *gorm.DB, g *entity.Game) error {
 	return errors.WithStack(db.Clauses(clause.OnConflict{
-		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "sort", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "sort", "launch_url", "updated_at"}),
 	}).Create(g).Error)
 }
 

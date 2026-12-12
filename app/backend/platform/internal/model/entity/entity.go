@@ -138,10 +138,12 @@ const (
 )
 
 type Game struct {
-	Code      string `gorm:"primaryKey"`
-	Name      string
-	Status    string
-	Sort      int
+	Code   string `gorm:"primaryKey"`
+	Name   string
+	Status string
+	Sort   int
+	// LaunchURL is the game's front end; a launch adds ?launch=<token>&lang=.
+	LaunchURL string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

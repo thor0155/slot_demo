@@ -158,7 +158,7 @@ Only `settled` rounds are listed. `rounds` is also the data source for the membe
 
 ## API
 
-Public (prefix `/api/game/v1`, player token required; the balance and ledger are on platform, `/api/platform/v1/wallet*`):
+Public (prefix `/api/game/v1`; the balance and ledger are on platform, `/api/platform/v1/wallet*`). `POST /sessions {launch_token}` starts a game session from a platform launch and needs no token (see [11-platform-web.md](11-platform-web.md#game-launch)). The rest takes the game session token, or until phase 4.6.3 auth's player token:
 
 | Method | Path | Description |
 |---|---|---|
@@ -167,7 +167,7 @@ Public (prefix `/api/game/v1`, player token required; the balance and ledger are
 | GET | `/rounds` | Bet history (paging, date range) |
 | GET | `/rounds/:id` | Round details (grid, cascades, wins) |
 
-WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the access token): see [07-protocol.md](07-protocol.md).
+WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the game session token or the player access token): see [07-protocol.md](07-protocol.md). Game session tokens are signed with `game.sessionKeyFile` (`GAME_SESSION_KEY_FILE`, `.secrets/game-jwt.key`) and last `game.sessionTTL` (2 hours).
 
 Internal (prefix `/internal/v1`, for the admin service; requires `X-Internal-Token`; wallet adjustments and deposits are on platform):
 

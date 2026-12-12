@@ -8,6 +8,7 @@ import (
 	"slotdemo/game/internal/service/outbox"
 	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/game/internal/service/rounds"
+	"slotdemo/game/internal/service/sessions"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
 	"slotdemo/game/internal/service/walletsub"
@@ -25,6 +26,7 @@ var ProvideSet = wire.NewSet(
 	walletsub.ProvideSet,
 	spins.ProvideSet,
 	rounds.ProvideSet,
+	sessions.ProvideSet,
 	outbox.ProvideSet,
 	ProvideServiceObjects,
 )

@@ -74,6 +74,10 @@ flowchart LR
 - 以尚未驗證的 Email 登入（密碼正確）時，會重寄驗證碼並進入驗證畫面。
 - 收到 `Kicked` 時顯示對話框：`duplicate_login` 提供**在此繼續**（重新連線，會踢掉另一個分頁），`maintenance` 與 `admin` 提供**重新連線**，`banned` 直接結束登入。被踢後客戶端不會自行重連。
 
+### 由平台網站啟動（4.6.2 階段）
+
+以 `?launch=<token>&lang=<en|zh-TW>` 開啟時（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)），客戶端會略過上述畫面：先從網址列移除 token，再用它換取遊戲 session（`POST /api/game/v1/sessions`），並以指定的語言進入 Slot。遊戲 session token 存在 `sessionStorage` 的 `slotdemo.game`，與登入玩家的 token 分開，只屬於該分頁，重新整理後仍可繼續遊戲。**大廳** 會關閉分頁（並對開啟它的頁面送出 `{type: "close"}`）。session 結束或啟動 token 被拒時，會顯示訊息請玩家回到平台網站重新按下開始遊戲。4.6.3 會移除登入流程。
+
 ## Slot 畫面（階段 4.2）
 
 | 元素 | 行為 |
@@ -112,7 +116,7 @@ flowchart LR
 | 功能 | 方式 |
 |---|---|
 | 登入、查詢、儲值 | REST（`http.ts`）。遇到 `TokenExpired` 時換新一次並重送。同時發出的請求共用同一次 refresh：Refresh Token 會輪替，同一個送兩次會被視為重用而撤銷整個 family |
-| Spin、餘額推播、踢線通知 | WebSocket（`ws.ts`）；Hello 握手帶 Access Token |
+| Spin、餘額推播、踢線通知 | WebSocket（`ws.ts`）；Hello 握手帶 Access Token，由平台啟動時則帶遊戲 session token |
 | 心跳 | 每 15 秒 Ping，45 秒沒有收到任何 frame 視為斷線 |
 | 重連 | 指數退避（1s → 30s）。重連後的 `Welcome` 會重新同步餘額與 Free Spin 狀態 |
 | 連線上的 Token 過期或被撤銷 | 換新一次並立即重連；auth 拒絕換新時結束登入 |
