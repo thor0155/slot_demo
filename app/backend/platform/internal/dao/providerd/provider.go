@@ -19,16 +19,19 @@ var ProvideSet = wire.NewSet(NewProviderDao)
 type ProviderDao interface {
 	List(db *gorm.DB) ([]*entity.Provider, error)
 	Find(db *gorm.DB, code string) (*entity.Provider, error)
-	// Save inserts the provider or updates its name and status.
+	// Save inserts the provider or updates its name, status and callback URL.
 	Save(db *gorm.DB, p *entity.Provider) error
 	// SetSecret stores a sealed secret; it reports whether the provider exists.
 	SetSecret(db *gorm.DB, code string, sealed []byte) (bool, error)
 	// Delete removes a provider without games; it reports whether one was
-	// removed. The links to its players go with it.
+	// removed. The links to its players and its callbacks go with it.
 	Delete(db *gorm.DB, code string) (bool, error)
 	// Link records that the player opened one of the provider's games.
 	Link(db *gorm.DB, code string, userID uint64) error
 	Linked(db *gorm.DB, code string, userID uint64) (bool, error)
+	// Receivers lists the active providers with a callback URL that the
+	// player is linked to.
+	Receivers(db *gorm.DB, userID uint64) ([]*entity.Provider, error)
 }
 
 type providerDao struct{}
@@ -46,7 +49,7 @@ func (*providerDao) Find(db *gorm.DB, code string) (*entity.Provider, error) {
 
 func (*providerDao) Save(db *gorm.DB, p *entity.Provider) error {
 	return errors.WithStack(db.Clauses(clause.OnConflict{
-		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "callback_url", "updated_at"}),
 	}).Create(p).Error)
 }
 
@@ -75,7 +78,18 @@ func (*providerDao) Delete(db *gorm.DB, code string) (bool, error) {
 			return res.Error
 		}
 		ok = res.RowsAffected == 1
+		if err := tx.Where("provider_code = ?", code).Delete(&entity.ProviderCallback{}).Error; err != nil {
+			return err
+		}
 		return tx.Where("provider_code = ?", code).Delete(&entity.ProviderPlayer{}).Error
 	})
 	return ok, errors.WithStack(err)
+}
+
+func (*providerDao) Receivers(db *gorm.DB, userID uint64) ([]*entity.Provider, error) {
+	var list []*entity.Provider
+	err := db.Joins("JOIN provider_players pp ON pp.provider_code = providers.code").
+		Where("pp.user_id = ? AND providers.status = ? AND providers.callback_url <> ''", userID, entity.ProviderActive).
+		Order("providers.code").Find(&list).Error
+	return list, errors.WithStack(err)
 }

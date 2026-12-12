@@ -47,7 +47,7 @@ flowchart TB
     payment -- "internal 入帳" --> platform
     game -- "outbox → publish" --> nats
     nats -- subscribe --> admin
-    nats -- "platform.wallet.changed" --> game
+    platform -- "餘額回呼" --> game
     auth --> authdb
     game --> gamedb
     admin --> admindb
@@ -170,8 +170,8 @@ slot_demo/
    - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session ✅
    - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟 ✅
    - **4.6.4** 遊戲商串接：任何遊戲，第三方或我們自己的，都透過同一套流程上架（見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）
-     - **4.6.4a** 遊戲商與簽名的遊戲商 API、範圍檢查、game 成為遊戲商 `slotdemo`、session 綁定遊戲
-     - **4.6.4b** 對遊戲商的餘額回呼，取代 game 的 NATS 訂閱
+     - **4.6.4a** 遊戲商與簽名的遊戲商 API、範圍檢查、game 成為遊戲商 `slotdemo`、session 綁定遊戲 ✅
+     - **4.6.4b** 對遊戲商的餘額回呼，取代 game 的 NATS 訂閱 ✅
      - **4.6.4c** 上架指令、串接檢查工具
 5. admin 服務 + React 管理後台，含帳務報表（見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md)）
    - **5.1** admin 基礎：管理員帳號、TOTP、角色、稽核紀錄、管理後台框架

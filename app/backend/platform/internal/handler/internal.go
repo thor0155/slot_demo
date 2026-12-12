@@ -2,6 +2,7 @@ package handler
 
 import (
 	"slotdemo/platform/internal/dao/walletd"
+	"slotdemo/platform/internal/service/callbacks"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/infra"
 	"slotdemo/platform/internal/service/providers"
@@ -18,12 +19,13 @@ type internalController struct {
 	wallets   *wallets.Service
 	catalog   *catalog.Service
 	providers *providers.Service
+	callbacks *callbacks.Service
 	token     infra.InternalToken
 }
 
-func NewInternalController(w *wallets.Service, cat *catalog.Service, pv *providers.Service,
+func NewInternalController(w *wallets.Service, cat *catalog.Service, pv *providers.Service, cb *callbacks.Service,
 	token infra.InternalToken) *internalController {
-	return &internalController{wallets: w, catalog: cat, providers: pv, token: token}
+	return &internalController{wallets: w, catalog: cat, providers: pv, callbacks: cb, token: token}
 }
 
 func (ctrl *internalController) Register(rg *gin.RouterGroup) {
@@ -43,6 +45,8 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.PUT("/providers/:code", httpx.Handle(ctrl.putProvider))
 	g.POST("/providers/:code/secret", httpx.Handle(ctrl.setProviderSecret))
 	g.DELETE("/providers/:code", httpx.Handle(ctrl.deleteProvider))
+	g.GET("/providers/:code/callbacks", httpx.Handle(ctrl.providerCallbacks))
+	g.POST("/providers/:code/callbacks/:id/resend", httpx.Handle(ctrl.resendCallback))
 }
 
 func (ctrl *internalController) wallet(c *gin.Context) error {

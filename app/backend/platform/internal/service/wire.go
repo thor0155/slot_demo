@@ -2,6 +2,7 @@
 package service
 
 import (
+	"slotdemo/platform/internal/service/callbacks"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/events"
 	"slotdemo/platform/internal/service/infra"
@@ -23,6 +24,7 @@ var ProvideSet = wire.NewSet(
 	catalog.ProvideSet,
 	launch.ProvideSet,
 	providers.ProvideSet,
+	callbacks.ProvideSet,
 	ProvideServiceObjects,
 )
 
@@ -30,6 +32,6 @@ type Objects obj.Objects
 
 // ProvideServiceObjects lists the background workers the lifecycle starts
 // and stops. A worker nothing depends on is only built if it is listed here.
-func ProvideServiceObjects(ob *outbox.Worker) Objects {
-	return Objects{ob}
+func ProvideServiceObjects(ob *outbox.Worker, cb *callbacks.Worker) Objects {
+	return Objects{ob, cb}
 }

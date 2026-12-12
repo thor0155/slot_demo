@@ -10,13 +10,15 @@ var ProvideSet = wire.NewSet(
 	NewPlayerController,
 	NewInternalController,
 	NewSessionController,
+	NewCallbackController,
 	NewWSHandler,
 	ProvideHttpRouters,
 	ProvideRealtimeHandlers,
 )
 
-func ProvideHttpRouters(p *playerController, s *sessionController, i *internalController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{p, s, i}
+func ProvideHttpRouters(p *playerController, s *sessionController, i *internalController,
+	cb *callbackController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{p, s, i, cb}
 }
 
 func ProvideRealtimeHandlers(ws *wsHandler) realtime.HandlerRegistrars {

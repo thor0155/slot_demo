@@ -27,6 +27,7 @@ import (
 	"slotdemo/game/internal/protocol"
 	"slotdemo/game/internal/service/events"
 	"slotdemo/game/internal/service/infra"
+	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/slot"
@@ -57,14 +58,15 @@ type Service struct {
 	platform *platformclient.Client
 	settings *settings.Service
 	events   *events.Writer
+	push     BalancePusher
 	lockTTL  time.Duration
 	rng      slot.RNG
 	logger   *zap.Logger
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, rounds roundd.RoundDao, pc *platformclient.Client,
-	st *settings.Service, ev *events.Writer, logger *zap.Logger) *Service {
-	return &Service{mysql: mysql, redis: rdb.Client, rounds: rounds, platform: pc, settings: st, events: ev,
+	st *settings.Service, ev *events.Writer, n *notify.Notifier, logger *zap.Logger) *Service {
+	return &Service{mysql: mysql, redis: rdb.Client, rounds: rounds, platform: pc, settings: st, events: ev, push: n,
 		lockTTL: cfg.SpinLockTTL, rng: slot.CryptoRNG{}, logger: logger.Named("spins")}
 }
 
@@ -264,15 +266,37 @@ func (s *Service) Settle(ctx context.Context, round *entity.Round) error {
 
 // RollBack cancels a pending round: it rolls back its debit on platform (a
 // free spin has none) and marks it rolled back. The feature state was not
-// advanced, so nothing else changes. Safe to run more than once.
+// advanced, so nothing else changes. Safe to run more than once. A bet that
+// was taken and is now refunded is pushed to the player: platform sends no
+// callback for a round's entries.
 func (s *Service) RollBack(ctx context.Context, round *entity.Round) error {
+	refunded := false
 	if round.Bet > 0 {
-		if _, err := s.platform.Rollback(ctx, txRef(round, round.RollbackTxID()), round.DebitTxID()); err != nil {
+		a, err := s.platform.Rollback(ctx, txRef(round, round.RollbackTxID()), round.DebitTxID())
+		if err != nil {
 			return err
 		}
+		refunded = a.EntryID != ""
 	}
-	_, err := s.rounds.Transition(s.db(ctx), round.ID, entity.RoundPending, entity.RoundRolledBack, nil)
-	return err
+	if _, err := s.rounds.Transition(s.db(ctx), round.ID, entity.RoundPending, entity.RoundRolledBack, nil); err != nil {
+		return err
+	}
+	if refunded {
+		s.pushBalance(ctx, round, protocol.ReasonRefund)
+	}
+	return nil
+}
+
+// pushBalance pushes the player's current balance after a change the spin
+// result did not carry. If it cannot be read, nothing is pushed: the next
+// spin or reconnect shows it.
+func (s *Service) pushBalance(ctx context.Context, round *entity.Round, reason string) {
+	balance, err := s.platform.Balance(ctx, round.UserID)
+	if err != nil {
+		s.logger.Warn("read balance for a push", zap.Uint64("round", round.ID), zap.String("reason", reason), zap.Error(err))
+		return
+	}
+	s.push.Balance(ctx, round.UserID, balance, reason, strconv.FormatUint(round.ID, 10))
 }
 
 func txRef(r *entity.Round, txID string) platformclient.TxRef {

@@ -21,6 +21,7 @@ flowchart LR
     admin -- "調整" --> platform
     platform --> db
     platform -- "platform.wallet.changed" --> nats
+    platform -- "餘額回呼（簽名）" --> game
 ```
 
 ## 錢包
@@ -115,7 +116,7 @@ game 在自己的資料庫記錄每一局的狀態（`pending`、`debited`、`se
 |---|---|
 | `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
 
-game 訂閱此 subject（queue group `game-notify`），把儲值、後台調整與退回的下注以 `BalanceUpdate` 推送到玩家的 WebSocket。下注與派彩不需推送，因為轉動結果已帶有餘額。
+目前沒有服務訂閱它，它保留給 platform 自己的消費者（帳務、監控）。遊戲商（包括 game）改由**餘額回呼**得知餘額變動（4.6.4b 階段）：每筆局以外的帳變，會在同一個交易中，為每家與玩家有關聯、狀態為 active 且有 `callback_url` 的遊戲商寫入一筆 `provider_callbacks`。背景工作每 `PLATFORM_CALLBACK_INTERVAL`（預設 1 秒）以簽名 POST 送出，失敗則以遞增的間隔重試，持續 `PLATFORM_CALLBACK_MAX_AGE`（預設 24 小時）。回呼不走 outbox：outbox 的 worker 依序處理資料列，一家遊戲商掛掉就會擋住其他家。詳見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#餘額回呼)。
 
 ## 大廳（遊戲目錄與公告）
 
@@ -157,9 +158,11 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |
 | DELETE | `/internal/v1/announcements/:id` | 刪除一則 |
 | GET | `/internal/v1/providers` | 所有遊戲商：`{code, name, status, has_secret}`（不會顯示密鑰） |
-| PUT | `/internal/v1/providers/:code` | `{name, status}`：新增遊戲商或取代這些欄位；`status` 為 `active` 或 `suspended` |
+| PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`：新增遊戲商或取代這些欄位；`status` 為 `active` 或 `suspended`；`callback_url`（可省略）接收它的餘額回呼 |
 | POST | `/internal/v1/providers/:code/secret` | 帶 `{secret}` 為匯入；空的 body 則產生隨機密鑰。回應 `{provider, secret}`，這是唯一一次顯示；舊密鑰立即失效 |
 | DELETE | `/internal/v1/providers/:code` | 刪除沒有遊戲的遊戲商（仍有遊戲時回 `409`） |
+| GET | `/internal/v1/providers/:code/callbacks` | `?status=pending\|delivered\|failed&limit=`（預設 50）：遊戲商最近的餘額回呼 |
+| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | 重送一筆 `failed` 的回呼（其他狀態回 `404`） |
 
 ## 資料庫
 
@@ -172,8 +175,9 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | `rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`status`（`open` / `closed`）、`mode`（`settle` / `tx`）、扣除撤銷後的 `bet`、`win`、`balance_after` |
 | `round_transactions` | 每個呼叫一列：`game_code` + `tx_id`（唯一）、`round_id`、`user_id`、`type`（`debit` / `credit` / `rollback`）、`amount`、`ref_tx_id`（同一款遊戲內唯一）、`final`、帳變 ID、`balance_after` |
 | `games` | `code`（PK）、`provider_code`、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、`launch_url`、時間戳記 |
-| `providers` | `code`（PK）、`name`、`status`（`active` / `suspended`）、`secret_enc`（以 AES-256-GCM 加密的 API 密鑰，金鑰為 `.secrets/provider-secrets.key`：驗簽需要密鑰本身，所以加密保存而非雜湊）、時間戳記 |
+| `providers` | `code`（PK）、`name`、`status`（`active` / `suspended`）、`callback_url`、`secret_enc`（以 AES-256-GCM 加密的 API 密鑰，金鑰為 `.secrets/provider-secrets.key`：驗簽需要密鑰本身，所以加密保存而非雜湊）、時間戳記 |
 | `provider_players` | `provider_code` + `user_id`（PK）：開啟過該遊戲商遊戲的玩家，也是它唯一能存取的玩家 |
+| `provider_callbacks` | 送給一家遊戲商的一筆餘額回呼：`provider_code` + `ledger_id`（唯一）、`payload`、`status`（`pending` / `delivered` / `failed`）、`attempts`、`next_attempt_at`、`expires_at`、`last_error`、`delivered_at`。已送達的保留 7 天後刪除 |
 | `announcements` | `text`、`sort`、`starts_at`、`ends_at`（皆可為空）、`operator`、時間戳記 |
 | `outbox` | 等待發佈的事件 |
 

@@ -4,7 +4,7 @@
 
 平台本身不經營任何遊戲。每款遊戲都來自一家**遊戲商**，可能是第三方工作室，也可能是我們自己，並透過同一套串接方式到達玩家：平台負責上架遊戲、為玩家開啟遊戲、保管玩家的錢；遊戲商負責執行遊戲，並請平台扣注與派彩。Slot Demo 自己的 game 服務是第一家遊戲商（`slotdemo`，遊戲 `cosmic-cascade`），它沒有任何下一家遊戲商拿不到的權限。
 
-> **4.6.4 階段。** 4.6.4a（本文件）新增遊戲商、簽名的遊戲商 API 與範圍檢查。4.6.4b 新增對遊戲商的餘額回呼；4.6.4c 新增上架指令與串接檢查工具。
+> **4.6.4 階段。** 4.6.4a 新增遊戲商、簽名的遊戲商 API 與範圍檢查；4.6.4b 新增對遊戲商的餘額回呼。4.6.4c 將新增上架指令與串接檢查工具。
 
 ```mermaid
 sequenceDiagram
@@ -29,7 +29,7 @@ sequenceDiagram
 
 | 步驟 | 誰 | 方式 |
 |---|---|---|
-| 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active"}` |
+| 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`：`callback_url`（可省略）接收它的[餘額回呼](#餘額回呼) |
 | 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
 | 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏** |
 | 4. 測試串接 | 遊戲商 | 在遊戲仍隱藏時對平台測試（4.6.4c 會新增串接檢查工具） |
@@ -37,7 +37,7 @@ sequenceDiagram
 
 遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
 
-本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把。除此之外，遊戲目錄一開始是空的。
+本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址則是 game 的 `http://game:8080/callbacks/v1/balance`。除此之外，遊戲目錄一開始是空的。
 
 **既有環境升版。** 4.6.4a 的 migration 會刪掉所有遊戲，並把每個有局紀錄的玩家連結到 `slotdemo`。升版時還沒結束的局，要等 `slotdemo` 和它的遊戲重新上架後才能完成；在那之前，game 的 recovery 會一直重送 credit 或 rollback，平台都回 404。migration 跑完請馬上執行上架（compose 中是 `platform-onboard`）。
 
@@ -78,6 +78,27 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 
 **重試。** 4xx 表示呼叫被拒絕、沒有寫入任何東西：用同樣的呼叫重試會得到同樣的回應。逾時、網路錯誤或 5xx 表示結果未知：以同一個 `tx_id` 重試直到有回應，或撤銷該筆扣注。
 
+## 餘額回呼
+
+玩家的餘額也會在遊戲商的局以外變動：儲值、後台調整，以及錢包建立時的註冊禮金。平台會通知每一家與該玩家有關聯（曾為玩家兌換啟動 token）的遊戲商，對遊戲商的 `callback_url` 送出 POST 回呼：
+
+```json
+{"event": "balance.changed", "ledger_id": "5797", "user_id": "2133", "type": "admin_adjust",
+ "amount": 50000, "balance_after": 1050000, "ref_type": "admin", "ref_id": "…", "created_at": "2026-12-12T17:38:19.837Z"}
+```
+
+- **簽名方式與遊戲商自己的請求相同**：`X-Provider` 是遊戲商代碼，用它的密鑰簽名；`path` 是回呼網址的路徑與查詢字串。請用 `providerapi.Verify` 檢查，不符的一律拒絕。
+- **處理完回 2xx**。其他回應、重新導向或 10 秒內沒有回應，都會在 5 秒、10 秒、20 秒……（間隔最多 10 分鐘）後重送，持續 24 小時；之後該回呼標記為 `failed`。
+- **至少一次、不保證順序**：以 `ledger_id` 去重，也不要拿遲到回呼的 `balance_after` 蓋掉較新的餘額。Slot Demo 的 game 在推送給玩家前會重新讀取餘額（`GET /wallets/:uid`）。
+- **只通知局以外的變動**：局的扣注、派彩與撤銷由呼叫的遊戲商自己拿到回應，其他遊戲商的局也不會通知。停權或沒有 `callback_url` 的遊戲商收不到回呼。
+
+每筆回呼都和帳本紀錄在同一個交易中寫入，每家遊戲商一筆，因此「變動成立」與「回呼存在」必定一致。每家遊戲商的回呼由各自的送件流程處理，一次最多 10 筆同時送出，因此送給一家遊戲商的回呼不會等待另一家。
+
+| 方法 | 路徑（內部 API） | |
+|---|---|---|
+| GET | `/internal/v1/providers/:code/callbacks?status=&limit=` | 遊戲商最近的回呼：狀態（`pending`、`delivered`、`failed`）、嘗試次數、最後的錯誤、內容 |
+| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | 重送一筆 `failed` 的回呼，再給 24 小時 |
+
 ## 範圍
 
 | 規則 | 拒絕 |
@@ -93,4 +114,4 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 
 錢由平台保管；遊戲的一切都屬於遊戲商：數學、局與盤面、功能狀態（免費遊戲）、自己的玩家 session 與自己的維護。遊戲商的 session 應該綁定它被啟動的那款遊戲，就像 game 的做法（見 [02-game-service.zh-TW.md](02-game-service.zh-TW.md)）。
 
-平台的玩家 JWT 永遠不會到達遊戲商：遊戲商只拿到啟動 token，以及 token 代表的玩家 ID 與 token 版本。token 版本讓遊戲商能在玩家的 token 被撤銷時（封鎖、改密碼）停止遊戲；Slot Demo 的 game 從共用的 Redis 讀取，第三方遊戲商不會有這個管道。4.6.4b 會把平台上發生的餘額變動（儲值、人工調整）以簽名回呼送給遊戲商。
+平台的玩家 JWT 永遠不會到達遊戲商：遊戲商只拿到啟動 token，以及 token 代表的玩家 ID 與 token 版本。token 版本讓遊戲商能在玩家的 token 被撤銷時（封鎖、改密碼）停止遊戲；Slot Demo 的 game 從共用的 Redis 讀取，第三方遊戲商不會有這個管道。

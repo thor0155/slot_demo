@@ -66,6 +66,9 @@ platform:
   providerSecretKeyFile: ${PROVIDER_SECRET_KEY_FILE:/secrets/provider-secrets.key}
   signupBonus: ${PLATFORM_SIGNUP_BONUS:10000} # credits
   outboxInterval: ${PLATFORM_OUTBOX_INTERVAL:500ms}
+  callbackInterval: ${PLATFORM_CALLBACK_INTERVAL:1s}
+  callbackTimeout: ${PLATFORM_CALLBACK_TIMEOUT:10s}
+  callbackMaxAge: ${PLATFORM_CALLBACK_MAX_AGE:24h}
 
 log:
   level: ${LOG_LEVEL:info}

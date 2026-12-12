@@ -154,11 +154,37 @@ type Provider struct {
 	Name      string
 	Status    string
 	SecretEnc []byte // sealed with the provider secret key; nil until one is set
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// CallbackURL receives the provider's balance callbacks; empty: none.
+	CallbackURL string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 func (*Provider) TableName() string { return "providers" }
+
+// Provider callback statuses.
+const (
+	CallbackPending   = "pending"
+	CallbackDelivered = "delivered"
+	CallbackFailed    = "failed" // still undelivered at ExpiresAt
+)
+
+// ProviderCallback is one balance change to deliver to one provider.
+type ProviderCallback struct {
+	ID            uint64 `gorm:"primaryKey"`
+	ProviderCode  string
+	LedgerID      uint64
+	Payload       []byte // the JSON body sent
+	Status        string
+	Attempts      int
+	NextAttemptAt time.Time
+	ExpiresAt     time.Time
+	LastError     string
+	CreatedAt     time.Time
+	DeliveredAt   *time.Time
+}
+
+func (*ProviderCallback) TableName() string { return "provider_callbacks" }
 
 // ProviderPlayer records that a player opened one of the provider's games.
 type ProviderPlayer struct {

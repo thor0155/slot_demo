@@ -126,16 +126,18 @@ func (ctrl *internalController) listProviders(c *gin.Context) error {
 type providerReq struct {
 	Name   string `json:"name" binding:"required,max=64"`
 	Status string `json:"status" binding:"required,oneof=active suspended"`
+	// CallbackURL receives the provider's balance callbacks; omitted: none.
+	CallbackURL string `json:"callback_url" binding:"omitempty,http_url,max=255"`
 }
 
-// putProvider adds a provider or replaces its name and status. A new
-// provider has no secret: set one with setProviderSecret.
+// putProvider adds a provider or replaces its name, status and callback URL.
+// A new provider has no secret: set one with setProviderSecret.
 func (ctrl *internalController) putProvider(c *gin.Context) error {
 	var req providerReq
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	p, err := ctrl.providers.Put(c.Request.Context(), c.Param("code"), req.Name, req.Status)
+	p, err := ctrl.providers.Put(c.Request.Context(), c.Param("code"), req.Name, req.Status, req.CallbackURL)
 	if err != nil {
 		return err
 	}
@@ -168,6 +170,42 @@ func (ctrl *internalController) setProviderSecret(c *gin.Context) error {
 // deleteProvider removes a provider whose games are all gone.
 func (ctrl *internalController) deleteProvider(c *gin.Context) error {
 	if err := ctrl.providers.Delete(c.Request.Context(), c.Param("code")); err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{})
+	return nil
+}
+
+type callbacksQuery struct {
+	Status string `form:"status" binding:"omitempty,oneof=pending delivered failed"`
+	Limit  int    `form:"limit" binding:"omitempty,min=1,max=200"`
+}
+
+// providerCallbacks lists a provider's latest balance callbacks, newest
+// first (50 unless limit says otherwise).
+func (ctrl *internalController) providerCallbacks(c *gin.Context) error {
+	var q callbacksQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	if q.Limit == 0 {
+		q.Limit = 50
+	}
+	list, err := ctrl.callbacks.List(c.Request.Context(), c.Param("code"), q.Status, q.Limit)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, list)
+	return nil
+}
+
+// resendCallback sends a failed callback again.
+func (ctrl *internalController) resendCallback(c *gin.Context) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	if err := ctrl.callbacks.Resend(c.Request.Context(), c.Param("code"), id); err != nil {
 		return err
 	}
 	httpx.OK(c, gin.H{})
