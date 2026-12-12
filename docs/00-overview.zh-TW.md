@@ -169,5 +169,10 @@ slot_demo/
    - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session ✅
    - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟 ✅
    - **4.6.4** 更多遊戲與其他遊戲商：遊戲 session 綁定遊戲、遊戲商憑證
-5. admin 服務 + React 管理後台
+5. admin 服務 + React 管理後台，含帳務報表（見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md)）
+   - **5.1** admin 基礎：管理員帳號、TOTP、角色、稽核紀錄、管理後台框架
+   - **5.2** 營運：會員、錢包與調整、下注與帳變、儲值訂單、遊戲目錄與公告、即時儀表板
+   - **5.3** platform 遊戲報表：每日下注、派彩、GGR、贈點與 NGR，內部報表 API，贈點與更正分開
+   - **5.4** payment 金流報表與對帳：對 mock 金流商的對帳單、對 platform 的入帳
+   - **5.5** admin 財務頁面：營收、玩家排行、金流、對帳，以及 finance 角色
 6. Kubernetes + GitHub Actions

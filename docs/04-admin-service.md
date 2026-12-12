@@ -12,15 +12,20 @@ Provides the API for the admin web: the admins' own account system, member manag
 
 ### Roles (RBAC)
 
-| Permission | super_admin | operator | viewer |
-|---|:-:|:-:|:-:|
-| View dashboard, members, bets, ledger, orders | ✓ | ✓ | ✓ |
-| Ban/unban, kick | ✓ | ✓ | |
-| Wallet adjustment (≤ 100,000 credits per entry) | ✓ | ✓ | |
-| Wallet adjustment (no limit) | ✓ | | |
-| Game settings (bet options, maintenance mode) | ✓ | | |
-| Game catalog and announcements | ✓ | ✓ | |
-| Manage admin accounts, view audit logs | ✓ | | |
+| Permission | super_admin | finance | operator | viewer |
+|---|:-:|:-:|:-:|:-:|
+| View dashboard, members, bets, ledger, orders | ✓ | ✓ | ✓ | ✓ |
+| Ban/unban, kick | ✓ | | ✓ | |
+| Wallet correction (≤ 100,000 credits per entry) | ✓ | | ✓ | |
+| Wallet correction (no limit) | ✓ | | | |
+| Bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
+| Bonus (no limit) | ✓ | | | |
+| Revenue and payment reports, reconciliation, CSV export | ✓ | ✓ | | |
+| Game settings (bet options, maintenance mode) | ✓ | | | |
+| Game catalog and announcements | ✓ | | ✓ | |
+| Manage admin accounts, view audit logs | ✓ | | | |
+
+The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md](12-accounting.md#roles)).
 
 ## Features and data sources
 
@@ -33,6 +38,7 @@ Provides the API for the admin web: the admins' own account system, member manag
 | Top-up orders | payment `/internal/v1/orders` (added in phase 5) |
 | Online players, kick | game `/internal/v1/players*` |
 | Live monitoring | NATS `game.round.settled`, `platform.wallet.changed` |
+| Revenue and payment reports, reconciliation | platform and payment `/internal/v1/reports/*`, payment `/internal/v1/reconciliations*` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
 Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time.
@@ -70,6 +76,8 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | Wallet | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust` |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
+| Reports | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` |
+| Reconciliation | GET/POST | `/reconciliations`, `/reconciliations/:id/items`, `/reconciliations/items/:id/resolve` |
 | Settings | GET/PUT | `/settings` |
 | Admins | GET/POST/PUT | `/admins`, `/admins/:id` |
 | Audit | GET | `/audit-logs` |

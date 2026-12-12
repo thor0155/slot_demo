@@ -27,6 +27,10 @@
 | 下注查詢 | 依玩家、時間、金額範圍查詢；點開看單局盤面 | viewer |
 | 帳變查詢 | 依玩家、類型、時間查詢 | viewer |
 | 儲值訂單 | 依狀態、時間查詢 | viewer |
+| 營收 | 依日、月或年的下注、派彩、GGR、RTP、贈點、NGR 與活躍玩家；趨勢圖；按遊戲；CSV 匯出（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#admin財務頁面)） | finance |
+| 玩家排行 | 期間內依 GGR、下注或派彩排序 | finance |
+| 金流 | 依期間與方案的入金與訂單；CSV 匯出 | finance |
+| 對帳 | 對金流商與 platform 的對帳批次、並排顯示差異、啟動對帳、處理差異 | finance |
 | 遊戲設定 | 下注選項、維護模式開關 | super_admin |
 | 管理員 | 新增/停用管理員、指派角色、重設 TOTP | super_admin |
 | 稽核紀錄 | 所有寫入操作的紀錄 | super_admin |
