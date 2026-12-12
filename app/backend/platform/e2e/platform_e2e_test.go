@@ -33,6 +33,36 @@ func TestInternalNeedsToken(t *testing.T) {
 	e2ekit.Expect(t, settle(t, settleBody(p, roundID(), credit, 0)), 200, "") // the helper sends the token
 }
 
+// A new player's first game requests reach the wallet together (game's
+// Hello and the platform site's lobby): the signup bonus is paid once.
+func TestWalletConcurrentFirstUse(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "platform")
+	h := e2ekit.Internal(t)
+	const n = 16
+	errs := make(chan string, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, h); r.Status != 200 {
+				errs <- fmt.Sprintf("%d %s", r.Status, r.Raw)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Errorf("first wallet read failed: %s", e)
+	}
+	if b := e2ekit.Balance(t, p); b != signupBonus {
+		t.Fatalf("balance %d, want %d", b, signupBonus)
+	}
+	if list, total := ledger(t, p, ""); total != 1 || list[0].Type != "signup_bonus" {
+		t.Fatalf("want one signup entry, got %d %+v", total, list)
+	}
+}
+
 // Ids start at 1: user 0 must not get a wallet (the first look creates one).
 func TestInternalRejectsZeroID(t *testing.T) {
 	h := e2ekit.Internal(t)

@@ -3,10 +3,8 @@
 package e2e
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,9 +13,9 @@ import (
 
 const credit = 100 // cents
 
-func TestGameConfigAndLobby(t *testing.T) {
+func TestGameConfig(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
-	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(p.Access))
+	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(token(t, p)))
 	e2ekit.Expect(t, r, 200, "")
 	var cfg struct {
 		Bets    []int64
@@ -27,64 +25,40 @@ func TestGameConfigAndLobby(t *testing.T) {
 	if len(cfg.Bets) == 0 || cfg.Bets[0] != credit || len(cfg.Symbols) != 10 {
 		t.Fatalf("game config: %s", r.Raw)
 	}
-	r = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/lobby", nil, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 200, "")
-	// Decoded into maps: Go's struct decoding would also accept "FreeSpinsLeft".
-	var lobby struct {
-		Balance    int64            `json:"balance"`
-		GamesState []map[string]any `json:"games_state"`
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, nil), 401, "Unauthorized")
+}
+
+// Since phase 4.6.3 game takes only its own session tokens: auth's player
+// token is refused over REST and WebSocket, and the lobby is platform's.
+func TestPlayerTokenRefused(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "game")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(p.Access)), 401, "InvalidToken")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(p.Access)), 401, "InvalidToken")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/lobby", nil, e2ekit.Bearer(token(t, p))), 404, "")
+
+	w := dial(t)
+	w.send(tHello, map[string]any{"token": p.Access, "client_version": "e2e"})
+	if m := w.read(); m.Type != tError || decode[wsError](t, m).Code != "InvalidToken" {
+		t.Fatalf("want InvalidToken, got %d %s", m.Type, m.CloseReason)
 	}
-	r.Into(t, &lobby)
-	if lobby.Balance != 10000*credit || len(lobby.GamesState) != 1 || lobby.GamesState[0]["game_code"] != game || lobby.GamesState[0]["free_spins_left"] == nil {
-		t.Fatalf("lobby: %s", r.Raw)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/lobby", nil, nil), 401, "Unauthorized")
 }
 
 // The wallets moved to platform: game no longer serves them.
 func TestWalletMovedToPlatform(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	h := e2ekit.Internal(t)
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet", nil, e2ekit.Bearer(p.Access)), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, e2ekit.Bearer(p.Access)), 404, "")
+	tok := token(t, p)
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet", nil, e2ekit.Bearer(tok)), 404, "")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, e2ekit.Bearer(tok)), 404, "")
 	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/internal/v1/wallets/"+p.ID, nil, h), 404, "")
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/deposit", map[string]any{"order_id": "1", "amount": credit}, h), 404, "")
 	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/internal/v1/ledger", nil, h), 404, "")
 }
 
-// A new player's first requests often arrive together (lobby + WS hello).
-// They all reach platform's wallet, which pays the signup bonus once.
-func TestLobbyConcurrentFirstUse(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "game")
-	const n = 16
-	errs := make(chan string, n)
-	var wg sync.WaitGroup
-	for range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/lobby", nil, e2ekit.Bearer(p.Access))
-			if r.Status != 200 {
-				errs <- fmt.Sprintf("%d %s", r.Status, r.Raw)
-			}
-		}()
-	}
-	wg.Wait()
-	close(errs)
-	for e := range errs {
-		t.Errorf("first lobby failed: %s", e)
-	}
-	if got := e2ekit.Balance(t, p); got != 10000*credit {
-		t.Fatalf("balance %d", got)
-	}
-	if l := ledger(t, p, ""); len(l) != 1 || l[0].Type != "signup_bonus" {
-		t.Fatalf("want one signup entry, got %+v", l)
-	}
-}
-
 func TestSpinOverWebSocket(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
-	w, wel := login(t, p)
+	tok := token(t, p)
+	w, wel := loginWith(t, tok)
 	if wel.UserID != p.ID || wel.Balance != 10000*credit || len(wel.GamesState) != 1 {
 		t.Fatalf("welcome: %+v", wel)
 	}
@@ -121,12 +95,12 @@ func TestSpinOverWebSocket(t *testing.T) {
 	}
 
 	// history
-	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(p.Access))
+	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(tok))
 	e2ekit.Expect(t, r, 200, "")
 	if r.Page.Total != 1 {
 		t.Fatalf("rounds: %s", r.Raw)
 	}
-	r = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(p.Access))
+	r = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(tok))
 	e2ekit.Expect(t, r, 200, "")
 	if !strings.Contains(string(r.Raw), `"cascades"`) {
 		t.Fatalf("round detail: %s", r.Raw)
@@ -146,7 +120,7 @@ func TestSpinOverWebSocket(t *testing.T) {
 
 	// another player cannot read this round
 	other := e2ekit.NewPlayer(t, "game")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(other.Access)), 404, "NotFound")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(token(t, other))), 404, "NotFound")
 
 	// invalid requests are answered with Error and keep the connection
 	e := decode[wsError](t, w.spin(reqID(), 3*credit))
@@ -200,27 +174,13 @@ func TestLatestLoginKicksOldConnection(t *testing.T) {
 	}
 }
 
-func TestRevokedTokenCannotSpin(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "game")
-	w, _ := login(t, p)
-	// banning bumps the token version; the open connection must stop spinning
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t)), 200, "")
-	m := w.spin(reqID(), credit)
-	if m.Type != tError || decode[wsError](t, m).Code != "InvalidToken" {
-		t.Fatalf("want InvalidToken, got %d", m.Type)
-	}
-	if m = w.read(); !m.Closed {
-		t.Fatalf("connection should close, got %d", m.Type)
-	}
-}
-
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // Top-ups moved to the payment service: game no longer sells packs.
 func TestPaymentsMovedOut(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "game")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/payments/packs", nil, e2ekit.Bearer(p.Access)), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments", map[string]any{"pack": "pack_100"}, e2ekit.Bearer(p.Access)), 404, "")
+	tok := token(t, e2ekit.NewPlayer(t, "game"))
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/payments/packs", nil, e2ekit.Bearer(tok)), 404, "")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments", map[string]any{"pack": "pack_100"}, e2ekit.Bearer(tok)), 404, "")
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments/mock/notify", nil, nil), 404, "")
 }
 

@@ -210,14 +210,17 @@ type spinResult struct {
 	} `msgpack:"free_spin"`
 }
 
-// login opens a connection and completes the Hello handshake.
+// login launches the game for the player, as the platform site does, opens a
+// connection and completes the Hello handshake with the game session token.
 func login(t *testing.T, p e2ekit.Player) (*wsConn, welcome) {
 	t.Helper()
-	w := dial(t)
-	w.send(tHello, map[string]any{"token": p.Access, "client_version": "e2e"})
-	var wel welcome
-	w.expectMsg(tWelcome, &wel)
-	return w, wel
+	return loginWith(t, token(t, p))
+}
+
+// token is a game session token for the player, from a platform launch.
+func token(t *testing.T, p e2ekit.Player) string {
+	t.Helper()
+	return sessionFor(t, p).Token
 }
 
 func (w *wsConn) spin(reqID string, bet int64) message {

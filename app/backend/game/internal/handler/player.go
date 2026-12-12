@@ -4,77 +4,36 @@ import (
 	"strconv"
 
 	"slotdemo/game/internal/dao/roundd"
-	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
 	"slotdemo/game/internal/service/spins"
 	"slotdemo/game/internal/slot"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
-// playerController serves /api/game/v1 for signed-in players: a game session
-// token, or until phase 4.6.3 auth's player token.
+// playerController serves /api/game/v1 for players with a game session token.
 type playerController struct {
-	verifier *infra.TokenVerifier
+	verifier *authx.Verifier
 	rounds   *rounds.Service
 	spins    *spins.Service
 	settings *settings.Service
 	limiter  *httpx.RateLimiter
 }
 
-func NewPlayerController(v *infra.TokenVerifier, r *rounds.Service, sp *spins.Service,
+func NewPlayerController(v *authx.Verifier, r *rounds.Service, sp *spins.Service,
 	st *settings.Service, l *httpx.RateLimiter) *playerController {
 	return &playerController{verifier: v, rounds: r, spins: sp, settings: st, limiter: l}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
-	g := rg.Group("/api/game/v1", requireAuth(ctrl.verifier))
-	g.GET("/lobby", httpx.Handle(ctrl.lobby))
+	g := rg.Group("/api/game/v1", httpx.RequireAuth(ctrl.verifier))
 	g.GET("/games/:code", httpx.Handle(ctrl.game))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
 	g.GET("/rounds/:id", httpx.Handle(ctrl.getRound))
-}
-
-type gameSummary struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
-}
-
-type lobbyView struct {
-	Games         []gameSummary `json:"games"`
-	Announcements []string      `json:"announcements"`
-	Balance       int64         `json:"balance"`
-	Maintenance   bool          `json:"maintenance"`
-	States        any           `json:"games_state"`
-}
-
-func (ctrl *playerController) lobby(c *gin.Context) error {
-	uid, err := httpx.SubjectID(c)
-	if err != nil {
-		return err
-	}
-	ctx := c.Request.Context()
-	balance, err := ctrl.spins.Balance(ctx, uid)
-	if err != nil {
-		return err
-	}
-	set, err := ctrl.settings.Get(ctx)
-	if err != nil {
-		return err
-	}
-	states, err := ctrl.spins.State(ctx, uid)
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, lobbyView{
-		Games:         []gameSummary{{Code: slot.CosmicCascade.Code, Name: "Cosmic Cascade"}},
-		Announcements: []string{"Welcome to Slot Demo! All credits are virtual."},
-		Balance:       balance, Maintenance: set.Maintenance, States: states,
-	})
-	return nil
 }
 
 type symbolView struct {
