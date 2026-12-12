@@ -95,6 +95,7 @@ flowchart TB
 | payment HTTP | 8086 | 8080 | 8086 |
 | platform HTTP | 8087 | 8080 | 8087 |
 | game-client（Cocos web build，nginx） | 7456（Cocos 預覽） | 80 | 5173 |
+| platform-web（React，nginx） | 5175（Vite） | 80 | 5175 |
 | admin-web（React） | 5174（Vite） | 80 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025（`task docker:forward` 轉發，僅 127.0.0.1） | 3306 / 6379 / 4222 / 1025 | **不對外開放** |
 | Mailpit Web（開發用收信） | — | 8025 | 127.0.0.1:8025 |
@@ -121,6 +122,7 @@ slot_demo/
 │   │   ├── platform/          # 錢包與帳變（PAM）
 │   │   └── admin/
 │   ├── game-client/           # Cocos Creator 3.8 專案
+│   ├── platform-web/          # React + Vite：登入、大廳、會員中心
 │   ├── admin-web/             # React + Vite
 │   └── docker-compose.yaml
 ├── deploy/                    # Kustomize（後續階段）
@@ -160,7 +162,7 @@ slot_demo/
    - **4.5.3** 大廳、遊戲目錄與公告移到 platform
 
    4.6. React 平台前端與遊戲啟動（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md)）：平台網站負責登入、大廳、會員中心與儲值；Cocos 客戶端只剩遊戲
-   - **4.6.1** platform-web：登入、大廳、會員中心、儲值
+   - **4.6.1** platform-web：登入、大廳、會員中心、儲值 ✅
    - **4.6.2** 遊戲啟動：platform 發出一次性啟動 token，game 發出自己的 session
    - **4.6.3** game-client 只保留遊戲，由平台網站以 iframe 開啟
 5. admin 服務 + React 管理後台

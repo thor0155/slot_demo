@@ -248,5 +248,17 @@ services:
       GAME_WS_URL: ${CLIENT_GAME_WS_URL:-ws://localhost:8083/ws}
     ports: ["5173:80"]
 
+  # The platform site (docs/11-platform-web.md): sign-in, lobby, member center.
+  platform-web:
+    image: slot-platform-web:${TAG:-latest}
+    profiles: [web]
+    build: ./platform-web
+    environment:
+      AUTH_URL: ${WEB_AUTH_URL:-http://localhost:8081/api/auth/v1}
+      PLATFORM_URL: ${WEB_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
+      PAYMENT_URL: ${WEB_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
+      GAME_CLIENT_URL: ${WEB_GAME_CLIENT_URL:-http://localhost:5173}
+    ports: ["5175:80"]
+
 volumes:
   mysql-data:

@@ -2,7 +2,7 @@
 
 English | [繁體中文](11-platform-web.zh-TW.md)
 
-> **Phase 4.5.3 is done** (the catalog, see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)). **Phase 4.6 is planned**: the rest of this page is the plan, and becomes the reference once it lands.
+> **Phases 4.5.3 and 4.6.1 are done**: the catalog (see [10-platform.md](10-platform.md#lobby-game-catalog-and-announcements)) and the site (below). **4.6.2 and 4.6.3 are planned**: the game launch part of this page is the plan, and becomes the reference once it lands.
 
 Today the Cocos client is both the platform (sign-in, lobby, member center, top-ups) and the game. Casino platforms split these. The **platform site** is an ordinary web app that owns the player's account, wallet and cashier and lists games. Each **game** is its own front end from a game provider, opened by a **launch URL** that carries a one-time token. This phase does the same:
 
@@ -24,6 +24,30 @@ flowchart LR
     web -- "opens launch URL<br/>(iframe)" --> cocos
     cocos -- "redeem launch token, WS spins" --> game
     game -- "internal: redeem, debit/credit" --> platform
+```
+
+## The site (4.6.1)
+
+`app/platform-web` is a Vite + React + TypeScript app with React Router and TanStack Query. Texts are in English and Traditional Chinese, following the browser and switchable in the header. The CSS is plain and minimal.
+
+| Route | Page |
+|---|---|
+| `/login`, `/register`, `/forgot` | Sign-in with a TOTP step, registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any other route |
+| `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games. **Play** opens the Cocos client in a new tab until 4.6.2; a game in maintenance shows a tag instead |
+| `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal |
+| `/member/wallet` | Ledger, filtered by type, 10 per page |
+| `/member/bets` | Rounds from `GET /api/platform/v1/rounds` |
+| `/member/topup` | Packs from payment; the order is polled every 2 s until it is credited, failed or expired. The header balance and the wallet pages refresh when it is credited |
+
+**Tokens.** The access token lives in memory only. The refresh token and the user are kept in `localStorage`, so a reload or a new tab stays signed in: the first request after a page load refreshes first. Refresh tokens rotate, and a second refresh with the same token would look like reuse and revoke the whole family. So concurrent requests share one refresh, and across tabs refreshes run one at a time under a Web Lock, each reading the latest token from storage first. Tabs follow each other through the `storage` event: a sign-out in one tab signs out all of them. A request that gets `TokenExpired` refreshes once and retries. A refresh the server refuses (4xx) ends the session; a network failure keeps it.
+
+**Runtime config.** The nginx image writes `config.js` (`window.__APP_CONFIG__`) at container start from `AUTH_URL`, `PLATFORM_URL`, `PAYMENT_URL` and `GAME_CLIENT_URL`, so one image runs everywhere. An empty value keeps the docker-compose default on localhost. In compose they are set by `WEB_AUTH_URL`, `WEB_PLATFORM_URL`, `WEB_PAYMENT_URL` and `WEB_GAME_CLIENT_URL`. nginx sends every unknown path to `index.html` (client-side routes) and never caches `config.js`.
+
+```bash
+task web:dev     # Vite dev server at http://localhost:5175 (stack from task docker:up)
+task web:test    # type check and unit tests (session, HTTP refresh, i18n, sign-in)
+task web:up      # nginx image at http://localhost:5175 (compose profile web)
+task web:ui      # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in
 ```
 
 ## Game launch
@@ -56,7 +80,7 @@ sequenceDiagram
 | Phase | Scope |
 |---|---|
 | **4.5.3** platform catalog (done) | platform tables `games` (code, name, status, sort) and `announcements`; `GET /api/platform/v1/lobby` (games, announcements, balance); internal API to edit them (for admin, phase 5). game keeps its `/lobby` until 4.6.3 |
-| **4.6.1** platform-web | `app/platform-web`: Vite + React + TypeScript, React Router, TanStack Query, i18n (en / zh-TW), plain CSS (visuals stay minimal). Sign-in with TOTP, register and email verification, password reset, lobby, member center (profile, security, wallet history, bet history from platform's rounds), top-ups through payment. nginx image with a generated `config.js`, compose service on port 5175. The **Play** button still opens the Cocos client as today |
+| **4.6.1** platform-web (done) | `app/platform-web`: Vite + React + TypeScript, React Router, TanStack Query, i18n (en / zh-TW), plain CSS (visuals stay minimal). Sign-in with TOTP, register and email verification, password reset, lobby, member center (profile, security, wallet history, bet history from platform's rounds), top-ups through payment. nginx image with a generated `config.js`, compose service on port 5175. The **Play** button still opens the Cocos client as today |
 | **4.6.2** game launch | `games.launch_url` and the platform launch API with Redis tokens; game `POST /sessions`, its own session key and the WS handshake on the game token; game-client starts from `?launch=` |
 | **4.6.3** game only | game-client drops its sign-in, lobby, member center and top-up screens (and `auth`, `platform`, `payment` APIs); the platform site opens it in an iframe; a balance push reaches the game over its WebSocket as today. game's `/lobby` is removed. Bet history with the grid stays in the game (an in-game history panel) |
 

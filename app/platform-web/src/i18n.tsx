@@ -1,0 +1,326 @@
+// Texts in English and Traditional Chinese. The language follows the
+// browser, can be switched in the header, and is remembered in localStorage.
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { ApiError, ClientCode } from './api/errors';
+
+const en = {
+    'app.title': 'Slot Demo',
+    'app.virtual': 'All credits are virtual. No real money is involved.',
+    'nav.lobby': 'Lobby',
+    'nav.member': 'Member center',
+    'nav.topup': 'Top up',
+    'nav.signout': 'Sign out',
+    'nav.balance': 'Balance',
+    'lang.switch': '中文',
+
+    'form.email': 'Email',
+    'form.password': 'Password',
+    'form.nickname': 'Nickname',
+    'form.code': 'Code',
+    'form.newPassword': 'New password',
+    'form.oldPassword': 'Current password',
+    'form.save': 'Save',
+    'form.cancel': 'Cancel',
+    'form.busy': 'Please wait…',
+
+    'login.title': 'Sign in',
+    'login.submit': 'Sign in',
+    'login.register': 'Create an account',
+    'login.forgot': 'Forgot password?',
+    'login.mfa': 'Enter the code from your authenticator app.',
+    'login.mfaSubmit': 'Verify',
+    'login.expired': 'Your session has ended. Please sign in again.',
+    'login.reset': 'Password changed. Please sign in.',
+
+    'register.title': 'Create an account',
+    'register.submit': 'Create account',
+    'register.hint': 'Password: 8–128 characters with letters and digits.',
+    'register.verifyTitle': 'Verify your email',
+    'register.verifyHint': 'We sent a 6-digit code to {email}.',
+    'register.verify': 'Verify',
+    'register.resend': 'Send a new code',
+    'register.resent': 'A new code is on its way.',
+    'register.haveAccount': 'Already have an account? Sign in',
+
+    'forgot.title': 'Reset your password',
+    'forgot.send': 'Send code',
+    'forgot.sent': 'If the email is registered, a code is on its way.',
+    'forgot.submit': 'Reset password',
+    'forgot.back': 'Back to sign in',
+
+    'lobby.announcements': 'Announcements',
+    'lobby.games': 'Games',
+    'lobby.play': 'Play',
+    'lobby.maintenance': 'Maintenance',
+    'lobby.empty': 'No games available.',
+
+    'member.profile': 'Profile',
+    'member.security': 'Security',
+    'member.wallet': 'Wallet history',
+    'member.bets': 'Bet history',
+    'member.topup': 'Top up',
+
+    'profile.email': 'Email',
+    'profile.status': 'Status',
+    'profile.twoStep': 'Two-step verification',
+    'profile.on': 'On',
+    'profile.off': 'Off',
+    'profile.since': 'Member since',
+    'profile.lastLogin': 'Last sign-in',
+    'profile.saved': 'Nickname saved.',
+
+    'security.password': 'Change password',
+    'security.passwordHint': 'Every other session is signed out.',
+    'security.passwordDone': 'Password changed.',
+    'security.totp': 'Two-step verification',
+    'security.totpOn': 'Two-step verification is on.',
+    'security.totpOff': 'Two-step verification is off.',
+    'security.setup': 'Set up',
+    'security.key': 'Enter this key in your authenticator app, then the code it shows:',
+    'security.enable': 'Turn on',
+    'security.disable': 'Turn off',
+    'security.disableHint': 'Enter a code from your authenticator app to turn it off.',
+
+    'table.time': 'Time',
+    'table.type': 'Type',
+    'table.amount': 'Amount',
+    'table.balance': 'Balance',
+    'table.game': 'Game',
+    'table.round': 'Round',
+    'table.bet': 'Bet',
+    'table.win': 'Win',
+    'table.status': 'Status',
+    'table.empty': 'Nothing yet.',
+    'table.allTypes': 'All types',
+    'page.prev': 'Previous',
+    'page.next': 'Next',
+    'page.of': 'Page {page} of {pages}',
+
+    'round.open': 'In progress',
+    'round.closed': 'Settled',
+
+    'ledger.type.signup_bonus': 'Signup bonus',
+    'ledger.type.bet': 'Bet',
+    'ledger.type.payout': 'Payout',
+    'ledger.type.bet_rollback': 'Refund',
+    'ledger.type.deposit': 'Top-up',
+    'ledger.type.admin_adjust': 'Adjustment',
+
+    'topup.choose': 'Choose a pack',
+    'topup.price': 'NT$ {price}',
+    'topup.buy': 'Buy',
+    'topup.pay': 'Open payment page',
+    'topup.order': 'Order {id}: {status}',
+    'topup.credited': 'Top-up credited.',
+    'topup.recent': 'Recent top-ups',
+    'order.status.pending': 'waiting for payment',
+    'order.status.paid': 'paid, crediting',
+    'order.status.credited': 'credited',
+    'order.status.failed': 'failed',
+    'order.status.expired': 'expired',
+
+    'err.InvalidRequest': 'Request rejected.',
+    'err.NotFound': 'Not found.',
+    'err.InvalidCredentials': 'Wrong email or password.',
+    'err.InvalidOTP': 'Wrong code.',
+    'err.InvalidPassword': 'Wrong password.',
+    'err.WeakPassword': 'Use 8–128 characters with letters and digits.',
+    'err.EmailNotVerified': 'Please verify your email first.',
+    'err.AccountBanned': 'This account has been suspended.',
+    'err.AccountLocked': 'Account locked. Try again later.',
+    'err.TooManyRequests': 'Too many attempts. Please wait a moment.',
+    'err.Maintenance': 'Under maintenance. Please try again later.',
+    'err.Conflict': 'Already in progress.',
+    'err.Unauthorized': 'Please sign in again.',
+    'err.NetworkError': 'Cannot reach the server. Check your connection.',
+    'err.BadResponse': 'The server sent an unexpected answer.',
+    'err.unknown': 'Something went wrong ({code}).',
+};
+
+export type MessageKey = keyof typeof en;
+
+const zh: Record<MessageKey, string> = {
+    'app.title': 'Slot Demo',
+    'app.virtual': '所有點數皆為虛擬點數，不涉及真實金錢。',
+    'nav.lobby': '大廳',
+    'nav.member': '會員中心',
+    'nav.topup': '儲值',
+    'nav.signout': '登出',
+    'nav.balance': '餘額',
+    'lang.switch': 'English',
+
+    'form.email': 'Email',
+    'form.password': '密碼',
+    'form.nickname': '暱稱',
+    'form.code': '驗證碼',
+    'form.newPassword': '新密碼',
+    'form.oldPassword': '目前密碼',
+    'form.save': '儲存',
+    'form.cancel': '取消',
+    'form.busy': '請稍候…',
+
+    'login.title': '登入',
+    'login.submit': '登入',
+    'login.register': '註冊新帳號',
+    'login.forgot': '忘記密碼？',
+    'login.mfa': '請輸入驗證器 App 顯示的驗證碼。',
+    'login.mfaSubmit': '驗證',
+    'login.expired': '登入已失效，請重新登入。',
+    'login.reset': '密碼已重設，請重新登入。',
+
+    'register.title': '註冊新帳號',
+    'register.submit': '建立帳號',
+    'register.hint': '密碼需 8–128 個字元，並包含英文字母與數字。',
+    'register.verifyTitle': '驗證 Email',
+    'register.verifyHint': '我們已寄送 6 位數驗證碼到 {email}。',
+    'register.verify': '驗證',
+    'register.resend': '重新寄送驗證碼',
+    'register.resent': '已重新寄出驗證碼。',
+    'register.haveAccount': '已經有帳號？登入',
+
+    'forgot.title': '重設密碼',
+    'forgot.send': '寄送驗證碼',
+    'forgot.sent': '若此 Email 已註冊，驗證碼已寄出。',
+    'forgot.submit': '重設密碼',
+    'forgot.back': '返回登入',
+
+    'lobby.announcements': '公告',
+    'lobby.games': '遊戲',
+    'lobby.play': '開始遊戲',
+    'lobby.maintenance': '維護中',
+    'lobby.empty': '目前沒有可玩的遊戲。',
+
+    'member.profile': '個人資料',
+    'member.security': '安全設定',
+    'member.wallet': '帳變紀錄',
+    'member.bets': '下注紀錄',
+    'member.topup': '儲值',
+
+    'profile.email': 'Email',
+    'profile.status': '狀態',
+    'profile.twoStep': '兩步驟驗證',
+    'profile.on': '已啟用',
+    'profile.off': '未啟用',
+    'profile.since': '註冊時間',
+    'profile.lastLogin': '上次登入',
+    'profile.saved': '暱稱已儲存。',
+
+    'security.password': '變更密碼',
+    'security.passwordHint': '其他所有登入都會被登出。',
+    'security.passwordDone': '密碼已變更。',
+    'security.totp': '兩步驟驗證',
+    'security.totpOn': '兩步驟驗證已啟用。',
+    'security.totpOff': '兩步驟驗證未啟用。',
+    'security.setup': '開始設定',
+    'security.key': '請在驗證器 App 輸入這組金鑰，再輸入它顯示的驗證碼：',
+    'security.enable': '啟用',
+    'security.disable': '停用',
+    'security.disableHint': '輸入驗證器 App 的驗證碼即可停用。',
+
+    'table.time': '時間',
+    'table.type': '類型',
+    'table.amount': '金額',
+    'table.balance': '餘額',
+    'table.game': '遊戲',
+    'table.round': '局號',
+    'table.bet': '下注',
+    'table.win': '派彩',
+    'table.status': '狀態',
+    'table.empty': '目前沒有資料。',
+    'table.allTypes': '全部類型',
+    'page.prev': '上一頁',
+    'page.next': '下一頁',
+    'page.of': '第 {page} / {pages} 頁',
+
+    'round.open': '進行中',
+    'round.closed': '已結算',
+
+    'ledger.type.signup_bonus': '註冊禮金',
+    'ledger.type.bet': '下注',
+    'ledger.type.payout': '派彩',
+    'ledger.type.bet_rollback': '退款',
+    'ledger.type.deposit': '儲值',
+    'ledger.type.admin_adjust': '人工調整',
+
+    'topup.choose': '選擇儲值方案',
+    'topup.price': 'NT$ {price}',
+    'topup.buy': '購買',
+    'topup.pay': '開啟付款頁面',
+    'topup.order': '訂單 {id}：{status}',
+    'topup.credited': '儲值已入帳。',
+    'topup.recent': '最近的儲值',
+    'order.status.pending': '等待付款',
+    'order.status.paid': '已付款，入帳中',
+    'order.status.credited': '已入帳',
+    'order.status.failed': '付款失敗',
+    'order.status.expired': '已逾期',
+
+    'err.InvalidRequest': '請求無效。',
+    'err.NotFound': '找不到資料。',
+    'err.InvalidCredentials': 'Email 或密碼錯誤。',
+    'err.InvalidOTP': '驗證碼錯誤。',
+    'err.InvalidPassword': '密碼錯誤。',
+    'err.WeakPassword': '密碼需 8–128 個字元，並包含英文字母與數字。',
+    'err.EmailNotVerified': '請先完成 Email 驗證。',
+    'err.AccountBanned': '此帳號已被停權。',
+    'err.AccountLocked': '帳號已鎖定，請稍後再試。',
+    'err.TooManyRequests': '嘗試次數過多，請稍候再試。',
+    'err.Maintenance': '維護中，請稍後再試。',
+    'err.Conflict': '處理中，請稍候。',
+    'err.Unauthorized': '請重新登入。',
+    'err.NetworkError': '無法連線到伺服器，請檢查網路。',
+    'err.BadResponse': '伺服器回應異常。',
+    'err.unknown': '發生錯誤（{code}）。',
+};
+
+export type Lang = 'en' | 'zh-TW';
+export const messages: Record<Lang, Record<MessageKey, string>> = { en, 'zh-TW': zh };
+
+const STORAGE_KEY = 'slotdemo.platform.lang';
+
+export function initialLang(): Lang {
+    const saved = globalThis.localStorage?.getItem(STORAGE_KEY);
+    if (saved === 'en' || saved === 'zh-TW') return saved;
+    return globalThis.navigator?.language?.toLowerCase().startsWith('zh') ? 'zh-TW' : 'en';
+}
+
+export type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+export function translator(lang: Lang): Translate {
+    return (key, vars) => {
+        let s = messages[lang][key] ?? key;
+        for (const [k, v] of Object.entries(vars ?? {})) s = s.replaceAll(`{${k}}`, String(v));
+        return s;
+    };
+}
+
+/** The message for an error: its code's text, or the generic one naming the code. */
+export function errorText(t: Translate, err: unknown): string {
+    const code = err instanceof ApiError ? err.code : ClientCode.Network;
+    const key = `err.${code}` as MessageKey;
+    return key in en ? t(key) : t('err.unknown', { code });
+}
+
+interface I18n {
+    lang: Lang;
+    t: Translate;
+    setLang: (l: Lang) => void;
+}
+
+const Ctx = createContext<I18n | null>(null);
+
+export function I18nProvider({ children, lang: start }: { children: ReactNode; lang?: Lang }) {
+    const [lang, set] = useState<Lang>(start ?? initialLang);
+    const setLang = useCallback((l: Lang) => {
+        globalThis.localStorage?.setItem(STORAGE_KEY, l);
+        set(l);
+    }, []);
+    const value = useMemo(() => ({ lang, t: translator(lang), setLang }), [lang, setLang]);
+    return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useI18n(): I18n {
+    const v = useContext(Ctx);
+    if (!v) throw new Error('useI18n outside I18nProvider');
+    return v;
+}

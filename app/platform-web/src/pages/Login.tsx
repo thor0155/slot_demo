@@ -1,0 +1,71 @@
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { ApiError } from '../api/errors';
+import { AsyncForm, Field, Notice } from '../components';
+import { useApp } from '../context';
+import { useI18n } from '../i18n';
+import VerifyEmail from './VerifyEmail';
+
+/** Email and password, then a TOTP code when two-step verification is on. */
+export default function Login() {
+    const { t } = useI18n();
+    const { api } = useApp();
+    const navigate = useNavigate();
+    const state = useLocation().state as { expired?: boolean; reset?: boolean } | null;
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [mfaToken, setMfaToken] = useState('');
+    const [code, setCode] = useState('');
+    const [verifying, setVerifying] = useState(false);
+
+    async function login() {
+        try {
+            const r = await api.auth.login(email.trim(), password);
+            if (r.mfa_required && r.mfa_token) {
+                setMfaToken(r.mfa_token);
+            } else if (r.tokens) {
+                api.session.set(r.tokens);
+                navigate('/', { replace: true });
+            }
+        } catch (err) {
+            // right password, unverified email: send a new code and verify here
+            if (err instanceof ApiError && err.code === 'EmailNotVerified') {
+                await api.auth.resend(email.trim()).catch(() => undefined);
+                setVerifying(true);
+                return;
+            }
+            throw err;
+        }
+    }
+
+    async function mfa() {
+        api.session.set(await api.auth.loginMfa(mfaToken, code.trim()));
+        navigate('/', { replace: true });
+    }
+
+    if (verifying) {
+        return <VerifyEmail email={email.trim()} password={password} />;
+    }
+    return (
+        <section className="card narrow">
+            <h1>{t('login.title')}</h1>
+            {state?.expired && <Notice>{t('login.expired')}</Notice>}
+            {state?.reset && <Notice kind="success">{t('login.reset')}</Notice>}
+            {mfaToken ? (
+                <AsyncForm submit={mfa} label={t('login.mfaSubmit')}>
+                    <Notice>{t('login.mfa')}</Notice>
+                    <Field label={t('form.code')} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" />
+                </AsyncForm>
+            ) : (
+                <AsyncForm submit={login} label={t('login.submit')}>
+                    <Field label={t('form.email')} value={email} onChange={setEmail} type="email" autoComplete="username" />
+                    <Field label={t('form.password')} value={password} onChange={setPassword} type="password" autoComplete="current-password" />
+                </AsyncForm>
+            )}
+            <p className="links">
+                <Link to="/register">{t('login.register')}</Link>
+                <Link to="/forgot">{t('login.forgot')}</Link>
+            </p>
+        </section>
+    );
+}

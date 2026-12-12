@@ -95,6 +95,7 @@ flowchart TB
 | payment HTTP | 8086 | 8080 | 8086 |
 | platform HTTP | 8087 | 8080 | 8087 |
 | game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 80 | 5173 |
+| platform-web (React, nginx) | 5175 (Vite) | 80 | 5175 |
 | admin-web (React) | 5174 (Vite) | 80 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025 (via `task docker:forward`, 127.0.0.1 only) | 3306 / 6379 / 4222 / 1025 | **not published** |
 | Mailpit web (dev mail inbox) | — | 8025 | 127.0.0.1:8025 |
@@ -121,6 +122,7 @@ slot_demo/
 │   │   ├── platform/          # wallet and ledger (PAM)
 │   │   └── admin/
 │   ├── game-client/           # Cocos Creator 3.8 project
+│   ├── platform-web/          # React + Vite: sign-in, lobby, member center
 │   ├── admin-web/             # React + Vite
 │   └── docker-compose.yaml
 ├── deploy/                    # Kustomize (later phase)
@@ -160,7 +162,7 @@ slot_demo/
    - **4.5.3** lobby, game catalog and announcements move to platform
 
    4.6. platform web in React and game launch (see [11-platform-web.md](11-platform-web.md)): the platform site owns sign-in, lobby, member center and top-ups; the Cocos client becomes the game only
-   - **4.6.1** platform-web: sign-in, lobby, member center, top-ups
+   - **4.6.1** platform-web: sign-in, lobby, member center, top-ups ✅
    - **4.6.2** game launch: one-time launch token from platform, game issues its own session
    - **4.6.3** game-client keeps the game only, opened in an iframe from the platform site
 5. admin service + React admin web

@@ -37,6 +37,15 @@ task client:up        # nginx serving the build at http://localhost:5173 (compos
 
 The Cocos build cannot run in a container, so the image only copies a build made on the host. The browser calls the services on their host ports; `CLIENT_AUTH_URL`, `CLIENT_GAME_URL`, `CLIENT_PAYMENT_URL`, `CLIENT_PLATFORM_URL` and `CLIENT_GAME_WS_URL` override them (see [05-game-client.md](05-game-client.md)).
 
+### Platform site
+
+```bash
+task web:dev          # Vite dev server at http://localhost:5175
+task web:up           # nginx image at http://localhost:5175 (compose profile web)
+```
+
+The image builds the site in a Node stage. `WEB_AUTH_URL`, `WEB_PLATFORM_URL`, `WEB_PAYMENT_URL` and `WEB_GAME_CLIENT_URL` override the addresses the browser uses (see [11-platform-web.md](11-platform-web.md#the-site-461)).
+
 With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwarded `127.0.0.1` ports); in a container it reads `configs/*.yaml` (pointing at compose service names). Any setting can be overridden by an environment variable (`${VAR:default}`).
 
 ### Service ports
@@ -64,6 +73,8 @@ cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simul
 task client:test                 # client type check and unit tests
 task client:e2e                  # client net layer against a running stack
 task client:ui                   # client UI smoke test in headless Chrome (after task client:up)
+task web:test                    # platform site type check and unit tests
+task web:ui                      # platform site flows with Playwright in Chrome (after task web:up)
 ```
 
 ## docker-compose services
@@ -77,6 +88,7 @@ task client:ui                   # client UI smoke test in headless Chrome (afte
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
 | `auth` / `game` / `payment` / `platform` / `admin` | per-service server images | Start after their migration completes |
 | `game-client` | nginx + prebuilt Cocos web build | `http://localhost:5173`; profile `client` (`task client:up`) |
+| `platform-web` | nginx + React build | `http://localhost:5175`; profile `web` (`task web:up`) |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
 
 ## Reaching the data stores
