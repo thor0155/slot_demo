@@ -19,7 +19,10 @@ type CatalogDao interface {
 	// ListGames lists games by sort, then code; hidden ones only if asked.
 	ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, error)
 	FindGame(db *gorm.DB, code string) (*entity.Game, error)
-	// SaveGame inserts the game or updates its name, status, sort and launch URL.
+	// ProviderGames lists a provider's games by code, hidden ones included.
+	ProviderGames(db *gorm.DB, provider string) ([]*entity.Game, error)
+	// SaveGame inserts the game or updates its name, status, sort and launch
+	// URL; its provider never changes.
 	SaveGame(db *gorm.DB, g *entity.Game) error
 	// DeleteGame reports whether a game was deleted.
 	DeleteGame(db *gorm.DB, code string) (bool, error)
@@ -46,6 +49,11 @@ func (*catalogDao) ListGames(db *gorm.DB, withHidden bool) ([]*entity.Game, erro
 
 func (*catalogDao) FindGame(db *gorm.DB, code string) (*entity.Game, error) {
 	return gormtool.Take[entity.Game](db.Where("code = ?", code))
+}
+
+func (*catalogDao) ProviderGames(db *gorm.DB, provider string) ([]*entity.Game, error) {
+	var list []*entity.Game
+	return list, errors.WithStack(db.Where("provider_code = ?", provider).Order("code").Find(&list).Error)
 }
 
 func (*catalogDao) SaveGame(db *gorm.DB, g *entity.Game) error {

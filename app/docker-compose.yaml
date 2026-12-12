@@ -232,6 +232,19 @@ services:
       redis: { condition: service_healthy }
       nats: { condition: service_started }
 
+  # Onboards the stack's own game provider and its game on the platform
+  # (docs/13-provider-integration.md): the catalog starts empty.
+  platform-onboard:
+    image: curlimages/curl:8.11.1
+    profiles: [app]
+    entrypoint: ["sh", "/onboard/slotdemo.sh"]
+    volumes:
+      - *secrets-volume
+      - ./infra/onboard:/onboard:ro
+    depends_on:
+      platform: { condition: service_started }
+    restart: "no"
+
   # ---------------------------------------------------------------- client
   # Serves the prebuilt Cocos web build (task client:build first); its own
   # profile, so the backend stack does not need Cocos Creator. It is the game

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +17,15 @@ func pathID(c *gin.Context, name string) (uint64, error) {
 		err = errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid "+name)
 	}
 	return id, err
+}
+
+// parseUserID reads a player ID kept as a string (launch tickets).
+func parseUserID(s string) (uint64, error) {
+	id, err := strconv.ParseUint(s, 10, 64)
+	if err != nil || id == 0 {
+		return 0, errorx.InvalidTokenError
+	}
+	return id, nil
 }
 
 // rangeQuery is an optional RFC 3339 time range: [from, to).

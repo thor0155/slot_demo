@@ -8,9 +8,10 @@ import (
 var ProvideSet = wire.NewSet(
 	NewPlayerController,
 	NewInternalController,
+	NewProviderController,
 	ProvideHttpRouters,
 )
 
-func ProvideHttpRouters(p *playerController, i *internalController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{p, i}
+func ProvideHttpRouters(p *playerController, i *internalController, pv *providerController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{p, i, pv}
 }

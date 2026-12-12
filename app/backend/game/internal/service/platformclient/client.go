@@ -1,6 +1,7 @@
-// Package platformclient calls the platform service's internal API, which
-// owns the player wallets (docs/10-platform.md). game takes bets and pays
-// wins there with debit, credit and rollback calls.
+// Package platformclient calls platform's provider API, which owns the player
+// wallets (docs/10-platform.md). game is a provider like any other
+// (docs/13-provider-integration.md): every call is signed with its provider
+// secret, and it takes bets and pays wins with debit, credit and rollback.
 //
 // An error is either a refusal (*httpx.Refused: platform answered 4xx, so
 // nothing was written and retrying the same call gets the same answer) or an
@@ -15,6 +16,7 @@ import (
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/service/infra"
+	"slotdemo/pkg/providerapi"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
@@ -42,8 +44,10 @@ type Client struct {
 	api *httpx.Client
 }
 
-func New(cfg *config.Config, token infra.InternalToken) *Client {
-	return &Client{api: httpx.NewClient(cfg.PlatformInternalURL, cfg.PlatformTimeout, httpx.WithInternalToken(string(token)))}
+func New(cfg *config.Config, secret infra.ProviderSecret) *Client {
+	signed := &http.Client{Timeout: cfg.PlatformTimeout,
+		Transport: &providerapi.Transport{Provider: cfg.ProviderCode, Secret: string(secret)}}
+	return &Client{api: httpx.NewClient(cfg.PlatformURL+providerapi.PathPrefix, cfg.PlatformTimeout, httpx.WithHTTPClient(signed))}
 }
 
 func (r TxRef) body(extra map[string]any) map[string]any {
@@ -57,19 +61,19 @@ func (r TxRef) body(extra map[string]any) map[string]any {
 // Debit takes a bet.
 func (c *Client) Debit(ctx context.Context, ref TxRef, amount int64) (*Answer, error) {
 	var a Answer
-	return &a, c.do(ctx, http.MethodPost, "/internal/v1/rounds/debit", ref.body(map[string]any{"amount": amount}), &a)
+	return &a, c.do(ctx, http.MethodPost, "/rounds/debit", ref.body(map[string]any{"amount": amount}), &a)
 }
 
 // Credit pays a win; final closes the round.
 func (c *Client) Credit(ctx context.Context, ref TxRef, amount int64, final bool) (*Answer, error) {
 	var a Answer
-	return &a, c.do(ctx, http.MethodPost, "/internal/v1/rounds/credit", ref.body(map[string]any{"amount": amount, "final": final}), &a)
+	return &a, c.do(ctx, http.MethodPost, "/rounds/credit", ref.body(map[string]any{"amount": amount, "final": final}), &a)
 }
 
 // Rollback reverses the debit refTxID of the round.
 func (c *Client) Rollback(ctx context.Context, ref TxRef, refTxID string) (*Answer, error) {
 	var a Answer
-	return &a, c.do(ctx, http.MethodPost, "/internal/v1/rounds/rollback", ref.body(map[string]any{"ref_tx_id": refTxID}), &a)
+	return &a, c.do(ctx, http.MethodPost, "/rounds/rollback", ref.body(map[string]any{"ref_tx_id": refTxID}), &a)
 }
 
 // Balance returns the player's balance, creating the wallet on first use.
@@ -77,7 +81,7 @@ func (c *Client) Balance(ctx context.Context, userID uint64) (int64, error) {
 	var w struct {
 		Balance int64 `json:"balance"`
 	}
-	err := c.do(ctx, http.MethodGet, "/internal/v1/wallets/"+strconv.FormatUint(userID, 10), nil, &w)
+	err := c.do(ctx, http.MethodGet, "/wallets/"+strconv.FormatUint(userID, 10), nil, &w)
 	return w.Balance, err
 }
 
@@ -92,7 +96,7 @@ type Launch struct {
 // RedeemLaunch uses up a one-time launch token issued by platform.
 func (c *Client) RedeemLaunch(ctx context.Context, token string) (*Launch, error) {
 	var l Launch
-	return &l, c.do(ctx, http.MethodPost, "/internal/v1/launch/redeem", map[string]any{"token": token}, &l)
+	return &l, c.do(ctx, http.MethodPost, "/launch/redeem", map[string]any{"token": token}, &l)
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {

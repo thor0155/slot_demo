@@ -21,8 +21,31 @@ import (
 const (
 	credit      = 100 // cents
 	signupBonus = 10000 * credit
-	game        = "cosmic-cascade"
+	game        = "cosmic-cascade" // onboarded by platform-onboard
+	launchURL   = "http://localhost:5173"
 )
+
+// stage is a test's own provider with one listed game of its own, so the
+// provider API can be called as a provider would: on its game, for players
+// who opened it.
+type stage struct {
+	prov e2ekit.Provider
+	game string
+}
+
+func newStage(t *testing.T) *stage {
+	t.Helper()
+	p := e2ekit.NewProvider(t)
+	return &stage{prov: p, game: p.AddGame(t, launchURL)}
+}
+
+// player signs up a player who opened the stage's game.
+func (s *stage) player(t *testing.T) e2ekit.Player {
+	t.Helper()
+	p := e2ekit.NewPlayer(t, "platform")
+	s.prov.Launch(t, p, s.game)
+	return p
+}
 
 // ------------------------------------------------------------------ wallet
 
@@ -56,13 +79,13 @@ func ledger(t *testing.T, p e2ekit.Player, query string) ([]entry, int64) {
 	return list, r.Page.Total
 }
 
-func settleBody(p e2ekit.Player, round string, bet, win int64) map[string]any {
-	return map[string]any{"user_id": p.ID, "game_code": game, "round_id": round, "bet": bet, "win": win}
+func (s *stage) settleBody(p e2ekit.Player, round string, bet, win int64) map[string]any {
+	return map[string]any{"user_id": p.ID, "game_code": s.game, "round_id": round, "bet": bet, "win": win}
 }
 
-func settle(t *testing.T, body map[string]any) e2ekit.Resp {
+func (s *stage) settle(t *testing.T, body map[string]any) e2ekit.Resp {
 	t.Helper()
-	return e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/rounds/settle", body, e2ekit.Internal(t))
+	return s.prov.Call(t, "POST", "/rounds/settle", body)
 }
 
 func roundID() string { return fmt.Sprintf("e2e-%d", time.Now().UnixNano()) }

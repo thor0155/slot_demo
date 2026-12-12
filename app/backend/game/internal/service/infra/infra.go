@@ -33,6 +33,8 @@ var ProvideSet = wire.NewSet(
 	ProvideSessionIssuer,
 	ProvideVerifier,
 	ProvideInternalToken,
+	ProvideProviderSecret,
+	ProvideSessionGames,
 	ProvideRateLimiter,
 )
 
@@ -62,6 +64,14 @@ func ProvideSessionIssuer(cfg *config.Config, key SessionKey) *SessionIssuer {
 func ProvideVerifier(cfg *config.Config, key SessionKey, store authx.TokenVersionStore) *authx.Verifier {
 	pub := ed25519.PrivateKey(key).Public().(ed25519.PublicKey)
 	return authx.NewVerifier(pub, cfg.SessionIssuer, platform.AudienceGameSession, store)
+}
+
+// ProviderSecret signs game's calls to platform's provider API.
+type ProviderSecret string
+
+func ProvideProviderSecret(cfg *config.Config) (ProviderSecret, error) {
+	t, err := security.ReadSecretFile(cfg.ProviderSecretFile)
+	return ProviderSecret(t), err
 }
 
 func ProvideInternalToken(cfg *config.Config) (InternalToken, error) {

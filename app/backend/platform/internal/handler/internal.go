@@ -4,27 +4,26 @@ import (
 	"slotdemo/platform/internal/dao/walletd"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/infra"
-	"slotdemo/platform/internal/service/launch"
-	"slotdemo/platform/internal/service/rounds"
+	"slotdemo/platform/internal/service/providers"
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/gin-gonic/gin"
 	"github.com/thor0155/go-framework/httpx"
 )
 
-// internalController serves /internal/v1 for game, payment and admin. The
-// gateway never routes /internal; the shared token is a second line of defence.
+// internalController serves /internal/v1 for payment and admin. The gateway
+// never routes /internal; the shared token is a second line of defence. Game
+// providers, ours included, use the provider API instead (provider.go).
 type internalController struct {
-	wallets *wallets.Service
-	rounds  *rounds.Service
-	catalog *catalog.Service
-	launch  *launch.Service
-	token   infra.InternalToken
+	wallets   *wallets.Service
+	catalog   *catalog.Service
+	providers *providers.Service
+	token     infra.InternalToken
 }
 
-func NewInternalController(w *wallets.Service, r *rounds.Service, cat *catalog.Service, l *launch.Service,
+func NewInternalController(w *wallets.Service, cat *catalog.Service, pv *providers.Service,
 	token infra.InternalToken) *internalController {
-	return &internalController{wallets: w, rounds: r, catalog: cat, launch: l, token: token}
+	return &internalController{wallets: w, catalog: cat, providers: pv, token: token}
 }
 
 func (ctrl *internalController) Register(rg *gin.RouterGroup) {
@@ -33,10 +32,6 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.POST("/wallets/:uid/adjust", httpx.Handle(ctrl.adjust))
 	g.POST("/wallets/:uid/deposit", httpx.Handle(ctrl.deposit))
 	g.GET("/ledger", httpx.Handle(ctrl.ledger))
-	g.POST("/rounds/settle", httpx.Handle(ctrl.settle))
-	g.POST("/rounds/debit", httpx.Handle(ctrl.debit))
-	g.POST("/rounds/credit", httpx.Handle(ctrl.credit))
-	g.POST("/rounds/rollback", httpx.Handle(ctrl.rollback))
 	g.GET("/games", httpx.Handle(ctrl.games))
 	g.PUT("/games/:code", httpx.Handle(ctrl.putGame))
 	g.DELETE("/games/:code", httpx.Handle(ctrl.deleteGame))
@@ -44,7 +39,10 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.POST("/announcements", httpx.Handle(ctrl.createAnnouncement))
 	g.PUT("/announcements/:id", httpx.Handle(ctrl.updateAnnouncement))
 	g.DELETE("/announcements/:id", httpx.Handle(ctrl.deleteAnnouncement))
-	g.POST("/launch/redeem", httpx.Handle(ctrl.redeemLaunch))
+	g.GET("/providers", httpx.Handle(ctrl.listProviders))
+	g.PUT("/providers/:code", httpx.Handle(ctrl.putProvider))
+	g.POST("/providers/:code/secret", httpx.Handle(ctrl.setProviderSecret))
+	g.DELETE("/providers/:code", httpx.Handle(ctrl.deleteProvider))
 }
 
 func (ctrl *internalController) wallet(c *gin.Context) error {
@@ -128,105 +126,5 @@ func (ctrl *internalController) ledger(c *gin.Context) error {
 		return err
 	}
 	httpx.List(c, list, httpx.Page{Page: q.Page, Size: q.Size, Total: total})
-	return nil
-}
-
-type settleReq struct {
-	UserID   uint64 `json:"user_id,string" binding:"required"`
-	GameCode string `json:"game_code" binding:"required,max=32"`
-	RoundID  string `json:"round_id" binding:"required,max=64"`
-	Bet      int64  `json:"bet" binding:"min=0"` // cents; 0 for a free spin
-	Win      int64  `json:"win" binding:"min=0"` // cents
-}
-
-// settle debits a round's bet and credits its win in one transaction (see
-// rounds.Settle). Game retries with the same round_id until it gets an answer.
-func (ctrl *internalController) settle(c *gin.Context) error {
-	var req settleReq
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	out, err := ctrl.rounds.Settle(c.Request.Context(), rounds.SettleInput{
-		UserID: req.UserID, GameCode: req.GameCode, RoundID: req.RoundID, Bet: req.Bet, Win: req.Win})
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, out)
-	return nil
-}
-
-type roundTxReq struct {
-	UserID   uint64 `json:"user_id,string" binding:"required"`
-	GameCode string `json:"game_code" binding:"required,max=32"`
-	RoundID  string `json:"round_id" binding:"required,max=64"`
-	TxID     string `json:"tx_id" binding:"required,max=64"`
-}
-
-func (r roundTxReq) input() rounds.TxInput {
-	return rounds.TxInput{UserID: r.UserID, GameCode: r.GameCode, RoundID: r.RoundID, TxID: r.TxID}
-}
-
-type debitReq struct {
-	roundTxReq
-	Amount int64 `json:"amount" binding:"required,gt=0"` // cents
-}
-
-// debit takes a bet (see rounds.Debit). Game retries with the same tx_id
-// until it gets an answer, or rolls the debit back.
-func (ctrl *internalController) debit(c *gin.Context) error {
-	var req debitReq
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	in := req.input()
-	in.Amount = req.Amount
-	out, err := ctrl.rounds.Debit(c.Request.Context(), in)
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, out)
-	return nil
-}
-
-type creditReq struct {
-	roundTxReq
-	Amount int64 `json:"amount" binding:"min=0"` // cents; 0 for a losing round
-	Final  bool  `json:"final"`
-}
-
-// credit pays a win and, when final, closes the round (see rounds.Credit).
-func (ctrl *internalController) credit(c *gin.Context) error {
-	var req creditReq
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	in := req.input()
-	in.Amount, in.Final = req.Amount, req.Final
-	out, err := ctrl.rounds.Credit(c.Request.Context(), in)
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, out)
-	return nil
-}
-
-type rollbackReq struct {
-	roundTxReq
-	RefTxID string `json:"ref_tx_id" binding:"required,max=64"`
-}
-
-// rollback reverses a debit (see rounds.Rollback).
-func (ctrl *internalController) rollback(c *gin.Context) error {
-	var req rollbackReq
-	if err := httpx.Bind(c, &req); err != nil {
-		return err
-	}
-	in := req.input()
-	in.RefTxID = req.RefTxID
-	out, err := ctrl.rounds.Rollback(c.Request.Context(), in)
-	if err != nil {
-		return err
-	}
-	httpx.OK(c, out)
 	return nil
 }

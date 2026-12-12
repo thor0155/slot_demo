@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"slotdemo/pkg/apierr"
+	"slotdemo/platform/internal/dao/providerd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/catalog"
@@ -52,13 +53,15 @@ type Ticket struct {
 }
 
 type Service struct {
-	rdb      db.RedisDB
-	catalog  *catalog.Service
-	versions authx.TokenVersionStore
+	mysql     db.MysqlDB
+	rdb       db.RedisDB
+	catalog   *catalog.Service
+	providers providerd.ProviderDao
+	versions  authx.TokenVersionStore
 }
 
-func NewService(rdb db.RedisDB, cat *catalog.Service, versions authx.TokenVersionStore) *Service {
-	return &Service{rdb: rdb, catalog: cat, versions: versions}
+func NewService(mysql db.MysqlDB, rdb db.RedisDB, cat *catalog.Service, pd providerd.ProviderDao, versions authx.TokenVersionStore) *Service {
+	return &Service{mysql: mysql, rdb: rdb, catalog: cat, providers: pd, versions: versions}
 }
 
 func key(token string) string {
@@ -76,6 +79,14 @@ func (s *Service) playable(ctx context.Context, code string) (*entity.Game, erro
 	case g == nil || g.Status == entity.GameHidden || g.LaunchURL == "":
 		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
 	case g.Status == entity.GameMaintenance:
+		return nil, apierr.MaintenanceError
+	}
+	// a suspended provider's games stay listed but cannot be opened
+	p, err := s.providers.Find(s.mysql.Session().WithContext(ctx), g.ProviderCode)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil || p.Status != entity.ProviderActive {
 		return nil, apierr.MaintenanceError
 	}
 	return g, nil

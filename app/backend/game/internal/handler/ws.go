@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"slotdemo/game/internal/protocol"
+	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/spins"
 
@@ -19,20 +20,22 @@ import (
 const (
 	keyUserID       = "uid"
 	keyTokenVersion = "tv"
+	keyGame         = "game" // the game the session was launched for
 )
 
 // wsHandler serves the player WebSocket (docs/07-protocol.md).
 type wsHandler struct {
 	verifier *authx.Verifier
+	games    *infra.SessionGames
 	versions authx.TokenVersionStore
 	spins    *spins.Service
 	notifier *notify.Notifier
 	logger   *zap.Logger
 }
 
-func NewWSHandler(v *authx.Verifier, versions authx.TokenVersionStore, sp *spins.Service,
+func NewWSHandler(v *authx.Verifier, sg *infra.SessionGames, versions authx.TokenVersionStore, sp *spins.Service,
 	n *notify.Notifier, logger *zap.Logger) *wsHandler {
-	return &wsHandler{verifier: v, versions: versions, spins: sp, notifier: n, logger: logger.Named("ws")}
+	return &wsHandler{verifier: v, games: sg, versions: versions, spins: sp, notifier: n, logger: logger.Named("ws")}
 }
 
 func (h *wsHandler) Register(r *realtime.Router) {
@@ -40,6 +43,9 @@ func (h *wsHandler) Register(r *realtime.Router) {
 	r.OnStream(protocol.TypePing, h.ping)
 	r.OnStream(protocol.TypeSpinRequest, h.spin)
 }
+
+// otherGameError: a spin for a game the session was not launched for.
+var otherGameError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "this session plays another game")
 
 func sendError(s realtime.Session, err error, reqID string) {
 	code, msg := errorx.GetCode(err), "internal error"
@@ -85,6 +91,11 @@ func (h *wsHandler) authenticate(ctx realtime.Context) error {
 		sendError(s, errorx.InvalidTokenError, "")
 		return err
 	}
+	game, err := h.games.Game(ctx, msg.Token)
+	if err != nil {
+		sendError(s, err, "")
+		return err
+	}
 	if _, err := h.notifier.Kick(ctx, uid, protocol.KickDuplicateLogin); err != nil {
 		return err
 	}
@@ -96,12 +107,13 @@ func (h *wsHandler) authenticate(ctx realtime.Context) error {
 	}
 	s.Set(keyUserID, uid)
 	s.Set(keyTokenVersion, claims.TokenVersion)
+	s.Set(keyGame, game)
 
 	balance, err := h.spins.Balance(ctx, uid)
 	if err != nil {
 		return err
 	}
-	states, err := h.spins.State(ctx, uid)
+	states, err := h.spins.State(ctx, uid, game)
 	if err != nil {
 		return err
 	}
@@ -142,6 +154,10 @@ func (h *wsHandler) spin(ctx realtime.Context) error {
 	if !ok {
 		sendError(s, errorx.InvalidTokenError, req.ReqID)
 		return realtime.Terminate(errorx.InvalidTokenError)
+	}
+	if g, _ := s.Get(keyGame); req.GameCode != g {
+		sendError(s, otherGameError, req.ReqID)
+		return nil
 	}
 	res, err := h.spins.Spin(ctx, uid, req)
 	if err != nil {

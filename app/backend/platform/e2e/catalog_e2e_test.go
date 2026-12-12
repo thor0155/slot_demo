@@ -55,14 +55,20 @@ func internalCall(t *testing.T, method, path string, body any) e2ekit.Resp {
 	return e2ekit.Call(t, method, e2ekit.PlatformURL+"/internal/v1"+path, body, e2ekit.Internal(t))
 }
 
-// testGame adds a game of its own to the catalog for the test, so the real
-// game is never changed, and removes it afterwards.
-func testGame(t *testing.T) string {
+// testGame adds a game of a provider of the test's own to the catalog (active,
+// without a launch URL), so the real game is never changed; the provider's
+// cleanup removes both. put replaces its status and launch URL.
+func testGame(t *testing.T) (code string, put func(status, launchURL string)) {
 	t.Helper()
-	code := fmt.Sprintf("e2e-%d", time.Now().UnixNano())
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "sort": 99}), 200, "")
-	t.Cleanup(func() { internalCall(t, "DELETE", "/games/"+code, nil) })
-	return code
+	p := e2ekit.NewProvider(t)
+	code = fmt.Sprintf("e2e-%d", time.Now().UnixNano())
+	put = func(status, launchURL string) {
+		t.Helper()
+		e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": p.Code, "name": "E2E",
+			"status": status, "sort": 99, "launch_url": launchURL}), 200, "")
+	}
+	put("active", "")
+	return code, put
 }
 
 // The lobby lists the seeded game with the player's balance, created on
@@ -85,15 +91,15 @@ func TestLobby(t *testing.T) {
 // A game in maintenance is listed with its status; a hidden one is not.
 func TestLobbyGameStatus(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
-	code := testGame(t)
+	code, put := testGame(t)
 	if st, _ := getLobby(t, p).game(code); st != "active" {
 		t.Fatalf("new game status %q", st)
 	}
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "maintenance", "sort": 99}), 200, "")
+	put("maintenance", "")
 	if st, _ := getLobby(t, p).game(code); st != "maintenance" {
 		t.Fatalf("status %q, want maintenance", st)
 	}
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "hidden", "sort": 99}), 200, "")
+	put("hidden", "")
 	if _, ok := getLobby(t, p).game(code); ok {
 		t.Fatalf("hidden game listed")
 	}
@@ -101,11 +107,11 @@ func TestLobbyGameStatus(t *testing.T) {
 	// admin still sees it
 	r := internalCall(t, "GET", "/games", nil)
 	e2ekit.Expect(t, r, 200, "")
-	var all []struct{ Code, Status string }
+	var all []struct{ Code, Status, Provider string }
 	r.Into(t, &all)
 	found := false
 	for _, g := range all {
-		found = found || g.Code == code && g.Status == "hidden"
+		found = found || g.Code == code && g.Status == "hidden" && g.Provider != ""
 	}
 	if !found {
 		t.Fatalf("admin list %+v", all)
@@ -116,9 +122,13 @@ func TestLobbyGameStatus(t *testing.T) {
 }
 
 func TestGameValidation(t *testing.T) {
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"name": "x", "status": "active"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "open"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"status": "active"}), 400, "InvalidRequest")
+	p := e2ekit.NewProvider(t)
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"provider": p.Code, "name": "x", "status": "active"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "name": "x", "status": "open"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "status": "active"}), 400, "InvalidRequest")
+	// every game has a provider that exists
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "active"}), 400, "InvalidRequest")
+	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": "no-such-provider", "name": "x", "status": "active"}), 400, "InvalidRequest")
 	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/games", nil, nil), 403, "Forbidden")
 }
 

@@ -128,10 +128,11 @@ const (
 )
 
 type Game struct {
-	Code   string `gorm:"primaryKey"`
-	Name   string
-	Status string
-	Sort   int
+	Code         string `gorm:"primaryKey"`
+	ProviderCode string // the provider that brought the game
+	Name         string
+	Status       string
+	Sort         int
 	// LaunchURL is the game's front end; a launch adds ?launch=<token>&lang=.
 	LaunchURL string
 	CreatedAt time.Time
@@ -139,6 +140,34 @@ type Game struct {
 }
 
 func (*Game) TableName() string { return "games" }
+
+// Provider statuses: a suspended provider's calls are refused.
+const (
+	ProviderActive    = "active"
+	ProviderSuspended = "suspended"
+)
+
+// Provider brings games to the platform and calls the provider API with a
+// signed credential (pkg/providerapi).
+type Provider struct {
+	Code      string `gorm:"primaryKey"`
+	Name      string
+	Status    string
+	SecretEnc []byte // sealed with the provider secret key; nil until one is set
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (*Provider) TableName() string { return "providers" }
+
+// ProviderPlayer records that a player opened one of the provider's games.
+type ProviderPlayer struct {
+	ProviderCode string `gorm:"primaryKey"`
+	UserID       uint64 `gorm:"primaryKey;autoIncrement:false"`
+	CreatedAt    time.Time
+}
+
+func (*ProviderPlayer) TableName() string { return "provider_players" }
 
 type Announcement struct {
 	ID        uint64 `gorm:"primaryKey"`

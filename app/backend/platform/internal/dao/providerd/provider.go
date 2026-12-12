@@ -1,0 +1,81 @@
+// Package providerd reads and writes game providers and the players who
+// opened their games.
+package providerd
+
+import (
+	"time"
+
+	"slotdemo/platform/internal/model/entity"
+
+	"github.com/cockroachdb/errors"
+	"github.com/google/wire"
+	"github.com/thor0155/go-framework/utils/gormtool"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var ProvideSet = wire.NewSet(NewProviderDao)
+
+type ProviderDao interface {
+	List(db *gorm.DB) ([]*entity.Provider, error)
+	Find(db *gorm.DB, code string) (*entity.Provider, error)
+	// Save inserts the provider or updates its name and status.
+	Save(db *gorm.DB, p *entity.Provider) error
+	// SetSecret stores a sealed secret; it reports whether the provider exists.
+	SetSecret(db *gorm.DB, code string, sealed []byte) (bool, error)
+	// Delete removes a provider without games; it reports whether one was
+	// removed. The links to its players go with it.
+	Delete(db *gorm.DB, code string) (bool, error)
+	// Link records that the player opened one of the provider's games.
+	Link(db *gorm.DB, code string, userID uint64) error
+	Linked(db *gorm.DB, code string, userID uint64) (bool, error)
+}
+
+type providerDao struct{}
+
+func NewProviderDao() ProviderDao { return &providerDao{} }
+
+func (*providerDao) List(db *gorm.DB) ([]*entity.Provider, error) {
+	var list []*entity.Provider
+	return list, errors.WithStack(db.Order("code").Find(&list).Error)
+}
+
+func (*providerDao) Find(db *gorm.DB, code string) (*entity.Provider, error) {
+	return gormtool.Take[entity.Provider](db.Where("code = ?", code))
+}
+
+func (*providerDao) Save(db *gorm.DB, p *entity.Provider) error {
+	return errors.WithStack(db.Clauses(clause.OnConflict{
+		DoUpdates: clause.AssignmentColumns([]string{"name", "status", "updated_at"}),
+	}).Create(p).Error)
+}
+
+func (*providerDao) SetSecret(db *gorm.DB, code string, sealed []byte) (bool, error) {
+	res := db.Model(&entity.Provider{}).Where("code = ?", code).
+		Updates(map[string]any{"secret_enc": sealed, "updated_at": time.Now()})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*providerDao) Link(db *gorm.DB, code string, userID uint64) error {
+	return errors.WithStack(db.Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&entity.ProviderPlayer{ProviderCode: code, UserID: userID, CreatedAt: time.Now()}).Error)
+}
+
+func (*providerDao) Linked(db *gorm.DB, code string, userID uint64) (bool, error) {
+	var n int64
+	err := db.Model(&entity.ProviderPlayer{}).Where("provider_code = ? AND user_id = ?", code, userID).Count(&n).Error
+	return n > 0, errors.WithStack(err)
+}
+
+func (*providerDao) Delete(db *gorm.DB, code string) (bool, error) {
+	var ok bool
+	err := db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("code = ?", code).Delete(&entity.Provider{})
+		if res.Error != nil {
+			return res.Error
+		}
+		ok = res.RowsAffected == 1
+		return tx.Where("provider_code = ?", code).Delete(&entity.ProviderPlayer{}).Error
+	})
+	return ok, errors.WithStack(err)
+}

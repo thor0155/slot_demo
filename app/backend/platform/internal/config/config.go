@@ -15,6 +15,8 @@ type Config struct {
 	AuthIssuer        string `mapstructure:"authIssuer"`
 	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
+	// ProviderSecretKeyFile seals the providers' API secrets at rest.
+	ProviderSecretKeyFile string `mapstructure:"providerSecretKeyFile"`
 
 	// SignupBonus is credited when a player's wallet is created, in credits.
 	SignupBonus    int64         `mapstructure:"signupBonus"`

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"slotdemo/platform/internal/dao/catalogd"
+	"slotdemo/platform/internal/dao/providerd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/wallets"
@@ -21,13 +22,14 @@ import (
 var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
-	mysql   db.MysqlDB
-	dao     catalogd.CatalogDao
-	wallets *wallets.Service
+	mysql     db.MysqlDB
+	dao       catalogd.CatalogDao
+	providers providerd.ProviderDao
+	wallets   *wallets.Service
 }
 
-func NewService(mysql db.MysqlDB, dao catalogd.CatalogDao, w *wallets.Service) *Service {
-	return &Service{mysql: mysql, dao: dao, wallets: w}
+func NewService(mysql db.MysqlDB, dao catalogd.CatalogDao, pd providerd.ProviderDao, w *wallets.Service) *Service {
+	return &Service{mysql: mysql, dao: dao, providers: pd, wallets: w}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -78,20 +80,39 @@ func (s *Service) Games(ctx context.Context) ([]*model.GameView, error) {
 }
 
 type GameInput struct {
+	Provider  string
 	Name      string
 	Status    string
 	Sort      int
 	LaunchURL string
 }
 
+// GameOfAnotherProviderError: a game code is taken by another provider.
+var GameOfAnotherProviderError = errorx.NewCodeError(errorx.ErrorCodeConflict, "game code taken by another provider")
+
 // PutGame adds the game or replaces its name, status, sort and launch URL.
+// The provider must exist; a game never moves to another provider.
 func (s *Service) PutGame(ctx context.Context, code string, in GameInput) (*model.GameView, error) {
 	if !entity.ValidGameCode(code) {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
+	p, err := s.providers.Find(s.db(ctx), in.Provider)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "provider: not found")
+	}
+	old, err := s.dao.FindGame(s.db(ctx), code)
+	if err != nil {
+		return nil, err
+	}
+	if old != nil && old.ProviderCode != in.Provider {
+		return nil, GameOfAnotherProviderError
+	}
 	now := time.Now()
-	g := &entity.Game{Code: code, Name: in.Name, Status: in.Status, Sort: in.Sort, LaunchURL: in.LaunchURL,
-		CreatedAt: now, UpdatedAt: now}
+	g := &entity.Game{Code: code, ProviderCode: in.Provider, Name: in.Name, Status: in.Status, Sort: in.Sort,
+		LaunchURL: in.LaunchURL, CreatedAt: now, UpdatedAt: now}
 	if err := s.dao.SaveGame(s.db(ctx), g); err != nil {
 		return nil, err
 	}
@@ -100,6 +121,44 @@ func (s *Service) PutGame(ctx context.Context, code string, in GameInput) (*mode
 		return nil, err
 	}
 	return model.NewGameView(saved), nil
+}
+
+// ProviderGames lists a provider's games.
+func (s *Service) ProviderGames(ctx context.Context, provider string) ([]*model.ProviderGameView, error) {
+	list, err := s.dao.ProviderGames(s.db(ctx), provider)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.ProviderGameView, len(list))
+	for i, g := range list {
+		out[i] = model.NewProviderGameView(g)
+	}
+	return out, nil
+}
+
+// RegisterGame is a provider adding or updating one of its own games: its
+// name and launch URL. A new game is hidden until the platform lists it;
+// the provider never changes a game's status or sort.
+func (s *Service) RegisterGame(ctx context.Context, provider, code, name, launchURL string) (*model.ProviderGameView, error) {
+	if !entity.ValidGameCode(code) {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
+	}
+	g, err := s.dao.FindGame(s.db(ctx), code)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	switch {
+	case g == nil:
+		g = &entity.Game{Code: code, ProviderCode: provider, Status: entity.GameHidden, CreatedAt: now}
+	case g.ProviderCode != provider:
+		return nil, GameOfAnotherProviderError
+	}
+	g.Name, g.LaunchURL, g.UpdatedAt = name, launchURL, now
+	if err := s.dao.SaveGame(s.db(ctx), g); err != nil {
+		return nil, err
+	}
+	return model.NewProviderGameView(g), nil
 }
 
 func (s *Service) DeleteGame(ctx context.Context, code string) error {

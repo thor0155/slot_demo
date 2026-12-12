@@ -46,9 +46,10 @@ func launchToken(t *testing.T, p e2ekit.Player, code string, body any) (*url.URL
 	return u, u.Query().Get("launch")
 }
 
-func redeem(t *testing.T, token string) e2ekit.Resp {
+// redeem uses up a launch token as the provider of the launched game.
+func (s *stage) redeem(t *testing.T, token string) e2ekit.Resp {
 	t.Helper()
-	return internalCall(t, "POST", "/launch/redeem", map[string]any{"token": token})
+	return s.prov.Call(t, "POST", "/launch/redeem", map[string]any{"token": token})
 }
 
 // tokenVersion reads the tv claim of a JWT (no verification: the test only
@@ -72,25 +73,26 @@ func tokenVersion(t *testing.T, jwt string) uint32 {
 // A launch gives the game's launch URL with a one-time token; redeeming it
 // tells game who plays, at which token version, which game and language.
 func TestLaunch(t *testing.T) {
+	s := newStage(t)
 	p := e2ekit.NewPlayer(t, "platform")
-	u, token := launchToken(t, p, game, map[string]any{"lang": "zh-TW"})
+	u, token := launchToken(t, p, s.game, map[string]any{"lang": "zh-TW"})
 	if u.Host != "localhost:5173" || u.Query().Get("lang") != "zh-TW" || len(token) < 40 {
 		t.Fatalf("launch url %s", u)
 	}
 
-	r := redeem(t, token)
+	r := s.redeem(t, token)
 	e2ekit.Expect(t, r, 200, "")
 	var tk ticket
 	r.Into(t, &tk)
-	if tk.UserID != p.ID || tk.GameCode != game || tk.Lang != "zh-TW" || tk.TokenVersion != tokenVersion(t, p.Access) {
+	if tk.UserID != p.ID || tk.GameCode != s.game || tk.Lang != "zh-TW" || tk.TokenVersion != tokenVersion(t, p.Access) {
 		t.Fatalf("ticket %+v", tk)
 	}
 	// single use
-	e2ekit.Expect(t, redeem(t, token), 401, "InvalidToken")
-	e2ekit.Expect(t, redeem(t, "made-up"), 401, "InvalidToken")
+	e2ekit.Expect(t, s.redeem(t, token), 401, "InvalidToken")
+	e2ekit.Expect(t, s.redeem(t, "made-up"), 401, "InvalidToken")
 
 	// no body: English
-	u, _ = launchToken(t, p, game, nil)
+	u, _ = launchToken(t, p, s.game, nil)
 	if u.Query().Get("lang") != "en" {
 		t.Fatalf("default lang in %s", u)
 	}
@@ -99,10 +101,11 @@ func TestLaunch(t *testing.T) {
 // A token asked for before the player's tokens were revoked cannot be
 // redeemed after.
 func TestLaunchTokenVersion(t *testing.T) {
+	s := newStage(t)
 	p := e2ekit.NewPlayer(t, "platform")
-	_, token := launchToken(t, p, game, nil)
+	_, token := launchToken(t, p, s.game, nil)
 	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t)), 200, "")
-	e2ekit.Expect(t, redeem(t, token), 401, "InvalidToken")
+	e2ekit.Expect(t, s.redeem(t, token), 401, "InvalidToken")
 }
 
 func TestLaunchRefusals(t *testing.T) {
@@ -111,11 +114,8 @@ func TestLaunchRefusals(t *testing.T) {
 	e2ekit.Expect(t, launchGame(t, p, game, map[string]any{"lang": "fr"}), 400, "InvalidRequest")
 	e2ekit.Expect(t, launchGame(t, p, "no-such-game", nil), 404, "NotFound")
 
-	code := testGame(t) // active, without a launch URL
+	code, put := testGame(t) // active, without a launch URL
 	e2ekit.Expect(t, launchGame(t, p, code, nil), 404, "NotFound")
-	put := func(status, launchURL string) {
-		e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": status, "launch_url": launchURL}), 200, "")
-	}
 	put("active", "https://games.example/e2e?skin=dark")
 	u, _ := launchToken(t, p, code, nil)
 	if u.Host != "games.example" || u.Query().Get("skin") != "dark" || u.Query().Get("launch") == "" {
@@ -127,5 +127,4 @@ func TestLaunchRefusals(t *testing.T) {
 	e2ekit.Expect(t, launchGame(t, p, code, nil), 404, "NotFound")
 
 	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "launch_url": "javascript:alert(1)"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/launch/redeem", map[string]any{"token": "x"}, nil), 403, "Forbidden")
 }
