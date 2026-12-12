@@ -53,6 +53,7 @@ const en = {
     'lobby.play': 'Play',
     'lobby.maintenance': 'Maintenance',
     'lobby.empty': 'No games available.',
+    'play.back': '‹ Back to the lobby',
 
     'member.profile': 'Profile',
     'member.security': 'Security',
@@ -189,6 +190,7 @@ const zh: Record<MessageKey, string> = {
     'lobby.play': '開始遊戲',
     'lobby.maintenance': '維護中',
     'lobby.empty': '目前沒有可玩的遊戲。',
+    'play.back': '‹ 回到大廳',
 
     'member.profile': '個人資料',
     'member.security': '安全設定',

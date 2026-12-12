@@ -52,3 +52,7 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 .pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 8px; }
 .order { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 footer { color: #6b7280; font-size: 0.85rem; text-align: center; margin-top: 24px; }
+.play-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.play-bar h1 { margin: 0; }
+/* the game is laid out for 1280 x 720 and scales to the frame */
+.game-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; background: #0c0a1e; }

@@ -1,0 +1,86 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { Notice } from '../components';
+import { useApp } from '../context';
+import { errorText, useI18n } from '../i18n';
+
+/** What the game posts when the player leaves it (docs/11-platform-web.md). */
+export function isCloseMessage(data: unknown): boolean {
+    return typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'close';
+}
+
+/**
+ * Plays a game in an iframe under the site's header. Platform gives a launch
+ * URL with a one-time token; the game trades it for its own session and talks
+ * to game alone. When the game posts {type: "close"}, or the player goes back,
+ * the iframe goes away and the balance is fetched again: the game moved it.
+ */
+export default function Play() {
+    const { code = '' } = useParams();
+    const { t, lang } = useI18n();
+    const { api } = useApp();
+    const navigate = useNavigate();
+    const queries = useQueryClient();
+    const frame = useRef<HTMLIFrameElement>(null);
+    const [url, setUrl] = useState('');
+    const [error, setError] = useState<unknown>(null);
+    const lobby = useQuery({ queryKey: ['lobby'], queryFn: () => api.platform.lobby() });
+    const name = lobby.data?.games.find((g) => g.code === code)?.name ?? code;
+
+    // One launch per visit: the token works once, and the language is the one
+    // the player had when pressing Play (switching it does not relaunch).
+    const started = useRef(false);
+    useEffect(() => {
+        if (started.current) return;
+        started.current = true;
+        api.platform.launch(code, lang).then((r) => setUrl(r.url), setError);
+    }, [api, code, lang]);
+
+    const close = useCallback(() => {
+        for (const key of ['wallet', 'lobby', 'ledger', 'rounds']) void queries.invalidateQueries({ queryKey: [key] });
+        navigate('/', { replace: true });
+    }, [queries, navigate]);
+
+    useEffect(() => {
+        if (!url) return;
+        const origin = new URL(url).origin;
+        function onMessage(e: MessageEvent) {
+            // only our game frame may close it
+            if (e.source !== frame.current?.contentWindow || e.origin !== origin || !isCloseMessage(e.data)) return;
+            close();
+        }
+        window.addEventListener('message', onMessage);
+        return () => window.removeEventListener('message', onMessage);
+    }, [url, close]);
+
+    return (
+        <section className="play">
+            <div className="play-bar">
+                <h1>{name}</h1>
+                <button type="button" className="link" onClick={close}>
+                    {t('play.back')}
+                </button>
+            </div>
+            {error !== null && (
+                <>
+                    <Notice kind="error">{errorText(t, error)}</Notice>
+                    <Link to="/">{t('play.back')}</Link>
+                </>
+            )}
+            {error === null && !url && <p className="muted">{t('form.busy')}</p>}
+            {url && (
+                <iframe
+                    ref={frame}
+                    className="game-frame"
+                    src={url}
+                    title={name}
+                    // scripts and its own origin (storage, CORS to game); no popups,
+                    // no navigating this page
+                    sandbox="allow-scripts allow-same-origin"
+                    allow="fullscreen; autoplay"
+                />
+            )}
+        </section>
+    );
+}
