@@ -48,7 +48,7 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
 | Adjustments | `admin_adjust` entries: corrections, shown apart and not in NGR | platform ledger |
 | Deposits (credits) | `deposit` entries | platform ledger |
 | Rounds | Rounds opened that day (`rounds.created_at`), so a round over midnight counts once | platform `rounds` |
-| Active players | Distinct players with a round that day, or in the period | platform `rounds` |
+| Active players | Distinct players with a round opened that day, or in the period (rows of `report_player_daily` with `rounds > 0`) | platform `rounds` |
 | Cash-in | Amount of orders paid, by the day they were paid | payment orders |
 | Orders | Created, paid, credited, failed and expired | payment orders |
 
@@ -58,7 +58,7 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
   - Only bonuses lower NGR.
 - **By entry time.** A figure belongs to the day its ledger entry was written, not the day its round started. A round over midnight splits its bet and win across two days, the way wallet-based books work.
 - **Reporting day.** A day runs from midnight to midnight in `REPORT_TIMEZONE` (default `Asia/Taipei`). Timestamps stay in UTC.
-- **Months and years.** Amounts and rounds are sums of days, so they always match the daily rows. Active players are not: one player on 30 days is one player in the month. A month or year counts distinct `user_id`s in `report_player_daily` over its days.
+- **Months and years.** Amounts and rounds are sums of days, so they always match the daily rows. Active players are not: one player on 30 days is one player in the month. A day, month or year counts distinct `user_id`s in `report_player_daily` with `rounds > 0` over its days. A row with only a win or a rollback (a round opened the day before) does not make the player active again.
 - **Not counted.** Withdrawals (there are none: credits cannot be cashed out), taxes, provider fees and currencies other than credits.
 
 ## platform: gaming reports
@@ -70,6 +70,7 @@ The ledger is append-only and every entry carries its type, amount and round. Re
 - **Rebuild a day.** A worker recomputes a day from the ledger and replaces that day's report rows in one transaction. Running it twice gives the same rows, so retries and several replicas are harmless. A MySQL named lock (`GET_LOCK('report:{day}')`) keeps two replicas from rebuilding the same day at once.
 - **When it runs.** Every `PLATFORM_REPORT_INTERVAL` (default 5 minutes), for today and yesterday, so entries written around midnight land in the right day. Today's figures in the reports can therefore be up to 5 minutes old. The live dashboard is the real-time view ([04-admin-service.md](04-admin-service.md#live-monitoring)), but it counts from events, so its figures can differ slightly.
 - **Closed days.** One hour after a day ends, the next rebuild marks it `closed` in `report_days`. Closed days are not rebuilt by the worker, so the books for a past day stop changing.
+- **Catching up.** The stack can be down for days, as a local demo often is. Each pass therefore also rebuilds and closes every day before yesterday that is still `open`, and every missing day from the last one in `report_days` up to yesterday. A day is never closed without a rebuild after its end.
 - **Rebuild a range.** `platform report rebuild --from --to` rebuilds closed days too, after a fix or a restore. It writes a line to the log with the old and new totals.
 - **Game on the entry.** The ledger gets a `game_code` column (empty for entries without a round) and an index on `created_at`. The migration fills it from `ref_id` (`{game}:{round_id}`), so the rebuild needs no join with `rounds`.
 
@@ -100,7 +101,7 @@ A range is limited to 400 days by day, 36 months by month and 10 years by year.
 
 ### Cash report
 
-Rebuilt the same way, from `payment_orders`, every `PAYMENT_REPORT_INTERVAL` (5 minutes) for today and yesterday, in the same reporting timezone.
+Rebuilt the same way, from `payment_orders`, every `PAYMENT_REPORT_INTERVAL` (5 minutes) for today and yesterday, in the same reporting timezone. payment keeps its own `report_days`, and closes and catches up days the same way.
 
 | Table | Grain and columns |
 |---|---|
@@ -127,7 +128,7 @@ Money is checked across both boundaries it crosses:
   - **Pay, lose the callback**: charged, but no callback arrives. The order expires.
   - **Pay a wrong amount**: the callback carries another amount and is rejected.
   - Both show up as "charged by the provider, not paid here".
-- **When it runs.** Each day at `PAYMENT_RECON_AT` (default 01:30 in the reporting timezone) for the day before. An admin can also start a run for any day, as often as needed.
+- **When it runs.** Each day at `PAYMENT_RECON_AT` (default 01:30 in the reporting timezone) for the day before. A day missed while payment was down gets its scheduled runs when payment is back. An admin can also start a run for any day, as often as needed.
 - **Issues outlive runs.** An issue is one row per day, kind, issue type and key (`trade_no` or `order_id`), unique on those four, and a run updates the rows it finds instead of adding new ones:
   - found again while open: it stays open, with the latest values and run.
   - found again after being resolved: it stays resolved. The fix usually leaves the mismatch in place (a manual credit does not make an expired order paid), so finance never has to resolve it twice, nor credit twice.
@@ -197,6 +198,8 @@ Starting a run, resolving an issue, giving a bonus and every CSV export are writ
   - rollbacks, free spins, a round over midnight, bonus against correction, the reporting timezone.
   - A rebuild run twice gives the same rows.
   - Closed days are left alone by the worker and changed by `report rebuild`.
+  - After the worker was stopped for more than a day, the next pass rebuilds and closes the days in between.
+  - A player whose only entry of a day is the win of a round opened the day before is not active that day.
 - **payment:** reconciliation against a made-up statement and made-up platform deposits, with one case for each issue, a payment over midnight that is no issue, and a resolved issue that stays resolved in the next run; the mock statement built from `mock_charges`.
 - **e2e:**
   - Play rounds and pay orders on the stack, rebuild today, and check the summary against the ledger and the orders.
