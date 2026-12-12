@@ -33,6 +33,14 @@ func TestInternalNeedsToken(t *testing.T) {
 	e2ekit.Expect(t, settle(t, settleBody(p, roundID(), credit, 0)), 200, "") // the helper sends the token
 }
 
+// Ids start at 1: user 0 must not get a wallet (the first look creates one).
+func TestInternalRejectsZeroID(t *testing.T) {
+	h := e2ekit.Internal(t)
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/0", nil, h), 400, "InvalidRequest")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/adjust", map[string]any{"amount": 1, "remark": "x"}, h), 400, "InvalidRequest")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/deposit", map[string]any{"order_id": "zero-id", "amount": 1}, h), 400, "InvalidRequest")
+}
+
 // The first look at a wallet creates it with the signup bonus, once.
 func TestSignupBonus(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")

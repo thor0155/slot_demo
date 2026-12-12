@@ -48,7 +48,7 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 }
 
 func (ctrl *internalController) wallet(c *gin.Context) error {
-	uid, err := httpx.PathUint64(c, "uid")
+	uid, err := pathID(c, "uid")
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ type adjustReq struct {
 }
 
 func (ctrl *internalController) adjust(c *gin.Context) error {
-	uid, err := httpx.PathUint64(c, "uid")
+	uid, err := pathID(c, "uid")
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ type depositReq struct {
 // deposit credits a paid top-up order; the payment service retries it until it
 // gets an answer, and a retry returns the first entry (see wallets.Deposit).
 func (ctrl *internalController) deposit(c *gin.Context) error {
-	uid, err := httpx.PathUint64(c, "uid")
+	uid, err := pathID(c, "uid")
 	if err != nil {
 		return err
 	}
