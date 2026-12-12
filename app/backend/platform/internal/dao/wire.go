@@ -2,6 +2,7 @@
 package dao
 
 import (
+	"slotdemo/platform/internal/dao/callbackd"
 	"slotdemo/platform/internal/dao/catalogd"
 	"slotdemo/platform/internal/dao/providerd"
 	"slotdemo/platform/internal/dao/roundd"
@@ -15,4 +16,5 @@ var ProvideSet = wire.NewSet(
 	roundd.ProvideSet,
 	catalogd.ProvideSet,
 	providerd.ProvideSet,
+	callbackd.ProvideSet,
 )

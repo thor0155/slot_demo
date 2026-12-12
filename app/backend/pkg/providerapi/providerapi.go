@@ -14,6 +14,10 @@
 // (its text, not decoded). Platform refuses a timestamp more than MaxSkew away
 // from its clock. Within that window a captured request can be replayed, which
 // changes nothing: every money call is idempotent on its round or tx ID.
+//
+// Platform signs the callbacks it sends a provider (BalanceChanged) the same
+// way, with that provider's code and secret, so the provider checks them with
+// Verify.
 package providerapi
 
 import (

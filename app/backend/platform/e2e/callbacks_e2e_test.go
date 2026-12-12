@@ -1,0 +1,160 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"slotdemo/pkg/e2ekit"
+	"slotdemo/pkg/providerapi"
+)
+
+// receiver is a provider's callback endpoint, served by the test on the
+// host; platform, in Docker, reaches it at E2E_CALLBACK_HOST
+// (host.docker.internal unless set).
+type receiver struct {
+	url   string
+	got   chan providerapi.BalanceChanged
+	fails atomic.Int32 // answer 500 to this many callbacks first
+}
+
+func newReceiver(t *testing.T, p e2ekit.Provider) *receiver {
+	t.Helper()
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &receiver{got: make(chan providerapi.BalanceChanged, 16)}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Header.Get(providerapi.HeaderProvider) != p.Code || !providerapi.Verify(p.Secret, p.Code,
+			r.Header.Get(providerapi.HeaderTimestamp), r.Method, r.URL.RequestURI(), body,
+			r.Header.Get(providerapi.HeaderSignature), time.Now()) {
+			t.Errorf("callback not signed by platform for %s: %s", p.Code, r.Header)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var e providerapi.BalanceChanged
+		if err := json.Unmarshal(body, &e); err != nil {
+			t.Errorf("callback body %s: %v", body, err)
+		}
+		rc.got <- e
+		if rc.fails.Add(-1) >= 0 {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+	host := os.Getenv("E2E_CALLBACK_HOST")
+	if host == "" {
+		host = "host.docker.internal"
+	}
+	rc.url = "http://" + host + ":" + strconv.Itoa(ln.Addr().(*net.TCPAddr).Port) + "/cb?p=" + p.Code
+	return rc
+}
+
+func (rc *receiver) next(t *testing.T, within time.Duration) providerapi.BalanceChanged {
+	t.Helper()
+	select {
+	case e := <-rc.got:
+		return e
+	case <-time.After(within):
+		t.Fatalf("no callback within %s", within)
+		return providerapi.BalanceChanged{}
+	}
+}
+
+func (rc *receiver) none(t *testing.T, within time.Duration) {
+	t.Helper()
+	select {
+	case e := <-rc.got:
+		t.Fatalf("unexpected callback %+v", e)
+	case <-time.After(within):
+	}
+}
+
+func setCallbackURL(t *testing.T, p e2ekit.Provider, url string) e2ekit.Resp {
+	t.Helper()
+	return e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code,
+		map[string]any{"name": "E2E Provider", "status": "active", "callback_url": url}, e2ekit.Internal(t))
+}
+
+func adjust(t *testing.T, p e2ekit.Player, amount int64) {
+	t.Helper()
+	body := map[string]any{"amount": amount, "reason": "e2e", "operator": "e2e-admin",
+		"idempotency_key": "e2e-cb-" + strconv.FormatInt(time.Now().UnixNano(), 10)}
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID+"/adjust", body,
+		e2ekit.Internal(t)), 200, "")
+}
+
+// A provider hears of the balance changes of its players made outside the
+// rounds, signed with its secret, until it answers 2xx.
+func TestProviderCallbacks(t *testing.T) {
+	s := newStage(t)
+	rc := newReceiver(t, s.prov)
+	e2ekit.Expect(t, setCallbackURL(t, s.prov, "ftp://example.com/cb"), 400, "")
+	e2ekit.Expect(t, setCallbackURL(t, s.prov, rc.url), 200, "")
+	p := s.player(t)
+
+	// the wallet is made on first use: its signup bonus is a change too
+	e2ekit.Balance(t, p)
+	if e := rc.next(t, 10*time.Second); e.Type != "signup_bonus" || e.BalanceAfter != signupBonus {
+		t.Fatalf("signup callback %+v", e)
+	}
+
+	// a refused callback is sent again (after 5s)
+	rc.fails.Store(1)
+	adjust(t, p, 500*credit)
+	first := rc.next(t, 10*time.Second)
+	again := rc.next(t, 15*time.Second)
+	if first != again || again.Event != providerapi.EventBalanceChanged || again.UserID != p.ID ||
+		again.Type != "admin_adjust" || again.Amount != 500*credit || again.BalanceAfter != signupBonus+500*credit {
+		t.Fatalf("callbacks %+v then %+v", first, again)
+	}
+	// the receiver answers after handing the callback over: wait for the mark
+	var list []struct {
+		ID       string `json:"id"`
+		LedgerID string `json:"ledger_id"`
+		Status   string `json:"status"`
+		Attempts int    `json:"attempts"`
+	}
+	var r e2ekit.Resp
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		r = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code+"/callbacks", nil, e2ekit.Internal(t))
+		e2ekit.Expect(t, r, 200, "")
+		r.Into(t, &list)
+		if len(list) > 0 && list[0].Status == "delivered" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(list) != 2 || list[0].LedgerID != again.LedgerID || list[0].Status != "delivered" || list[0].Attempts != 2 {
+		t.Fatalf("callbacks: %s", r.Raw)
+	}
+	// only failed callbacks are sent again by hand
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code+"/callbacks/"+
+		list[0].ID+"/resend", nil, e2ekit.Internal(t)), 404, "NotFound")
+
+	// a round's entries get none: the provider has its own call's answer
+	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), 100*credit, 0)), 200, "")
+	// nor does a player who never opened the provider's games
+	adjust(t, e2ekit.NewPlayer(t, "platform"), 100*credit)
+	rc.none(t, 3*time.Second)
+
+	// nor a suspended provider's players
+	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code,
+		map[string]any{"name": "E2E Provider", "status": "suspended", "callback_url": rc.url}, e2ekit.Internal(t)), 200, "")
+	adjust(t, p, 100*credit)
+	rc.none(t, 3*time.Second)
+}

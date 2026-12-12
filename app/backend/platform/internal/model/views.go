@@ -3,6 +3,7 @@
 package model
 
 import (
+	"encoding/json"
 	"strconv"
 	"time"
 
@@ -154,17 +155,38 @@ func NewRoundView(r *entity.Round) *RoundView {
 // ProviderView is a game provider for admins. The secret is never shown,
 // only whether one is set.
 type ProviderView struct {
-	Code      string    `json:"code"`
-	Name      string    `json:"name"`
-	Status    string    `json:"status"`
-	HasSecret bool      `json:"has_secret"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	Status      string    `json:"status"`
+	HasSecret   bool      `json:"has_secret"`
+	CallbackURL string    `json:"callback_url"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func NewProviderView(p *entity.Provider) *ProviderView {
 	return &ProviderView{Code: p.Code, Name: p.Name, Status: p.Status, HasSecret: len(p.SecretEnc) > 0,
-		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+		CallbackURL: p.CallbackURL, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+}
+
+// CallbackView is one balance callback to a provider, for admins.
+type CallbackView struct {
+	ID            string          `json:"id"`
+	LedgerID      string          `json:"ledger_id"`
+	Status        string          `json:"status"`
+	Attempts      int             `json:"attempts"`
+	NextAttemptAt time.Time       `json:"next_attempt_at"`
+	ExpiresAt     time.Time       `json:"expires_at"`
+	LastError     string          `json:"last_error"`
+	Payload       json.RawMessage `json:"payload"`
+	CreatedAt     time.Time       `json:"created_at"`
+	DeliveredAt   *time.Time      `json:"delivered_at"`
+}
+
+func NewCallbackView(c *entity.ProviderCallback) *CallbackView {
+	return &CallbackView{ID: id(c.ID), LedgerID: id(c.LedgerID), Status: c.Status, Attempts: c.Attempts,
+		NextAttemptAt: c.NextAttemptAt, ExpiresAt: c.ExpiresAt, LastError: c.LastError, Payload: c.Payload,
+		CreatedAt: c.CreatedAt, DeliveredAt: c.DeliveredAt}
 }
 
 // ProviderGameView is one of a provider's games, as the provider sees it.

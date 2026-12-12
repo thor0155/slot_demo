@@ -15,6 +15,7 @@ import (
 	"slotdemo/platform/internal/dao/walletd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
+	"slotdemo/platform/internal/service/callbacks"
 	"slotdemo/platform/internal/service/events"
 
 	"github.com/google/wire"
@@ -32,11 +33,12 @@ type Service struct {
 	mysql       db.MysqlDB
 	dao         walletd.WalletDao
 	events      *events.Writer
+	callbacks   *callbacks.Service
 	signupBonus int64
 }
 
-func NewService(cfg *config.Config, mysql db.MysqlDB, dao walletd.WalletDao, ev *events.Writer) *Service {
-	return &Service{mysql: mysql, dao: dao, events: ev, signupBonus: cfg.SignupBonus * config.CreditCents}
+func NewService(cfg *config.Config, mysql db.MysqlDB, dao walletd.WalletDao, ev *events.Writer, cb *callbacks.Service) *Service {
+	return &Service{mysql: mysql, dao: dao, events: ev, callbacks: cb, signupBonus: cfg.SignupBonus * config.CreditCents}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -85,7 +87,7 @@ func (s *Service) Lock(tx *gorm.DB, userID uint64) (*entity.Wallet, error) {
 }
 
 // Apply changes the balance of w, which the caller holds locked (Lock), and
-// writes the ledger entry and its event. A debit beyond the balance fails
+// writes the ledger entry, its event and its provider callbacks. A debit beyond the balance fails
 // with InsufficientBalance. w.Balance is updated in place.
 func (s *Service) Apply(tx *gorm.DB, w *entity.Wallet, c Change) (*entity.LedgerEntry, error) {
 	balance := w.Balance + c.Amount
@@ -103,6 +105,9 @@ func (s *Service) Apply(tx *gorm.DB, w *entity.Wallet, c Change) (*entity.Ledger
 		return nil, err
 	}
 	if err := s.events.LedgerEntry(tx, e); err != nil {
+		return nil, err
+	}
+	if err := s.callbacks.Enqueue(tx, e); err != nil {
 		return nil, err
 	}
 	w.Balance = balance

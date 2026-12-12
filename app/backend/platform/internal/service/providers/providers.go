@@ -64,13 +64,14 @@ func (s *Service) List(ctx context.Context) ([]*model.ProviderView, error) {
 	return out, nil
 }
 
-// Put adds the provider or replaces its name and status.
-func (s *Service) Put(ctx context.Context, code, name, status string) (*model.ProviderView, error) {
+// Put adds the provider or replaces its name, status and callback URL.
+func (s *Service) Put(ctx context.Context, code, name, status, callbackURL string) (*model.ProviderView, error) {
 	if !entity.ValidGameCode(code) { // provider codes follow the game code rule
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
 	now := time.Now()
-	if err := s.dao.Save(s.db(ctx), &entity.Provider{Code: code, Name: name, Status: status, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := s.dao.Save(s.db(ctx), &entity.Provider{Code: code, Name: name, Status: status,
+		CallbackURL: callbackURL, CreatedAt: now, UpdatedAt: now}); err != nil {
 		return nil, err
 	}
 	p, err := s.dao.Find(s.db(ctx), code)
