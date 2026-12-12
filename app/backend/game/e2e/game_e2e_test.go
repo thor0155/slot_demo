@@ -209,7 +209,7 @@ func TestPaymentsMovedOut(t *testing.T) {
 }
 
 // A deposit credited in platform is pushed to the player's WebSocket once:
-// platform publishes platform.wallet.changed and game forwards it.
+// platform sends game (provider slotdemo) a balance callback and game pushes it.
 func TestDepositIsPushed(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
@@ -233,6 +233,15 @@ func TestDepositIsPushed(t *testing.T) {
 	}
 	// one entry, one push (ends the connection)
 	w.expectNoMsg(time.Second)
+}
+
+// Only platform's signed callbacks reach game's callback endpoint.
+func TestCallbackNeedsSignature(t *testing.T) {
+	body := map[string]any{"event": "balance.changed", "ledger_id": "1", "user_id": "1", "type": "deposit"}
+	url := gameURL + "/callbacks/v1/balance"
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, nil), 401, "Unauthorized")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, map[string]string{
+		"X-Provider": "slotdemo", "X-Timestamp": itoa(time.Now().Unix()), "X-Signature": "00"}), 401, "Unauthorized")
 }
 
 func TestInternalAdminAPI(t *testing.T) {

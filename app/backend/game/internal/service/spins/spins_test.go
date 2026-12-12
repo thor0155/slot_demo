@@ -83,13 +83,15 @@ type fakePlatform struct {
 	mu      sync.Mutex
 	mode    map[string]string // op → behaviour, ok when unset
 	balance map[string]int64
-	applied map[string]int64 // tx_id → amount moved
-	answers map[string]int64 // tx_id → balance answered first: a retry gets it again
+	applied map[string]int64  // tx_id → amount moved
+	answers map[string]int64  // tx_id → balance answered first: a retry gets it again
+	entries map[string]string // tx_id → its ledger entry, for calls that moved money
 	calls   []call
 }
 
 func newFakePlatform(t *testing.T) (*fakePlatform, *httptest.Server) {
-	f := &fakePlatform{mode: map[string]string{}, balance: map[string]int64{}, applied: map[string]int64{}, answers: map[string]int64{}}
+	f := &fakePlatform{mode: map[string]string{}, balance: map[string]int64{}, applied: map[string]int64{},
+		answers: map[string]int64{}, entries: map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -158,7 +160,7 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		if status == http.StatusOK {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
-				"tx_id": in.TxID, "balance": f.answers[in.TxID], "entry_id": "1"}})
+				"tx_id": in.TxID, "balance": f.answers[in.TxID], "entry_id": f.entries[in.TxID]}})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code}})
@@ -185,6 +187,9 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 			amount = -f.applied[in.RefTxID] // refund the debit, if it was applied
 		}
 		f.applied[in.TxID] = amount
+		if amount != 0 { // platform writes no entry for a call that moves no money
+			f.entries[in.TxID] = in.TxID
+		}
 		f.balance[in.UserID] += amount
 		f.answers[in.TxID] = f.balance[in.UserID]
 	}
@@ -235,14 +240,14 @@ func setup(t *testing.T) *fixture {
 	fp, srv := newFakePlatform(t)
 	cfg := &config.Config{Bets: []int64{1, 2, 5}, PlatformURL: srv.URL, PlatformTimeout: 2 * time.Second, ProviderCode: "slotdemo"}
 	mdb := testDB{g: g}
+	ps := &pushes{}
 	svc := &Service{
-		mysql: mdb, redis: func() redis.UniversalClient { return rdb }, rounds: roundd.NewRoundDao(),
+		mysql: mdb, push: ps, redis: func() redis.UniversalClient { return rdb }, rounds: roundd.NewRoundDao(),
 		platform: platformclient.New(cfg, testSecret), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
 		events: events.NewWriter(events.ProvideStore()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written
-	ps := &pushes{}
-	rec := &Recovery{spins: svc, push: ps, age: -time.Second, logger: zap.NewNop()}
+	rec := &Recovery{spins: svc, age: -time.Second, logger: zap.NewNop()}
 	return &fixture{db: g, svc: svc, recovery: rec, platform: fp, pushes: ps, user: 1_000_000 + nextUser.Add(1)}
 }
 
@@ -331,6 +336,7 @@ func TestDebitUnknownIsRolledBack(t *testing.T) {
 	assert.Equal(t, r.DebitTxID(), f.platform.calls[1].RefTxID)
 	assert.Equal(t, int64(1_000_00), f.balance(), "the bet is refunded")
 	assert.Zero(t, f.settledEvents(t, r.ID))
+	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonRefund}}, f.pushes.all(), "the refund is pushed")
 
 	_, err = f.spin(t, "unknown-001", bet)
 	assertCode(t, err, apierr.CodeSpinCancelled)
@@ -354,6 +360,7 @@ func TestRollbackFailureIsRecovered(t *testing.T) {
 	f.recovery.run(context.Background())
 	assert.Equal(t, entity.RoundRolledBack, f.round(t, "stuck-00001").Status)
 	assert.Equal(t, int64(1_000_00), f.balance())
+	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonRefund}}, f.pushes.all(), "the refund is pushed")
 	_, err = f.spin(t, "stuck-00001", bet)
 	assertCode(t, err, apierr.CodeSpinCancelled)
 }

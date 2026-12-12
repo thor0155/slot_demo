@@ -2,13 +2,11 @@ package spins
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	"slotdemo/game/internal/config"
 	"slotdemo/game/internal/model/entity"
 	"slotdemo/game/internal/protocol"
-	"slotdemo/game/internal/service/notify"
 
 	"github.com/thor0155/go-framework/ticker"
 	"go.uber.org/zap"
@@ -32,7 +30,6 @@ const recoveryBatch = 100
 type Recovery struct {
 	*ticker.Loop
 	spins  *Service
-	push   BalancePusher
 	age    time.Duration
 	logger *zap.Logger
 }
@@ -42,8 +39,8 @@ type BalancePusher interface {
 	Balance(ctx context.Context, userID uint64, balance int64, reason, refID string)
 }
 
-func NewRecovery(cfg *config.Config, s *Service, n *notify.Notifier, logger *zap.Logger) *Recovery {
-	r := &Recovery{spins: s, push: n, age: cfg.RecoveryAge, logger: logger.Named("recovery")}
+func NewRecovery(cfg *config.Config, s *Service, logger *zap.Logger) *Recovery {
+	r := &Recovery{spins: s, age: cfg.RecoveryAge, logger: logger.Named("recovery")}
 	r.Loop = ticker.New("round-recovery", cfg.RecoveryInterval, r.run)
 	return r
 }
@@ -69,18 +66,7 @@ func (r *Recovery) run(ctx context.Context) {
 		}
 		r.logger.Info("finished round", zap.Uint64("round", round.ID), zap.String("was", was))
 		if was == entity.RoundDebited {
-			r.pushBalance(ctx, round)
+			r.spins.pushBalance(ctx, round, protocol.ReasonPayout) // a refund is pushed by RollBack
 		}
 	}
-}
-
-// pushBalance pushes the player's current balance after a late payout. If it
-// cannot be read, nothing is pushed: the next spin or reconnect shows it.
-func (r *Recovery) pushBalance(ctx context.Context, round *entity.Round) {
-	balance, err := r.spins.platform.Balance(ctx, round.UserID)
-	if err != nil {
-		r.logger.Warn("read balance for the payout push", zap.Uint64("round", round.ID), zap.Error(err))
-		return
-	}
-	r.push.Balance(ctx, round.UserID, balance, protocol.ReasonPayout, strconv.FormatUint(round.ID, 10))
 }
