@@ -4,7 +4,7 @@
 
 管理人員使用的網頁後台，呼叫 admin 服務的 API，並透過 WebSocket 接收即時監控資料。
 
-5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、總覽、管理員、稽核紀錄與帳號頁。其他頁面隨各自的階段加入。
+5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、總覽、管理員、稽核紀錄與帳號頁。5.2a 階段加入會員、會員詳情（封鎖與解封、餘額調整），以及帳變、下注與儲值訂單查詢。其他頁面隨各自的階段加入。
 
 ## 技術
 
@@ -25,11 +25,11 @@
 |---|---|---|
 | 登入 | Email + 密碼 → TOTP；首次登入引導綁定 TOTP（顯示 QR Code） | — |
 | 儀表板 | 線上人數、今日下注/派彩/GGR/RTP、每分鐘趨勢圖、即時下注與大獎動態 | viewer |
-| 會員列表 | 搜尋（Email/暱稱/ID）、狀態篩選、分頁 | viewer |
-| 會員詳情 | 基本資料、登入紀錄、錢包餘額、帳變、下注紀錄、儲值訂單；操作：封鎖/解封、踢線、加減款 | viewer（操作需 operator） |
-| 下注查詢 | 依玩家、時間、金額範圍查詢；點開看單局盤面 | viewer |
-| 帳變查詢 | 依玩家、類型、時間查詢 | viewer |
-| 儲值訂單 | 依狀態、時間查詢 | viewer |
+| 會員列表 | 搜尋（Email 或暱稱）、狀態篩選、分頁 | viewer |
+| 會員詳情 | 基本資料與登入狀態、最近的登入紀錄、錢包餘額，以及分頁籤顯示該會員的帳變、下注與儲值；操作：封鎖/解封、加減款、踢線（5.2b） | viewer（操作需 operator） |
+| 下注查詢 | 依會員、遊戲、最低派彩、日期查詢；點開看單局結果 | viewer |
+| 帳變查詢 | 依會員、類型、日期查詢 | viewer |
+| 儲值訂單 | 依會員、訂單、狀態、日期查詢；點開看金流商交易編號與入帳狀況 | viewer |
 | 營收 | 依日、月或年的下注、派彩、GGR、RTP、贈點、NGR 與活躍玩家；趨勢圖；按遊戲；CSV 匯出（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#admin財務頁面)） | finance |
 | 玩家排行 | 期間內依 GGR、下注或派彩排序 | finance |
 | 金流 | 依期間與方案的入金與訂單；CSV 匯出 | finance |
@@ -45,9 +45,10 @@ app/admin-web/src/
 ├── api/          fetch 封裝（http.ts）、admin API（admin.ts）、錯誤
 ├── session.ts    session：記憶體中的 access token、以 Cookie refresh、跨分頁鎖與登出
 ├── context.tsx   提供元件 API 與 session；useCan(permission)
-├── pages/        Login、Shell（版面與選單）、Overview、Admins、AuditLogs、Account
+├── pages/        Login、Shell（版面與選單）、Overview、Members、MemberDetail、
+│                 records（帳變、下注、儲值的表格與頁面）、Admins、AuditLogs、Account
 ├── theme.ts      Ant Design 主題
-├── format.ts     日期、角色名稱、錯誤訊息
+├── format.ts     日期、點數、角色名稱、錯誤訊息
 └── main.tsx、App.tsx（路由、依權限顯示頁面）
 ```
 
@@ -56,11 +57,12 @@ app/admin-web/src/
 ## 安全
 
 - Access Token 存在記憶體；Refresh Token 由 admin 服務以 **HttpOnly、Secure、SameSite=Strict** Cookie 設定（後台與 API 同網域，可以安全地使用 Cookie）。重新載入頁面時以 refresh 還原 session。每次 refresh 都會輪替 Cookie，所以各分頁的 refresh 依序執行（Web Lock）；登出會通知所有分頁（BroadcastChannel）。
-- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。
+- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整在送出前先檢視：變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。送出後到回應之前不能關閉對話框；成功訊息與重新讀取即使離開頁面也會執行。提早關閉會讓已完成的變更看不到，使用者可能以新的冪等鍵重試。表單已依管理員的單筆上限檢查（session 的 `adjust_limit`，即後端的 `ADMIN_ADJUST_LIMIT`），扣款不能超過餘額。
 - 前端隱藏無權限的按鈕僅為使用體驗，**權限一律由後端檢查**。
+- **HTTP 與 HTTPS：** compose 環境以純 HTTP 提供（`ADMIN_COOKIE_SECURE=false`），網路上的其他機器也能連；Kubernetes 由 ingress 終止 TLS，cookie 為 Secure（預設）。因此管理後台不使用只在 secure context（HTTPS 或 localhost）才有的瀏覽器 API：冪等鍵用 `crypto.getRandomValues` 而非 `crypto.randomUUID`，跨分頁的換發鎖在沒有 Web Locks 時退回直接執行。
 
 ## 建置與部署
 
 - 開發：`task admin-web:dev`（Vite，`http://localhost:5174`，把 `/api/admin` 轉給 `http://localhost:8084` 或 `ADMIN_API`）。
-- 部署：靜態檔由 nginx 容器提供，nginx 同時把 `/api/admin/` 轉給 admin 服務，讓 API 同源；並設定 `X-Frame-Options: DENY`。`task admin-web:up` 在 `http://localhost:5174` 提供（compose profile `web`）。
-- 測試：`task admin-web:test`（型別檢查與 Vitest：session、登入與綁定、依角色的選單）與 `task admin-web:ui`（以已安裝的 Chrome 執行 Playwright：首位超級管理員以 TOTP 登入、建立 viewer、在稽核紀錄找到它；viewer 綁定 2FA、只看得到 viewer 能看的、登出）。首位超級管理員的 TOTP 驗證碼由 `.secrets/admin-bootstrap.totp` 計算。
+- 部署：靜態檔由 nginx 容器提供，nginx 同時把 `/api/admin/` 轉給 admin 服務，讓 API 同源；並設定 `X-Frame-Options: DENY`。nginx 在每次請求時透過 resolver 查詢 admin（`NGINX_RESOLVER`，預設為 Docker 的 `127.0.0.11`；`ADMIN_API_URL` 為 `http://admin:8080`）。因此 admin 還沒起來時 nginx 也能啟動（API 在 admin 恢復前回 502），admin 重建換了位址也能跟上。在 Kubernetes 上要設定叢集的 DNS 與完整的服務名稱，因為 nginx 不使用 search domain。`task admin-web:up` 在 `http://localhost:5174` 提供（compose profile `web`）。
+- 測試：`task admin-web:test`（型別檢查與 Vitest：session、登入與綁定、依角色的選單、會員詳情的調整檢視、冪等鍵與上限、封鎖原因）與 `task admin-web:ui`（以已安裝的 Chrome 執行 Playwright：首位超級管理員以 TOTP 登入、建立 viewer、在稽核紀錄找到它；viewer 綁定 2FA、只看得到 viewer 能看的、登出。接著玩家經 auth 與 Mailpit 註冊，超級管理員找到該玩家、調整餘額、封鎖再解封，並在稽核紀錄找到這兩筆）。首位超級管理員的 TOTP 驗證碼由 `.secrets/admin-bootstrap.totp` 計算。

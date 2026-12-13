@@ -161,6 +161,12 @@ type Provider interface {
 | POST | `/mock/notify` | Mock callback (simulates the provider's server calling us). Form fields order_id, amount, status (success/fail), trade_no, sig |
 | POST | `/mock/query` | The mock provider's order query (what payment calls back). Signed form order_id, nonce, sig; 403 when unsigned. Answers a signed form with order_id, nonce, status (paid/failed/none), amount, trade_no. Not rate limited |
 
+### Internal API (prefix `/internal/v1`, `X-Internal-Token`)
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/orders` | Every player's orders for admin, newest first, paged. Filters `id`, `user_id`, `status`, and `from` / `to` (RFC 3339, `[from, to)` on the creation time). Each order adds `user_id`, `provider_trade_no`, `credit_attempts`, `next_credit_at`, `credit_error` and `updated_at` |
+
 Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, `pay_url` (only when created), `paid_at`, `credited_at` and `created_at`. Pack and order credits are in cents, like every amount; `price` / `amount` are in (simulated) TWD. Creating orders is limited to 10 per player per minute, and the mock pages to 60 per IP per minute.
 
 ## Configuration
@@ -177,7 +183,7 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 | `queryTimeout` | `PAYMENT_QUERY_TIMEOUT` | `5s` |
 | `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000` (TWD) |
 | `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
-| `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token` (sent to platform) |
+| `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token` (sent to platform, and checked on admin's calls) |
 
 ## Tables (payment_db)
 

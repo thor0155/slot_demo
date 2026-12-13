@@ -2,7 +2,13 @@
 import { CSRF_HEADER, HttpClient, type ListResult } from './http';
 
 export type Role = 'super_admin' | 'operator' | 'viewer';
-export type Permission = 'admins.manage' | 'audit.view';
+export type Permission =
+    | 'admins.manage'
+    | 'audit.view'
+    | 'members.view'
+    | 'members.status'
+    | 'wallet.adjust'
+    | 'wallet.adjust.unlimited';
 
 export interface Admin {
     id: string;
@@ -12,6 +18,8 @@ export interface Admin {
     status: 'active' | 'disabled';
     totp_enabled: boolean;
     permissions: Permission[];
+    /** On the admin's own view: credits per wallet adjustment; null when unlimited or not allowed. */
+    adjust_limit?: number | null;
     last_login_at: string | null;
     created_at: string;
 }
@@ -77,6 +85,115 @@ export interface AdminChange {
     reason?: string;
 }
 
+export type MemberStatus = 'pending' | 'active' | 'banned';
+
+export interface Member {
+    id: string;
+    email: string;
+    nickname: string;
+    status: MemberStatus;
+    totp_enabled: boolean;
+    last_login_at?: string | null;
+    created_at: string;
+}
+
+export interface LoginRecord {
+    ip: string;
+    user_agent: string;
+    result: string;
+    created_at: string;
+}
+
+/** Balances are in cents (1 credit = 100). */
+export interface Wallet {
+    balance: number;
+    updated_at: string;
+}
+
+export interface MemberDetail extends Member {
+    last_login_ip: string;
+    failed_login_count: number;
+    locked_until?: string | null;
+    recent_logins: LoginRecord[];
+    /** None while pending: a wallet opens when the member is verified. */
+    wallet: Wallet | null;
+}
+
+export interface MemberQuery {
+    page?: number;
+    size?: number;
+    keyword?: string;
+    status?: MemberStatus;
+}
+
+export type LedgerType = 'signup_bonus' | 'bet' | 'payout' | 'bet_rollback' | 'deposit' | 'admin_adjust';
+
+export interface LedgerEntry {
+    id: string;
+    user_id: string;
+    type: LedgerType;
+    amount: number;
+    balance_after: number;
+    ref_type: string;
+    ref_id: string;
+    operator: string;
+    remark: string;
+    created_at: string;
+}
+
+export interface Round {
+    id: string;
+    user_id: string;
+    game_code: string;
+    bet: number;
+    win: number;
+    is_free_spin: boolean;
+    balance_after: number;
+    created_at: string;
+    result?: unknown;
+}
+
+export type OrderStatus = 'pending' | 'paid' | 'credited' | 'failed' | 'expired';
+
+export interface PaymentOrder {
+    id: string;
+    user_id: string;
+    pack_code: string;
+    /** The price in (simulated) TWD. */
+    amount: number;
+    credits: number;
+    status: OrderStatus;
+    provider: string;
+    provider_trade_no: string;
+    credit_attempts: number;
+    credit_error?: string;
+    paid_at?: string | null;
+    credited_at?: string | null;
+    created_at: string;
+}
+
+/** Filters of the record queries; from/to are RFC 3339 times, [from, to). */
+export interface RecordQuery {
+    page?: number;
+    size?: number;
+    user_id?: string;
+    from?: string;
+    to?: string;
+    type?: LedgerType;
+    game_code?: string;
+    min_win?: number;
+    id?: string;
+    status?: OrderStatus;
+}
+
+export interface Adjustment {
+    /** Cents: positive credits the wallet, negative debits it. */
+    amount: number;
+    reason: string;
+    /** One per confirmed adjustment: a retry with it is applied once. */
+    idempotency_key: string;
+}
+
 export class AdminApi {
     constructor(readonly http: HttpClient) {}
 
@@ -132,5 +249,37 @@ export class AdminApi {
 
     auditLogs(q: AuditQuery): Promise<ListResult<AuditLog>> {
         return this.http.list('/audit-logs', { ...q });
+    }
+
+    members(q: MemberQuery): Promise<ListResult<Member>> {
+        return this.http.list('/members', { ...q });
+    }
+
+    member(id: string): Promise<MemberDetail> {
+        return this.http.get(`/members/${encodeURIComponent(id)}`);
+    }
+
+    setMemberStatus(id: string, status: 'active' | 'banned', reason: string): Promise<Member> {
+        return this.http.put(`/members/${encodeURIComponent(id)}/status`, { status, reason });
+    }
+
+    adjustWallet(id: string, a: Adjustment): Promise<LedgerEntry> {
+        return this.http.post(`/members/${encodeURIComponent(id)}/wallet/adjust`, a);
+    }
+
+    ledger(q: RecordQuery): Promise<ListResult<LedgerEntry>> {
+        return this.http.list('/ledger', { ...q });
+    }
+
+    rounds(q: RecordQuery): Promise<ListResult<Round>> {
+        return this.http.list('/rounds', { ...q });
+    }
+
+    round(id: string): Promise<Round> {
+        return this.http.get(`/rounds/${encodeURIComponent(id)}`);
+    }
+
+    payments(q: RecordQuery): Promise<ListResult<PaymentOrder>> {
+        return this.http.list('/payments', { ...q });
     }
 }

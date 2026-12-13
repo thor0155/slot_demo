@@ -49,10 +49,10 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 
 | Permission | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
-| View dashboard, members, bets, ledger, orders | ✓ | ✓ | ✓ | ✓ |
-| Ban/unban, kick | ✓ | | ✓ | |
-| Wallet correction (≤ 100,000 credits per entry) | ✓ | | ✓ | |
-| Wallet correction (no limit) | ✓ | | | |
+| View dashboard, members, bets, ledger, orders (`members.view`) | ✓ | ✓ | ✓ | ✓ |
+| Ban/unban (`members.status`), kick | ✓ | | ✓ | |
+| Wallet correction (≤ 100,000 credits per entry, `wallet.adjust`) | ✓ | | ✓ | |
+| Wallet correction (no limit, `wallet.adjust.unlimited`) | ✓ | | | |
 | Bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
 | Bonus (no limit) | ✓ | | | |
 | Revenue and payment reports, reconciliation, CSV export | ✓ | ✓ | | |
@@ -70,13 +70,26 @@ The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md
 | Wallet balance, credit/debit | platform `/internal/v1/wallets*` |
 | Ledger and bet queries | platform `/internal/v1/ledger`, game `/internal/v1/rounds` |
 | Game catalog, announcements | platform `/internal/v1/games*`, `/internal/v1/announcements*` |
-| Top-up orders | payment `/internal/v1/orders` (added in phase 5) |
+| Top-up orders | payment `/internal/v1/orders` |
 | Online players, kick | game `/internal/v1/players*` |
 | Live monitoring | NATS `game.round.settled`, `platform.wallet.changed` |
 | Revenue and payment reports, reconciliation | platform and payment `/internal/v1/reports/*`, payment `/internal/v1/reconciliations*` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
-Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. The entry is written in the transaction of the change, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs.
+Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs.
+
+A change another service makes (a ban in auth, an adjustment in platform) cannot share a transaction with admin's database. Its entry is written once that service has applied the change, and a retried adjustment is recorded once: platform answers a retry with its first ledger entry, and admin skips an entry whose ledger ID it already holds. A ban or unban that changes nothing is compared with the last status recorded for the member (a member without entries was active). A difference means an earlier attempt applied the change but failed to record it, so the entry is written then.
+
+### Members and wallets (phase 5.2a)
+
+admin calls the internal APIs with `X-Internal-Token` (`INTERNAL_TOKEN_FILE`) at `AUTH_INTERNAL_URL`, `GAME_INTERNAL_URL`, `PLATFORM_INTERNAL_URL` and `PAYMENT_INTERNAL_URL` (`http://<service>:8080` by default; `ADMIN_UPSTREAM_TIMEOUT`, 5s, bounds each call). A refusal with 400, 404, 409 or 429 reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
+
+- **Members:** the list searches the email and nickname and filters by status (pending, active, banned). A member's details add the sign-in state, the latest 20 sign-ins and the wallet. A pending member has no wallet yet: platform opens a wallet, with the signup bonus, on its first read, so admin does not read one before the email is verified.
+- **Ban and unban:** need a reason. A ban ends the member's sessions at once (auth revokes every token). A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.
+- **Adjustments:** an amount in cents (positive credits, negative debits), a reason and an idempotency key (8–64 characters; the admin web sends one per confirmed adjustment). A role without `wallet.adjust.unlimited` is held to `ADMIN_ADJUST_LIMIT` credits (100,000) per entry either way (403). The member must exist and be verified, which stops a wallet being opened for an unknown ID. A debit below zero is `InsufficientBalance` (409). platform records the admin as the entry's operator (`admin:<id>`). Each admin may make 30 adjustments a minute.
+- **Records:** `/ledger` (filters `user_id`, `type`, `from`, `to`), `/rounds` (`user_id`, `game_code`, `min_win` in cents, `from`, `to`), `/rounds/:id` (with the game's result) and `/payments` (`id`, `user_id`, `status`, `from`, `to`). They are handed on to platform, game and payment with only the filters each knows, and the service validates them; times are RFC 3339, `[from, to)`.
+
+Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (before `{balance}`, after `{balance, amount, ledger_id}`), target type `member`.
 
 ## Live monitoring
 
@@ -103,14 +116,14 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | Area | Method | Path |
 |---|---|---|
 | Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
-| Self | GET | `/me` (with the role's permissions) |
+| Self | GET | `/me` (with the role's permissions, and `adjust_limit`: the credits one adjustment may move, null when unlimited or not allowed; the sign-in and refresh answers carry the same view) |
 | | PUT | `/me/password` |
 | Dashboard | GET | `/dashboard/summary`, `/dashboard/timeseries` |
-| Members | GET | `/members`, `/members/:id` |
-| | PUT | `/members/:id/status` |
-| | POST | `/members/:id/kick` |
+| Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |
+| | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) |
+| | POST | `/members/:id/kick` (phase 5.2b) |
 | Wallet | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust` |
+| | POST | `/members/:id/wallet/adjust` (`{amount, reason, idempotency_key}`) |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
 | Reports | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` |
 | Reconciliation | GET/POST | `/reconciliations`, `/reconciliations/:id/items`, `/reconciliations/items/:id/resolve` |

@@ -31,12 +31,23 @@ const (
 	PermAdminsManage Permission = "admins.manage"
 	// PermAuditView: read the audit log.
 	PermAuditView Permission = "audit.view"
+	// PermMembersView: read members, their wallets and logins, and the
+	// records: ledger, rounds and top-up orders.
+	PermMembersView Permission = "members.view"
+	// PermMembersStatus: ban and unban members.
+	PermMembersStatus Permission = "members.status"
+	// PermWalletAdjust: credit or debit a wallet, up to the adjust limit
+	// (config adjustLimit) per entry.
+	PermWalletAdjust Permission = "wallet.adjust"
+	// PermWalletAdjustUnlimited: the same with no limit.
+	PermWalletAdjustUnlimited Permission = "wallet.adjust.unlimited"
 )
 
 var grants = map[string][]Permission{
-	RoleSuperAdmin: {PermAdminsManage, PermAuditView},
-	RoleOperator:   {},
-	RoleViewer:     {},
+	RoleSuperAdmin: {PermAdminsManage, PermAuditView, PermMembersView, PermMembersStatus, PermWalletAdjust,
+		PermWalletAdjustUnlimited},
+	RoleOperator: {PermMembersView, PermMembersStatus, PermWalletAdjust},
+	RoleViewer:   {PermMembersView},
 }
 
 // ValidRole reports whether role exists.

@@ -18,6 +18,16 @@ export const roleColor: Record<Role, string> = {
     viewer: 'default',
 };
 
+/** Cents as credits with two decimals: 150000 → "1,500.00". */
+export function credits(cents: number): string {
+    return (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** A signed amount of credits: "+1,500.00" or "−20.00". */
+export function signedCredits(cents: number): string {
+    return (cents > 0 ? '+' : cents < 0 ? '−' : '') + credits(Math.abs(cents));
+}
+
 const messages: Record<string, string> = {
     InvalidCredentials: 'Wrong email or password.',
     InvalidOTP: 'That code is wrong or was already used. Wait for the next one.',
@@ -25,6 +35,7 @@ const messages: Record<string, string> = {
     TooManyRequests: 'Too many attempts. Try again in a few minutes.',
     InvalidPassword: 'The current password is wrong.',
     WeakPassword: 'Use 8 to 128 characters with letters and digits.',
+    InsufficientBalance: 'The balance is too low for this debit.',
     [ClientCode.Network]: 'The server cannot be reached.',
 };
 

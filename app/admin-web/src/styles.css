@@ -99,3 +99,18 @@ body,
 .nowrap {
     white-space: nowrap;
 }
+
+.amount {
+    font-variant-numeric: tabular-nums;
+}
+
+.json {
+    margin: 0;
+    max-height: 320px;
+    overflow: auto;
+    padding: 12px;
+    font-size: 12px;
+    background: #fafafa;
+    border: 1px solid #f0f0f0;
+    border-radius: 8px;
+}

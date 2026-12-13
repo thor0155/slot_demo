@@ -24,8 +24,12 @@ type AdminView struct {
 	Status      string            `json:"status"`
 	TotpEnabled bool              `json:"totp_enabled"`
 	Permissions []rbac.Permission `json:"permissions"`
-	LastLoginAt *time.Time        `json:"last_login_at"`
-	CreatedAt   time.Time         `json:"created_at"`
+	// AdjustLimit is the most credits one wallet adjustment of this admin
+	// may move, for the admin web's form; null when the role has no limit
+	// or may not adjust. Set only on the admin's own view (see WithLimits).
+	AdjustLimit *int64     `json:"adjust_limit"`
+	LastLoginAt *time.Time `json:"last_login_at"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 func NewAdminView(a *entity.AdminUser) AdminView {
@@ -35,6 +39,15 @@ func NewAdminView(a *entity.AdminUser) AdminView {
 	}
 	return AdminView{ID: strconv.FormatUint(a.ID, 10), Email: a.Email, Name: a.Name, Role: a.Role, Status: a.Status,
 		TotpEnabled: a.TotpEnabled, Permissions: perms, LastLoginAt: a.LastLoginAt, CreatedAt: a.CreatedAt}
+}
+
+// WithLimits adds what only the admin's own view carries: the adjust limit
+// (config adjustLimit), which the backend enforces anyway.
+func (v AdminView) WithLimits(role string, adjustLimit int64) AdminView {
+	if rbac.Allowed(role, rbac.PermWalletAdjust) && !rbac.Allowed(role, rbac.PermWalletAdjustUnlimited) {
+		v.AdjustLimit = &adjustLimit
+	}
+	return v
 }
 
 // Session is a completed login: the access token, and the refresh token

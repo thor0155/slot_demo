@@ -27,6 +27,19 @@ type Config struct {
 	// CookieSecure marks the refresh token cookie Secure (HTTPS only). Off
 	// only for a stack served over plain HTTP.
 	CookieSecure bool `mapstructure:"cookieSecure"`
+	// InternalTokenFile holds the shared token of the other services'
+	// internal APIs, where members, wallets and records live.
+	InternalTokenFile   string        `mapstructure:"internalTokenFile"`
+	AuthInternalURL     string        `mapstructure:"authInternalURL"`
+	GameInternalURL     string        `mapstructure:"gameInternalURL"`
+	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
+	PaymentInternalURL  string        `mapstructure:"paymentInternalURL"`
+	UpstreamTimeout     time.Duration `mapstructure:"upstreamTimeout"`
+
+	// AdjustLimit caps one wallet adjustment, in credits, for the roles
+	// without the unlimited permission.
+	AdjustLimit int64 `mapstructure:"adjustLimit"`
+
 	// RateLimitMultiplier scales every per-IP rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
 }
@@ -42,6 +55,12 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		LoginMaxFailures:    5,
 		LockDuration:        15 * time.Minute,
 		CookieSecure:        true,
+		AuthInternalURL:     "http://auth:8080",
+		GameInternalURL:     "http://game:8080",
+		PlatformInternalURL: "http://platform:8080",
+		PaymentInternalURL:  "http://payment:8080",
+		UpstreamTimeout:     5 * time.Second,
+		AdjustLimit:         100000,
 		RateLimitMultiplier: 1,
 	}
 	if err := helper.UnmarshalKey("admin", &cfg); err != nil {

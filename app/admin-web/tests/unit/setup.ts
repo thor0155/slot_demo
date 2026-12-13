@@ -1,3 +1,5 @@
+import { configure } from '@testing-library/react';
+
 // What antd needs from a browser that jsdom lacks.
 Object.defineProperty(window, 'matchMedia', {
     writable: true,
@@ -19,3 +21,6 @@ class NoResizeObserver {
     disconnect() {}
 }
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= NoResizeObserver;
+
+// antd pages render slowly under jsdom when every test file runs at once.
+configure({ asyncUtilTimeout: 5000 });

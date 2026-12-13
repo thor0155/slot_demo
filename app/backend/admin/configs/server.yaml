@@ -69,6 +69,14 @@ admin:
   lockDuration: ${ADMIN_LOCK_DURATION:15m}
   cookieSecure: ${ADMIN_COOKIE_SECURE:true} # the refresh cookie is HTTPS only; false for a plain HTTP stack
   rateLimitMultiplier: ${ADMIN_RATE_LIMIT_MULTIPLIER:1}
+  internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
+  # the internal APIs admin reads and changes members, wallets and records through
+  authInternalURL: ${AUTH_INTERNAL_URL:http://auth:8080}
+  gameInternalURL: ${GAME_INTERNAL_URL:http://game:8080}
+  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080}
+  paymentInternalURL: ${PAYMENT_INTERNAL_URL:http://payment:8080}
+  upstreamTimeout: ${ADMIN_UPSTREAM_TIMEOUT:5s}
+  adjustLimit: ${ADMIN_ADJUST_LIMIT:100000} # credits per wallet adjustment, unless unlimited
 
 log:
   level: ${LOG_LEVEL:info}

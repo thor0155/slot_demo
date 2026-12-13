@@ -21,6 +21,8 @@ type OrderDao interface {
 	FindForUpdate(tx *gorm.DB, id uint64) (*entity.PaymentOrder, error)
 	Update(tx *gorm.DB, id uint64, values map[string]any) error
 	ListByUser(db *gorm.DB, userID uint64, offset, limit int) ([]*entity.PaymentOrder, int64, error)
+	// List lists every player's orders for admin, newest first.
+	List(db *gorm.DB, f Filter) ([]*entity.PaymentOrder, int64, error)
 	// ListPendingBefore lists up to limit pending orders created before
 	// cutoff, oldest first.
 	ListPendingBefore(db *gorm.DB, cutoff time.Time, limit int) ([]*entity.PaymentOrder, error)
@@ -38,6 +40,18 @@ type OrderDao interface {
 	MarkCredited(db *gorm.DB, id uint64, at time.Time) (bool, error)
 	// RecordCreditFailure keeps the order paid and schedules the next attempt.
 	RecordCreditFailure(db *gorm.DB, id uint64, attempts int, next time.Time, msg string) error
+}
+
+// Filter narrows the admin order list; zero values match everything. The
+// time range [From, To) is on created_at.
+type Filter struct {
+	ID     uint64
+	UserID uint64
+	Status string
+	From   *time.Time
+	To     *time.Time
+	Offset int
+	Limit  int
 }
 
 type orderDao struct{}
@@ -81,6 +95,32 @@ func (*orderDao) ListByUser(db *gorm.DB, userID uint64, offset, limit int) ([]*e
 	}
 	var list []*entity.PaymentOrder
 	err := q.Order("id DESC").Offset(offset).Limit(limit).Find(&list).Error
+	return list, total, errors.WithStack(err)
+}
+
+func (*orderDao) List(db *gorm.DB, f Filter) ([]*entity.PaymentOrder, int64, error) {
+	q := db.Model(&entity.PaymentOrder{})
+	if f.ID != 0 {
+		q = q.Where("id = ?", f.ID)
+	}
+	if f.UserID != 0 {
+		q = q.Where("user_id = ?", f.UserID)
+	}
+	if f.Status != "" {
+		q = q.Where("status = ?", f.Status)
+	}
+	if f.From != nil {
+		q = q.Where("created_at >= ?", *f.From)
+	}
+	if f.To != nil {
+		q = q.Where("created_at < ?", *f.To)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, errors.WithStack(err)
+	}
+	var list []*entity.PaymentOrder
+	err := q.Order("id DESC").Offset(f.Offset).Limit(f.Limit).Find(&list).Error
 	return list, total, errors.WithStack(err)
 }
 
