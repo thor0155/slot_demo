@@ -18,7 +18,7 @@ type AdminDao interface {
 	FindByEmail(db *gorm.DB, email string) (*entity.AdminUser, error)
 	Update(db *gorm.DB, id uint64, values map[string]any) error
 	IncrementTokenVersion(tx *gorm.DB, id uint64) (uint32, error)
-	// List returns a page of admins, oldest first, and the total.
+	// List returns a page of admins, newest first, and the total.
 	List(db *gorm.DB, offset, limit int) ([]*entity.AdminUser, int64, error)
 	// ByIDs returns the admins of ids, by id.
 	ByIDs(db *gorm.DB, ids []uint64) (map[uint64]*entity.AdminUser, error)
@@ -77,7 +77,7 @@ func (*adminDao) List(db *gorm.DB, offset, limit int) ([]*entity.AdminUser, int6
 		return nil, 0, errors.WithStack(err)
 	}
 	var list []*entity.AdminUser
-	err := db.Order("id").Offset(offset).Limit(limit).Find(&list).Error
+	err := db.Order("id DESC").Offset(offset).Limit(limit).Find(&list).Error
 	return list, total, errors.WithStack(err)
 }
 
