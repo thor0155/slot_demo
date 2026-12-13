@@ -21,9 +21,10 @@ Defined in configuration, for example:
 ```mermaid
 stateDiagram-v2
     [*] --> pending: POST /orders
-    pending --> paid: success callback
-    pending --> failed: fail callback
-    pending --> expired: unpaid after 30 minutes
+    pending --> paid: callback confirmed by a query
+    pending --> failed: callback confirmed by a query
+    pending --> paid: expiry query finds it paid
+    pending --> expired: unpaid after 30 minutes, the provider has no charge
     paid --> credited: platform deposit succeeded
     paid --> paid: platform unreachable, retry with backoff
     credited --> [*]
@@ -42,12 +43,15 @@ sequenceDiagram
     participant P as Mock payment page (served by payment)
     participant G as platform
     C->>Pay: POST /api/payment/v1/orders {pack}
-    Pay->>Pay: create payment_orders (pending)
+    Pay->>Pay: lock deposit_limits, check limits, create payment_orders (pending)
     Pay-->>C: {id, pay_url}
     C->>P: window.open(pay_url)
     P->>P: shows the order, [Pay] [Fail]
     P->>Pay: POST /mock/notify (simulated provider callback, HMAC signed)
     Pay->>Pay: verify the signature and amount
+    Pay->>P: POST /mock/query {order_id, nonce, sig} (ask the provider)
+    P-->>Pay: {order_id, nonce, status, amount, trade_no, sig}
+    Pay->>Pay: the answer must match the callback
     rect rgba(128, 128, 128, 0.12)
         Note over Pay: one transaction
         Pay->>Pay: order FOR UPDATE, pending → paid, lease next_credit_at
@@ -69,6 +73,21 @@ sequenceDiagram
 
 The callback is acknowledged once the order is recorded as `paid`. Crediting is the payment service's job, so the provider never has to retry because platform was down.
 
+## Confirming with the provider
+
+A valid signature only proves the callback was signed with our key. Before a pending order changes, payment also **asks the provider** about it, as real providers expect (their order query API), and acts only on what the provider says:
+
+| Point | Approach |
+|---|---|
+| Query | `Provider.Query(order)` sends a signed request with a fresh nonce. The answer must be signed and echo the order ID and the nonce, so it cannot be replayed or belong to another order |
+| Callback confirmed | The provider's status, amount and trade number must equal the callback's. Then the order is settled as paid or failed |
+| Callback not confirmed | Logged as a warning ("callback not confirmed by the provider") and answered `0|InvalidRequest` with 400; the order stays pending |
+| Provider unreachable | `0|ProviderUnavailable` with 503 (bounded by `queryTimeout`). The provider retries its callback, and expiry asks again later |
+| Expiry | Before expiring an order, `payment-expiry-worker` asks the provider. Paid or failed charges are settled as if their callback had arrived (a lost callback still credits the player); only orders the provider has no charge for expire. If the provider cannot be asked, the order waits for the next run |
+| Only pending orders | Callbacks for orders that are already settled are acknowledged without a query |
+
+The mock provider plays the provider's side inside payment: the checkout page's [Pay] / [Fail] records a charge in `mock_trades` (the first decision stands), then sends the signed callback. Its query endpoint answers from that table.
+
 ## Crediting and retries
 
 | Point | Approach |
@@ -80,17 +99,32 @@ The callback is acknowledged once the order is recorded as `paid`. Crediting is 
 | Outcome guards | `credited` and failure records only apply while the order is `paid`, so a late failure never overwrites a credited order |
 | Idempotency in platform | Key `payment:{order_id}`. A retry returns the first ledger entry without crediting or pushing again. The same order with another player or amount is 409 |
 | Credited in platform, not marked here | The worker retries, platform answers with the first entry, and the order becomes `credited` |
-| Expiry | `payment-expiry-worker` marks orders still `pending` after `orderTTL` (30 minutes) as `expired`, once a minute |
+| Expiry | Once a minute, `payment-expiry-worker` takes up to 50 orders still `pending` after `orderTTL` (30 minutes), asks the provider about each one, and settles or expires it (see above) |
+
+## Deposit limits
+
+Every top-up counts against rolling windows: the last 24 hours, 7 days and 30 days. Orders that are `pending`, `paid` or `credited` count, so a player cannot open many orders before paying any of them; failed and expired orders do not.
+
+| Point | Approach |
+|---|---|
+| Platform limits | `depositLimits` (default 10,000 / 30,000 / 60,000 TWD per 24 h / 7 d / 30 d). They apply to every player |
+| Own limits | A player may set a lower limit for any window (`PUT /limits`). The effective limit is the lower of the two; none means the platform's |
+| Lowering | Applies immediately and cancels a pending change for that window |
+| Raising or removing | Waits `limitIncreaseDelay` (24 h), a cooling-off period. It is shown as pending with its effective time and applied on the next read or order after that. Sending the current value again cancels it |
+| Validation | 1 up to the platform's limit for that window, otherwise 400 |
+| Refusal | An order that would go over any window is refused with 409 `DepositLimitExceeded`, naming the window, what was used and the limit |
+| Concurrency | Creating an order locks the player's `deposit_limits` row (`INSERT … ON DUPLICATE`, then `SELECT … FOR UPDATE`), checks and inserts in one transaction, so parallel orders cannot both slip under the limit |
 
 ## Key design points
 
 | Point | Approach |
 |---|---|
 | Signature | Callback parameters sorted by key and signed with HMAC-SHA256 (provider secret). A bad signature is rejected outright |
+| Provider confirmation | A signed callback alone never settles an order: the provider's answer to a query must agree with it ([above](#confirming-with-the-provider)) |
 | Amount check | The callback amount must equal the order amount |
 | Don't trust the client | The client's "payment finished" only triggers a query. Only the server-side callback marks an order paid |
 | Checkout link | `pay_url` carries `t`, an HMAC of the order ID. Without it the checkout page answers 403, so nobody can pay or fail another player's order by guessing IDs |
-| Notify answers | `1|OK` when accepted, including repeats and when crediting is still pending. `0|<code>` with 403 for a bad signature, 400 for bad fields or an amount mismatch, 404 for an unknown order, 500 for an internal error (the provider should retry). Any other error code gets the same HTTP status as in the player API |
+| Notify answers | `1|OK` when accepted, including repeats and when crediting is still pending. `0|<code>` with 403 for a bad signature, 400 for bad fields, an amount mismatch or a callback the provider does not confirm, 404 for an unknown order, 503 when the provider cannot be asked and 500 for an internal error (the provider should retry both). Any other error code gets the same HTTP status as in the player API |
 | Service boundary | payment has its own database and DB user and never touches another service's database. The wallet changes only through platform's `/internal/v1` API with `X-Internal-Token` |
 
 ## Provider interface
@@ -104,6 +138,8 @@ type Provider interface {
     ParseNotify(r *http.Request) (*Notify, error)
     // AckBody is returned to the provider when a callback is accepted.
     AckBody() string
+    // Query asks the provider about an order: paid, failed or none.
+    Query(ctx context.Context, order *entity.PaymentOrder) (*Trade, error)
 }
 ```
 
@@ -115,9 +151,12 @@ type Provider interface {
 | POST | `/orders` | Create an order, answers 201 with `pay_url` (player token required) |
 | GET | `/orders/:id` | Order status. Other players' orders are 404 |
 | GET | `/orders` | My top-up history, newest first, paged |
+| GET | `/limits` | My deposit limits per window: platform limit, own limit, effective limit, used, remaining, pending change, and the delay in seconds |
+| PUT | `/limits` | Set my own limits: `{daily, weekly, monthly}`, null or left out is none |
 | GET | `/mock/checkout/:id?t=…` | Mock payment page (HTML) with [Pay] / [Fail] |
 | POST | `/mock/checkout/:id` | The page's buttons: the mock provider signs a callback and delivers it through the same verification as `/mock/notify`, then redirects back to the page |
 | POST | `/mock/notify` | Mock callback (simulates the provider's server calling us). Form fields order_id, amount, status (success/fail), trade_no, sig |
+| POST | `/mock/query` | The mock provider's order query (what payment calls back). Signed form order_id, nonce, sig; 403 when unsigned. Answers a signed form with order_id, nonce, status (paid/failed/none), amount, trade_no. Not rate limited |
 
 Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, `pay_url` (only when created), `paid_at`, `credited_at` and `created_at`. Pack and order credits are in cents, like every amount; `price` / `amount` are in (simulated) TWD. Creating orders is limited to 10 per player per minute, and the mock pages to 60 per IP per minute.
 
@@ -131,11 +170,17 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 | `creditInterval` | `PAYMENT_CREDIT_INTERVAL` | `2s` |
 | `creditTimeout` | `PAYMENT_CREDIT_TIMEOUT` | `5s` |
 | `mockSecretFile` | `PAYMENT_MOCK_SECRET_FILE` | `/secrets/payment-mock.key` |
+| `mockAPIURL` | `PAYMENT_MOCK_API_URL` | `http://localhost:8080` (where payment reaches the mock provider's query API, itself) |
+| `queryTimeout` | `PAYMENT_QUERY_TIMEOUT` | `5s` |
+| `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000` (TWD) |
+| `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
 | `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token` (sent to platform) |
 
-## Table `payment_orders` (payment_db)
+## Tables (payment_db)
 
-id, user_id, pack_code, amount (price), credits (in cents), status (pending/paid/credited/failed/expired), provider, provider_trade_no, paid_at, credited_at, credit_attempts, next_credit_at, credit_error, created_at, updated_at.
+- `payment_orders`: id, user_id, pack_code, amount (price), credits (in cents), status (pending/paid/credited/failed/expired), provider, provider_trade_no, paid_at, credited_at, credit_attempts, next_credit_at, credit_error, created_at, updated_at.
+- `deposit_limits` (migration `202612200000`): user_id, daily, weekly, monthly (own limits, 0 is none), pending_daily, pending_weekly, pending_monthly (pending raises, NULL is none, 0 removes), pending_at (when they apply), updated_at.
+- `mock_trades` (same migration): the mock provider's own charges, order_id, trade_no, amount, status (paid/failed), created_at. A real provider keeps these on its side.
 
 Before phase 3.5 game sold packs itself. Those orders were not migrated: game's migration `202612100000` drops its `payment_orders`. Their deposits are in game's former wallet ledger, archived in phase 4.5.2 as `wallet_ledger_legacy_202612` (balances were not carried over to platform).
 
@@ -150,5 +195,5 @@ Admin shows both. See [12-accounting.md](12-accounting.md#payment-cash-reports-a
 
 ## Tests
 
-- Unit: the platform client (token, path, body, error handling), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, expiry.
-- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, mismatched, unknown and repeated callbacks, failed payments, order privacy.
+- Unit: the platform client (token, path, body, error handling), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first, deposit limits (refusal, own limits and their delay, validation, five parallel orders of which exactly the allowed ones pass).
+- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments, deposit limits, order privacy.

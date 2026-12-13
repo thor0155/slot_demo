@@ -21,9 +21,10 @@
 ```mermaid
 stateDiagram-v2
     [*] --> pending: POST /orders
-    pending --> paid: 付款成功回呼
-    pending --> failed: 付款失敗回呼
-    pending --> expired: 30 分鐘未付款
+    pending --> paid: 回呼經查詢確認
+    pending --> failed: 回呼經查詢確認
+    pending --> paid: 逾時前查詢發現已付款
+    pending --> expired: 30 分鐘未付款，金流商也沒有扣款
     paid --> credited: platform 入帳成功
     paid --> paid: 連不上 platform，依 backoff 重試
     credited --> [*]
@@ -42,12 +43,15 @@ sequenceDiagram
     participant P as Mock 付款頁（payment 提供）
     participant G as platform
     C->>Pay: POST /api/payment/v1/orders {pack}
-    Pay->>Pay: 建立 payment_orders（pending）
+    Pay->>Pay: 鎖定 deposit_limits、檢查上限、建立 payment_orders（pending）
     Pay-->>C: {id, pay_url}
     C->>P: window.open(pay_url)
     P->>P: 顯示訂單、[付款成功] [付款失敗]
     P->>Pay: POST /mock/notify（模擬金流商回呼，HMAC 簽章）
     Pay->>Pay: 驗證簽章與金額
+    Pay->>P: POST /mock/query {order_id, nonce, sig}（主動向金流商查詢）
+    P-->>Pay: {order_id, nonce, status, amount, trade_no, sig}
+    Pay->>Pay: 查詢結果必須與回呼一致
     rect rgba(128, 128, 128, 0.12)
         Note over Pay: 同一個交易
         Pay->>Pay: 訂單 FOR UPDATE，pending → paid，設定 next_credit_at 租約
@@ -69,6 +73,21 @@ sequenceDiagram
 
 訂單一記錄為 `paid` 就確認收到回呼。入帳是 payment 服務自己的責任，金流商不需要因為 platform 停機而重送。
 
+## 向金流商查詢確認
+
+簽章正確只能證明回呼是用我方的金鑰簽的。pending 訂單要改變狀態前，payment 還會**主動向金流商查詢**這筆訂單（如同業界金流的訂單查詢 API），只依金流商的回答行動：
+
+| 要點 | 做法 |
+|---|---|
+| 查詢 | `Provider.Query(order)` 送出帶新 nonce 的簽章請求；回應必須有簽章，並回帶訂單編號與 nonce，無法重放，也無法拿別筆訂單的回應冒充 |
+| 回呼確認 | 金流商回報的狀態、金額、交易編號都必須與回呼相同，訂單才會結算為 paid 或 failed |
+| 回呼未被確認 | 記錄警告（"callback not confirmed by the provider"），回 400 `0|InvalidRequest`；訂單維持 pending |
+| 無法查詢金流商 | 回 503 `0|ProviderUnavailable`（上限 `queryTimeout`）。金流商會重送回呼，逾時處理時也會再查一次 |
+| 逾時 | `payment-expiry-worker` 在讓訂單逾時前先查詢金流商：已付款或已失敗的扣款照回呼到達的方式結算（回呼遺失玩家仍會入帳）；只有金流商沒有扣款的訂單才會逾時。查不到時留待下一輪 |
+| 只處理 pending | 已結束的訂單收到回呼時直接確認收到，不查詢 |
+
+mock 金流商在 payment 內扮演金流商那一端：付款頁的［付款］／［失敗］先把扣款記在 `mock_trades`（以第一次決定為準），再送出簽章回呼；它的查詢 API 依這張表回答。
+
 ## 入帳與重試
 
 | 要點 | 做法 |
@@ -80,17 +99,32 @@ sequenceDiagram
 | 結果保護 | 標記 `credited` 和記錄失敗都只在訂單仍為 `paid` 時生效，較晚的失敗不會蓋掉已入帳的訂單 |
 | platform 端冪等 | key 為 `payment:{order_id}`。重送會回傳第一次的帳變，不會重複加點或推播；同一訂單但玩家或金額不同回 409 |
 | platform 已入帳但這裡沒標記到 | worker 會重試，platform 回傳第一次的帳變，訂單隨即變成 `credited` |
-| 逾時 | `payment-expiry-worker` 每分鐘把超過 `orderTTL`（30 分鐘）仍為 `pending` 的訂單標記為 `expired` |
+| 逾時 | `payment-expiry-worker` 每分鐘取最多 50 筆超過 `orderTTL`（30 分鐘）仍為 `pending` 的訂單，逐筆查詢金流商後結算或標記為 `expired`（見上節） |
+
+## 儲值上限
+
+每筆儲值都計入滾動區間：最近 24 小時、7 天、30 天。`pending`、`paid`、`credited` 的訂單都算，玩家無法先開一堆訂單再付款；失敗與逾時的訂單不算。
+
+| 要點 | 做法 |
+|---|---|
+| 平台上限 | `depositLimits`（預設 24 小時／7 天／30 天各 10,000／30,000／60,000 TWD），適用所有玩家 |
+| 玩家自訂上限 | 玩家可替任一區間設定較低的上限（`PUT /limits`）。實際上限取兩者較低者；未設定即使用平台上限 |
+| 調降 | 立即生效，並取消該區間待生效的變更 |
+| 調高或取消 | 需等待 `limitIncreaseDelay`（24 小時）冷靜期。期間顯示為待生效並附生效時間，時間到後於下次讀取或下單時套用；再送一次目前的值即可取消 |
+| 驗證 | 必須介於 1 與該區間的平台上限之間，否則 400 |
+| 拒絕 | 會超過任一區間的訂單回 409 `DepositLimitExceeded`，訊息指出區間、已用額度與上限 |
+| 並行 | 建立訂單時鎖定玩家的 `deposit_limits` 列（`INSERT … ON DUPLICATE` 後 `SELECT … FOR UPDATE`），檢查與新增在同一個交易，並行的訂單無法同時鑽過上限 |
 
 ## 重點設計
 
 | 要點 | 做法 |
 |---|---|
 | 簽章 | 回呼參數依 key 排序後以 HMAC-SHA256（provider secret）簽章；驗簽失敗直接拒絕 |
+| 金流商確認 | 只有簽章的回呼不會讓訂單結算：金流商對查詢的回答必須與回呼一致（[見上](#向金流商查詢確認)） |
 | 金額核對 | 回呼金額必須與訂單金額一致 |
 | 不信任前端 | 客戶端「付款完成」只觸發查詢，只有伺服器端回呼能把訂單標記為已付款 |
 | 付款頁連結 | `pay_url` 帶有 `t`（訂單編號的 HMAC）：少了它付款頁回 403，無法靠猜訂單編號替別人付款或讓訂單失敗 |
-| 回呼回應 | 接受時回 `1|OK`（包含重複回呼，以及入帳尚未完成的情況）；簽章錯誤回 403、欄位錯誤或金額不符回 400、訂單不存在回 404，內部錯誤回 500（金流商應稍後重試）；其他錯誤碼的 HTTP status 與玩家 API 相同。內容皆為 `0|<code>` |
+| 回呼回應 | 接受時回 `1|OK`（包含重複回呼，以及入帳尚未完成的情況）；簽章錯誤回 403、欄位錯誤、金額不符或金流商未確認的回呼回 400、訂單不存在回 404，無法查詢金流商回 503、內部錯誤回 500（這兩種金流商應稍後重試）；其他錯誤碼的 HTTP status 與玩家 API 相同。內容皆為 `0|<code>` |
 | 服務邊界 | payment 有自己的資料庫和 DB 使用者，不會碰其他服務的資料庫；錢包只透過 platform 的 `/internal/v1` API（帶 `X-Internal-Token`）變動 |
 
 ## Provider 介面
@@ -104,6 +138,8 @@ type Provider interface {
     ParseNotify(r *http.Request) (*Notify, error)
     // AckBody 為接受回呼時回傳給金流商的內容
     AckBody() string
+    // Query 向金流商查詢訂單：paid、failed 或 none
+    Query(ctx context.Context, order *entity.PaymentOrder) (*Trade, error)
 }
 ```
 
@@ -115,9 +151,12 @@ type Provider interface {
 | POST | `/orders` | 建立訂單，回 201 並附 `pay_url`（需玩家 Token） |
 | GET | `/orders/:id` | 查詢訂單狀態；其他玩家的訂單回 404 |
 | GET | `/orders` | 我的儲值紀錄，新的在前，分頁 |
+| GET | `/limits` | 我的各區間儲值上限：平台上限、自訂上限、實際上限、已用、剩餘、待生效變更，以及冷靜期秒數 |
+| PUT | `/limits` | 設定自訂上限：`{daily, weekly, monthly}`，null 或省略表示不設定 |
 | GET | `/mock/checkout/:id?t=…` | Mock 付款頁（HTML），有［付款］／［失敗］按鈕 |
 | POST | `/mock/checkout/:id` | 付款頁的按鈕：由 mock 金流商簽章回呼，走與 `/mock/notify` 相同的驗證流程，完成後導回付款頁 |
 | POST | `/mock/notify` | Mock 回呼（模擬金流商伺服器呼叫）；表單欄位 order_id、amount、status（success/fail）、trade_no、sig |
+| POST | `/mock/query` | mock 金流商的訂單查詢（payment 會呼叫它）；簽章表單 order_id、nonce、sig，未簽章回 403。回應為簽章表單 order_id、nonce、status（paid/failed/none）、amount、trade_no。不限流 |
 
 訂單內容包含 `id`、`pack_code`、`amount`、`credits`、`status`、`provider`、`pay_url`（僅建立時）、`paid_at`、`credited_at`、`created_at`。方案與訂單的 credits 和其他金額一樣以「分」為單位；`price` / `amount` 為（模擬的）新台幣。建立訂單每位玩家每分鐘最多 10 次；mock 頁面每 IP 每分鐘 60 次。
 
@@ -131,11 +170,17 @@ type Provider interface {
 | `creditInterval` | `PAYMENT_CREDIT_INTERVAL` | `2s` |
 | `creditTimeout` | `PAYMENT_CREDIT_TIMEOUT` | `5s` |
 | `mockSecretFile` | `PAYMENT_MOCK_SECRET_FILE` | `/secrets/payment-mock.key` |
+| `mockAPIURL` | `PAYMENT_MOCK_API_URL` | `http://localhost:8080`（payment 呼叫 mock 金流商查詢 API 的位址，也就是自己） |
+| `queryTimeout` | `PAYMENT_QUERY_TIMEOUT` | `5s` |
+| `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000`（TWD） |
+| `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
 | `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token`（送給 platform） |
 
-## 資料表 `payment_orders`（payment_db）
+## 資料表（payment_db）
 
-id、user_id、pack_code、amount（價格）、credits（點數，單位：分）、status（pending/paid/credited/failed/expired）、provider、provider_trade_no、paid_at、credited_at、credit_attempts、next_credit_at、credit_error、created_at、updated_at。
+- `payment_orders`：id、user_id、pack_code、amount（價格）、credits（點數，單位：分）、status（pending/paid/credited/failed/expired）、provider、provider_trade_no、paid_at、credited_at、credit_attempts、next_credit_at、credit_error、created_at、updated_at。
+- `deposit_limits`（migration `202612200000`）：user_id、daily、weekly、monthly（自訂上限，0 表示未設定）、pending_daily、pending_weekly、pending_monthly（待生效的調高，NULL 表示沒有，0 表示取消）、pending_at（生效時間）、updated_at。
+- `mock_trades`（同一個 migration）：mock 金流商自己的扣款紀錄，order_id、trade_no、amount、status（paid/failed）、created_at。真實金流商會在它那端保存這些資料。
 
 階段 3.5 之前由 game 自己販售儲值方案。那些訂單沒有搬移：game 的 migration `202612100000` 會刪除 game 的 `payment_orders`，這些入帳紀錄在 game 舊的帳變流水中，4.5.2 時封存為 `wallet_ledger_legacy_202612`（餘額沒有搬到 platform）。
 
@@ -150,5 +195,5 @@ id、user_id、pack_code、amount（價格）、credits（點數，單位：分�
 
 ## 測試
 
-- 單元測試：platform client（token、路徑、body、錯誤處理）、backoff，以及在 testcontainers MySQL 上測試入帳狀態機（`-short` 或沒有 Docker 時跳過）：重試排程、只入帳一次、已結束的訂單不會入帳、失敗紀錄不會蓋掉已入帳的訂單、租約與 `SKIP LOCKED`、逾時。
-- 端對端：`task payment:e2e`，對執行中的 stack 測試：儲值方案、建立訂單與驗證、付款頁 token、透過付款頁付款（platform 餘額與 deposit 帳變）、偽造／金額不符／不存在／重複的回呼、付款失敗、訂單隱私。
+- 單元測試：platform client（token、路徑、body、錯誤處理）、backoff，以及在 testcontainers MySQL 上測試入帳狀態機（`-short` 或沒有 Docker 時跳過）：重試排程、只入帳一次、已結束的訂單不會入帳、失敗紀錄不會蓋掉已入帳的訂單、租約與 `SKIP LOCKED`、金流商未確認或無法查詢的回呼、逾時前先查詢、儲值上限（拒絕、自訂上限與冷靜期、驗證、五筆並行訂單只有允許的筆數通過）。
+- 端對端：`task payment:e2e`，對執行中的 stack 測試：儲值方案、建立訂單與驗證、付款頁 token、透過付款頁付款（platform 餘額與 deposit 帳變）、偽造／未經確認／金額不符／不存在／重複的回呼、簽章查詢 API、付款失敗、儲值上限、訂單隱私。
