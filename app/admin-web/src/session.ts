@@ -113,7 +113,9 @@ export class SessionManager implements TokenSource {
             this.store.setState({ status: 'signedIn', admin: s.admin });
             return true;
         } catch (err) {
-            if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+            // only a refused cookie ends the session; a rate limit (429), like
+            // a network failure, leaves it for a later try
+            if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
                 this.clear();
                 return false;
             }

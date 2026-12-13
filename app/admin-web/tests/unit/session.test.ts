@@ -46,6 +46,14 @@ describe('session', () => {
         expect(s.store.getState().status).toBe('signedIn');
     });
 
+    it('keeps the session when the refresh is rate limited', async () => {
+        const f = fakeFetch(() => fail(429, 'TooManyRequests'));
+        const { session: s } = createServices(f.fn, new SessionManager(noLock, null));
+        s.started(session(1));
+        await expect(s.refresh()).rejects.toThrow();
+        expect(s.store.getState().status).toBe('signedIn');
+    });
+
     it('signs out every tab', async () => {
         const sent: unknown[] = [];
         const mine: Channel = { postMessage: (m) => sent.push(m), onmessage: null };
