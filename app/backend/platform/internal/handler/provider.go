@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"slotdemo/pkg/providerapi"
+	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/launch"
@@ -46,6 +47,7 @@ func (ctrl *providerController) Register(rg *gin.RouterGroup) {
 	g.POST("/rounds/rollback", httpx.Handle(ctrl.rollback))
 	g.GET("/games", httpx.Handle(ctrl.games))
 	g.PUT("/games/:code", httpx.Handle(ctrl.putGame))
+	g.PUT("/games/:code/icon", httpx.Handle(ctrl.putIcon))
 }
 
 const keyProvider = "provider"
@@ -282,5 +284,21 @@ func (ctrl *providerController) putGame(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, g)
+	return nil
+}
+
+// putIcon replaces the icon of one of the provider's games. The body is the
+// image itself (docs/13-provider-integration.md#game-icons); authenticate
+// has read it already, so it is at most providerapi.MaxBody here.
+func (ctrl *providerController) putIcon(c *gin.Context) error {
+	data, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		return errorx.InvalidRequestError
+	}
+	g, err := ctrl.catalog.PutIcon(c.Request.Context(), provider(c), c.Param("code"), data)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, model.NewProviderGameView(g))
 	return nil
 }

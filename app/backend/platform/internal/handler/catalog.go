@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"io"
 	"strconv"
 	"time"
 
+	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/launch"
 
@@ -43,6 +45,21 @@ func (ctrl *internalController) putGame(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, g)
+	return nil
+}
+
+// putIcon replaces a game's icon for its provider (one that sent the image
+// some other way). The body is the image itself.
+func (ctrl *internalController) putIcon(c *gin.Context) error {
+	data, err := io.ReadAll(io.LimitReader(c.Request.Body, catalog.MaxIconBytes+1))
+	if err != nil {
+		return errorx.InvalidRequestError
+	}
+	g, err := ctrl.catalog.PutIcon(c.Request.Context(), "", c.Param("code"), data)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, model.NewGameView(g))
 	return nil
 }
 

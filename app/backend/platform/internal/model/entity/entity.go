@@ -135,11 +135,25 @@ type Game struct {
 	Sort         int
 	// LaunchURL is the game's front end; a launch adds ?launch=<token>&lang=.
 	LaunchURL string
+	// IconHash is the hex SHA-256 of the game's icon; empty: no icon.
+	IconHash  string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
 func (*Game) TableName() string { return "games" }
+
+// GameIcon is the image a provider uploaded for its game, served to players
+// by platform itself (docs/13-provider-integration.md#game-icons).
+type GameIcon struct {
+	GameCode    string `gorm:"primaryKey"`
+	ContentType string // image/png, image/jpeg or image/webp
+	Data        []byte
+	Hash        string // hex SHA-256 of Data
+	UpdatedAt   time.Time
+}
+
+func (*GameIcon) TableName() string { return "game_icons" }
 
 // Provider statuses: a suspended provider's calls are refused.
 const (

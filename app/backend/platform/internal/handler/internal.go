@@ -38,6 +38,7 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.GET("/ledger", httpx.Handle(ctrl.ledger))
 	g.GET("/games", httpx.Handle(ctrl.games))
 	g.PUT("/games/:code", httpx.Handle(ctrl.putGame))
+	g.PUT("/games/:code/icon", httpx.Handle(ctrl.putIcon))
 	g.DELETE("/games/:code", httpx.Handle(ctrl.deleteGame))
 	g.POST("/games/:code/test-launch", httpx.Handle(ctrl.testLaunch))
 	g.GET("/test-players", httpx.Handle(ctrl.testPlayers))

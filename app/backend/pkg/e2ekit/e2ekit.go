@@ -105,11 +105,15 @@ func (r Resp) Map(t *testing.T) map[string]any {
 	return m
 }
 
-// Call sends body (when not nil) as JSON and decodes the envelope of the answer.
+// Call sends body (when not nil) as JSON, or a []byte as it is, and decodes
+// the envelope of the answer.
 func Call(t *testing.T, method, url string, body any, headers map[string]string) Resp {
 	t.Helper()
 	var rd io.Reader
-	if body != nil {
+	ctype := "application/json"
+	if raw, ok := body.([]byte); ok {
+		rd, ctype = bytes.NewReader(raw), "application/octet-stream"
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
@@ -120,7 +124,7 @@ func Call(t *testing.T, method, url string, body any, headers map[string]string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", ctype)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -302,11 +306,11 @@ func NewProvider(t *testing.T) Provider {
 }
 
 // Call signs and sends a call to the provider API; path follows
-// providerapi.PathPrefix.
+// providerapi.PathPrefix. body is JSON, or a []byte sent as it is.
 func (p Provider) Call(t *testing.T, method, path string, body any) Resp {
 	t.Helper()
-	var raw []byte
-	if body != nil {
+	raw, isRaw := body.([]byte)
+	if body != nil && !isRaw {
 		b, err := json.Marshal(body) // Call marshals body again: the same bytes
 		if err != nil {
 			t.Fatal(err)

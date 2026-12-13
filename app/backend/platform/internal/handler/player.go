@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"net/http"
+
 	"slotdemo/platform/internal/dao/roundd"
 	"slotdemo/platform/internal/dao/walletd"
+	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/rounds"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/thor0155/go-framework/authx"
+	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -28,6 +32,8 @@ func NewPlayerController(v *authx.Verifier, w *wallets.Service, cat *catalog.Ser
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
+	// public: an <img> sends no access token
+	rg.GET("/api/platform/v1/games/:code/icon", httpx.Handle(ctrl.icon))
 	g := rg.Group("/api/platform/v1", httpx.RequireAuth(ctrl.verifier))
 	g.GET("/lobby", httpx.Handle(ctrl.lobby))
 	g.GET("/wallet", httpx.Handle(ctrl.wallet))
@@ -130,5 +136,36 @@ func (ctrl *playerController) launchGame(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, v)
+	return nil
+}
+
+// icon serves a listed game's icon. Fetched at the version the lobby gave
+// (?v=, the icon's hash), it never changes and may be cached for good;
+// otherwise the browser checks back. nosniff and the CSP keep a browser from
+// treating the bytes as anything but the image they were checked to be.
+func (ctrl *playerController) icon(c *gin.Context) error {
+	icon, err := ctrl.catalog.Icon(c.Request.Context(), c.Param("code"))
+	if err != nil {
+		return err
+	}
+	if icon == nil {
+		return errorx.Errorf(errorx.ErrorCodeNotFound, "icon not found")
+	}
+	etag := `"` + icon.Hash + `"`
+	h := c.Writer.Header()
+	h.Set("ETag", etag)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'")
+	h.Set("Cross-Origin-Resource-Policy", "cross-origin") // the lobby is on another origin
+	if c.Query("v") == model.IconVersion(icon.Hash) {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		h.Set("Cache-Control", "no-cache")
+	}
+	if c.GetHeader("If-None-Match") == etag {
+		c.Status(http.StatusNotModified)
+		return nil
+	}
+	c.Data(http.StatusOK, icon.ContentType, icon.Data)
 	return nil
 }
