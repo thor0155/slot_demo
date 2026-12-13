@@ -55,11 +55,14 @@ export default function Lobby() {
     );
 }
 
-/** The game's icon, or its initial when it has none or the image fails. */
-function GameIcon({ game }: { game: LobbyGame }) {
+/**
+ * The game's icon, or its initial when it has none or the image fails. The
+ * failure is the URL's: a new icon (a new icon_url) is tried again.
+ */
+export function GameIcon({ game }: { game: LobbyGame }) {
     const { config } = useApp();
-    const [failed, setFailed] = useState(false);
-    if (!game.icon_url || failed) {
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    if (!game.icon_url || failedUrl === game.icon_url) {
         return (
             <span className="game-icon placeholder" aria-hidden="true">
                 {game.name.charAt(0)}
@@ -72,7 +75,7 @@ function GameIcon({ game }: { game: LobbyGame }) {
             src={platformAsset(config, game.icon_url)}
             alt=""
             loading="lazy"
-            onError={() => setFailed(true)}
+            onError={() => setFailedUrl(game.icon_url ?? null)}
         />
     );
 }
