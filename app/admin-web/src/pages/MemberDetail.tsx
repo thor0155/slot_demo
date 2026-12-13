@@ -9,6 +9,15 @@ import { credits, dateTime, errorText, signedCredits } from '../format';
 import { MemberStatusBadge } from './Members';
 import { LedgerTable, PaymentsTable, RoundsTable } from './records';
 
+/**
+ * An idempotency key: 32 hex characters. crypto.randomUUID needs a secure
+ * context (HTTPS or localhost), and the compose stack serves the back office
+ * over plain HTTP, also to other machines; getRandomValues works everywhere.
+ */
+export function newKey(): string {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** One member: profile and sign-ins, wallet, ban, adjustments and their records. */
 export default function MemberDetail() {
     const { id = '' } = useParams();
@@ -189,7 +198,7 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
     const refresh = useRefresh(member.id);
     // the backend's limit (config adjustLimit), which it enforces anyway
     const limit = useSession((s) => s.admin?.adjust_limit ?? null);
-    const [key] = useState(() => crypto.randomUUID());
+    const [key] = useState(newKey);
     const [form] = Form.useForm<AdjustForm>();
     const [review, setReview] = useState<{ cents: number; reason: string } | null>(null);
     const adjust = useMutation({ mutationFn: (r: { cents: number; reason: string }) => api.adjustWallet(member.id, { amount: r.cents, reason: r.reason, idempotency_key: key }) });

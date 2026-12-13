@@ -74,7 +74,19 @@ describe('Member detail', () => {
         const body = post.body as { amount: number; reason: string; idempotency_key: string };
         expect(body.amount).toBe(50000);
         expect(body.reason).toBe('Goodwill');
-        expect(body.idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
+        expect(body.idempotency_key).toMatch(/^[0-9a-f]{32}$/);
+    });
+
+    it('works without crypto.randomUUID (plain HTTP to another host)', async () => {
+        const saved = crypto.randomUUID;
+        Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+        try {
+            open(operator);
+            const dialog = await fillAdjust('5');
+            expect((await within(dialog).findByTestId('adjust-review')).textContent).toContain('+5.00 credits');
+        } finally {
+            Object.defineProperty(crypto, 'randomUUID', { value: saved, configurable: true });
+        }
     });
 
     it('keeps the key when an adjustment is retried after an error', async () => {
