@@ -171,6 +171,17 @@ func TestWalletAdjust(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "adm-adj")
 	viewer, operator, super := signedIn(t, "viewer"), signedIn(t, "operator"), superAdmin(t)
 	before := e2ekit.Balance(t, p)
+	// the admin web reads its form's limit from the admin's own view
+	for _, tc := range []struct {
+		a    *Admin
+		want any
+	}{{operator, float64(100000)}, {super, nil}, {viewer, nil}} {
+		r := call(t, "GET", "/me", nil, tc.a)
+		e2ekit.Expect(t, r, 200, "")
+		if got := r.Map(t)["adjust_limit"]; got != tc.want {
+			t.Fatalf("adjust_limit of %s: %v", tc.a.Email, got)
+		}
+	}
 	key := "e2e-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 
 	e2ekit.Expect(t, adjust(t, viewer, p.ID, 500*credit, key), 403, "Forbidden")

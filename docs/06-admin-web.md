@@ -57,7 +57,7 @@ Later phases add `realtime/` (WebSocket) and shared components as they need them
 ## Security
 
 - The access token is kept in memory; the refresh token is set by the admin service as an **HttpOnly, Secure, SameSite=Strict** cookie (the admin web and its API share a domain, so cookies are safe to use here). A page load restores the session with a refresh. Refreshes run one at a time across tabs (a Web Lock), since each rotates the cookie, and a sign-out reaches every tab (a BroadcastChannel).
-- Every dangerous action (credit/debit, ban) requires a reason in a dialog and an explicit confirmation. An adjustment is reviewed before it is sent: the change, and the balance before and after. The dialog keeps one idempotency key, so a retry after an unknown outcome (a timeout) is applied once. An operator's form already holds the 100,000-credit limit, and a debit is held to the balance.
+- Every dangerous action (credit/debit, ban) requires a reason in a dialog and an explicit confirmation. An adjustment is reviewed before it is sent: the change, and the balance before and after. The dialog keeps one idempotency key, so a retry after an unknown outcome (a timeout) is applied once. The form already holds the admin's limit per adjustment (`adjust_limit` from the session, the backend's `ADMIN_ADJUST_LIMIT`), and a debit is held to the balance.
 - Hiding buttons the user lacks permission for is only for usability; **permissions are always enforced by the backend**.
 
 ## Build and deployment

@@ -116,7 +116,7 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | 分類 | Method | Path |
 |---|---|---|
 | 認證 | POST | `/auth/login`、`/auth/login/mfa`、`/auth/totp/enable`、`/auth/refresh`、`/auth/logout` |
-| 本人 | GET | `/me`（含角色的權限） |
+| 本人 | GET | `/me`（含角色的權限，以及 `adjust_limit`：單筆調整可動用的點數，不限額或無權限時為 null；登入與換發的回應也帶相同內容） |
 | | PUT | `/me/password` |
 | 儀表板 | GET | `/dashboard/summary`、`/dashboard/timeseries` |
 | 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |

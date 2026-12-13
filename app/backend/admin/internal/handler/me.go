@@ -28,7 +28,8 @@ func (ctrl *meController) Register(rg *gin.RouterGroup) {
 }
 
 func (ctrl *meController) get(c *gin.Context) error {
-	v := model.NewAdminView(rbac.Admin(c))
+	a := rbac.Admin(c)
+	v := model.NewAdminView(a).WithLimits(a.Role, ctrl.cfg.AdjustLimit)
 	httpx.OK(c, v)
 	return nil
 }

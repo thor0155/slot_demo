@@ -275,7 +275,7 @@ func (s *Service) Issue(ctx context.Context, tx *gorm.DB, a *entity.AdminUser, m
 		return nil, 0, err
 	}
 	return &model.Session{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(s.issuer.TTL().Seconds()),
-		Admin: model.NewAdminView(a), RefreshToken: raw}, row.ID, nil
+		Admin: model.NewAdminView(a).WithLimits(a.Role, s.cfg.AdjustLimit), RefreshToken: raw}, row.ID, nil
 }
 
 // Refresh rotates a refresh token. Presenting one that was already rotated

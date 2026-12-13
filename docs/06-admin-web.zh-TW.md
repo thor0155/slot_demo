@@ -57,7 +57,7 @@ app/admin-web/src/
 ## 安全
 
 - Access Token 存在記憶體；Refresh Token 由 admin 服務以 **HttpOnly、Secure、SameSite=Strict** Cookie 設定（後台與 API 同網域，可以安全地使用 Cookie）。重新載入頁面時以 refresh 還原 session。每次 refresh 都會輪替 Cookie，所以各分頁的 refresh 依序執行（Web Lock）；登出會通知所有分頁（BroadcastChannel）。
-- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整在送出前先檢視：變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。operator 的表單已限制單筆 100,000 點，扣款不能超過餘額。
+- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整在送出前先檢視：變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。表單已依管理員的單筆上限檢查（session 的 `adjust_limit`，即後端的 `ADMIN_ADJUST_LIMIT`），扣款不能超過餘額。
 - 前端隱藏無權限的按鈕僅為使用體驗，**權限一律由後端檢查**。
 
 ## 建置與部署

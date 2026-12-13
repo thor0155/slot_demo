@@ -116,7 +116,7 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | Area | Method | Path |
 |---|---|---|
 | Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
-| Self | GET | `/me` (with the role's permissions) |
+| Self | GET | `/me` (with the role's permissions, and `adjust_limit`: the credits one adjustment may move, null when unlimited or not allowed; the sign-in and refresh answers carry the same view) |
 | | PUT | `/me/password` |
 | Dashboard | GET | `/dashboard/summary`, `/dashboard/timeseries` |
 | Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |

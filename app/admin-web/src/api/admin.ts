@@ -18,6 +18,8 @@ export interface Admin {
     status: 'active' | 'disabled';
     totp_enabled: boolean;
     permissions: Permission[];
+    /** On the admin's own view: credits per wallet adjustment; null when unlimited or not allowed. */
+    adjust_limit?: number | null;
     last_login_at: string | null;
     created_at: string;
 }

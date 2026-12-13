@@ -4,13 +4,10 @@ import { Alert, App, Button, Card, Col, Descriptions, Flex, Form, Input, InputNu
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { LoginRecord, MemberDetail as Detail } from '../api/admin';
-import { useCan, useServices } from '../context';
+import { useCan, useServices, useSession } from '../context';
 import { credits, dateTime, errorText, signedCredits } from '../format';
 import { MemberStatusBadge } from './Members';
 import { LedgerTable, PaymentsTable, RoundsTable } from './records';
-
-/** The adjust limit of the roles without the unlimited permission, in credits (config adjustLimit). */
-export const ADJUST_LIMIT = 100_000;
 
 /** One member: profile and sign-ins, wallet, ban, adjustments and their records. */
 export default function MemberDetail() {
@@ -190,7 +187,8 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
     const { api } = useServices();
     const { message } = App.useApp();
     const refresh = useRefresh(member.id);
-    const unlimited = useCan('wallet.adjust.unlimited');
+    // the backend's limit (config adjustLimit), which it enforces anyway
+    const limit = useSession((s) => s.admin?.adjust_limit ?? null);
     const [key] = useState(() => crypto.randomUUID());
     const [form] = Form.useForm<AdjustForm>();
     const [review, setReview] = useState<{ cents: number; reason: string } | null>(null);
@@ -264,11 +262,11 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
                         name="amount"
                         label="Credits"
                         dependencies={['direction']}
-                        extra={unlimited ? undefined : `Up to ${ADJUST_LIMIT.toLocaleString('en-US')} credits per adjustment.`}
+                        extra={limit === null ? undefined : `Up to ${limit.toLocaleString('en-US')} credits per adjustment.`}
                         rules={[
                             { required: true, message: 'Enter an amount' },
                             { type: 'number', min: 0.01, message: 'At least 0.01' },
-                            ...(unlimited ? [] : [{ type: 'number' as const, max: ADJUST_LIMIT, message: `At most ${ADJUST_LIMIT.toLocaleString('en-US')} credits` }]),
+                            ...(limit === null ? [] : [{ type: 'number' as const, max: limit, message: `At most ${limit.toLocaleString('en-US')} credits` }]),
                             ({ getFieldValue }) => ({
                                 validator: (_, v: number) =>
                                     getFieldValue('direction') === 'debit' && v * 100 > balance

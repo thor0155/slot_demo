@@ -22,13 +22,13 @@ const member: MemberDetail = {
 
 const empty = ok([]);
 
-function open(perms: Permission[], handler: (c: Call) => { status: number; body?: unknown } = () => empty) {
+function open(perms: Permission[], handler: (c: Call) => { status: number; body?: unknown } = () => empty, adjustLimit: number | null = 100000) {
     const v = renderWith(
         <AppRoutes />,
         (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok(member) : handler(c)),
         '/members/7',
     );
-    v.session.started(session(1, admin({ role: 'operator', permissions: perms })));
+    v.session.started(session(1, admin({ role: 'operator', permissions: perms, adjust_limit: adjustLimit })));
     return v;
 }
 
@@ -101,6 +101,16 @@ describe('Member detail', () => {
 
         dialog = await fillAdjust('1001', true);
         expect(await within(dialog).findByText('The balance is 1,000.00')).toBeTruthy();
+    });
+
+    it('takes the limit from the backend', async () => {
+        open(operator, () => empty, 500000);
+        const dialog = await fillAdjust('200000');
+        expect(await within(dialog).findByTestId('adjust-review')).toBeTruthy();
+        cleanup();
+        open([...operator, 'wallet.adjust.unlimited'], () => empty, null);
+        const d2 = await fillAdjust('900000');
+        expect(await within(d2).findByTestId('adjust-review')).toBeTruthy();
     });
 
     it('asks for a reason to ban', async () => {
