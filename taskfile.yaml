@@ -40,6 +40,8 @@ includes:
     taskfile: ./resources/taskfiles/client.yaml
   web:
     taskfile: ./resources/taskfiles/web.yaml
+  admin-web:
+    taskfile: ./resources/taskfiles/admin-web.yaml
 
 tasks:
   default:
@@ -55,6 +57,8 @@ tasks:
       - test -f ../../../.secrets/admin-jwt.key
       - test -f ../../../.secrets/game-jwt.key
       - test -f ../../../.secrets/totp.key
+      - test -f ../../../.secrets/admin-totp.key
+      - test -f ../../../.secrets/admin-bootstrap.totp
       - test -f ../../../.secrets/internal.token
       - test -f ../../../.secrets/payment-mock.key
       - test -f ../../../.secrets/provider-secrets.key
