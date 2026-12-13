@@ -160,7 +160,7 @@ func (ctrl *providerController) settle(c *gin.Context) error {
 		return err
 	}
 	out, err := ctrl.rounds.Settle(c.Request.Context(), rounds.SettleInput{
-		UserID: req.UserID, GameCode: req.GameCode, RoundID: req.RoundID, Bet: req.Bet, Win: req.Win})
+		UserID: req.UserID, GameCode: req.GameCode, RoundID: req.RoundID, Bet: req.Bet, Win: req.Win, Provider: provider(c)})
 	if err != nil {
 		return err
 	}
@@ -175,8 +175,10 @@ type roundTxReq struct {
 	TxID     string `json:"tx_id" binding:"required,max=64"`
 }
 
-func (r roundTxReq) input() rounds.TxInput {
-	return rounds.TxInput{UserID: r.UserID, GameCode: r.GameCode, RoundID: r.RoundID, TxID: r.TxID}
+// input is the call; the provider's link to the player is checked again
+// inside its transaction (rounds.TxInput.Provider).
+func (r roundTxReq) input(c *gin.Context) rounds.TxInput {
+	return rounds.TxInput{UserID: r.UserID, GameCode: r.GameCode, RoundID: r.RoundID, TxID: r.TxID, Provider: provider(c)}
 }
 
 type debitReq struct {
@@ -194,7 +196,7 @@ func (ctrl *providerController) debit(c *gin.Context) error {
 	if err := ctrl.allowed(c, req.UserID, req.GameCode); err != nil {
 		return err
 	}
-	in := req.input()
+	in := req.input(c)
 	in.Amount = req.Amount
 	out, err := ctrl.rounds.Debit(c.Request.Context(), in)
 	if err != nil {
@@ -219,7 +221,7 @@ func (ctrl *providerController) credit(c *gin.Context) error {
 	if err := ctrl.allowed(c, req.UserID, req.GameCode); err != nil {
 		return err
 	}
-	in := req.input()
+	in := req.input(c)
 	in.Amount, in.Final = req.Amount, req.Final
 	out, err := ctrl.rounds.Credit(c.Request.Context(), in)
 	if err != nil {
@@ -243,7 +245,7 @@ func (ctrl *providerController) rollback(c *gin.Context) error {
 	if err := ctrl.allowed(c, req.UserID, req.GameCode); err != nil {
 		return err
 	}
-	in := req.input()
+	in := req.input(c)
 	in.RefTxID = req.RefTxID
 	out, err := ctrl.rounds.Rollback(c.Request.Context(), in)
 	if err != nil {

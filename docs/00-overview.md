@@ -172,7 +172,7 @@ slot_demo/
    - **4.6.4** provider integration: any game, third-party or our own, joins through one flow (see [13-provider-integration.md](13-provider-integration.md))
      - **4.6.4a** providers and the signed provider API, scope checks, game as provider `slotdemo`, sessions bound to their game ✅
      - **4.6.4b** balance callbacks to providers, replacing game's NATS subscription ✅
-     - **4.6.4c** onboarding command, conformance checker
+     - **4.6.4c** onboarding command, conformance checker ✅
 5. admin service + React admin web, with the accounting reports (see [12-accounting.md](12-accounting.md))
    - **5.1** admin base: admin accounts, TOTP, roles, audit log, admin web shell
    - **5.2** operations: members, wallets and adjustments, bets and ledger, top-up orders, catalog and announcements, live dashboard

@@ -2,7 +2,7 @@
 
 [English](11-platform-web.md) | 繁體中文
 
-> **4.5.3 至 4.6.3 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）、平台網站、遊戲啟動，以及只剩遊戲、在 iframe 中開啟的客戶端（見下文）。**4.6.4** 讓遊戲透過遊戲商上架（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）；4.6.4a 與 4.6.4b 已完成。
+> **4.5.3 至 4.6.4 階段已完成**：遊戲目錄（見 [10-platform.zh-TW.md](10-platform.zh-TW.md#大廳遊戲目錄與公告)）、平台網站、遊戲啟動，以及只剩遊戲、在 iframe 中開啟的客戶端（見下文）。**4.6.4** 讓遊戲透過遊戲商上架（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）；4.6.4a、4.6.4b 與 4.6.4c 已完成。
 
 在 4.6 階段之前，Cocos 客戶端同時是平台（登入、大廳、會員中心、儲值）與遊戲。業界的平台會把兩者分開：**平台網站**是一般的網頁應用，負責玩家帳號、錢包與收銀台，並列出遊戲；每款**遊戲**則是遊戲商自己的前端，透過帶有一次性 token 的**啟動網址**開啟。本階段採用同樣的做法：
 
@@ -103,7 +103,7 @@ sequenceDiagram
 | **4.6.3** 只剩遊戲（已完成） | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。game 只接受遊戲 session token，並移除 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
 | **4.6.4a** 遊戲商（已完成） | `providers` 與 `games.provider_code`；簽名的遊戲商 API（兌換、錢包、扣款、派彩、撤銷、結算、自己的遊戲），只限遊戲商自己的遊戲與它被送來的玩家；game 以遊戲商 `slotdemo` 呼叫；遊戲 session 綁定遊戲，客戶端依 session 開啟對應遊戲。見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md) |
 | **4.6.4b** 餘額回呼（已完成） | platform 把局以外的餘額變動（儲值、人工調整）以簽名回呼送給遊戲商，重試到對方收下為止；game 改收回呼，不再訂閱 NATS |
-| **4.6.4c** 上架工具 | 上架指令，以及遊戲商對平台執行的串接檢查工具 |
+| **4.6.4c** 上架工具（已完成） | `providerctl`（透過內部 API 上架，並可為尚未上架的遊戲發出測試啟動）與 `providercheck`（遊戲商對平台執行的串接檢查工具） |
 
 每個階段一個 PR。4.5.3 與 4.6.1 都不會改變玩家在 Cocos 客戶端看到的內容，兩者先後順序可以互換。
 

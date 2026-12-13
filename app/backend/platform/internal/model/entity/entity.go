@@ -186,6 +186,17 @@ type ProviderCallback struct {
 
 func (*ProviderCallback) TableName() string { return "provider_callbacks" }
 
+// TestPlayer is a player account kept for testing providers' games: only
+// these get test launches.
+type TestPlayer struct {
+	UserID    uint64 `gorm:"primaryKey;autoIncrement:false"`
+	Operator  string
+	Note      string
+	CreatedAt time.Time
+}
+
+func (*TestPlayer) TableName() string { return "test_players" }
+
 // ProviderPlayer records that a player opened one of the provider's games.
 type ProviderPlayer struct {
 	ProviderCode string `gorm:"primaryKey"`

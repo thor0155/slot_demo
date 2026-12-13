@@ -29,6 +29,20 @@ type ProviderDao interface {
 	// Link records that the player opened one of the provider's games.
 	Link(db *gorm.DB, code string, userID uint64) error
 	Linked(db *gorm.DB, code string, userID uint64) (bool, error)
+	// LinkedForShare reports whether the player is linked to the provider,
+	// holding the link row FOR SHARE until tx ends: a round created in tx
+	// cannot race an Unlink.
+	LinkedForShare(tx *gorm.DB, code string, userID uint64) (bool, error)
+	// Unlink removes the link of a player to a provider unless the player
+	// has open rounds on the provider's games; found says whether there was
+	// a link, open whether it stayed for that reason. It locks the link row
+	// FOR UPDATE first, so a round being created waits or is seen.
+	Unlink(db *gorm.DB, code string, userID uint64) (found, open bool, err error)
+	// Test players: the only ones test launches are issued for.
+	TestPlayers(db *gorm.DB) ([]*entity.TestPlayer, error)
+	IsTestPlayer(db *gorm.DB, userID uint64) (bool, error)
+	PutTestPlayer(db *gorm.DB, p *entity.TestPlayer) error
+	DeleteTestPlayer(db *gorm.DB, userID uint64) (bool, error)
 	// Receivers lists the active providers with a callback URL that the
 	// player is linked to.
 	Receivers(db *gorm.DB, userID uint64) ([]*entity.Provider, error)
@@ -92,4 +106,55 @@ func (*providerDao) Receivers(db *gorm.DB, userID uint64) ([]*entity.Provider, e
 		Where("pp.user_id = ? AND providers.status = ? AND providers.callback_url <> ''", userID, entity.ProviderActive).
 		Order("providers.code").Find(&list).Error
 	return list, errors.WithStack(err)
+}
+
+func (*providerDao) LinkedForShare(tx *gorm.DB, code string, userID uint64) (bool, error) {
+	var list []*entity.ProviderPlayer
+	err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("provider_code = ? AND user_id = ?", code, userID).Limit(1).Find(&list).Error
+	return len(list) == 1, errors.WithStack(err)
+}
+
+func (*providerDao) Unlink(db *gorm.DB, code string, userID uint64) (found, open bool, err error) {
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var list []*entity.ProviderPlayer
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("provider_code = ? AND user_id = ?", code, userID).Limit(1).Find(&list).Error
+		if err != nil || len(list) == 0 {
+			return err
+		}
+		found = true
+		var n int64
+		err = tx.Model(&entity.Round{}).Joins("JOIN games g ON g.code = rounds.game_code").
+			Where("g.provider_code = ? AND rounds.user_id = ? AND rounds.status = ?", code, userID, entity.RoundOpen).
+			Count(&n).Error
+		if err != nil || n > 0 {
+			open = n > 0
+			return err
+		}
+		return tx.Where("provider_code = ? AND user_id = ?", code, userID).Delete(&entity.ProviderPlayer{}).Error
+	})
+	return found, open, errors.WithStack(err)
+}
+
+func (*providerDao) TestPlayers(db *gorm.DB) ([]*entity.TestPlayer, error) {
+	var list []*entity.TestPlayer
+	return list, errors.WithStack(db.Order("user_id").Find(&list).Error)
+}
+
+func (*providerDao) IsTestPlayer(db *gorm.DB, userID uint64) (bool, error) {
+	var n int64
+	err := db.Model(&entity.TestPlayer{}).Where("user_id = ?", userID).Count(&n).Error
+	return n > 0, errors.WithStack(err)
+}
+
+func (*providerDao) PutTestPlayer(db *gorm.DB, p *entity.TestPlayer) error {
+	return errors.WithStack(db.Clauses(clause.OnConflict{
+		DoUpdates: clause.AssignmentColumns([]string{"operator", "note"}),
+	}).Create(p).Error)
+}
+
+func (*providerDao) DeleteTestPlayer(db *gorm.DB, userID uint64) (bool, error) {
+	res := db.Where("user_id = ?", userID).Delete(&entity.TestPlayer{})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }

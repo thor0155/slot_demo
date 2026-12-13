@@ -5,6 +5,7 @@ import (
 	"slotdemo/platform/internal/service/callbacks"
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/infra"
+	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/providers"
 	"slotdemo/platform/internal/service/wallets"
 
@@ -20,12 +21,13 @@ type internalController struct {
 	catalog   *catalog.Service
 	providers *providers.Service
 	callbacks *callbacks.Service
+	launch    *launch.Service
 	token     infra.InternalToken
 }
 
 func NewInternalController(w *wallets.Service, cat *catalog.Service, pv *providers.Service, cb *callbacks.Service,
-	token infra.InternalToken) *internalController {
-	return &internalController{wallets: w, catalog: cat, providers: pv, callbacks: cb, token: token}
+	l *launch.Service, token infra.InternalToken) *internalController {
+	return &internalController{wallets: w, catalog: cat, providers: pv, callbacks: cb, launch: l, token: token}
 }
 
 func (ctrl *internalController) Register(rg *gin.RouterGroup) {
@@ -37,6 +39,10 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.GET("/games", httpx.Handle(ctrl.games))
 	g.PUT("/games/:code", httpx.Handle(ctrl.putGame))
 	g.DELETE("/games/:code", httpx.Handle(ctrl.deleteGame))
+	g.POST("/games/:code/test-launch", httpx.Handle(ctrl.testLaunch))
+	g.GET("/test-players", httpx.Handle(ctrl.testPlayers))
+	g.PUT("/test-players/:uid", httpx.Handle(ctrl.putTestPlayer))
+	g.DELETE("/test-players/:uid", httpx.Handle(ctrl.deleteTestPlayer))
 	g.GET("/announcements", httpx.Handle(ctrl.announcements))
 	g.POST("/announcements", httpx.Handle(ctrl.createAnnouncement))
 	g.PUT("/announcements/:id", httpx.Handle(ctrl.updateAnnouncement))
@@ -45,6 +51,7 @@ func (ctrl *internalController) Register(rg *gin.RouterGroup) {
 	g.PUT("/providers/:code", httpx.Handle(ctrl.putProvider))
 	g.POST("/providers/:code/secret", httpx.Handle(ctrl.setProviderSecret))
 	g.DELETE("/providers/:code", httpx.Handle(ctrl.deleteProvider))
+	g.DELETE("/providers/:code/players/:uid", httpx.Handle(ctrl.unlinkPlayer))
 	g.GET("/providers/:code/callbacks", httpx.Handle(ctrl.providerCallbacks))
 	g.POST("/providers/:code/callbacks/:id/resend", httpx.Handle(ctrl.resendCallback))
 }

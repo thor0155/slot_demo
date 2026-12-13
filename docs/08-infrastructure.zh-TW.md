@@ -75,6 +75,7 @@ task client:e2e                  # 客戶端 net 層對執行中的 stack 測試
 task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome（需先 task client:up）
 task web:test                    # 平台網站型別檢查與單元測試
 task web:ui                      # 以 Chrome 執行平台網站的 Playwright 流程（需先 task web:up）
+task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執行串接檢查（docs/13）
 ```
 
 ## docker-compose 組成

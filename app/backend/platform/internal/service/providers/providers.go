@@ -184,3 +184,52 @@ func (s *Service) CheckGame(ctx context.Context, code, gameCode string) error {
 	}
 	return nil
 }
+
+// OpenRoundsError: unlinking would leave the provider unable to finish the
+// player's open rounds (credit and rollback need the link).
+var OpenRoundsError = errorx.NewCodeError(errorx.ErrorCodeConflict, "player has open rounds on this provider's games")
+
+// Unlink takes a player away from a provider: its calls on that player are
+// refused again until the player opens one of its games. A player with open
+// rounds on the provider's games is refused: the provider must finish them
+// first, or their bets could be neither paid nor refunded.
+func (s *Service) Unlink(ctx context.Context, code string, userID uint64) error {
+	found, open, err := s.dao.Unlink(s.db(ctx), code, userID)
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		return PlayerNotFoundError
+	case open:
+		return OpenRoundsError
+	}
+	return nil
+}
+
+func (s *Service) TestPlayers(ctx context.Context) ([]*model.TestPlayerView, error) {
+	list, err := s.dao.TestPlayers(s.db(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.TestPlayerView, len(list))
+	for i, p := range list {
+		out[i] = model.NewTestPlayerView(p)
+	}
+	return out, nil
+}
+
+// PutTestPlayer marks a player account as one kept for testing.
+func (s *Service) PutTestPlayer(ctx context.Context, userID uint64, operator, note string) error {
+	return s.dao.PutTestPlayer(s.db(ctx), &entity.TestPlayer{UserID: userID, Operator: operator, Note: note, CreatedAt: time.Now()})
+}
+
+func (s *Service) DeleteTestPlayer(ctx context.Context, userID uint64) error {
+	ok, err := s.dao.DeleteTestPlayer(s.db(ctx), userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return PlayerNotFoundError
+	}
+	return nil
+}
