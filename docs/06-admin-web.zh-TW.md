@@ -63,5 +63,5 @@ app/admin-web/src/
 ## 建置與部署
 
 - 開發：`task admin-web:dev`（Vite，`http://localhost:5174`，把 `/api/admin` 轉給 `http://localhost:8084` 或 `ADMIN_API`）。
-- 部署：靜態檔由 nginx 容器提供，nginx 同時把 `/api/admin/` 轉給 admin 服務，讓 API 同源；並設定 `X-Frame-Options: DENY`。`task admin-web:up` 在 `http://localhost:5174` 提供（compose profile `web`）。
+- 部署：靜態檔由 nginx 容器提供，nginx 同時把 `/api/admin/` 轉給 admin 服務，讓 API 同源；並設定 `X-Frame-Options: DENY`。nginx 在每次請求時透過 resolver 查詢 admin（`NGINX_RESOLVER`，預設為 Docker 的 `127.0.0.11`；`ADMIN_API_URL` 為 `http://admin:8080`）。因此 admin 還沒起來時 nginx 也能啟動（API 在 admin 恢復前回 502），admin 重建換了位址也能跟上。在 Kubernetes 上要設定叢集的 DNS 與完整的服務名稱，因為 nginx 不使用 search domain。`task admin-web:up` 在 `http://localhost:5174` 提供（compose profile `web`）。
 - 測試：`task admin-web:test`（型別檢查與 Vitest：session、登入與綁定、依角色的選單、會員詳情的調整檢視、冪等鍵與上限、封鎖原因）與 `task admin-web:ui`（以已安裝的 Chrome 執行 Playwright：首位超級管理員以 TOTP 登入、建立 viewer、在稽核紀錄找到它；viewer 綁定 2FA、只看得到 viewer 能看的、登出。接著玩家經 auth 與 Mailpit 註冊，超級管理員找到該玩家、調整餘額、封鎖再解封，並在稽核紀錄找到這兩筆）。首位超級管理員的 TOTP 驗證碼由 `.secrets/admin-bootstrap.totp` 計算。

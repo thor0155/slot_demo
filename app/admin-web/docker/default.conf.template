@@ -3,9 +3,16 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
+    # admin is looked up when a request comes, not once at start: nginx starts
+    # even while admin is down or being replaced, and follows it to a new
+    # address (a recreated container). The resolver and the admin URL come
+    # from NGINX_RESOLVER and ADMIN_API_URL, filled in at start (Dockerfile).
+    resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+
     # the admin API, same-origin for the refresh cookie
     location /api/admin/ {
-        proxy_pass http://admin:8080;
+        set $admin_api ${ADMIN_API_URL};
+        proxy_pass $admin_api;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
