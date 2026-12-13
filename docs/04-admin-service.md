@@ -78,7 +78,7 @@ The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md
 
 Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs.
 
-A change another service makes (a ban in auth, an adjustment in platform) cannot share a transaction with admin's database. Its entry is written once that service has applied the change, and a retried adjustment is recorded once: platform answers a retry with its first ledger entry, and admin skips an entry whose ledger ID it already holds.
+A change another service makes (a ban in auth, an adjustment in platform) cannot share a transaction with admin's database. Its entry is written once that service has applied the change, and a retried adjustment is recorded once: platform answers a retry with its first ledger entry, and admin skips an entry whose ledger ID it already holds. A ban or unban that changes nothing is compared with the last status recorded for the member (a member without entries was active). A difference means an earlier attempt applied the change but failed to record it, so the entry is written then.
 
 ### Members and wallets (phase 5.2a)
 

@@ -28,6 +28,9 @@ type AuditDao interface {
 	// HasAfter reports whether an entry of action on the target holds value
 	// (a string) at the JSON path of its after.
 	HasAfter(db *gorm.DB, action, targetType, targetID, path, value string) (bool, error)
+	// LatestAfter returns the value (a string) at the JSON path of the after
+	// of the newest entry of action on the target; "" when there is none.
+	LatestAfter(db *gorm.DB, action, targetType, targetID, path string) (string, error)
 }
 
 type auditDao struct{}
@@ -74,4 +77,16 @@ func (*auditDao) HasAfter(db *gorm.DB, action, targetType, targetID, path, value
 			targetID, targetType, action, path, value).
 		Limit(1).Count(&n).Error
 	return n > 0, errors.WithStack(err)
+}
+
+func (*auditDao) LatestAfter(db *gorm.DB, action, targetType, targetID, path string) (string, error) {
+	var rows []struct{ V string }
+	err := db.Model(&entity.AuditLog{}).
+		Select("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(`after`, ?)), '') AS v", path).
+		Where("target_id = ? AND target_type = ? AND action = ?", targetID, targetType, action).
+		Order("id DESC").Limit(1).Scan(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return "", errors.WithStack(err)
+	}
+	return rows[0].V, nil
 }

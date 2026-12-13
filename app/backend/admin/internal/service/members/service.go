@@ -147,6 +147,12 @@ func (s *Service) Get(ctx context.Context, id uint64) (*Detail, error) {
 
 // SetStatus bans (status banned) or unbans (active) a member. A ban ends
 // the member's sessions at once (auth revokes every token).
+//
+// The entry is written after auth applied the change, so a failed write
+// leaves a change unrecorded, and the admin's retry then finds nothing to
+// change. A call that changes nothing therefore compares the status with the
+// last one recorded (a member without entries was active) and records a
+// difference: the change the earlier attempt made.
 func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, reason string) (*Member, error) {
 	if status != StatusActive && status != StatusBanned {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "status must be active or banned")
@@ -163,11 +169,22 @@ func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, re
 	if _, err := s.up.Auth.Do(ctx, http.MethodPut, memberPath(id)+"/status", map[string]string{"status": status}, &after); err != nil {
 		return nil, err
 	}
-	if before.Status == after.Status {
-		return &after, nil
+	from := before.Status
+	if from == after.Status {
+		recorded, err := s.audit.LatestAfter(ctx, audit.ActionMemberStatus, audit.TargetMember, after.ID, "$.status")
+		if err != nil {
+			return nil, err
+		}
+		if recorded == "" {
+			recorded = StatusActive
+		}
+		if recorded == after.Status {
+			return &after, nil
+		}
+		from = recorded
 	}
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionMemberStatus,
-		TargetType: audit.TargetMember, TargetID: after.ID, Before: map[string]string{"status": before.Status},
+		TargetType: audit.TargetMember, TargetID: after.ID, Before: map[string]string{"status": from},
 		After: map[string]string{"status": after.Status}, Reason: reason, IP: by.IP})
 	if err != nil {
 		return nil, err

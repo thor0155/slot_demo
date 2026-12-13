@@ -93,6 +93,12 @@ func (s *Service) Has(ctx context.Context, action, targetType, targetID, path, v
 	return s.logs.HasAfter(s.mysql.Session().WithContext(ctx), action, targetType, targetID, path, value)
 }
 
+// LatestAfter returns the value at the JSON path of the after of the newest
+// entry of action on the target; "" when there is none.
+func (s *Service) LatestAfter(ctx context.Context, action, targetType, targetID, path string) (string, error) {
+	return s.logs.LatestAfter(s.mysql.Session().WithContext(ctx), action, targetType, targetID, path)
+}
+
 // Write records e on its own: for a change another service made, which
 // shares no transaction with this database.
 func (s *Service) Write(ctx context.Context, e Entry) error {

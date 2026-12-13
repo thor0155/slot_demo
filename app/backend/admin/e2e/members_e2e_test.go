@@ -280,3 +280,55 @@ func TestRecordQueries(t *testing.T) {
 	e2ekit.Expect(t, call(t, "GET", "/rounds?from=yesterday", nil, viewer), 400, "InvalidRequest")
 	e2ekit.Expect(t, call(t, "GET", "/payments", nil, nil), 401, "")
 }
+
+// A ban auth applied but admin failed to record (the audit write failed)
+// is recorded when the admin retries, though the retry changes nothing.
+func TestBanRetryRecordsALostEntry(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "adm-lost")
+	operator := signedIn(t, "operator")
+	path := "/members/" + p.ID + "/status"
+	authStatus := func(status string) {
+		t.Helper()
+		e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status",
+			map[string]any{"status": status}, e2ekit.Internal(t)), 200, "")
+	}
+	type entry struct {
+		Before json.RawMessage `json:"before"`
+		After  json.RawMessage `json:"after"`
+		Reason string          `json:"reason"`
+	}
+	entries := func() []entry {
+		t.Helper()
+		r := call(t, "GET", "/audit-logs?action=member.status&target_type=member&target_id="+p.ID, nil, superAdmin(t))
+		e2ekit.Expect(t, r, 200, "")
+		var out []entry
+		r.Into(t, &out)
+		return out
+	}
+
+	// an active member never banned: unbanning changes and records nothing
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "active", "reason": "noop"}, operator), 200, "")
+	if n := len(entries()); n != 0 {
+		t.Fatalf("entries after a no-op: %d", n)
+	}
+
+	// the ban is applied, its entry lost; the retry records it
+	authStatus("banned")
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "retry"}, operator), 200, "")
+	got := entries()
+	if len(got) != 1 || string(got[0].Before) != `{"status":"active"}` || string(got[0].After) != `{"status":"banned"}` || got[0].Reason != "retry" {
+		t.Fatalf("recovered ban: %+v", got)
+	}
+	// once recorded, another retry records nothing
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator), 200, "")
+	if n := len(entries()); n != 1 {
+		t.Fatalf("entries after a second retry: %d", n)
+	}
+
+	// the same for an unban
+	authStatus("active")
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "active", "reason": "retry unban"}, operator), 200, "")
+	if got := entries(); len(got) != 2 || string(got[0].Before) != `{"status":"banned"}` || string(got[0].After) != `{"status":"active"}` {
+		t.Fatalf("recovered unban: %+v", got)
+	}
+}
