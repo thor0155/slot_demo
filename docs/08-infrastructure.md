@@ -84,7 +84,7 @@ task provider:check:slotdemo     # conformance checks of game as provider slotde
 |---|---|---|
 | `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db`, `payment_db` and `platform_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
 | `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`, `platform:`) |
-| `nats` | nats:2 | Event bus and realtime broker |
+| `nats` | nats:2 | Event bus (JetStream, data in the `nats-data` volume) and realtime broker |
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
 | `auth` / `game` / `payment` / `platform` / `admin` | per-service server images | Start after their migration completes |
@@ -151,7 +151,7 @@ Follows the Kustomize layout of `k8s_training`:
 ```
 deploy/
 ├── bootstrap/   cert-manager ClusterIssuer, Certificate
-├── data/        MySQL / Redis / NATS (the local overlay uses operators)
+├── data/        MySQL / Redis / NATS with JetStream (the local overlay uses operators)
 ├── migration/   a migration Job per service
 └── app/
     ├── base/{auth,game,payment,admin,game-client,admin-web,gateway}

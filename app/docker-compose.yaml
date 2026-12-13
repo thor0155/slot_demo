@@ -61,7 +61,10 @@ services:
   nats:
     image: nats:2-alpine
     profiles: [infra, app]
-    command: ["-m", "8222"] # 8222: monitoring endpoint
+    # -js: JetStream (the outbox publishes to streams), stored in /data;
+    # 8222: monitoring endpoint
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes: [nats-data:/data]
 
   mailpit:
     image: axllent/mailpit:latest
@@ -272,3 +275,4 @@ services:
 
 volumes:
   mysql-data:
+  nats-data:

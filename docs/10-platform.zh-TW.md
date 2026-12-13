@@ -110,7 +110,7 @@ game 在自己的資料庫記錄每一局的狀態（`pending`、`debited`、`se
 
 ## 事件
 
-每筆帳變都在同一個交易中寫入一筆 outbox。背景工作每 `PLATFORM_OUTBOX_INTERVAL`（預設 500 ms）把它們發佈到 NATS，因此事件不會遺失，且至少發佈一次。payload 是以位元組（MEDIUMBLOB）儲存的 JSON，已發佈的資料列保留 7 天後刪除。
+每筆帳變都在同一個交易中寫入一筆 outbox。背景工作每 `PLATFORM_OUTBOX_INTERVAL`（預設 500 ms）把它們發佈到 JetStream stream `PLATFORM`（`platform.>`，保留 7 天，platform 啟動時建立），stream 確認存下後才標記為已發佈，因此事件不會遺失，且至少發佈一次。訊息 ID `platform-<outbox id>` 讓 stream 丟棄 2 分鐘內重發的同一筆資料列。payload 是以位元組（MEDIUMBLOB）儲存的 JSON，已發佈的資料列保留 7 天後刪除。
 
 | Subject | 內容 |
 |---|---|

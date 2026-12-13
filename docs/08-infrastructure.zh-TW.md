@@ -84,7 +84,7 @@ task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執�
 |---|---|---|
 | `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`、`payment_db`、`platform_db`，各服務使用自己的帳號。初始化腳本是冪等的：`task docker:mysql:init` 會在既有 volume 上重跑，補上之後新增的資料庫與帳號 |
 | `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`、`payment:`、`platform:`）區隔 |
-| `nats` | nats:2 | 事件匯流排與 realtime broker |
+| `nats` | nats:2 | 事件匯流排（JetStream，資料存在 `nats-data` volume）與 realtime broker |
 | `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
 | `auth` / `game` / `payment` / `platform` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
@@ -151,7 +151,7 @@ app/backend/
 ```
 deploy/
 ├── bootstrap/   cert-manager ClusterIssuer、Certificate
-├── data/        MySQL / Redis / NATS（local overlay 使用 operator）
+├── data/        MySQL / Redis / NATS（啟用 JetStream；local overlay 使用 operator）
 ├── migration/   各服務的 migration Job
 └── app/
     ├── base/{auth,game,payment,admin,game-client,admin-web,gateway}

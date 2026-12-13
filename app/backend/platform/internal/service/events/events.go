@@ -58,11 +58,13 @@ func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 	return w.store.Add(tx, topic, b)
 }
 
-// ProvideWorker publishes every outbox topic to NATS. It is a lifecycle
-// server.
+// ProvideWorker publishes every outbox topic to NATS JetStream (the PLATFORM
+// stream, configured under components.mq.nats.streams). Message IDs are
+// prefixed "platform", so the stream drops a message published twice. It is a
+// lifecycle server.
 func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
 	return outbox.NewWorker(store, outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
-		outbox.NATSHandler(outbox.NATS(nats), 0), logger)
+		outbox.JetStreamHandler(nats, "platform", 0), logger)
 }
 
 // LedgerEntry adds the wallet.changed event of e.
