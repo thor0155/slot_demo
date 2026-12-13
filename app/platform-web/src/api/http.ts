@@ -49,10 +49,6 @@ export class HttpClient {
         return this.send<T>('POST', path, { body, auth }).then((r) => r.data);
     }
 
-    put<T>(path: string, body?: unknown): Promise<T> {
-        return this.send<T>('PUT', path, { body }).then((r) => r.data);
-    }
-
     patch<T>(path: string, body?: unknown): Promise<T> {
         return this.send<T>('PATCH', path, { body }).then((r) => r.data);
     }

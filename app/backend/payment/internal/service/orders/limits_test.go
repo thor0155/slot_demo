@@ -91,16 +91,53 @@ func TestOwnDepositLimits(t *testing.T) {
 	assert.Nil(t, limit(t, v, "daily").Pending)
 
 	// none is looser too; asking for the current value again cancels it
-	v, _ = f.s.SetLimits(ctx, 42, LimitsInput{})
+	v, _ = f.s.SetLimits(ctx, 42, LimitsInput{"daily": nil})
 	assert.NotNil(t, limit(t, v, "daily").Pending)
 	v, _ = f.s.SetLimits(ctx, 42, LimitsInput{"daily": i64(800)})
 	assert.Nil(t, limit(t, v, "daily").Pending)
 	assert.Equal(t, int64(800), *limit(t, v, "daily").OwnLimit)
 }
 
+// Each period's raise waits on its own: changing one period leaves another's
+// pending raise and its time alone, and asking again for the same raise
+// keeps its time.
+func TestPendingRaisesAreKeptApart(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.s.SetLimits(ctx, 42, LimitsInput{"daily": i64(200), "weekly": i64(1000)})
+	require.NoError(t, err)
+	start := f.clock
+	v, err := f.s.SetLimits(ctx, 42, LimitsInput{"daily": i64(500)})
+	require.NoError(t, err)
+	require.NotNil(t, limit(t, v, "daily").Pending)
+
+	f.clock = f.clock.Add(time.Hour)
+	v, err = f.s.SetLimits(ctx, 42, LimitsInput{"weekly": i64(2000)})
+	require.NoError(t, err)
+	d, w := limit(t, v, "daily"), limit(t, v, "weekly")
+	require.NotNil(t, d.Pending, "another period's change keeps this raise")
+	assert.True(t, start.Add(24*time.Hour).Equal(d.Pending.EffectiveAt), "and its time")
+	require.NotNil(t, w.Pending)
+	assert.True(t, f.clock.Add(24*time.Hour).Equal(w.Pending.EffectiveAt))
+
+	// the same raise again keeps its time; a stricter weekly leaves daily alone
+	f.clock = f.clock.Add(time.Hour)
+	v, _ = f.s.SetLimits(ctx, 42, LimitsInput{"daily": i64(500), "weekly": i64(900)})
+	d, w = limit(t, v, "daily"), limit(t, v, "weekly")
+	require.NotNil(t, d.Pending)
+	assert.True(t, start.Add(24*time.Hour).Equal(d.Pending.EffectiveAt))
+	assert.Nil(t, w.Pending)
+	assert.Equal(t, int64(900), w.Limit)
+
+	// daily applies at its own time
+	f.clock = start.Add(24 * time.Hour)
+	v, _ = f.s.Limits(ctx, 42)
+	assert.Equal(t, int64(500), limit(t, v, "daily").Limit)
+}
+
 func TestOwnDepositLimitValidation(t *testing.T) {
 	f := newFixture(t)
-	for _, in := range []LimitsInput{{"daily": i64(0)}, {"daily": i64(-5)}, {"weekly": i64(3001)}} {
+	for _, in := range []LimitsInput{{"daily": i64(0)}, {"daily": i64(-5)}, {"weekly": i64(3001)}, {}, {"yearly": i64(1)}} {
 		_, err := f.s.SetLimits(context.Background(), 42, in)
 		assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err), "%v", in)
 	}

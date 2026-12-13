@@ -29,7 +29,7 @@ const limits = {
 afterEach(cleanup);
 
 describe('Limits', () => {
-    it('shows each limit and saves the own ones, an empty field as none', async () => {
+    it('shows each limit and sends only the changed ones, an empty field as none', async () => {
         const f = fakeFetch(() => ({ status: 200, body: { data: limits } }));
         const api = createApi(config, new MemStore(), f.fn);
         api.session.set(pair(1));
@@ -52,12 +52,16 @@ describe('Limits', () => {
 
         const field = screen.getByLabelText('24 hours (at most NT$ 10,000)') as HTMLInputElement;
         expect(field.value).toBe('500');
+        // a pending raise shows as its value, and is not sent unless changed
+        const weekly = screen.getByLabelText('7 days (at most NT$ 30,000)') as HTMLInputElement;
+        expect(weekly.value).toBe('20000');
         fireEvent.change(field, { target: { value: '300' } });
+        fireEvent.change(screen.getByLabelText('30 days (at most NT$ 60,000)'), { target: { value: '5000' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
         await screen.findByText('Saved.');
-        const put = f.calls.find((c) => c.method === 'PUT');
-        expect(put?.url).toBe('http://payment/limits');
-        expect(put?.body).toEqual({ daily: 300, weekly: null, monthly: null });
+        const patch = f.calls.find((c) => c.method === 'PATCH');
+        expect(patch?.url).toBe('http://payment/limits');
+        expect(patch?.body).toEqual({ daily: 300, monthly: 5000 });
         await waitFor(() => expect(f.calls.filter((c) => c.method === 'GET')).toHaveLength(1));
     });
 });

@@ -12,17 +12,19 @@ import (
 
 // DepositLimit holds a player's own deposit limits, in the (simulated)
 // currency; 0 is none (the platform's limit applies). Pending* is a looser
-// change, applied at PendingAt.
+// raise (0: remove), applied at its Pending*At; each period waits on its own.
 type DepositLimit struct {
-	UserID         uint64 `gorm:"primaryKey;autoIncrement:false"`
-	Daily          int64  `gorm:"not null;default:0"`
-	Weekly         int64  `gorm:"not null;default:0"`
-	Monthly        int64  `gorm:"not null;default:0"`
-	PendingDaily   *int64
-	PendingWeekly  *int64
-	PendingMonthly *int64
-	PendingAt      *time.Time
-	UpdatedAt      time.Time `gorm:"not null"`
+	UserID           uint64 `gorm:"primaryKey;autoIncrement:false"`
+	Daily            int64  `gorm:"not null;default:0"`
+	Weekly           int64  `gorm:"not null;default:0"`
+	Monthly          int64  `gorm:"not null;default:0"`
+	PendingDaily     *int64
+	PendingWeekly    *int64
+	PendingMonthly   *int64
+	PendingDailyAt   *time.Time
+	PendingWeeklyAt  *time.Time
+	PendingMonthlyAt *time.Time
+	UpdatedAt        time.Time `gorm:"not null"`
 }
 
 func (*DepositLimit) TableName() string { return "deposit_limits" }

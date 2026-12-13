@@ -142,6 +142,11 @@ func TestFailedPayment(t *testing.T) {
 	if got := getOrder(t, p, o.ID); got.Status != "failed" || got.PaidAt != nil {
 		t.Fatalf("after fail: %+v", got)
 	}
+	// a stale page's Pay button records no payment at the provider
+	checkout(t, o, "pay")
+	if status, _ := providerTrade(t, o.ID); status != "failed" {
+		t.Fatalf("provider recorded %q for a failed order", status)
+	}
 	// a late success for a failed order credits nothing
 	notify(t, o.ID, o.Amount, "success", "", "")
 	if getOrder(t, p, o.ID).Status != "failed" || e2ekit.Balance(t, p) != before {
@@ -176,11 +181,12 @@ func limits(t *testing.T, r e2ekit.Resp) map[string]limitView {
 
 func setLimits(t *testing.T, p e2ekit.Player, body map[string]any) e2ekit.Resp {
 	t.Helper()
-	return e2ekit.Call(t, "PUT", paymentURL+"/api/payment/v1/limits", body, e2ekit.Bearer(p.Access))
+	return e2ekit.Call(t, "PATCH", paymentURL+"/api/payment/v1/limits", body, e2ekit.Bearer(p.Access))
 }
 
 // A player's own deposit limit refuses orders past it; a looser one waits a
-// day, and setting the current one again cancels that.
+// day, and setting the current one again cancels that. Changing one period
+// leaves another's pending raise alone.
 func TestDepositLimits(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "pay")
 	l := limits(t, e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/limits", nil, e2ekit.Bearer(p.Access)))
@@ -202,11 +208,15 @@ func TestDepositLimits(t *testing.T) {
 		time.Until(d.Pending.EffectiveAt) < 23*time.Hour {
 		t.Fatalf("looser limit waits a day: %+v", d)
 	}
+	l = limits(t, setLimits(t, p, map[string]any{"weekly": 2000}))
+	if l["weekly"].Limit != 2000 || l["daily"].Pending == nil || !l["daily"].Pending.EffectiveAt.Equal(d.Pending.EffectiveAt) {
+		t.Fatalf("another period's change dropped or moved the daily raise: %+v", l)
+	}
 	if l = limits(t, setLimits(t, p, map[string]any{"daily": 600})); l["daily"].Pending != nil {
 		t.Fatalf("setting the current limit again keeps the pending one: %+v", l["daily"])
 	}
 
-	for _, bad := range []map[string]any{{"daily": 0}, {"daily": l["daily"].PlatformLimit + 1}} {
+	for _, bad := range []map[string]any{{"daily": 0}, {"daily": l["daily"].PlatformLimit + 1}, {}, {"yearly": 1}} {
 		e2ekit.Expect(t, setLimits(t, p, bad), 400, "InvalidRequest")
 	}
 }

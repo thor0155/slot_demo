@@ -33,17 +33,19 @@ func (*PaymentOrder) TableName() string { return "payment_orders" }
 
 // DepositLimit holds a player's own deposit limits in the (simulated)
 // currency; 0 is none, so the platform's limit applies. A looser change waits
-// in Pending* until PendingAt (docs/03-payment.md#deposit-limits).
+// in Pending* until its Pending*At (docs/03-payment.md#deposit-limits).
 type DepositLimit struct {
-	UserID         uint64 `gorm:"primaryKey"`
-	Daily          int64
-	Weekly         int64
-	Monthly        int64
-	PendingDaily   *int64
-	PendingWeekly  *int64
-	PendingMonthly *int64
-	PendingAt      *time.Time
-	UpdatedAt      time.Time
+	UserID           uint64 `gorm:"primaryKey"`
+	Daily            int64
+	Weekly           int64
+	Monthly          int64
+	PendingDaily     *int64
+	PendingWeekly    *int64
+	PendingMonthly   *int64
+	PendingDailyAt   *time.Time
+	PendingWeeklyAt  *time.Time
+	PendingMonthlyAt *time.Time
+	UpdatedAt        time.Time
 }
 
 func (*DepositLimit) TableName() string { return "deposit_limits" }

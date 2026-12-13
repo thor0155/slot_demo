@@ -31,7 +31,7 @@ func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g.GET("/orders", httpx.Handle(ctrl.listOrders))
 	g.GET("/orders/:id", httpx.Handle(ctrl.getOrder))
 	g.GET("/limits", httpx.Handle(ctrl.limits))
-	g.PUT("/limits", httpx.Handle(ctrl.setLimits))
+	g.PATCH("/limits", httpx.Handle(ctrl.setLimits))
 }
 
 func (ctrl *playerController) limits(c *gin.Context) error {
@@ -47,24 +47,18 @@ func (ctrl *playerController) limits(c *gin.Context) error {
 	return nil
 }
 
-// limitsReq is the player's own limits; null (or left out) is none.
-type limitsReq struct {
-	Daily   *int64 `json:"daily"`
-	Weekly  *int64 `json:"weekly"`
-	Monthly *int64 `json:"monthly"`
-}
-
 func (ctrl *playerController) setLimits(c *gin.Context) error {
 	uid, err := httpx.SubjectID(c)
 	if err != nil {
 		return err
 	}
-	var req limitsReq
+	// a patch: {daily, weekly, monthly}, each a limit or null for none; a
+	// period left out keeps its limit and its pending raise
+	var req orders.LimitsInput
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	v, err := ctrl.orders.SetLimits(c.Request.Context(), uid,
-		orders.LimitsInput{"daily": req.Daily, "weekly": req.Weekly, "monthly": req.Monthly})
+	v, err := ctrl.orders.SetLimits(c.Request.Context(), uid, req)
 	if err != nil {
 		return err
 	}

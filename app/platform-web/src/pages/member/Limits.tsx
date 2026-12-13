@@ -7,6 +7,7 @@ import { dateTime } from '../../format';
 import { errorText, useI18n, type MessageKey } from '../../i18n';
 
 const periods: LimitPeriod[] = ['daily', 'weekly', 'monthly'];
+const empty: Record<LimitPeriod, string> = { daily: '', weekly: '', monthly: '' };
 
 const twd = (n: number) => `NT$ ${n.toLocaleString('en-US')}`;
 
@@ -20,16 +21,22 @@ export default function Limits() {
     const { api } = useApp();
     const queries = useQueryClient();
     const limits = useQuery({ queryKey: ['limits'], queryFn: () => api.payment.limits() });
-    const [form, setForm] = useState<Record<LimitPeriod, string>>({ daily: '', weekly: '', monthly: '' });
+    const [form, setForm] = useState<Record<LimitPeriod, string>>(empty);
+    const [initial, setInitial] = useState<Record<LimitPeriod, string>>(empty);
     const [saved, setSaved] = useState(false);
 
-    // the form starts from the player's own limits
+    // the form starts from what each limit is becoming: the pending raise
+    // where there is one, else the player's own limit
     const data = limits.data;
     useEffect(() => {
         if (!data) return;
-        const next = { daily: '', weekly: '', monthly: '' };
-        for (const l of data.limits) next[l.period] = l.own_limit === null ? '' : String(l.own_limit);
+        const next = { ...empty };
+        for (const l of data.limits) {
+            const v = l.pending ? l.pending.own_limit : l.own_limit;
+            next[l.period] = v === null ? '' : String(v);
+        }
         setForm(next);
+        setInitial(next);
     }, [data]);
 
     if (limits.isError) return <Notice kind="error">{errorText(t, limits.error)}</Notice>;
@@ -37,12 +44,14 @@ export default function Limits() {
 
     async function save() {
         setSaved(false);
-        const own = {} as OwnLimits;
+        // only the periods changed here: another period's pending raise
+        // (and its time) stays as it is
+        const own: OwnLimits = {};
         for (const p of periods) {
             const v = form[p].trim();
-            own[p] = v === '' ? null : Number(v);
+            if (v !== initial[p]) own[p] = v === '' ? null : Number(v);
         }
-        queries.setQueryData(['limits'], await api.payment.setLimits(own));
+        if (Object.keys(own).length > 0) queries.setQueryData(['limits'], await api.payment.setLimits(own));
         setSaved(true);
     }
 

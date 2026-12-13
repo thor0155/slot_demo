@@ -48,7 +48,8 @@ export interface DepositLimits {
     increase_delay: number;
 }
 
-export type OwnLimits = Record<LimitPeriod, number | null>;
+/** Own limits to change; null is none. A period left out keeps its limit and its pending raise. */
+export type OwnLimits = Partial<Record<LimitPeriod, number | null>>;
 
 export class PaymentApi {
     constructor(private readonly http: HttpClient) {}
@@ -75,6 +76,6 @@ export class PaymentApi {
 
     /** Stricter limits apply at once; looser ones (or none) wait increase_delay. */
     setLimits(limits: OwnLimits): Promise<DepositLimits> {
-        return this.http.put('/limits', limits);
+        return this.http.patch('/limits', limits);
     }
 }
