@@ -28,6 +28,24 @@ func NewOrderView(o *entity.PaymentOrder) *OrderView {
 		Status: o.Status, Provider: o.Provider, PaidAt: o.PaidAt, CreditedAt: o.CreditedAt, CreatedAt: o.CreatedAt}
 }
 
+// AdminOrderView is an order as admin sees it: whose it is, the provider's
+// trade number and how crediting went.
+type AdminOrderView struct {
+	*OrderView
+	UserID          string     `json:"user_id"`
+	ProviderTradeNo string     `json:"provider_trade_no"`
+	CreditAttempts  int        `json:"credit_attempts"`
+	NextCreditAt    *time.Time `json:"next_credit_at,omitempty"`
+	CreditError     string     `json:"credit_error,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func NewAdminOrderView(o *entity.PaymentOrder) *AdminOrderView {
+	return &AdminOrderView{OrderView: NewOrderView(o), UserID: strconv.FormatUint(o.UserID, 10),
+		ProviderTradeNo: o.ProviderTradeNo, CreditAttempts: o.CreditAttempts, NextCreditAt: o.NextCreditAt,
+		CreditError: o.CreditError, UpdatedAt: o.UpdatedAt}
+}
+
 // PackView is a top-up pack with credits in cents.
 type PackView struct {
 	Code    string `json:"code"`

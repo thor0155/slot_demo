@@ -41,7 +41,7 @@ export function admin(over: Partial<Admin> = {}): Admin {
         role: 'super_admin',
         status: 'active',
         totp_enabled: true,
-        permissions: ['admins.manage', 'audit.view'],
+        permissions: ['admins.manage', 'audit.view', 'members.view', 'members.status', 'wallet.adjust', 'wallet.adjust.unlimited'],
         last_login_at: null,
         created_at: '2026-12-01T00:00:00Z',
         ...over,

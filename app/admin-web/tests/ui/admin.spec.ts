@@ -2,39 +2,8 @@
 // creates a viewer, finds it in the audit log and signs out; the viewer
 // enrolls 2FA on the first sign-in, sees only what a viewer may, and stays
 // signed in across a reload (the refresh cookie).
-import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { step, totp } from './totp';
-
-const email = process.env.ADMIN_BOOTSTRAP_EMAIL ?? 'admin@slotdemo.local';
-const password = process.env.ADMIN_BOOTSTRAP_PASSWORD ?? 'admin_dev_pw1';
-const secret = readFileSync(process.env.ADMIN_BOOTSTRAP_TOTP_FILE ?? '../../.secrets/admin-bootstrap.totp', 'utf8').trim();
-
-async function passwordStep(page: Page, mail: string, pw: string) {
-    await page.getByLabel('Email').fill(mail);
-    await page.getByLabel('Password').fill(pw);
-    await page.getByRole('button', { name: 'Continue' }).click();
-}
-
-/** Enters codes for this step and the next: another run may have used one. */
-async function code(page: Page, key: string, button: string) {
-    for (const s of [step(), step() + 1]) {
-        await page.getByLabel('Authentication code').fill(totp(key, s));
-        await page.getByRole('button', { name: button }).click();
-        const done = await Promise.race([
-            page.getByTestId('nav').waitFor().then(() => true),
-            page.getByTestId('login-error').waitFor().then(() => false),
-        ]);
-        if (done) return;
-    }
-    throw new Error('no TOTP code was accepted');
-}
-
-async function signOut(page: Page) {
-    await page.getByTestId('account-menu').click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
-}
+import { expect, test } from '@playwright/test';
+import { code, email, password, passwordStep, secret, signOut } from './signin';
 
 test('admins sign in with 2FA, and a super admin manages admins', async ({ page }) => {
     await page.goto('/admins');

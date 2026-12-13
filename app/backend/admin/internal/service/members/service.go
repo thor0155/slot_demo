@@ -1,0 +1,277 @@
+// Package members is the members page of the admin web: members (auth),
+// their wallets (platform), bans and wallet adjustments. Each write is a
+// call to the service owning the data, then an audit entry: the two share no
+// transaction, so the entry is written once the service has applied the
+// change, and a retried adjustment is recorded once (by its ledger entry).
+package members
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"slotdemo/admin/internal/config"
+	"slotdemo/admin/internal/service/admins"
+	"slotdemo/admin/internal/service/audit"
+	"slotdemo/admin/internal/service/rbac"
+	"slotdemo/admin/internal/service/upstream"
+
+	"github.com/google/wire"
+	"github.com/thor0155/go-framework/errorx"
+)
+
+var ProvideSet = wire.NewSet(NewService, NewRecords)
+
+// Member statuses, as auth keeps them.
+const (
+	StatusPending = "pending"
+	StatusActive  = "active"
+	StatusBanned  = "banned"
+)
+
+// CreditCents is the number of cents in one credit: wallets count cents.
+const CreditCents = 100
+
+// Member is a player account.
+type Member struct {
+	ID          string     `json:"id"`
+	Email       string     `json:"email"`
+	Nickname    string     `json:"nickname"`
+	Status      string     `json:"status"`
+	TotpEnabled bool       `json:"totp_enabled"`
+	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// Login is one sign-in attempt.
+type Login struct {
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	Result    string    `json:"result"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Wallet is a member's balance in cents.
+type Wallet struct {
+	Balance   int64     `json:"balance"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Detail is a member with the sign-in state, the latest logins and the
+// wallet (none while the member is pending: platform opens a wallet, with
+// the signup bonus, on the first read).
+type Detail struct {
+	Member
+	LastLoginIP      string     `json:"last_login_ip"`
+	FailedLoginCount uint32     `json:"failed_login_count"`
+	LockedUntil      *time.Time `json:"locked_until,omitempty"`
+	RecentLogins     []Login    `json:"recent_logins"`
+	Wallet           *Wallet    `json:"wallet"`
+}
+
+// LedgerEntry is a wallet change, as platform keeps it.
+type LedgerEntry struct {
+	ID           string    `json:"id"`
+	UserID       string    `json:"user_id"`
+	Type         string    `json:"type"`
+	Amount       int64     `json:"amount"`
+	BalanceAfter int64     `json:"balance_after"`
+	RefType      string    `json:"ref_type"`
+	RefID        string    `json:"ref_id"`
+	Operator     string    `json:"operator"`
+	Remark       string    `json:"remark"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// Actor is the admin making a change.
+type Actor = admins.Actor
+
+type Service struct {
+	cfg   *config.Config
+	up    *upstream.Services
+	audit *audit.Service
+}
+
+func NewService(cfg *config.Config, up *upstream.Services, au *audit.Service) *Service {
+	return &Service{cfg: cfg, up: up, audit: au}
+}
+
+func memberPath(id uint64) string { return "/internal/v1/users/" + strconv.FormatUint(id, 10) }
+func walletPath(id uint64) string { return "/internal/v1/wallets/" + strconv.FormatUint(id, 10) }
+
+// List pages through members; keyword matches the email or nickname.
+func (s *Service) List(ctx context.Context, keyword, status string, page, size int) ([]Member, *upstream.Page, error) {
+	q := url.Values{"page": {strconv.Itoa(page)}, "size": {strconv.Itoa(size)}}
+	if keyword != "" {
+		q.Set("keyword", keyword)
+	}
+	if status != "" {
+		q.Set("status", status)
+	}
+	var list []Member
+	p, err := s.up.Auth.Get(ctx, "/internal/v1/users", q, &list)
+	return list, p, err
+}
+
+func (s *Service) member(ctx context.Context, id uint64) (*Detail, error) {
+	var d Detail
+	if _, err := s.up.Auth.Get(ctx, memberPath(id), nil, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// Get returns a member with the wallet.
+func (s *Service) Get(ctx context.Context, id uint64) (*Detail, error) {
+	d, err := s.member(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if d.Status != StatusPending {
+		var w Wallet
+		if _, err := s.up.Platform.Get(ctx, walletPath(id), nil, &w); err != nil {
+			return nil, err
+		}
+		d.Wallet = &w
+	}
+	if d.RecentLogins == nil {
+		d.RecentLogins = []Login{}
+	}
+	return d, nil
+}
+
+// SetStatus bans (status banned) or unbans (active) a member. A ban ends
+// the member's sessions at once (auth revokes every token).
+func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, reason string) (*Member, error) {
+	if status != StatusActive && status != StatusBanned {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "status must be active or banned")
+	}
+	reason, err := needReason(reason)
+	if err != nil {
+		return nil, err
+	}
+	before, err := s.member(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var after Member
+	if _, err := s.up.Auth.Do(ctx, http.MethodPut, memberPath(id)+"/status", map[string]string{"status": status}, &after); err != nil {
+		return nil, err
+	}
+	if before.Status == after.Status {
+		return &after, nil
+	}
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionMemberStatus,
+		TargetType: audit.TargetMember, TargetID: after.ID, Before: map[string]string{"status": before.Status},
+		After: map[string]string{"status": after.Status}, Reason: reason, IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return &after, nil
+}
+
+// AdjustInput credits (a positive amount) or debits (negative) a wallet.
+// The key is the admin web's for one confirmed adjustment: a retry with it
+// is applied (and recorded) once.
+type AdjustInput struct {
+	Amount         int64 // cents
+	Reason         string
+	IdempotencyKey string
+}
+
+// Adjust changes a member's balance. A role without the unlimited
+// permission is held to the adjust limit per entry. Pending members have no
+// wallet yet; banned ones can still be adjusted (a correction, a seizure).
+func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInput) (*LedgerEntry, error) {
+	if in.Amount == 0 {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must not be zero")
+	}
+	limit := s.cfg.AdjustLimit * CreditCents
+	if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjustUnlimited) && (in.Amount > limit || in.Amount < -limit) {
+		return nil, errorx.Errorf(errorx.ErrorCodeForbidden, fmt.Sprintf("an adjustment is limited to %d credits", s.cfg.AdjustLimit))
+	}
+	reason, err := needReason(in.Reason)
+	if err != nil {
+		return nil, err
+	}
+	m, err := s.member(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if m.Status == StatusPending {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the member is not verified yet")
+	}
+	var e LedgerEntry
+	_, err = s.up.Platform.Do(ctx, http.MethodPost, walletPath(id)+"/adjust", map[string]any{
+		"amount": in.Amount, "reason": reason, "idempotency_key": in.IdempotencyKey,
+		"operator": "admin:" + strconv.FormatUint(by.Admin.ID, 10)}, &e)
+	if err != nil {
+		return nil, err
+	}
+	done, err := s.audit.Has(ctx, audit.ActionWalletAdjust, audit.TargetMember, m.ID, "$.ledger_id", e.ID)
+	if err != nil || done {
+		return &e, err
+	}
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionWalletAdjust,
+		TargetType: audit.TargetMember, TargetID: m.ID,
+		Before: map[string]int64{"balance": e.BalanceAfter - e.Amount},
+		After:  adjustAfter{Balance: e.BalanceAfter, Amount: e.Amount, LedgerID: e.ID},
+		Reason: reason, IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
+}
+
+type adjustAfter struct {
+	Balance  int64  `json:"balance"`
+	Amount   int64  `json:"amount"`
+	LedgerID string `json:"ledger_id"`
+}
+
+// needReason trims a reason, which every member write requires.
+func needReason(r string) (string, error) {
+	r = strings.TrimSpace(r)
+	if r == "" {
+		return "", errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a reason is required")
+	}
+	return r, nil
+}
+
+// Records serves the record queries: they are handed on to the owning
+// service as they are, with only the filters it knows.
+type Records struct {
+	up *upstream.Services
+}
+
+func NewRecords(up *upstream.Services) *Records { return &Records{up: up} }
+
+// list reads a list from c at path with the query; data stays raw.
+func list(ctx context.Context, c *upstream.Client, path string, q url.Values) (json.RawMessage, *upstream.Page, error) {
+	var data json.RawMessage
+	p, err := c.Get(ctx, path, q, &data)
+	return data, p, err
+}
+
+func (r *Records) Ledger(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {
+	return list(ctx, r.up.Platform, "/internal/v1/ledger", q)
+}
+
+func (r *Records) Rounds(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {
+	return list(ctx, r.up.Game, "/internal/v1/rounds", q)
+}
+
+func (r *Records) Round(ctx context.Context, id uint64) (json.RawMessage, error) {
+	var data json.RawMessage
+	_, err := r.up.Game.Get(ctx, fmt.Sprintf("/internal/v1/rounds/%d", id), nil, &data)
+	return data, err
+}
+
+func (r *Records) Payments(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {
+	return list(ctx, r.up.Payment, "/internal/v1/orders", q)
+}

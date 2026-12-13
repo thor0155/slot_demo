@@ -137,6 +137,19 @@ func (s *Service) List(ctx context.Context, userID uint64, offset, limit int) ([
 	return views, total, nil
 }
 
+// Search lists every player's orders for admin.
+func (s *Service) Search(ctx context.Context, f orderd.Filter) ([]*model.AdminOrderView, int64, error) {
+	list, total, err := s.dao.List(s.db(ctx), f)
+	if err != nil {
+		return nil, 0, err
+	}
+	views := make([]*model.AdminOrderView, len(list))
+	for i, o := range list {
+		views[i] = model.NewAdminOrderView(o)
+	}
+	return views, total, nil
+}
+
 // NotConfirmedError: the provider's records do not match the callback, which
 // is then refused: a callback alone never marks an order paid.
 var NotConfirmedError = errorx.Errorf(errorx.ErrorCodeInvalidRequest, "callback not confirmed by the provider")

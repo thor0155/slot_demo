@@ -1,10 +1,14 @@
 import {
     AuditOutlined,
+    CreditCardOutlined,
     DashboardOutlined,
+    IdcardOutlined,
     LogoutOutlined,
     MenuFoldOutlined,
     MenuUnfoldOutlined,
     TeamOutlined,
+    ThunderboltOutlined,
+    TransactionOutlined,
     UserOutlined,
 } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Flex, Layout, Menu, Tag, Typography, type MenuProps } from 'antd';
@@ -24,6 +28,10 @@ interface Page {
 
 export const pages: Page[] = [
     { path: '/', label: 'Overview', icon: <DashboardOutlined /> },
+    { path: '/members', label: 'Members', icon: <IdcardOutlined />, perm: 'members.view' },
+    { path: '/ledger', label: 'Ledger', icon: <TransactionOutlined />, perm: 'members.view' },
+    { path: '/bets', label: 'Bets', icon: <ThunderboltOutlined />, perm: 'members.view' },
+    { path: '/payments', label: 'Top-up orders', icon: <CreditCardOutlined />, perm: 'members.view' },
     { path: '/admins', label: 'Admins', icon: <TeamOutlined />, perm: 'admins.manage' },
     { path: '/audit-logs', label: 'Audit log', icon: <AuditOutlined />, perm: 'audit.view' },
 ];

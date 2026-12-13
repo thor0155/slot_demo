@@ -17,11 +17,14 @@ describe('Shell', () => {
         const nav = await screen.findByTestId('nav');
         expect(nav.textContent).toContain('Admins');
         expect(nav.textContent).toContain('Audit log');
+        expect(nav.textContent).toContain('Members');
     });
 
     it('hides the pages a viewer may not open, and refuses them by URL', async () => {
-        signedIn(admin({ role: 'viewer', permissions: [] }), '/admins');
+        signedIn(admin({ role: 'viewer', permissions: ['members.view'] }), '/admins');
         const nav = await screen.findByTestId('nav');
+        expect(nav.textContent).toContain('Members');
+        expect(nav.textContent).toContain('Top-up orders');
         expect(nav.textContent).not.toContain('Admins');
         expect(nav.textContent).not.toContain('Audit log');
         expect(await screen.findByText('Not allowed')).toBeTruthy();

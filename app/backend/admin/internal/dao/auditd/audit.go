@@ -25,6 +25,9 @@ type AuditDao interface {
 	Create(db *gorm.DB, l *entity.AuditLog) error
 	// List returns a page of entries matching f, newest first, and the total.
 	List(db *gorm.DB, f Filter, offset, limit int) ([]*entity.AuditLog, int64, error)
+	// HasAfter reports whether an entry of action on the target holds value
+	// (a string) at the JSON path of its after.
+	HasAfter(db *gorm.DB, action, targetType, targetID, path, value string) (bool, error)
 }
 
 type auditDao struct{}
@@ -62,4 +65,13 @@ func (*auditDao) List(db *gorm.DB, f Filter, offset, limit int) ([]*entity.Audit
 	var list []*entity.AuditLog
 	err := q.Order("id DESC").Offset(offset).Limit(limit).Find(&list).Error
 	return list, total, errors.WithStack(err)
+}
+
+func (*auditDao) HasAfter(db *gorm.DB, action, targetType, targetID, path, value string) (bool, error) {
+	var n int64
+	err := db.Model(&entity.AuditLog{}).
+		Where("target_id = ? AND target_type = ? AND action = ? AND JSON_UNQUOTE(JSON_EXTRACT(`after`, ?)) = ?",
+			targetID, targetType, action, path, value).
+		Limit(1).Count(&n).Error
+	return n > 0, errors.WithStack(err)
 }

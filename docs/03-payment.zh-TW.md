@@ -161,6 +161,12 @@ type Provider interface {
 | POST | `/mock/notify` | Mock 回呼（模擬金流商伺服器呼叫）；表單欄位 order_id、amount、status（success/fail）、trade_no、sig |
 | POST | `/mock/query` | mock 金流商的訂單查詢（payment 會呼叫它）；簽章表單 order_id、nonce、sig，未簽章回 403。回應為簽章表單 order_id、nonce、status（paid/failed/none）、amount、trade_no。不限流 |
 
+### 內部 API（前綴 `/internal/v1`，需 `X-Internal-Token`）
+
+| Method | Path | 說明 |
+|---|---|---|
+| GET | `/orders` | 供 admin 查詢所有玩家的訂單，由新到舊、分頁。篩選 `id`、`user_id`、`status`，以及 `from` / `to`（RFC 3339，依建立時間 `[from, to)`）。每筆訂單另含 `user_id`、`provider_trade_no`、`credit_attempts`、`next_credit_at`、`credit_error` 與 `updated_at` |
+
 訂單內容包含 `id`、`pack_code`、`amount`、`credits`、`status`、`provider`、`pay_url`（僅建立時）、`paid_at`、`credited_at`、`created_at`。方案與訂單的 credits 和其他金額一樣以「分」為單位；`price` / `amount` 為（模擬的）新台幣。建立訂單每位玩家每分鐘最多 10 次；mock 頁面每 IP 每分鐘 60 次。
 
 ## 設定
@@ -177,7 +183,7 @@ type Provider interface {
 | `queryTimeout` | `PAYMENT_QUERY_TIMEOUT` | `5s` |
 | `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000`（TWD） |
 | `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
-| `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token`（送給 platform） |
+| `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token`（送給 platform，並驗證 admin 的呼叫） |
 
 ## 資料表（payment_db）
 

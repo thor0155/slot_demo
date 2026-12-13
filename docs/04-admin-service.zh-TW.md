@@ -49,10 +49,10 @@ sequenceDiagram
 
 | 權限 | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
-| 查看儀表板、會員、下注、帳變、訂單 | ✓ | ✓ | ✓ | ✓ |
-| 封鎖/解封、踢線 | ✓ | | ✓ | |
-| 錢包更正（單筆 ≤ 100,000 點） | ✓ | | ✓ | |
-| 錢包更正（不限額） | ✓ | | | |
+| 查看儀表板、會員、下注、帳變、訂單（`members.view`） | ✓ | ✓ | ✓ | ✓ |
+| 封鎖/解封（`members.status`）、踢線 | ✓ | | ✓ | |
+| 錢包更正（單筆 ≤ 100,000 點，`wallet.adjust`） | ✓ | | ✓ | |
+| 錢包更正（不限額，`wallet.adjust.unlimited`） | ✓ | | | |
 | 贈點（單筆 ≤ 100,000 點） | ✓ | ✓ | | |
 | 贈點（不限額） | ✓ | | | |
 | 營收與金流報表、對帳、CSV 匯出 | ✓ | ✓ | | |
@@ -70,13 +70,26 @@ sequenceDiagram
 | 錢包餘額、加減款 | platform `/internal/v1/wallets*` |
 | 帳變查詢、下注查詢 | platform `/internal/v1/ledger`、game `/internal/v1/rounds` |
 | 遊戲目錄、公告 | platform `/internal/v1/games*`、`/internal/v1/announcements*` |
-| 儲值訂單 | payment `/internal/v1/orders`（階段 5 新增） |
+| 儲值訂單 | payment `/internal/v1/orders` |
 | 線上玩家、踢線 | game `/internal/v1/players*` |
 | 即時監控 | NATS `game.round.settled`、`platform.wallet.changed` |
 | 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
-所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。紀錄與異動寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`），之後的階段再加入各自的動作。
+所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。admin 自己資料的異動與紀錄寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`），之後的階段再加入各自的動作。
+
+由其他服務執行的異動（auth 的封鎖、platform 的調整）無法與 admin 的資料庫共用交易。這類紀錄在該服務完成異動後才寫入；重試的調整只記錄一次：platform 對重試回應第一次的帳變，admin 若已有該帳變 ID 的紀錄就不再寫入。
+
+### 會員與錢包（5.2a 階段）
+
+admin 以 `X-Internal-Token`（`INTERNAL_TOKEN_FILE`）呼叫 `AUTH_INTERNAL_URL`、`GAME_INTERNAL_URL`、`PLATFORM_INTERNAL_URL` 與 `PAYMENT_INTERNAL_URL` 的內部 API（預設 `http://<服務>:8080`；每次呼叫上限為 `ADMIN_UPSTREAM_TIMEOUT`，5s）。400、404、409 或 429 的拒絕會連同錯誤碼與訊息傳給管理員（例如 `InsufficientBalance`）。其他失敗（例如內部 token 被拒）一律回 500，管理後台不會誤以為是自己的登入失效。
+
+- **會員：** 列表可搜尋 Email 與暱稱，並依狀態（pending、active、banned）篩選。會員詳情另含登入狀態、最近 20 筆登入紀錄與錢包。未驗證的會員還沒有錢包：platform 在第一次讀取時開立錢包並發放註冊贈點，所以 Email 驗證前 admin 不讀取錢包。
+- **封鎖與解封：** 需填原因。封鎖會立即結束會員的所有登入（auth 撤銷全部 token）。未驗證的會員不能封鎖（409）。設定成會員目前的狀態不會有任何變更，也不記錄。
+- **調整：** 金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。
+- **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。這些查詢轉給 platform、game 與 payment，只帶各服務認得的篩選，由該服務驗證；時間為 RFC 3339，`[from, to)`。
+
+稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{balance, amount, ledger_id}`），目標類型為 `member`。
 
 ## 即時監控
 
@@ -106,11 +119,11 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | 本人 | GET | `/me`（含角色的權限） |
 | | PUT | `/me/password` |
 | 儀表板 | GET | `/dashboard/summary`、`/dashboard/timeseries` |
-| 會員 | GET | `/members`、`/members/:id` |
-| | PUT | `/members/:id/status` |
-| | POST | `/members/:id/kick` |
+| 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |
+| | PUT | `/members/:id/status`（`{status: active\|banned, reason}`） |
+| | POST | `/members/:id/kick`（5.2b 階段） |
 | 錢包 | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust` |
+| | POST | `/members/:id/wallet/adjust`（`{amount, reason, idempotency_key}`） |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
 | 報表 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments` |
 | 對帳 | GET/POST | `/reconciliations`、`/reconciliations/:id/items`、`/reconciliations/items/:id/resolve` |

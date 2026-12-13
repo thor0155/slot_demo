@@ -36,6 +36,7 @@ var (
 	limitCode      = httpx.Limit{Max: 10, Window: time.Minute}
 	limitRefresh   = httpx.Limit{Max: 60, Window: time.Minute}
 	limitSensitive = httpx.Limit{Max: 10, Window: 10 * time.Minute}
+	limitAdjust    = httpx.Limit{Max: 30, Window: time.Minute} // wallet adjustments per admin
 )
 
 func clientMeta(c *gin.Context) model.ClientMeta {

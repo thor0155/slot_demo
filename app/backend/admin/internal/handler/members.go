@@ -1,0 +1,235 @@
+package handler
+
+import (
+	"net/url"
+	"strconv"
+
+	"slotdemo/admin/internal/service/members"
+	"slotdemo/admin/internal/service/rbac"
+	"slotdemo/admin/internal/service/upstream"
+
+	"github.com/gin-gonic/gin"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/httpx"
+)
+
+// membersController serves the members, their wallets and the records
+// (ledger, rounds, top-up orders), all held by other services.
+type membersController struct {
+	auth    *authenticated
+	members *members.Service
+	records *members.Records
+	limiter *httpx.RateLimiter
+}
+
+func NewMembersController(auth *authenticated, m *members.Service, r *members.Records, l *httpx.RateLimiter) *membersController {
+	return &membersController{auth: auth, members: m, records: r, limiter: l}
+}
+
+func (ctrl *membersController) Register(rg *gin.RouterGroup) {
+	g := rg.Group(Prefix, ctrl.auth.handlers()...)
+	view := rbac.Require(rbac.PermMembersView)
+	g.GET("/members", view, httpx.Handle(ctrl.list))
+	g.GET("/members/:id", view, httpx.Handle(ctrl.get))
+	g.PUT("/members/:id/status", rbac.Require(rbac.PermMembersStatus), httpx.Handle(ctrl.setStatus))
+	g.GET("/members/:id/wallet", view, httpx.Handle(ctrl.wallet))
+	g.POST("/members/:id/wallet/adjust", rbac.Require(rbac.PermWalletAdjust),
+		ctrl.limiter.BySubject("adjust", limitAdjust), httpx.Handle(ctrl.adjust))
+	g.GET("/ledger", view, httpx.Handle(ctrl.ledger))
+	g.GET("/rounds", view, httpx.Handle(ctrl.rounds))
+	g.GET("/rounds/:id", view, httpx.Handle(ctrl.round))
+	g.GET("/payments", view, httpx.Handle(ctrl.payments))
+}
+
+type membersQuery struct {
+	httpx.PageQuery
+	Keyword string `form:"keyword" binding:"max=254"`
+	Status  string `form:"status" binding:"omitempty,oneof=pending active banned"`
+}
+
+func (ctrl *membersController) list(c *gin.Context) error {
+	var q membersQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	q.Normalize()
+	list, page, err := ctrl.members.List(c.Request.Context(), q.Keyword, q.Status, q.Page, q.Size)
+	if err != nil {
+		return err
+	}
+	if list == nil {
+		list = []members.Member{}
+	}
+	httpx.List(c, list, pageOr(page, q.PageQuery))
+	return nil
+}
+
+func (ctrl *membersController) get(c *gin.Context) error {
+	id, err := memberID(c)
+	if err != nil {
+		return err
+	}
+	d, err := ctrl.members.Get(c.Request.Context(), id)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, d)
+	return nil
+}
+
+func (ctrl *membersController) wallet(c *gin.Context) error {
+	id, err := memberID(c)
+	if err != nil {
+		return err
+	}
+	d, err := ctrl.members.Get(c.Request.Context(), id)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, d.Wallet)
+	return nil
+}
+
+type statusReq struct {
+	Status string `json:"status" binding:"required,oneof=active banned"`
+	Reason string `json:"reason" binding:"required,max=255"`
+}
+
+func (ctrl *membersController) setStatus(c *gin.Context) error {
+	id, err := memberID(c)
+	if err != nil {
+		return err
+	}
+	var req statusReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	m, err := ctrl.members.SetStatus(c.Request.Context(), actor(c), id, req.Status, req.Reason)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, m)
+	return nil
+}
+
+type adjustReq struct {
+	Amount         int64  `json:"amount" binding:"required"` // cents, signed
+	Reason         string `json:"reason" binding:"required,max=255"`
+	IdempotencyKey string `json:"idempotency_key" binding:"required,min=8,max=64"`
+}
+
+func (ctrl *membersController) adjust(c *gin.Context) error {
+	id, err := memberID(c)
+	if err != nil {
+		return err
+	}
+	var req adjustReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	e, err := ctrl.members.Adjust(c.Request.Context(), actor(c), id,
+		members.AdjustInput{Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey})
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, e)
+	return nil
+}
+
+// Each record query hands on only the filters its service knows; the
+// service validates them.
+var (
+	ledgerFilters  = []string{"user_id", "type", "from", "to"}
+	roundFilters   = []string{"user_id", "game_code", "min_win", "from", "to"}
+	paymentFilters = []string{"id", "user_id", "status", "from", "to"}
+)
+
+// filters copies the paging and the named filters of the request.
+func filters(c *gin.Context, names []string) (url.Values, httpx.PageQuery, error) {
+	var p httpx.PageQuery
+	if err := httpx.BindQuery(c, &p); err != nil {
+		return nil, p, err
+	}
+	p.Normalize()
+	in := c.Request.URL.Query()
+	out := url.Values{}
+	for _, n := range names {
+		if v := in.Get(n); v != "" {
+			out.Set(n, v)
+		}
+	}
+	out.Set("page", itoa(p.Page))
+	out.Set("size", itoa(p.Size))
+	return out, p, nil
+}
+
+func (ctrl *membersController) ledger(c *gin.Context) error {
+	q, p, err := filters(c, ledgerFilters)
+	if err != nil {
+		return err
+	}
+	data, page, err := ctrl.records.Ledger(c.Request.Context(), q)
+	if err != nil {
+		return err
+	}
+	httpx.List(c, data, pageOr(page, p))
+	return nil
+}
+
+func (ctrl *membersController) rounds(c *gin.Context) error {
+	q, p, err := filters(c, roundFilters)
+	if err != nil {
+		return err
+	}
+	data, page, err := ctrl.records.Rounds(c.Request.Context(), q)
+	if err != nil {
+		return err
+	}
+	httpx.List(c, data, pageOr(page, p))
+	return nil
+}
+
+func (ctrl *membersController) round(c *gin.Context) error {
+	id, err := httpx.PathUint64(c, "id")
+	if err != nil {
+		return err
+	}
+	data, err := ctrl.records.Round(c.Request.Context(), id)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, data)
+	return nil
+}
+
+func (ctrl *membersController) payments(c *gin.Context) error {
+	q, p, err := filters(c, paymentFilters)
+	if err != nil {
+		return err
+	}
+	data, page, err := ctrl.records.Payments(c.Request.Context(), q)
+	if err != nil {
+		return err
+	}
+	httpx.List(c, data, pageOr(page, p))
+	return nil
+}
+
+// memberID reads the member id of the path; ids start at 1.
+func memberID(c *gin.Context) (uint64, error) {
+	id, err := httpx.PathUint64(c, "id")
+	if err == nil && id == 0 {
+		err = errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid id")
+	}
+	return id, err
+}
+
+// pageOr is the service's paging, or the request's when it sent none.
+func pageOr(p *upstream.Page, q httpx.PageQuery) httpx.Page {
+	if p != nil {
+		return *p
+	}
+	return httpx.Page{Page: q.Page, Size: q.Size}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

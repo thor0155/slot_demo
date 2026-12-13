@@ -4,7 +4,7 @@ English | [繁體中文](06-admin-web.zh-TW.md)
 
 The back office used by operators. It calls the admin service API and receives live monitoring data over WebSocket.
 
-Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the layout and its menu by role, the overview, admins, the audit log and the account page. The other pages come with their phases.
+Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the layout and its menu by role, the overview, admins, the audit log and the account page. Phase 5.2a added members, member details (ban and unban, balance adjustments) and the ledger, bets and top-up order queries. The other pages come with their phases.
 
 ## Technology
 
@@ -25,11 +25,11 @@ Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the 
 |---|---|---|
 | Login | Email + password → TOTP; the first login guides TOTP enrollment (shows a QR code) | — |
 | Dashboard | Online players, today's bets/wins/GGR/RTP, per-minute trend chart, live bet and big win feeds | viewer |
-| Members | Search (email/nickname/ID), status filter, paging | viewer |
-| Member details | Profile, login history, wallet balance, ledger, bet history, top-up orders; actions: ban/unban, kick, credit/debit | viewer (actions need operator) |
-| Bets | Search by player, time, amount range; open a round to see its grid | viewer |
-| Ledger | Search by player, type, time | viewer |
-| Top-up orders | Search by status, time | viewer |
+| Members | Search (email or nickname), status filter, paging | viewer |
+| Member details | Profile and sign-in state, the latest sign-ins, wallet balance, and the member's ledger, bets and top-ups in tabs; actions: ban/unban, credit/debit, kick (5.2b) | viewer (actions need operator) |
+| Bets | Search by member, game, minimum win, dates; open a round to see its result | viewer |
+| Ledger | Search by member, type, dates | viewer |
+| Top-up orders | Search by member, order, status, dates; open an order for the provider's trade number and crediting | viewer |
 | Revenue | Bets, wins, GGR, RTP, bonuses, NGR and active players by day, month or year; trend chart; by game; CSV export ([12-accounting.md](12-accounting.md#admin-finance-pages)) | finance |
 | Top players | By GGR, bets or wins over a range | finance |
 | Payments | Cash-in and orders by period and pack; CSV export | finance |
@@ -45,9 +45,10 @@ app/admin-web/src/
 ├── api/          fetch wrapper (http.ts), the admin API (admin.ts), errors
 ├── session.ts    the session: in-memory access token, refresh by cookie, cross-tab lock and sign-out
 ├── context.tsx   the API and session for the components; useCan(permission)
-├── pages/        Login, Shell (layout and menu), Overview, Admins, AuditLogs, Account
+├── pages/        Login, Shell (layout and menu), Overview, Members, MemberDetail,
+│                 records (ledger, bets and top-up tables and pages), Admins, AuditLogs, Account
 ├── theme.ts      the Ant Design theme
-├── format.ts     dates, role labels, error messages
+├── format.ts     dates, credits, role labels, error messages
 └── main.tsx, App.tsx (routes, pages by permission)
 ```
 
@@ -56,11 +57,11 @@ Later phases add `realtime/` (WebSocket) and shared components as they need them
 ## Security
 
 - The access token is kept in memory; the refresh token is set by the admin service as an **HttpOnly, Secure, SameSite=Strict** cookie (the admin web and its API share a domain, so cookies are safe to use here). A page load restores the session with a refresh. Refreshes run one at a time across tabs (a Web Lock), since each rotates the cookie, and a sign-out reaches every tab (a BroadcastChannel).
-- Every dangerous action (credit/debit, ban) requires a reason in a dialog and an explicit confirmation.
+- Every dangerous action (credit/debit, ban) requires a reason in a dialog and an explicit confirmation. An adjustment is reviewed before it is sent: the change, and the balance before and after. The dialog keeps one idempotency key, so a retry after an unknown outcome (a timeout) is applied once. An operator's form already holds the 100,000-credit limit, and a debit is held to the balance.
 - Hiding buttons the user lacks permission for is only for usability; **permissions are always enforced by the backend**.
 
 ## Build and deployment
 
 - Development: `task admin-web:dev` (Vite at `http://localhost:5174`, proxying `/api/admin` to `http://localhost:8084`, or `ADMIN_API`).
 - Deployment: static files served by an nginx container, which also proxies `/api/admin/` to the admin service so the API is same-origin; it sets `X-Frame-Options: DENY`. `task admin-web:up` serves it at `http://localhost:5174` (compose profile `web`).
-- Tests: `task admin-web:test` (type check and Vitest: the session, sign-in and enrollment, the menu by role) and `task admin-web:ui` (Playwright in the installed Chrome: the first super admin signs in with TOTP, creates a viewer, finds it in the audit log; the viewer enrolls 2FA, sees only what a viewer may, and signs out). The first super admin's TOTP codes are computed from `.secrets/admin-bootstrap.totp`.
+- Tests: `task admin-web:test` (type check and Vitest: the session, sign-in and enrollment, the menu by role, member details with the adjustment review, its key and limits, and the ban reason) and `task admin-web:ui` (Playwright in the installed Chrome: the first super admin signs in with TOTP, creates a viewer, finds it in the audit log; the viewer enrolls 2FA, sees only what a viewer may, and signs out. Then a player signs up through auth and Mailpit, and the super admin finds them, adjusts the balance, bans and unbans them, and finds both in the audit log). The first super admin's TOTP codes are computed from `.secrets/admin-bootstrap.totp`.
