@@ -75,6 +75,7 @@ task client:e2e                  # client net layer against a running stack
 task client:ui                   # client UI smoke test in headless Chrome (after task client:up)
 task web:test                    # platform site type check and unit tests
 task web:ui                      # platform site flows with Playwright in Chrome (after task web:up)
+task provider:check:slotdemo     # conformance checks of game as provider slotdemo (docs/13)
 ```
 
 ## docker-compose services

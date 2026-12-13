@@ -153,6 +153,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`409`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
 | DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲（不存在時回 `404`） |
+| POST | `/internal/v1/games/:code/test-launch` | `{user_id, lang}` → `{url, expires_in}`：為測試玩家發出啟動，隱藏或維護中的遊戲也可以（遊戲商停權時回 `503`），讓遊戲商在上架前測試 |
 | GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`：新增一則；`ends_at` 必須晚於 `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |

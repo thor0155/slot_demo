@@ -4,7 +4,7 @@
 
 平台本身不經營任何遊戲。每款遊戲都來自一家**遊戲商**，可能是第三方工作室，也可能是我們自己，並透過同一套串接方式到達玩家：平台負責上架遊戲、為玩家開啟遊戲、保管玩家的錢；遊戲商負責執行遊戲，並請平台扣注與派彩。Slot Demo 自己的 game 服務是第一家遊戲商（`slotdemo`，遊戲 `cosmic-cascade`），它沒有任何下一家遊戲商拿不到的權限。
 
-> **4.6.4 階段。** 4.6.4a 新增遊戲商、簽名的遊戲商 API 與範圍檢查；4.6.4b 新增對遊戲商的餘額回呼。4.6.4c 將新增上架指令與串接檢查工具。
+> **4.6.4 階段。** 4.6.4a 新增遊戲商、簽名的遊戲商 API 與範圍檢查；4.6.4b 新增對遊戲商的餘額回呼；4.6.4c 新增上架指令 `providerctl` 與串接檢查工具 `providercheck`（見[工具](#工具)）。
 
 ```mermaid
 sequenceDiagram
@@ -32,7 +32,7 @@ sequenceDiagram
 | 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`：`callback_url`（可省略）接收它的[餘額回呼](#餘額回呼) |
 | 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
 | 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏** |
-| 4. 測試串接 | 遊戲商 | 在遊戲仍隱藏時對平台測試（4.6.4c 會新增串接檢查工具） |
+| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為測試玩家發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲 |
 | 5. 上架遊戲 | 平台 | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
@@ -40,6 +40,37 @@ sequenceDiagram
 本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址則是 game 的 `http://game:8080/callbacks/v1/balance`。除此之外，遊戲目錄一開始是空的。
 
 **既有環境升版。** 4.6.4a 的 migration 會刪掉所有遊戲，並把每個有局紀錄的玩家連結到 `slotdemo`。升版時還沒結束的局，要等 `slotdemo` 和它的遊戲重新上架後才能完成；在那之前，game 的 recovery 會一直重送 credit 或 rollback，平台都回 404。migration 跑完請馬上執行上架（compose 中是 `platform-onboard`）。
+
+## 工具
+
+兩者都在 `app/backend/pkg/cmd`，以 `go run` 執行（或在 repository 根目錄用下列 task）。
+
+**`providerctl`** 是上架流程中平台這一側，透過內部 API 操作（內部 token 取自 `.secrets/internal.token`，platform 預設為 `http://localhost:8087`，可用 `-platform` 指定）：
+
+```bash
+task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # 步驟 1、2：密鑰只顯示這一次
+task provider:ctl -- test-launch acme-slots -user 42                                               # 步驟 4：測試玩家 42 的啟動網址
+task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # 步驟 5
+task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | delete acme
+```
+
+**`providercheck`** 是遊戲商這一側：執行遊戲上架前必須通過的檢查，每項檢查印一行（`PASS`、`FAIL` 或 `SKIP`），有任何一項失敗就以 1 結束。
+
+```bash
+task provider:check -- -provider acme -secret-file acme.key -game acme-slots \
+    -callback-url https://acme.example/callbacks -launch-token <測試啟動網址中的 launch 參數>
+task provider:check:slotdemo    # 對本機 stack 檢查我們自己的遊戲
+```
+
+| 檢查 | 需要 | 通過條件 |
+|---|---|---|
+| credential、clock | 遊戲商代碼與密鑰 | 簽名的 `GET /games` 被接受；時鐘差在 5 分鐘容許範圍的一半以內 |
+| game、launch URL | `-game` | 遊戲屬於該遊戲商；啟動網址回應碼低於 400 |
+| callback：signed、retried | `-callback-url` | 簽名的回呼得到 2xx，同一筆再送一次也是。範例的 `type` 是 `conformance_test`：遊戲商用不到的回呼也要確認收下 |
+| callback：bad signature、stale time、other provider | `-callback-url` | 都被拒絕（任何非 2xx；通常是 401） |
+| money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）以及之後被拒的扣注、結算與其重試。測試玩家押一分也贏一分，餘額最後回到原點 |
+
+money 檢查由工具自己發出呼叫，因此驗證的是遊戲商的憑證、範圍與平台的回應；遊戲商自己的遊戲伺服器，則透過測試啟動實際玩過來測試。
 
 ## 請求簽名
 

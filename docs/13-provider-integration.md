@@ -4,7 +4,7 @@ English | [繁體中文](13-provider-integration.zh-TW.md)
 
 The platform runs no games of its own. Every game comes from a **game provider**, a third-party studio or one of our own, and reaches players through the same integration: the platform lists the game, opens it for a player, and keeps the player's money; the provider runs the game and asks the platform to take bets and pay wins. Slot Demo's own game service is the first provider (`slotdemo`, game `cosmic-cascade`) and has no access the next provider would not have.
 
-> **Phase 4.6.4.** 4.6.4a adds providers, the signed provider API and its scope checks; 4.6.4b adds balance callbacks to providers. 4.6.4c will add an onboarding command and a conformance checker.
+> **Phase 4.6.4.** 4.6.4a adds providers, the signed provider API and its scope checks; 4.6.4b adds balance callbacks to providers; 4.6.4c adds the onboarding command `providerctl` and the conformance checker `providercheck` (see [Tools](#tools)).
 
 ```mermaid
 sequenceDiagram
@@ -32,7 +32,7 @@ sequenceDiagram
 | 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`: `callback_url` (optional) receives its [balance callbacks](#balance-callbacks) |
 | 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
 | 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden** |
-| 4. Test the integration | Provider | Against the platform, with the game still hidden (4.6.4c adds a conformance checker) |
+| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a test player (`POST /internal/v1/games/:code/test-launch {user_id}`), and the provider runs `providercheck` with it, then plays through its own game |
 | 5. List the game | Platform | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
@@ -40,6 +40,37 @@ A provider can be **suspended** (`status: "suspended"`): its calls are refused w
 In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`). The catalog otherwise starts empty.
 
 **Upgrading an existing stack.** The 4.6.4a migration removes every game and links each player who has rounds to `slotdemo`. Rounds left open by the upgrade finish only after `slotdemo` and its game are onboarded again: until then, game's recovery keeps retrying their credit or rollback and the platform refuses it with 404. Run onboarding (in compose, `platform-onboard`) right after the migration.
+
+## Tools
+
+Both are in `app/backend/pkg/cmd` and run with `go run` (or the tasks below, from the repository root).
+
+**`providerctl`** is the platform's side of onboarding, through the internal API (the internal token in `.secrets/internal.token`, platform at `http://localhost:8087` unless `-platform` says otherwise):
+
+```bash
+task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # steps 1 and 2: prints the secret once
+task provider:ctl -- test-launch acme-slots -user 42                                               # step 4: a launch URL for test player 42
+task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # step 5
+task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | delete acme
+```
+
+**`providercheck`** is the provider's side: it runs the checks a provider must pass before its game is listed and prints one line per check (`PASS`, `FAIL` or `SKIP`), exiting 1 if one failed.
+
+```bash
+task provider:check -- -provider acme -secret-file acme.key -game acme-slots \
+    -callback-url https://acme.example/callbacks -launch-token <the launch parameter of the test launch URL>
+task provider:check:slotdemo    # our own game against the local stack
+```
+
+| Checks | Needs | What passes |
+|---|---|---|
+| credential, clock | provider code and secret | a signed `GET /games` is accepted; the clock is within half of the 5-minute window |
+| game, launch URL | `-game` | the game is the provider's; its launch URL answers below 400 |
+| callback: signed, retried | `-callback-url` | a signed callback gets 2xx, and so does the same callback again. The sample's `type` is `conformance_test`: a provider acknowledges a callback it has no use for |
+| callback: bad signature, stale time, other provider | `-callback-url` | each is refused (any non-2xx; 401 is usual) |
+| money | `-game` and `-launch-token` | redeem (and a second redeem refused), wallet, debit and its retry (same answer), credit closing the round, a rollback before its debit (no money moved) and the debit then refused, settle and its retry. The test player bets and wins one credit, so its balance ends where it started |
+
+The money checks make the calls themselves, so they show the provider's credential, scope and the platform's answers working; the provider's own game server is tested by playing the game through the test launch.
 
 ## Signing requests
 
