@@ -25,6 +25,7 @@ stateDiagram-v2
     pending --> failed: callback confirmed by a query
     pending --> paid: expiry query finds it paid
     pending --> expired: unpaid after 30 minutes, the provider has no charge
+    expired --> paid: late payment confirmed by a query
     paid --> credited: platform deposit succeeded
     paid --> paid: platform unreachable, retry with backoff
     credited --> [*]
@@ -84,7 +85,9 @@ A valid signature only proves the callback was signed with our key. Before a pen
 | Callback not confirmed | Logged as a warning ("callback not confirmed by the provider") and answered `0|InvalidRequest` with 400; the order stays pending |
 | Provider unreachable | `0|ProviderUnavailable` with 503 (bounded by `queryTimeout`). The provider retries its callback, and expiry asks again later |
 | Expiry | Before expiring an order, `payment-expiry-worker` asks the provider. Paid or failed charges are settled as if their callback had arrived (a lost callback still credits the player); only orders the provider has no charge for expire. If the provider cannot be asked, the order waits for the next run |
-| Only pending orders | Callbacks for orders that are already settled are acknowledged without a query |
+| Late payment | A callback for an `expired` order is queried too. If the provider confirms it was paid (the player paid just as the order expired), the order is paid and credited all the same and a warning is logged: the money was taken. A failed or unconfirmed one leaves it expired |
+| Settled orders | Callbacks for orders that are paid, credited or failed are acknowledged without a query |
+| Payment window | The provider must not take payment for an order after `orderTTL`, or a charge could land after expiry has been told "none". The mock provider's window is `orderTTL`: its page hides the buttons and refuses a stale page's Pay once the order is no longer pending or the window has passed. Should a late charge's callback be lost as well, provider reconciliation (phase 5) finds it |
 
 The mock provider plays the provider's side inside payment: the checkout page's [Pay] / [Fail] records a charge in `mock_trades` (the first decision stands), then sends the signed callback. Its query endpoint answers from that table.
 
@@ -108,9 +111,9 @@ Every top-up counts against rolling windows: the last 24 hours, 7 days and 30 da
 | Point | Approach |
 |---|---|
 | Platform limits | `depositLimits` (default 10,000 / 30,000 / 60,000 TWD per 24 h / 7 d / 30 d). They apply to every player |
-| Own limits | A player may set a lower limit for any window (`PUT /limits`). The effective limit is the lower of the two; none means the platform's |
+| Own limits | A player may set a lower limit for any window (`PATCH /limits`, only the windows sent change). The effective limit is the lower of the two; none means the platform's |
 | Lowering | Applies immediately and cancels a pending change for that window |
-| Raising or removing | Waits `limitIncreaseDelay` (24 h), a cooling-off period. It is shown as pending with its effective time and applied on the next read or order after that. Sending the current value again cancels it |
+| Raising or removing | Waits `limitIncreaseDelay` (24 h), a cooling-off period. It is shown as pending with its effective time and applied on the next read or order after that. Each window waits on its own: changing one window never cancels or delays another's raise, and asking again for the raise already pending keeps its time. Sending the current value again cancels it |
 | Validation | 1 up to the platform's limit for that window, otherwise 400 |
 | Refusal | An order that would go over any window is refused with 409 `DepositLimitExceeded`, naming the window, what was used and the limit |
 | Concurrency | Creating an order locks the player's `deposit_limits` row (`INSERT … ON DUPLICATE`, then `SELECT … FOR UPDATE`), checks and inserts in one transaction, so parallel orders cannot both slip under the limit |
@@ -152,7 +155,7 @@ type Provider interface {
 | GET | `/orders/:id` | Order status. Other players' orders are 404 |
 | GET | `/orders` | My top-up history, newest first, paged |
 | GET | `/limits` | My deposit limits per window: platform limit, own limit, effective limit, used, remaining, pending change, and the delay in seconds |
-| PUT | `/limits` | Set my own limits: `{daily, weekly, monthly}`, null or left out is none |
+| PATCH | `/limits` | Change my own limits: `{daily, weekly, monthly}`, each a limit or null for none; a window left out is unchanged. An empty body or another key is 400 |
 | GET | `/mock/checkout/:id?t=…` | Mock payment page (HTML) with [Pay] / [Fail] |
 | POST | `/mock/checkout/:id` | The page's buttons: the mock provider signs a callback and delivers it through the same verification as `/mock/notify`, then redirects back to the page |
 | POST | `/mock/notify` | Mock callback (simulates the provider's server calling us). Form fields order_id, amount, status (success/fail), trade_no, sig |
@@ -179,7 +182,7 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 ## Tables (payment_db)
 
 - `payment_orders`: id, user_id, pack_code, amount (price), credits (in cents), status (pending/paid/credited/failed/expired), provider, provider_trade_no, paid_at, credited_at, credit_attempts, next_credit_at, credit_error, created_at, updated_at.
-- `deposit_limits` (migration `202612200000`): user_id, daily, weekly, monthly (own limits, 0 is none), pending_daily, pending_weekly, pending_monthly (pending raises, NULL is none, 0 removes), pending_at (when they apply), updated_at.
+- `deposit_limits` (migration `202612200000`): user_id, daily, weekly, monthly (own limits, 0 is none), pending_daily, pending_weekly, pending_monthly (pending raises, NULL is none, 0 removes), pending_daily_at, pending_weekly_at, pending_monthly_at (when each applies), updated_at.
 - `mock_trades` (same migration): the mock provider's own charges, order_id, trade_no, amount, status (paid/failed), created_at. A real provider keeps these on its side.
 
 Before phase 3.5 game sold packs itself. Those orders were not migrated: game's migration `202612100000` drops its `payment_orders`. Their deposits are in game's former wallet ledger, archived in phase 4.5.2 as `wallet_ledger_legacy_202612` (balances were not carried over to platform).
@@ -195,5 +198,5 @@ Admin shows both. See [12-accounting.md](12-accounting.md#payment-cash-reports-a
 
 ## Tests
 
-- Unit: the platform client (token, path, body, error handling), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first, deposit limits (refusal, own limits and their delay, validation, five parallel orders of which exactly the allowed ones pass).
-- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments, deposit limits, order privacy.
+- Unit: the platform client (token, path, body, error handling), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first, late payments, deposit limits (refusal, own limits and their delay, each window's raise kept apart, validation, five parallel orders of which exactly the allowed ones pass).
+- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments (a stale page's Pay records nothing), deposit limits, order privacy.
