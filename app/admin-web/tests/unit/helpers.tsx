@@ -14,8 +14,11 @@ export interface Call {
     body: unknown;
 }
 
+export type Answer = { status: number; body?: unknown };
+export type Handler = (c: Call) => Answer | Promise<Answer>;
+
 /** A fetch that answers with handler and records every call. */
-export function fakeFetch(handler: (c: Call) => { status: number; body?: unknown }) {
+export function fakeFetch(handler: Handler) {
     const calls: Call[] = [];
     const fn = async (url: string, init?: RequestInit): Promise<Response> => {
         const c: Call = {
@@ -25,7 +28,7 @@ export function fakeFetch(handler: (c: Call) => { status: number; body?: unknown
             body: init?.body ? JSON.parse(String(init.body)) : undefined,
         };
         calls.push(c);
-        const r = handler(c);
+        const r = await handler(c);
         return new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status });
     };
     return { fn, calls };
@@ -56,7 +59,7 @@ export const ok = (data: unknown) => ({ status: 200, body: { data } });
 export const fail = (status: number, code: string) => ({ status, body: { error: { code, message: code } } });
 
 /** Renders ui with the app's providers around a fake API. */
-export function renderWith(ui: ReactNode, handler: (c: Call) => { status: number; body?: unknown }, path = '/') {
+export function renderWith(ui: ReactNode, handler: Handler, path = '/') {
     const f = fakeFetch(handler);
     const services = createServices(f.fn, new SessionManager(noLock, null));
     const view = render(

@@ -136,6 +136,25 @@ function useRefresh(id: string) {
     };
 }
 
+/**
+ * The closing props of a dialog whose change is on its way: Cancel or Back,
+ * the X, Esc and the mask do nothing until the answer comes. Closed early,
+ * an adjustment's success would go unseen and its retry would come from a
+ * new dialog with a new key: applied twice.
+ */
+function lockWhile(pending: boolean, onCancel: () => void) {
+    return {
+        onCancel: () => {
+            if (!pending) onCancel();
+        },
+        confirmLoading: pending,
+        cancelButtonProps: { disabled: pending },
+        closable: !pending,
+        keyboard: !pending,
+        maskClosable: false,
+    };
+}
+
 const reasonRule = [{ required: true, whitespace: true, message: 'Give a reason: it goes to the audit log' }];
 
 function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void }) {
@@ -143,7 +162,15 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
     const { message } = App.useApp();
     const refresh = useRefresh(member.id);
     const ban = member.status !== 'banned';
-    const change = useMutation({ mutationFn: (reason: string) => api.setMemberStatus(member.id, ban ? 'banned' : 'active', reason) });
+    // the message and the refresh are the mutation's own: they run even if
+    // the dialog is gone by the time the answer comes
+    const change = useMutation({
+        mutationFn: (reason: string) => api.setMemberStatus(member.id, ban ? 'banned' : 'active', reason),
+        onSuccess: () => {
+            message.success(`${member.email} ${ban ? 'banned' : 'unbanned'}`);
+            refresh();
+        },
+    });
     const [form] = Form.useForm<{ reason: string }>();
     return (
         <Modal
@@ -152,8 +179,7 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
             okText={ban ? 'Ban' : 'Unban'}
             okButtonProps={{ danger: ban }}
             onOk={() => form.submit()}
-            onCancel={onClose}
-            confirmLoading={change.isPending}
+            {...lockWhile(change.isPending, onClose)}
         >
             <Typography.Paragraph type="secondary">
                 {ban ? 'The member is signed out everywhere at once and cannot sign in until unbanned.' : 'The member can sign in again.'}
@@ -164,13 +190,7 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
                 layout="vertical"
                 requiredMark={false}
                 onFinish={(v) =>
-                    change.mutate(v.reason.trim(), {
-                        onSuccess: () => {
-                            message.success(`${member.email} ${ban ? 'banned' : 'unbanned'}`);
-                            refresh();
-                            onClose();
-                        },
-                    })
+                    change.mutate(v.reason.trim(), { onSuccess: onClose })
                 }
             >
                 <Form.Item name="reason" label="Reason" rules={reasonRule}>
@@ -201,18 +221,18 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
     const [key] = useState(newKey);
     const [form] = Form.useForm<AdjustForm>();
     const [review, setReview] = useState<{ cents: number; reason: string } | null>(null);
-    const adjust = useMutation({ mutationFn: (r: { cents: number; reason: string }) => api.adjustWallet(member.id, { amount: r.cents, reason: r.reason, idempotency_key: key }) });
+    // as in StatusDialog: the message and the refresh run whatever happens
+    // to the dialog, though it cannot be closed while the call is out
+    const adjust = useMutation({
+        mutationFn: (r: { cents: number; reason: string }) => api.adjustWallet(member.id, { amount: r.cents, reason: r.reason, idempotency_key: key }),
+        onSuccess: (e) => {
+            message.success(`${signedCredits(e.amount)} credits: balance ${credits(e.balance_after)}`);
+            refresh();
+        },
+    });
     const balance = member.wallet!.balance;
 
-    const confirm = () =>
-        review &&
-        adjust.mutate(review, {
-            onSuccess: (e) => {
-                message.success(`${signedCredits(e.amount)} credits: balance ${credits(e.balance_after)}`);
-                refresh();
-                onClose();
-            },
-        });
+    const confirm = () => review && adjust.mutate(review, { onSuccess: onClose });
 
     return (
         <Modal
@@ -222,9 +242,7 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
             okButtonProps={{ danger: !!review && review.cents < 0 }}
             cancelText={review ? 'Back' : 'Cancel'}
             onOk={() => (review ? confirm() : form.submit())}
-            onCancel={() => (review && !adjust.isPending ? setReview(null) : onClose())}
-            confirmLoading={adjust.isPending}
-            maskClosable={false}
+            {...lockWhile(adjust.isPending, () => (review ? setReview(null) : onClose()))}
         >
             {adjust.error && <Alert type="error" showIcon message={errorText(adjust.error)} style={{ marginBottom: 12 }} />}
             {review ? (

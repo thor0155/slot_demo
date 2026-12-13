@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MemberDetail, Permission } from '../../src/api/admin';
 import AppRoutes from '../../src/App';
-import { admin, fail, ok, renderWith, session, type Call } from './helpers';
+import { admin, fail, ok, renderWith, session, type Handler } from './helpers';
 
 afterEach(cleanup);
 
@@ -22,7 +22,7 @@ const member: MemberDetail = {
 
 const empty = ok([]);
 
-function open(perms: Permission[], handler: (c: Call) => { status: number; body?: unknown } = () => empty, adjustLimit: number | null = 100000) {
+function open(perms: Permission[], handler: Handler = () => empty, adjustLimit: number | null = 100000) {
     const v = renderWith(
         <AppRoutes />,
         (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok(member) : handler(c)),
@@ -123,6 +123,31 @@ describe('Member detail', () => {
         open([...operator, 'wallet.adjust.unlimited'], () => empty, null);
         const d2 = await fillAdjust('900000');
         expect(await within(d2).findByTestId('adjust-review')).toBeTruthy();
+    });
+
+    it('cannot be closed while the adjustment is on its way, and reports it after', async () => {
+        let answer: (a: { status: number; body?: unknown }) => void = () => {};
+        const v = open(operator, (c) =>
+            c.method === 'POST' ? new Promise((resolve) => (answer = resolve)) : empty,
+        );
+        const dialog = await fillAdjust('500');
+        await within(dialog).findByTestId('adjust-review');
+        expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy(); // the X, until it is sent
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm adjustment' }));
+        await waitFor(() => expect(v.calls.some((c) => c.method === 'POST')).toBe(true));
+
+        const back = within(dialog).getByRole('button', { name: 'Back' }) as HTMLButtonElement;
+        expect(back.disabled).toBe(true);
+        fireEvent.click(back);
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+        expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+        expect(within(dialog).getByTestId('adjust-review')).toBeTruthy();
+
+        answer(ok({ id: '9', amount: 50000, balance_after: 150000 }));
+        expect(await screen.findByText('+500.00 credits: balance 1,500.00')).toBeTruthy();
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        // the member is read again for the new balance
+        await waitFor(() => expect(v.calls.filter((c) => c.method === 'GET' && c.url.endsWith('/members/7')).length).toBeGreaterThan(1));
     });
 
     it('asks for a reason to ban', async () => {
