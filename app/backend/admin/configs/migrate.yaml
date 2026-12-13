@@ -19,6 +19,14 @@ components:
       writeTimeout: ${DB_MYSQL_WRITE_TIMEOUT:10s}
       debug: ${DB_MYSQL_DEBUG:}
 
+# The first super admin, created after the migrations when there is no admin
+# yet (docs/04-admin-service.md). totpFile is for development stacks only.
+bootstrap:
+  email: ${ADMIN_BOOTSTRAP_EMAIL:}
+  password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+  totpFile: ${ADMIN_BOOTSTRAP_TOTP_FILE:}
+  totpKeyFile: ${ADMIN_TOTP_KEY_FILE:/secrets/admin-totp.key}
+
 servers:
   cmder:
     enableReadEvalPrintLoop: ${CMDER_ENABLE_READ_EVAL_PRINT_LOOP}

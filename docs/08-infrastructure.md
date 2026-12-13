@@ -91,7 +91,7 @@ task provider:check:slotdemo     # conformance checks of game as provider slotde
 | `auth` / `game` / `payment` / `platform` / `admin` | per-service server images | Start after their migration completes |
 | `game-client` | nginx + prebuilt Cocos web build | `http://localhost:5173`; profile `client` (`task client:up`) |
 | `platform-web` | nginx + React build | `http://localhost:5175`; profile `web` (`task web:up`) |
-| `admin-web` | nginx + React build | `http://localhost:5174` |
+| `admin-web` | nginx + React build, proxying `/api/admin/` to admin | `http://localhost:5174`; profile `web` (`task admin-web:up`). It sits on its own network `admin-front` at the fixed address `172.30.0.10`, the only proxy admin trusts (`HTTP_TRUSTED_PROXIES`): the audit log and the per-IP limits see the admin's address, and a direct caller cannot forge `X-Forwarded-For`. In production, trust the ingress or load balancer in front of admin the same way |
 
 ## JetStream streams
 
@@ -149,7 +149,7 @@ app/backend/
 | General settings | `configs/*.yaml` + environment variables | ConfigMap |
 | Secrets (DB passwords, JWT private keys, TOTP encryption key, internal token, payment secret, provider secret key and provider secrets) | Root `.env` (not committed; `.env.example` is provided) | Secret |
 
-Development JWT key pairs (auth, admin, game sessions) are generated into `.secrets/` (git-ignored) by `task keys:generate`; it keeps existing files and adds missing ones, so run it again after pulling a change that needs a new key (`game-jwt.key` from phase 4.6.2).
+Development JWT key pairs (auth, admin, game sessions) are generated into `.secrets/` (git-ignored) by `task keys:generate`; it keeps existing files and adds missing ones, so run it again after pulling a change that needs a new key (`game-jwt.key` from phase 4.6.2; `admin-totp.key` and `admin-bootstrap.totp`, the first super admin's TOTP secret, from phase 5.1).
 
 ## Observability
 

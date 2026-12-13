@@ -4,8 +4,11 @@
 package main
 
 import (
+	adminconfig "slotdemo/admin/internal/config"
+	"slotdemo/admin/internal/dao"
 	"slotdemo/admin/internal/handler"
 	"slotdemo/admin/internal/server"
+	"slotdemo/admin/internal/service"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/config"
@@ -25,7 +28,10 @@ func GenLogger(configHelper config.ConfigHelper) (*zap.Logger, error) {
 
 func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Lifecycle, error) {
 	wire.Build(
+		adminconfig.NewConfig,
 		handler.ProvideSet,
+		service.ProvideSet,
+		dao.ProvideSet,
 		server.ProvideSet,
 		db.ProvideSet,
 		mq.ProvideSet,

@@ -58,5 +58,17 @@ servers:
     # proxies allowed to set X-Forwarded-For (comma separated IPs/CIDRs); empty = none
     trustedProxies: ${HTTP_TRUSTED_PROXIES:}
 
+admin:
+  accessTTL: ${ADMIN_ACCESS_TTL:15m}
+  refreshTTL: ${ADMIN_REFRESH_TTL:12h}
+  jwtPrivateKeyFile: ${ADMIN_JWT_PRIVATE_KEY_FILE:/secrets/admin-jwt.key}
+  jwtPublicKeyFile: ${ADMIN_JWT_PUBLIC_KEY_FILE:/secrets/admin-jwt.pub}
+  totpKeyFile: ${ADMIN_TOTP_KEY_FILE:/secrets/admin-totp.key}
+  loginTokenTTL: ${ADMIN_LOGIN_TOKEN_TTL:5m}
+  loginMaxFailures: ${ADMIN_LOGIN_MAX_FAILURES:5}
+  lockDuration: ${ADMIN_LOCK_DURATION:15m}
+  cookieSecure: ${ADMIN_COOKIE_SECURE:true} # the refresh cookie is HTTPS only; false for a plain HTTP stack
+  rateLimitMultiplier: ${ADMIN_RATE_LIMIT_MULTIPLIER:1}
+
 log:
   level: ${LOG_LEVEL:info}

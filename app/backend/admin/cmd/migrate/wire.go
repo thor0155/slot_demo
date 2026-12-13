@@ -26,7 +26,11 @@ func GenLogger(configHelper config.ConfigHelper) (*zap.Logger, error) {
 func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Lifecycle, error) {
 	wire.Build(
 		cmder.ProvideSet,
-		migrator.GormSet,
+		migrator.NewMigrateCmder,
+		migrator.NewGormMigrationCmder,
+		migrator.ProvideGormCmders,
+		newBootstrapRunner,
+		provideRunners,
 		migration.GetGormMigrations,
 		db.ProvideSet,
 		obj.LifecycleWithObjectsWireSet,

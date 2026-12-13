@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/thor0155/go-framework/security"
 )
 
 func main() {
@@ -26,6 +28,8 @@ func main() {
 		ed25519Pair(*dir, name)
 	}
 	randomSecret(*dir, "totp.key", 32)       // AES-256-GCM key for TOTP secrets
+	randomSecret(*dir, "admin-totp.key", 32) // the same, for admins' TOTP secrets (admin)
+	totpSecret(*dir, "admin-bootstrap.totp") // the first super admin's TOTP secret, so tests can sign in
 	randomSecret(*dir, "internal.token", 32) // service-to-service shared secret
 	randomSecret(*dir, "payment-mock.key", 32)
 	randomSecret(*dir, "provider-secrets.key", 32)  // AES-256-GCM key for provider API secrets (platform)
@@ -59,6 +63,18 @@ func randomSecret(dir, name string, n int) {
 	_, err := rand.Read(b)
 	must(err)
 	write(path, []byte(base64.StdEncoding.EncodeToString(b)+"\n"))
+	fmt.Println("created", path)
+}
+
+// totpSecret writes a new TOTP secret (base32), as an authenticator holds it.
+func totpSecret(dir, name string) {
+	path := filepath.Join(dir, name)
+	if exists(path) {
+		return
+	}
+	s, err := security.NewTOTPSecret()
+	must(err)
+	write(path, []byte(s+"\n"))
 	fmt.Println("created", path)
 }
 

@@ -7,3 +7,6 @@ components:
 
 log:
   level: debug
+
+bootstrap:
+  totpKeyFile: ${ADMIN_TOTP_KEY_FILE:../../../.secrets/admin-totp.key}

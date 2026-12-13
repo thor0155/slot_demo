@@ -6,9 +6,13 @@ import (
 )
 
 var ProvideSet = wire.NewSet(
+	NewAuthenticated,
+	NewAuthController,
+	NewMeController,
+	NewAdminsController,
 	ProvideHttpRouters,
 )
 
-func ProvideHttpRouters() httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{}
+func ProvideHttpRouters(a *authController, m *meController, ad *adminsController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{a, m, ad}
 }

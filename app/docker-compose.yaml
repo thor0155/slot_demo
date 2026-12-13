@@ -128,6 +128,12 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-debug}
       DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+      # the first super admin (docs/04-admin-service.md); the TOTP file is
+      # for development only, so tests can sign in
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-admin@slotdemo.local}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-admin_dev_pw1}
+      ADMIN_BOOTSTRAP_TOTP_FILE: ${ADMIN_BOOTSTRAP_TOTP_FILE-/secrets/admin-bootstrap.totp}
+    volumes: [*secrets-volume]
     depends_on:
       mysql: { condition: service_healthy }
     restart: "no"
@@ -208,8 +214,14 @@ services:
       <<: *backend-env
       POD_NAME: admin
       DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+      ADMIN_COOKIE_SECURE: "false" # served over plain HTTP here
+      ADMIN_RATE_LIMIT_MULTIPLIER: ${ADMIN_RATE_LIMIT_MULTIPLIER:-20}
+      # admin-web's nginx alone may say who the client is (X-Forwarded-For):
+      # the audit log's IPs and the per-IP limits are the admins', not nginx's
+      HTTP_TRUSTED_PROXIES: 172.30.0.10
     volumes: [*secrets-volume]
     ports: ["8084:8080", "8085:8081"]
+    networks: [default, admin-front]
     depends_on:
       admin-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -289,6 +301,24 @@ services:
       PLATFORM_URL: ${WEB_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
       PAYMENT_URL: ${WEB_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
     ports: ["5175:80"]
+
+  # The back office (docs/06-admin-web.md): nginx serves the build and
+  # proxies /api/admin/ to admin, so the refresh cookie stays same-origin.
+  admin-web:
+    image: slot-admin-web:${TAG:-latest}
+    profiles: [web]
+    build: ./admin-web
+    ports: ["5174:80"]
+    # its own network and address, the one admin trusts as a proxy
+    networks:
+      admin-front: { ipv4_address: 172.30.0.10 }
+
+networks:
+  default:
+  # admin-web to admin only, with a fixed address for admin-web
+  admin-front:
+    ipam:
+      config: [{ subnet: 172.30.0.0/24 }]
 
 volumes:
   mysql-data:

@@ -4,16 +4,19 @@
 
 管理人員使用的網頁後台，呼叫 admin 服務的 API，並透過 WebSocket 接收即時監控資料。
 
+5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、總覽、管理員、稽核紀錄與帳號頁。其他頁面隨各自的階段加入。
+
 ## 技術
 
 | 用途 | 技術 |
 |---|---|
 | 框架 | React 19 + TypeScript + Vite |
-| UI | Ant Design 5（Table、Form、Layout） |
+| UI | Ant Design 6（Table、Form、Layout、Modal）與其圖示；主題在 `src/theme.ts` |
 | 伺服器狀態 | TanStack Query（快取、分頁、重新整理） |
-| 用戶端狀態 | Zustand（登入狀態、即時統計） |
+| 用戶端狀態 | Zustand（session；之後加入即時統計） |
 | 路由 | React Router |
-| 圖表 | ECharts（echarts-for-react） |
+| 圖表 | ECharts（echarts-for-react），5.2 階段起 |
+| TOTP 綁定 | qrcode.react（新金鑰的 QR Code） |
 | 即時 | WebSocket + msgpack（協定與遊戲客戶端共用定義） |
 
 ## 頁面
@@ -39,22 +42,25 @@
 
 ```
 app/admin-web/src/
-├── api/          axios/fetch 封裝與各資源 API（members、wallet、rounds…）
-├── auth/         登入流程、Token 管理、權限判斷（RequireRole）
-├── realtime/     WebSocket 連線與協定（frame、opcode、msgpack）
-├── pages/        依上表分頁
-├── components/   共用元件（MoneyText、StatusTag、RoundGrid…）
-├── stores/       Zustand stores
-└── main.tsx、App.tsx、router.tsx
+├── api/          fetch 封裝（http.ts）、admin API（admin.ts）、錯誤
+├── session.ts    session：記憶體中的 access token、以 Cookie refresh、跨分頁鎖與登出
+├── context.tsx   提供元件 API 與 session；useCan(permission)
+├── pages/        Login、Shell（版面與選單）、Overview、Admins、AuditLogs、Account
+├── theme.ts      Ant Design 主題
+├── format.ts     日期、角色名稱、錯誤訊息
+└── main.tsx、App.tsx（路由、依權限顯示頁面）
 ```
+
+之後的階段視需要加入 `realtime/`（WebSocket）與共用元件。
 
 ## 安全
 
-- Access Token 存在記憶體；Refresh Token 由 admin 服務以 **HttpOnly、Secure、SameSite=Strict** Cookie 設定（後台與 API 同網域，可以安全地使用 Cookie）。
+- Access Token 存在記憶體；Refresh Token 由 admin 服務以 **HttpOnly、Secure、SameSite=Strict** Cookie 設定（後台與 API 同網域，可以安全地使用 Cookie）。重新載入頁面時以 refresh 還原 session。每次 refresh 都會輪替 Cookie，所以各分頁的 refresh 依序執行（Web Lock）；登出會通知所有分頁（BroadcastChannel）。
 - 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。
 - 前端隱藏無權限的按鈕僅為使用體驗，**權限一律由後端檢查**。
 
 ## 建置與部署
 
-- 開發：`task admin-web:dev`（Vite，`http://localhost:5174`）。
-- 部署：靜態檔由 nginx 容器提供，`config.js` 於啟動時依環境變數產生。
+- 開發：`task admin-web:dev`（Vite，`http://localhost:5174`，把 `/api/admin` 轉給 `http://localhost:8084` 或 `ADMIN_API`）。
+- 部署：靜態檔由 nginx 容器提供，nginx 同時把 `/api/admin/` 轉給 admin 服務，讓 API 同源；並設定 `X-Frame-Options: DENY`。`task admin-web:up` 在 `http://localhost:5174` 提供（compose profile `web`）。
+- 測試：`task admin-web:test`（型別檢查與 Vitest：session、登入與綁定、依角色的選單）與 `task admin-web:ui`（以已安裝的 Chrome 執行 Playwright：首位超級管理員以 TOTP 登入、建立 viewer、在稽核紀錄找到它；viewer 綁定 2FA、只看得到 viewer 能看的、登出）。首位超級管理員的 TOTP 驗證碼由 `.secrets/admin-bootstrap.totp` 計算。

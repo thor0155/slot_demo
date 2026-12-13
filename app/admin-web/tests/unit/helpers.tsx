@@ -1,0 +1,72 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import { App as AntApp } from 'antd';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
+import type { Admin, Session } from '../../src/api/admin';
+import { createServices, ServicesProvider } from '../../src/context';
+import { SessionManager, type LockFn } from '../../src/session';
+
+export interface Call {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body: unknown;
+}
+
+/** A fetch that answers with handler and records every call. */
+export function fakeFetch(handler: (c: Call) => { status: number; body?: unknown }) {
+    const calls: Call[] = [];
+    const fn = async (url: string, init?: RequestInit): Promise<Response> => {
+        const c: Call = {
+            url,
+            method: init?.method ?? 'GET',
+            headers: (init?.headers ?? {}) as Record<string, string>,
+            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        };
+        calls.push(c);
+        const r = handler(c);
+        return new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status });
+    };
+    return { fn, calls };
+}
+
+export const noLock: LockFn = (fn) => fn();
+
+export function admin(over: Partial<Admin> = {}): Admin {
+    return {
+        id: '1',
+        email: 'root@example.test',
+        name: 'Root',
+        role: 'super_admin',
+        status: 'active',
+        totp_enabled: true,
+        permissions: ['admins.manage', 'audit.view'],
+        last_login_at: null,
+        created_at: '2026-12-01T00:00:00Z',
+        ...over,
+    };
+}
+
+export function session(n: number, a: Admin = admin()): Session {
+    return { access_token: `access-${n}`, token_type: 'Bearer', expires_in: 900, admin: a };
+}
+
+export const ok = (data: unknown) => ({ status: 200, body: { data } });
+export const fail = (status: number, code: string) => ({ status, body: { error: { code, message: code } } });
+
+/** Renders ui with the app's providers around a fake API. */
+export function renderWith(ui: ReactNode, handler: (c: Call) => { status: number; body?: unknown }, path = '/') {
+    const f = fakeFetch(handler);
+    const services = createServices(f.fn, new SessionManager(noLock, null));
+    const view = render(
+        <AntApp>
+            <ServicesProvider services={services}>
+                <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                    <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+                </QueryClientProvider>
+            </ServicesProvider>
+        </AntApp>,
+    );
+    return { ...view, ...services, calls: f.calls };
+}
