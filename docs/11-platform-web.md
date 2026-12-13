@@ -33,7 +33,7 @@ flowchart LR
 | Route | Page |
 |---|---|
 | `/login`, `/register`, `/forgot` | Sign-in with a TOTP step, registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any other route |
-| `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games. **Play** opens `/play/:code`; a game in maintenance shows a tag instead |
+| `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games, each a card with its provider's icon (its initial without one). **Play** opens `/play/:code`; a game in maintenance shows a tag instead |
 | `/play/:code` | The game in an iframe under the site's header (phase 4.6.3, see [Playing in an iframe](#playing-in-an-iframe-463)) |
 | `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal |
 | `/member/wallet` | Ledger, filtered by type, 10 per page |

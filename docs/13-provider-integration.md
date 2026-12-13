@@ -31,13 +31,13 @@ sequenceDiagram
 |---|---|---|
 | 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`: `callback_url` (optional) receives its [balance callbacks](#balance-callbacks) |
 | 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
-| 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden** |
+| 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden**. Then `PUT /provider/games/:code/icon` with the game's [icon](#game-icons) |
 | 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a **test player** (`POST /internal/v1/games/:code/test-launch {user_id, operator}`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
 | 5. List the game | Platform | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
 
-In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`). The catalog otherwise starts empty.
+In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, and sets its game's icon (`app/infra/onboard/cosmic-cascade.png`), with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`). The catalog otherwise starts empty.
 
 **Upgrading an existing stack.** The 4.6.4a migration removes every game and links each player who has rounds to `slotdemo`. Rounds left open by the upgrade finish only after `slotdemo` and its game are onboarded again: until then, game's recovery keeps retrying their credit or rollback and the platform refuses it with 404. Run onboarding (in compose, `platform-onboard`) right after the migration.
 
@@ -52,6 +52,7 @@ task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.
 task provider:ctl -- test-player add 42 -operator ops-amy -note "acme sandbox"                       # once: account 42 is kept for testing
 task provider:ctl -- test-launch acme-slots -user 42 -operator ops-amy                            # step 4: a launch URL for test player 42, once, within an hour
 task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # step 5
+task provider:ctl -- icon acme-slots acme-slots.png                                                 # an icon the provider sent some other way
 task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | unlink acme 42 | delete acme
 ```
 
@@ -107,10 +108,25 @@ Go providers can use `slotdemo/pkg/providerapi`: `providerapi.Transport` signs e
 | POST | `/rounds/settle` | `{user_id, game_code, round_id, bet, win}` → `{balance, bet_entry_id, win_entry_id}`: a whole round in one call |
 | GET | `/games` | The provider's own games, hidden ones included |
 | PUT | `/games/:code` | `{name, launch_url}`: add a game (hidden) or update its name and launch URL. Never changes its status |
+| PUT | `/games/:code/icon` | The image itself as the body (any `Content-Type`) → the game, with `icon_url`: set the game's [icon](#game-icons) |
 
 The money calls and their rules (idempotency on `tx_id` and `round_id`, rollback before debit, closed rounds) are in [10-platform.md](10-platform.md#debit-credit-and-rollback). Amounts are int64 cents; `user_id` is a string. Answers use the usual envelope (`{data}` or `{error: {code, message}}`, see [07-protocol.md](07-protocol.md)).
 
 **Retries.** A 4xx means the call was refused and nothing was written: retrying the same call gets the same answer. A timeout, network error or 5xx is an unknown outcome: retry with the same `tx_id` until there is an answer, or roll the debit back.
+
+## Game icons
+
+Each game has an icon the lobby shows: the provider uploads it (`PUT /provider/games/:code/icon`, signed like every call), and the platform keeps a copy and serves it itself. Players' browsers never reach the provider for it: the icon stays up when the provider's servers are down, the provider learns nothing about who browses the lobby, and the image players see is the one uploaded, not whatever the provider's URL serves later. Aggregator platforms do the same with the asset packs providers send them, from their own CDN.
+
+| Rule | Why |
+|---|---|
+| PNG, JPEG or WebP, told by the image's content, not by its `Content-Type` | SVG is refused: it can carry script, and platform serves icons from its own origin |
+| Square, 256 to 1024 pixels a side (512 × 512 recommended) | The lobby shows square cards |
+| At most 256 KB | Lobby pages stay light |
+
+A refused image gets `400` with the reason; a game of another provider, or none, gets `404`. A new icon replaces the old one at once, as a new name does.
+
+Players fetch an icon at `GET /api/platform/v1/games/:code/icon?v=<version>`, without signing in (an `<img>` sends no token). The lobby's `icon_url` gives that path, relative to platform's origin; `v` comes from the icon's hash, so a new icon has a new URL and browsers may keep each one for good (`Cache-Control: immutable`). The icon of a hidden game is not served: its art stays private until the game is listed. If the provider sent the image some other way, the platform sets it with `providerctl icon` (`PUT /internal/v1/games/:code/icon`).
 
 ## Balance callbacks
 

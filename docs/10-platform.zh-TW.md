@@ -124,6 +124,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 
 - 遊戲狀態為 `active`（可玩）、`maintenance`（列出但不能玩）或 `hidden`（不列出）。大廳依 `sort`、再依 code 排序。
 - 公告在 `starts_at` 到 `ends_at`（不含）之間顯示，兩者都可以留空。大廳列出目前顯示中的公告，依 `sort` 排序，同一 `sort` 內新的在前。
+- 每款遊戲都有一張由遊戲商上傳的圖示，由 platform 保存並自己提供（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)）；沒有圖示的遊戲顯示名稱的第一個字。
 - 每款遊戲都屬於一家遊戲商（4.6.4 階段）。遊戲目錄一開始是空的：遊戲透過遊戲商上架流程加入（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）；本機環境會上架遊戲商 `slotdemo` 的 `cosmic-cascade`。歡迎公告由 migration 加入，就是 game 大廳原本顯示的那則。game 自己的 `/lobby` 已在 4.6.3 階段移除。
 
 ## 報表（5 階段）
@@ -136,11 +137,13 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status}], announcements: [{id, text}], balance}`：列出的遊戲、目前顯示中的公告、餘額 |
+| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status, icon_url}], announcements: [{id, text}], balance}`：列出的遊戲、目前顯示中的公告、餘額。`icon_url` 是相對於 platform 網域的路徑，沒有圖示時為 null |
 | GET | `/api/platform/v1/wallet` | 餘額（第一次使用時建立錢包並發放註冊禮金） |
 | GET | `/api/platform/v1/wallet/ledger` | 自己的帳變，新到舊。`page`、`size`、`type`、`from`、`to` |
 | GET | `/api/platform/v1/rounds` | 自己的局紀錄，新到舊：`{id, game_code, round_id, status, bet, win, balance_after, created_at}`。`page`、`size`、`from`、`to` |
 | POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`：遊戲的啟動網址，帶一次性 token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)） |
+
+`GET /api/platform/v1/games/:code/icon?v=` 不需要 token：已上架遊戲的圖示（隱藏或沒有圖示的遊戲回 `404`），`v` 是目前版本時可永久快取。
 
 內部 API，僅供 payment 與 admin 使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）：
 
@@ -152,7 +155,8 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
 | GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`409`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
-| DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲（不存在時回 `404`） |
+| PUT | `/internal/v1/games/:code/icon` | 請求內容為圖片：代遊戲商設定遊戲圖示（規則見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)） |
+| DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲及其圖示（不存在時回 `404`） |
 | POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`：為測試玩家發出啟動（其他玩家回 `403`），隱藏或維護中的遊戲也可以（遊戲商停權時回 `503`），讓遊戲商在上架前測試。token 只能用一次，一小時內有效（`expires_in` 3600） |
 | GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`：新增一則；`ends_at` 必須晚於 `starts_at` |
@@ -179,7 +183,8 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
 | `rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`status`（`open` / `closed`）、`mode`（`settle` / `tx`）、扣除撤銷後的 `bet`、`win`、`balance_after` |
 | `round_transactions` | 每個呼叫一列：`game_code` + `tx_id`（唯一）、`round_id`、`user_id`、`type`（`debit` / `credit` / `rollback`）、`amount`、`ref_tx_id`（同一款遊戲內唯一）、`final`、帳變 ID、`balance_after` |
-| `games` | `code`（PK）、`provider_code`、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、`launch_url`、時間戳記 |
+| `games` | `code`（PK）、`provider_code`、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、`launch_url`、`icon_hash`（圖示的 SHA-256；沒有圖示時為空）、時間戳記 |
+| `game_icons` | `game_code`（PK）、`content_type`、`data`（圖片，MEDIUMBLOB）、`hash`、`updated_at`。和 `games` 分開，列遊戲時不會讀到圖片。到 Kubernetes 階段可以改放物件儲存加 CDN，API 不變 |
 | `providers` | `code`（PK）、`name`、`status`（`active` / `suspended`）、`callback_url`、`secret_enc`（以 AES-256-GCM 加密的 API 密鑰，金鑰為 `.secrets/provider-secrets.key`：驗簽需要密鑰本身，所以加密保存而非雜湊）、時間戳記 |
 | `provider_players` | `provider_code` + `user_id`（PK）：開啟過該遊戲商遊戲的玩家，也是它唯一能存取的玩家 |
 | `test_players` | `user_id`（PK）、`operator`、`note`、`created_at`：測試啟動唯一會發給的玩家 |

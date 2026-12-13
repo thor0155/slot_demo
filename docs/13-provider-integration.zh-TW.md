@@ -31,13 +31,13 @@ sequenceDiagram
 |---|---|---|
 | 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`：`callback_url`（可省略）接收它的[餘額回呼](#餘額回呼) |
 | 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
-| 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏** |
+| 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏**。接著以 `PUT /provider/games/:code/icon` 上傳遊戲的[圖示](#遊戲圖示) |
 | 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為**測試玩家**發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id, operator}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
 | 5. 上架遊戲 | 平台 | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
 
-本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址則是 game 的 `http://game:8080/callbacks/v1/balance`。除此之外，遊戲目錄一開始是空的。
+本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，並設定遊戲圖示（`app/infra/onboard/cosmic-cascade.png`），密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址則是 game 的 `http://game:8080/callbacks/v1/balance`。除此之外，遊戲目錄一開始是空的。
 
 **既有環境升版。** 4.6.4a 的 migration 會刪掉所有遊戲，並把每個有局紀錄的玩家連結到 `slotdemo`。升版時還沒結束的局，要等 `slotdemo` 和它的遊戲重新上架後才能完成；在那之前，game 的 recovery 會一直重送 credit 或 rollback，平台都回 404。migration 跑完請馬上執行上架（compose 中是 `platform-onboard`）。
 
@@ -52,6 +52,7 @@ task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.
 task provider:ctl -- test-player add 42 -operator ops-amy -note "acme sandbox"                       # 一次性：把帳號 42 保留作測試
 task provider:ctl -- test-launch acme-slots -user 42 -operator ops-amy                            # 步驟 4：測試玩家 42 的啟動網址，只能用一次、一小時內有效
 task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # 步驟 5
+task provider:ctl -- icon acme-slots acme-slots.png                                                 # 遊戲商以其他方式提供的圖示
 task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | unlink acme 42 | delete acme
 ```
 
@@ -107,10 +108,25 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 | POST | `/rounds/settle` | `{user_id, game_code, round_id, bet, win}` → `{balance, bet_entry_id, win_entry_id}`：一次結算整局 |
 | GET | `/games` | 遊戲商自己的遊戲，含隱藏的 |
 | PUT | `/games/:code` | `{name, launch_url}`：新增遊戲（隱藏）或更新名稱與啟動網址，不會改變狀態 |
+| PUT | `/games/:code/icon` | 請求內容就是圖片本身（`Content-Type` 不拘）→ 遊戲（含 `icon_url`）：設定遊戲的[圖示](#遊戲圖示) |
 
 金額呼叫與其規則（以 `tx_id`、`round_id` 冪等、撤銷先於扣注、已結束的局）見 [10-platform.zh-TW.md](10-platform.zh-TW.md#扣款派彩與撤銷)。金額為 int64 的分；`user_id` 是字串。回應使用一般的封裝格式（`{data}` 或 `{error: {code, message}}`，見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md)）。
 
 **重試。** 4xx 表示呼叫被拒絕、沒有寫入任何東西：用同樣的呼叫重試會得到同樣的回應。逾時、網路錯誤或 5xx 表示結果未知：以同一個 `tx_id` 重試直到有回應，或撤銷該筆扣注。
+
+## 遊戲圖示
+
+每款遊戲都有一張大廳顯示的圖示：由遊戲商上傳（`PUT /provider/games/:code/icon`，和其他呼叫一樣要簽名），平台保存一份副本並自己提供。玩家的瀏覽器不會為了圖示連到遊戲商：遊戲商的伺服器掛了圖示照樣顯示，遊戲商也看不到誰在瀏覽大廳，而且玩家看到的就是上傳的那張，不會是遊戲商網址之後換上的內容。聚合平台對遊戲商送來的素材包也是這樣處理，從自己的 CDN 提供。
+
+| 規則 | 原因 |
+|---|---|
+| PNG、JPEG 或 WebP，依圖片內容判斷，不看 `Content-Type` | 拒收 SVG：它可以夾帶腳本，而平台是從自己的網域提供圖示 |
+| 正方形，邊長 256 到 1024 像素（建議 512 × 512） | 大廳以正方形卡片顯示 |
+| 最大 256 KB | 讓大廳頁面保持輕量 |
+
+不符合規則的圖片回 `400` 並說明原因；別家遊戲商的遊戲或不存在的遊戲回 `404`。新圖示立即取代舊的，和改名稱一樣。
+
+玩家以 `GET /api/platform/v1/games/:code/icon?v=<版本>` 取得圖示，不需要登入（`<img>` 不會帶 token）。大廳的 `icon_url` 就是這個路徑，相對於 platform 的網域；`v` 來自圖示的 hash，所以換了圖示網址也會跟著變，瀏覽器可以永久快取每個版本（`Cache-Control: immutable`）。隱藏遊戲的圖示不提供：遊戲上架前，美術素材不公開。如果遊戲商是用其他方式寄來圖片，平台可以用 `providerctl icon`（`PUT /internal/v1/games/:code/icon`）代為設定。
 
 ## 餘額回呼
 

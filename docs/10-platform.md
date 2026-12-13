@@ -124,6 +124,7 @@ Platform lists the games it offers and the announcements players see (phase 4.5.
 
 - A game is `active` (playable), `maintenance` (listed, not playable) or `hidden` (not listed). The lobby lists games by `sort`, then code.
 - An announcement is shown from `starts_at` until `ends_at` (exclusive); either may be empty. The lobby lists the ones shown now by `sort`, newest first within a sort.
+- Each game has an icon its provider uploaded, which platform keeps and serves itself ([13-provider-integration.md](13-provider-integration.md#game-icons)); a game without one shows its initial.
 - Every game belongs to a provider (phase 4.6.4). The catalog starts empty: games come by onboarding their provider ([13-provider-integration.md](13-provider-integration.md#onboarding)); the local stack onboards `cosmic-cascade` of provider `slotdemo`. A migration added the welcome announcement game's lobby had shown. game's own `/lobby` was removed in phase 4.6.3.
 
 ## Reports (phase 5)
@@ -136,11 +137,13 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status}], announcements: [{id, text}], balance}`: listed games, announcements shown now, balance |
+| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status, icon_url}], announcements: [{id, text}], balance}`: listed games, announcements shown now, balance. `icon_url` is a path from platform's origin, or null without an icon |
 | GET | `/api/platform/v1/wallet` | Balance (creates the wallet with the signup bonus on first use) |
 | GET | `/api/platform/v1/wallet/ledger` | Own ledger, newest first. `page`, `size`, `type`, `from`, `to` |
 | GET | `/api/platform/v1/rounds` | Own rounds, newest first: `{id, game_code, round_id, status, bet, win, balance_after, created_at}`. `page`, `size`, `from`, `to` |
 | POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`: the game's launch URL with a one-time token (see [11-platform-web.md](11-platform-web.md#game-launch)) |
+
+`GET /api/platform/v1/games/:code/icon?v=` needs no token: a listed game's icon (`404` for a hidden game or one without an icon), cached for good when `v` is the current version.
 
 Internal API, for payment and admin only (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`). Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)):
 
@@ -152,7 +155,8 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
 | GET | `/internal/v1/games` | Every game, hidden ones included |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`409`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
-| DELETE | `/internal/v1/games/:code` | Remove a game from the catalog (`404` if there is none) |
+| PUT | `/internal/v1/games/:code/icon` | The image as the body: set the game's icon for its provider (rules in [13-provider-integration.md](13-provider-integration.md#game-icons)) |
+| DELETE | `/internal/v1/games/:code` | Remove a game and its icon from the catalog (`404` if there is none) |
 | POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`: a launch for a test player (`403` for any other), also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
 | GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
@@ -179,7 +183,8 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `operator`, `remark`, `idempotency_key` (unique), `created_at` |
 | `rounds` | One row per round: `game_code` + `round_id` (unique), `user_id`, `status` (`open` / `closed`), `mode` (`settle` / `tx`), net `bet`, `win`, `balance_after` |
 | `round_transactions` | One row per call: `game_code` + `tx_id` (unique), `round_id`, `user_id`, `type` (`debit` / `credit` / `rollback`), `amount`, `ref_tx_id` (unique per game), `final`, ledger entry ID, `balance_after` |
-| `games` | `code` (PK), `provider_code`, `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, `launch_url`, timestamps |
+| `games` | `code` (PK), `provider_code`, `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, `launch_url`, `icon_hash` (SHA-256 of the icon; empty without one), timestamps |
+| `game_icons` | `game_code` (PK), `content_type`, `data` (the image, MEDIUMBLOB), `hash`, `updated_at`. Apart from `games` so that listing games never reads images. On Kubernetes this can move to object storage behind a CDN without changing the API |
 | `providers` | `code` (PK), `name`, `status` (`active` / `suspended`), `callback_url`, `secret_enc` (the API secret sealed with AES-256-GCM, key `.secrets/provider-secrets.key`: checking a signature needs the secret itself, so it is sealed rather than hashed), timestamps |
 | `provider_players` | `provider_code` + `user_id` (PK): players who opened the provider's games, the only ones it reaches |
 | `test_players` | `user_id` (PK), `operator`, `note`, `created_at`: the only players test launches are issued for |
