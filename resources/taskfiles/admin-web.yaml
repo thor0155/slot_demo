@@ -1,0 +1,50 @@
+# Tasks for the React back office (app/admin-web).
+#   task admin-web:dev   task admin-web:test   task admin-web:up   task admin-web:ui
+version: "3"
+
+vars:
+  WEB_DIR: "{{.APP_DIR}}/admin-web"
+
+tasks:
+  install:
+    desc: Install the back office's npm packages
+    dir: "{{.WEB_DIR}}"
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  dev:
+    desc: Vite dev server at http://localhost:5174, proxying /api/admin to the running admin service (task docker:up first)
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run dev
+
+  test:
+    desc: Type-check and run the back office's unit tests
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run typecheck
+      - npm test
+
+  build:
+    desc: Production build into dist/
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run build
+
+  up:
+    desc: Build the image and serve the back office with nginx at http://localhost:5174
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    cmds:
+      - docker compose --profile web up -d --build admin-web
+
+  ui:
+    desc: "Browser flows in Chrome (Playwright) against the served back office (task docker:up and admin-web:up first; WEB_URL, CHROME_PATH)"
+    dir: "{{.WEB_DIR}}"
+    deps: [install]
+    cmds:
+      - npm run test:ui

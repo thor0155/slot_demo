@@ -1,0 +1,29 @@
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import AppRoutes from '../../src/App';
+import { admin, ok, renderWith, session } from './helpers';
+
+afterEach(cleanup);
+
+function signedIn(a = admin(), path = '/') {
+    const v = renderWith(<AppRoutes />, () => ok({ items: [], page: { page: 1, size: 20, total: 0 } }), path);
+    v.session.started(session(1, a));
+    return v;
+}
+
+describe('Shell', () => {
+    it('shows a super admin every page', async () => {
+        signedIn();
+        const nav = await screen.findByTestId('nav');
+        expect(nav.textContent).toContain('Admins');
+        expect(nav.textContent).toContain('Audit log');
+    });
+
+    it('hides the pages a viewer may not open, and refuses them by URL', async () => {
+        signedIn(admin({ role: 'viewer', permissions: [] }), '/admins');
+        const nav = await screen.findByTestId('nav');
+        expect(nav.textContent).not.toContain('Admins');
+        expect(nav.textContent).not.toContain('Audit log');
+        expect(await screen.findByText('Not allowed')).toBeTruthy();
+    });
+});
