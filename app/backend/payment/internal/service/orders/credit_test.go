@@ -291,7 +291,7 @@ func TestCreditErrorTruncated(t *testing.T) {
 }
 
 func TestSettledOrdersAreNotCredited(t *testing.T) {
-	for _, status := range []string{entity.OrderFailed, entity.OrderExpired, entity.OrderCredited, entity.OrderPaid} {
+	for _, status := range []string{entity.OrderFailed, entity.OrderCredited, entity.OrderPaid} {
 		t.Run(status, func(t *testing.T) {
 			f := newFixture(t)
 			o := f.order(status)
@@ -300,6 +300,28 @@ func TestSettledOrdersAreNotCredited(t *testing.T) {
 			assert.Zero(t, f.wallets.total(), "a callback must not credit a %s order", status)
 		})
 	}
+}
+
+// A payment the provider confirms for an order that has already expired (the
+// player paid just as it expired) is still credited: the money was taken.
+// Anything else leaves the expired order alone.
+func TestLatePaymentIsCredited(t *testing.T) {
+	f := newFixture(t)
+	failed := f.order(entity.OrderExpired)
+	require.NoError(t, f.notify(failed, false))
+	assert.Equal(t, entity.OrderExpired, f.reload(failed.ID).Status)
+
+	forged := f.order(entity.OrderExpired)
+	err := f.s.HandleNotify(context.Background(), &Notify{OrderID: forged.ID, Amount: 100, Success: true, TradeNo: "X"})
+	assert.ErrorIs(t, err, NotConfirmedError)
+	assert.Equal(t, entity.OrderExpired, f.reload(forged.ID).Status)
+
+	late := f.order(entity.OrderExpired)
+	require.NoError(t, f.notify(late, true))
+	got := f.reload(late.ID)
+	assert.Equal(t, entity.OrderCredited, got.Status)
+	assert.Equal(t, "T1", got.ProviderTradeNo)
+	assert.Equal(t, 1, f.wallets.total(), "credited once")
 }
 
 func TestFailedPayment(t *testing.T) {

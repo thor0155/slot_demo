@@ -64,10 +64,17 @@ func Verify(secret []byte, v url.Values) bool {
 	return hmac.Equal([]byte(v.Get("sig")), []byte(Sign(secret, v)))
 }
 
+// ErrClosed is a decision after the order's payment window.
+var ErrClosed = errors.New("payment window closed")
+
 // Gateway is the simulated provider.
 type Gateway struct {
 	secret []byte
 	mysql  db.MysqlDB
+	// window is how long an order can be paid at the provider: the order
+	// TTL, so once payment has asked about an order past its TTL and been
+	// told none, the player can no longer pay it (see orders.ExpireDue).
+	window time.Duration
 }
 
 func NewGateway(cfg *config.Config, mysql db.MysqlDB) (*Gateway, error) {
@@ -75,14 +82,27 @@ func NewGateway(cfg *config.Config, mysql db.MysqlDB) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Gateway{secret: []byte(s), mysql: mysql}, nil
+	return &Gateway{secret: []byte(s), mysql: mysql, window: cfg.OrderTTL}, nil
 }
 
 func (g *Gateway) db(ctx context.Context) *gorm.DB { return g.mysql.Session().WithContext(ctx) }
 
+// Open reports whether the order can still be paid or failed at the
+// provider: it is pending and inside the payment window.
+func (g *Gateway) Open(o *entity.PaymentOrder) bool {
+	return o.Status == entity.OrderPending && time.Since(o.CreatedAt) < g.window
+}
+
 // Decide records the player paying (or failing) the order on the checkout
 // page. The first decision stands: a second click gets the first trade.
+// Without one, a decision after the payment window is ErrClosed.
 func (g *Gateway) Decide(ctx context.Context, o *entity.PaymentOrder, pay bool) (*entity.MockTrade, error) {
+	if t, err := g.trade(ctx, o.ID); err != nil || t != nil {
+		return t, err
+	}
+	if time.Since(o.CreatedAt) >= g.window {
+		return nil, ErrClosed
+	}
 	no, err := security.RandomToken(12)
 	if err != nil {
 		return nil, err

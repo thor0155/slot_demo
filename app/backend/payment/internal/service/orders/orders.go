@@ -160,9 +160,11 @@ func (s *Service) HandleNotify(ctx context.Context, n *Notify) error {
 	if n.Amount != o.Amount {
 		return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount mismatch")
 	}
-	if o.Status != entity.OrderPending {
-		return nil // already settled (or expired): acknowledge, change nothing
+	if o.Status != entity.OrderPending && o.Status != entity.OrderExpired {
+		return nil // already settled: acknowledge, change nothing
 	}
+	// an expired order is asked about too: the player may have paid just as
+	// it expired, and money taken must still be credited (settle)
 	t, err := s.query(ctx, o)
 	if err != nil {
 		// 503: the provider sends the callback again later
@@ -189,6 +191,8 @@ func (s *Service) query(ctx context.Context, o *entity.PaymentOrder) (*Trade, er
 
 // settle moves a pending order to what the provider's trade says, paid or
 // failed (a trade of TradeNone changes nothing), and credits a paid one.
+// An expired order the provider says was paid is a late payment: paid and
+// credited all the same (the money was taken), and logged.
 func (s *Service) settle(ctx context.Context, id uint64, t *Trade) error {
 	if t.Status == TradeNone {
 		return nil
@@ -199,8 +203,13 @@ func (s *Service) settle(ctx context.Context, id uint64, t *Trade) error {
 		if err != nil {
 			return err
 		}
-		if o == nil || o.Status != entity.OrderPending || t.Amount != o.Amount {
+		late := o != nil && o.Status == entity.OrderExpired && t.Status == TradePaid
+		if o == nil || (o.Status != entity.OrderPending && !late) || t.Amount != o.Amount {
 			return nil // settled meanwhile, or a trade for another amount
+		}
+		if late {
+			s.logger.Warn("payment after the order expired, crediting it", zap.Uint64("order", o.ID),
+				zap.String("trade", t.TradeNo))
 		}
 		if t.Status == TradeFailed {
 			return s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderFailed, "provider_trade_no": t.TradeNo})

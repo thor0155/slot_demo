@@ -94,7 +94,7 @@ func (ctrl *mockPayController) checkoutPage(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	_ = checkoutTmpl.Execute(c.Writer, checkoutData{
 		ID: strconv.FormatUint(o.ID, 10), Pack: o.PackCode, Status: o.Status, Token: token,
-		Amount: o.Amount, Credits: o.Credits / config.CreditCents, Pending: o.Status == entity.OrderPending,
+		Amount: o.Amount, Credits: o.Credits / config.CreditCents, Pending: ctrl.gw.Open(o),
 	})
 }
 
@@ -111,7 +111,17 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 		c.String(http.StatusBadRequest, "unknown action")
 		return
 	}
+	back := c.Request.URL.Path + "?t=" + url.QueryEscape(c.PostForm("t"))
+	if !ctrl.gw.Open(o) {
+		// a stale page: the order is settled, expired or past its window
+		c.Redirect(http.StatusSeeOther, back)
+		return
+	}
 	trade, err := ctrl.gw.Decide(c.Request.Context(), o, action == "pay")
+	if errors.Is(err, mockgw.ErrClosed) {
+		c.Redirect(http.StatusSeeOther, back)
+		return
+	}
 	if err != nil {
 		httpx.Error(c, err)
 		return
@@ -128,7 +138,7 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 		return
 	}
 	// back to the page, which now shows the final status
-	c.Redirect(http.StatusSeeOther, c.Request.URL.Path+"?t="+url.QueryEscape(c.PostForm("t")))
+	c.Redirect(http.StatusSeeOther, back)
 }
 
 // notify is the provider's server-to-server callback.
