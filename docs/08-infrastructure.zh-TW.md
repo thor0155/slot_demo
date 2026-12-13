@@ -91,7 +91,7 @@ task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執�
 | `auth` / `game` / `payment` / `platform` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
 | `game-client` | nginx + 預先建置的 Cocos web build | `http://localhost:5173`；profile `client`（`task client:up`） |
 | `platform-web` | nginx + React build | `http://localhost:5175`；profile `web`（`task web:up`） |
-| `admin-web` | nginx + React build，把 `/api/admin/` 轉給 admin | `http://localhost:5174`；profile `web`（`task admin-web:up`） |
+| `admin-web` | nginx + React build，把 `/api/admin/` 轉給 admin | `http://localhost:5174`；profile `web`（`task admin-web:up`）。它位於獨立的網路 `admin-front`，固定位址 `172.30.0.10`，是 admin 唯一信任的 proxy（`HTTP_TRUSTED_PROXIES`）：稽核紀錄與依 IP 的限流看到的是管理員的位址，直接連線的呼叫者也無法偽造 `X-Forwarded-For`。正式環境也要以同樣方式信任 admin 前面的 ingress 或負載平衡器 |
 
 ## JetStream stream
 

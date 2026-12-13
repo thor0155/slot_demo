@@ -216,8 +216,12 @@ services:
       DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
       ADMIN_COOKIE_SECURE: "false" # served over plain HTTP here
       ADMIN_RATE_LIMIT_MULTIPLIER: ${ADMIN_RATE_LIMIT_MULTIPLIER:-20}
+      # admin-web's nginx alone may say who the client is (X-Forwarded-For):
+      # the audit log's IPs and the per-IP limits are the admins', not nginx's
+      HTTP_TRUSTED_PROXIES: 172.30.0.10
     volumes: [*secrets-volume]
     ports: ["8084:8080", "8085:8081"]
+    networks: [default, admin-front]
     depends_on:
       admin-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -305,6 +309,16 @@ services:
     profiles: [web]
     build: ./admin-web
     ports: ["5174:80"]
+    # its own network and address, the one admin trusts as a proxy
+    networks:
+      admin-front: { ipv4_address: 172.30.0.10 }
+
+networks:
+  default:
+  # admin-web to admin only, with a fixed address for admin-web
+  admin-front:
+    ipam:
+      config: [{ subnet: 172.30.0.0/24 }]
 
 volumes:
   mysql-data:
