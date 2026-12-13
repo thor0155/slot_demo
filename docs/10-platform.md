@@ -153,7 +153,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | GET | `/internal/v1/games` | Every game, hidden ones included |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`409`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
 | DELETE | `/internal/v1/games/:code` | Remove a game from the catalog (`404` if there is none) |
-| POST | `/internal/v1/games/:code/test-launch` | `{user_id, lang}` → `{url, expires_in}`: a launch for a test player, also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed |
+| POST | `/internal/v1/games/:code/test-launch` | `{user_id, lang}` → `{url, expires_in}`: a launch for a test player, also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
 | GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | Same body: replace every field |

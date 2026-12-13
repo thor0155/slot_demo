@@ -39,6 +39,9 @@ const (
 	// keyPrefix + the SHA-256 of the token: a copy of Redis holds no usable token.
 	keyPrefix = "platform:launch:"
 	TokenTTL  = 60 * time.Second
+	// TestTokenTTL is how long a test launch works: it is handed to the
+	// provider, another organisation, before it is used.
+	TestTokenTTL = time.Hour
 )
 
 // Langs are the languages a launch can ask the game to show.
@@ -99,13 +102,14 @@ func (s *Service) Launch(ctx context.Context, userID uint64, tv uint32, code, la
 	if err != nil {
 		return nil, err
 	}
-	return s.issue(ctx, g, userID, tv, lang)
+	return s.issue(ctx, g, userID, tv, lang, TokenTTL)
 }
 
 // TestLaunch issues a launch for a test player chosen by an admin, so a
 // provider can test a game before it is listed (onboarding step 4): the
 // game may be hidden or in maintenance, but its provider must be active.
-// The token keeps the player's current token version.
+// The token keeps the player's current token version, works once like any
+// launch token, and lives TestTokenTTL.
 func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang string) (*model.LaunchView, error) {
 	g, err := s.catalog.FindGame(ctx, code)
 	if err != nil {
@@ -128,10 +132,10 @@ func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang stri
 	if !found {
 		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "player not found")
 	}
-	return s.issue(ctx, g, userID, tv, lang)
+	return s.issue(ctx, g, userID, tv, lang, TestTokenTTL)
 }
 
-func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv uint32, lang string) (*model.LaunchView, error) {
+func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv uint32, lang string, ttl time.Duration) (*model.LaunchView, error) {
 	code := g.Code
 	u, err := url.Parse(g.LaunchURL)
 	if err != nil {
@@ -145,14 +149,14 @@ func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv u
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	if err := s.rdb.Client().Set(ctx, key(token), b, TokenTTL).Err(); err != nil {
+	if err := s.rdb.Client().Set(ctx, key(token), b, ttl).Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
 	q := u.Query()
 	q.Set("launch", token)
 	q.Set("lang", lang)
 	u.RawQuery = q.Encode()
-	return &model.LaunchView{URL: u.String(), ExpiresIn: int(TokenTTL.Seconds())}, nil
+	return &model.LaunchView{URL: u.String(), ExpiresIn: int(ttl.Seconds())}, nil
 }
 
 // Redeem uses up a launch token. An unknown, used or expired token, and one

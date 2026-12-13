@@ -32,7 +32,7 @@ sequenceDiagram
 | 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`：`callback_url`（可省略）接收它的[餘額回呼](#餘額回呼) |
 | 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
 | 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏** |
-| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為測試玩家發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲 |
+| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為測試玩家發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
 | 5. 上架遊戲 | 平台 | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
@@ -48,8 +48,8 @@ sequenceDiagram
 **`providerctl`** 是上架流程中平台這一側，透過內部 API 操作（內部 token 取自 `.secrets/internal.token`，platform 預設為 `http://localhost:8087`，可用 `-platform` 指定）：
 
 ```bash
-task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # 步驟 1、2：密鑰只顯示這一次
-task provider:ctl -- test-launch acme-slots -user 42                                               # 步驟 4：測試玩家 42 的啟動網址
+task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # 步驟 1、2：密鑰只顯示這一次（僅限新的遊戲商）
+task provider:ctl -- test-launch acme-slots -user 42                                               # 步驟 4：測試玩家 42 的啟動網址，只能用一次、一小時內有效
 task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # 步驟 5
 task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | delete acme
 ```

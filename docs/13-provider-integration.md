@@ -32,7 +32,7 @@ sequenceDiagram
 | 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`: `callback_url` (optional) receives its [balance callbacks](#balance-callbacks) |
 | 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
 | 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden** |
-| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a test player (`POST /internal/v1/games/:code/test-launch {user_id}`), and the provider runs `providercheck` with it, then plays through its own game |
+| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a test player (`POST /internal/v1/games/:code/test-launch {user_id}`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
 | 5. List the game | Platform | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
@@ -48,8 +48,8 @@ Both are in `app/backend/pkg/cmd` and run with `go run` (or the tasks below, fro
 **`providerctl`** is the platform's side of onboarding, through the internal API (the internal token in `.secrets/internal.token`, platform at `http://localhost:8087` unless `-platform` says otherwise):
 
 ```bash
-task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # steps 1 and 2: prints the secret once
-task provider:ctl -- test-launch acme-slots -user 42                                               # step 4: a launch URL for test player 42
+task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # steps 1 and 2: prints the secret once (a new provider only)
+task provider:ctl -- test-launch acme-slots -user 42                                               # step 4: a launch URL for test player 42, once, within an hour
 task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # step 5
 task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | delete acme
 ```

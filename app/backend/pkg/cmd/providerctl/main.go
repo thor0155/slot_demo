@@ -8,7 +8,7 @@
 //	providerctl status acme suspended
 //	providerctl secret acme                     # a new secret, shown once
 //	providerctl games
-//	providerctl test-launch acme-slots -user 42 # a launch of a game not listed yet
+//	providerctl test-launch acme-slots -user 42 # a launch of a game not listed yet (once, within an hour)
 //	providerctl list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play
 //	providerctl callbacks acme -status failed
 //	providerctl resend acme 17
@@ -37,15 +37,17 @@ func usage() {
 
 commands:
   onboard CODE -name NAME [-callback-url URL] [-secret-file FILE]
-                       add (or update) an active provider and set its secret:
-                       a new one, shown once, or the one in FILE
+                       add a new, active provider and set its secret: a new
+                       one, shown once, or the one in FILE. An existing
+                       provider is refused: change it with status or secret
   list                 list providers
   status CODE active|suspended
   secret CODE [-secret-file FILE]
                        replace the provider's secret; the old one stops working
   games                list every game, listed or not
   test-launch GAME -user ID [-lang en|zh-TW]
-                       a launch URL for a test player, also for a game not listed
+                       a launch URL for a test player, also for a game not
+                       listed; it works once, within an hour
   list-game GAME -provider CODE -name NAME -launch-url URL [-sort N] [-status active|maintenance|hidden]
   callbacks CODE [-status pending|delivered|failed]
   resend CODE ID       send a failed callback again
@@ -137,6 +139,11 @@ func onboard(args []string) {
 	if *name == "" {
 		usage()
 	}
+	// a PUT replaces every field: on an existing provider it would drop
+	// its callback URL, lift a suspension and replace its secret
+	if exists(code) {
+		fail(fmt.Errorf("provider %s exists: change it with status or secret", code))
+	}
 	body := map[string]any{"name": *name, "status": "active"}
 	if *callback != "" {
 		body["callback_url"] = *callback
@@ -145,7 +152,20 @@ func onboard(args []string) {
 	fmt.Println("secret (shown once, hand it over safely):")
 	show(call("POST", "/providers/"+code+"/secret", secretBody(*file)))
 	fmt.Printf("next: the provider registers its games (PUT %s/api/platform/v1/provider/games/:code)\n", platform)
-	fmt.Println("      and runs providercheck; then: providerctl test-launch, providerctl list-game")
+	fmt.Println("      and runs providercheck with a test launch; then: providerctl list-game")
+}
+
+func exists(code string) bool {
+	var list []map[string]any
+	if err := json.Unmarshal(call("GET", "/providers", nil), &list); err != nil {
+		fail(err)
+	}
+	for _, p := range list {
+		if p["code"] == code {
+			return true
+		}
+	}
+	return false
 }
 
 // provider reads a provider's current fields, so a change keeps the rest.

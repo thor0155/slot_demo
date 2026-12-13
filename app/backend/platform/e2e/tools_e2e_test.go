@@ -45,8 +45,14 @@ func TestConformanceBeforeListing(t *testing.T) {
 	e2ekit.Expect(t, testLaunch(t, "no-such-game", p.ID), 404, "NotFound")
 	r := testLaunch(t, s.game, p.ID)
 	e2ekit.Expect(t, r, 200, "")
-	var v struct{ URL string }
+	var v struct {
+		URL       string
+		ExpiresIn int `json:"expires_in"`
+	}
 	r.Into(t, &v)
+	if v.ExpiresIn != 3600 {
+		t.Errorf("a test launch lives %ds, want an hour", v.ExpiresIn)
+	}
 	u, err := url.Parse(v.URL)
 	if err != nil {
 		t.Fatal(err)
