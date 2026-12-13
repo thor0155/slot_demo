@@ -162,7 +162,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`：新增遊戲商或取代這些欄位；`status` 為 `active` 或 `suspended`；`callback_url`（可省略）接收它的餘額回呼 |
 | POST | `/internal/v1/providers/:code/secret` | 帶 `{secret}` 為匯入；空的 body 則產生隨機密鑰。回應 `{provider, secret}`，這是唯一一次顯示；舊密鑰立即失效 |
 | DELETE | `/internal/v1/providers/:code` | 刪除沒有遊戲的遊戲商（仍有遊戲時回 `409`） |
-| DELETE | `/internal/v1/providers/:code/players/:uid` | 解除玩家與遊戲商的關聯：該玩家再開啟它的遊戲前，它對該玩家的呼叫都回 `404` |
+| DELETE | `/internal/v1/providers/:code/players/:uid` | 解除玩家與遊戲商的關聯：該玩家再開啟它的遊戲前，它對該玩家的呼叫都回 `404`。玩家在該遊戲商的遊戲還有未結束的局時回 `409` |
 | GET | `/internal/v1/test-players` | 保留作遊戲商測試用的玩家帳號 |
 | PUT | `/internal/v1/test-players/:uid` | `{operator, note}`：把帳號保留作測試（測試啟動只發給這些帳號） |
 | DELETE | `/internal/v1/test-players/:uid` | 不再保留 |

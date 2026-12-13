@@ -21,7 +21,7 @@ const stake = 100
 // money walks through the money calls with a test launch token.
 func (c *checker) money(ctx context.Context) {
 	steps := []string{"redeem", "redeem again", "wallet", "debit", "debit retried", "credit",
-		"rollback first", "debit after its rollback", "settle", "settle retried"}
+		"rollback first", "debit after its rollback", "close after the rollback", "settle", "settle retried"}
 	if c.cfg.Game == "" || c.cfg.LaunchToken == "" {
 		for _, s := range steps {
 			c.add("money: "+s, Skip, "needs a game and a test launch token (providerctl test-launch)")
@@ -141,6 +141,15 @@ func (w *walk) run() {
 	}
 	err = w.expect(http.MethodPost, "/rounds/debit", tx("-r2", "-d2", map[string]any{"amount": stake}), http.StatusConflict, "TransactionRolledBack", nil)
 	if !w.step(err, "refused: TransactionRolledBack") {
+		return
+	}
+	// the round stays open until a final credit, here of nothing
+	var closed moneyAnswer
+	err = w.expect(http.MethodPost, "/rounds/credit", tx("-r2", "-c2", map[string]any{"amount": 0, "final": true}), http.StatusOK, "", &closed)
+	if err == nil && closed.Balance != start {
+		err = fmt.Errorf("balance %d after closing, want %d", closed.Balance, start)
+	}
+	if !w.step(err, "a final credit of 0 closes the round") {
 		return
 	}
 	settle := map[string]any{"user_id": ticket.UserID, "game_code": w.c.cfg.Game, "round_id": id + "-r3", "bet": stake, "win": stake}

@@ -32,6 +32,8 @@ type ProviderDao interface {
 	// Unlink removes the link of a player to a provider; it reports whether
 	// there was one.
 	Unlink(db *gorm.DB, code string, userID uint64) (bool, error)
+	// OpenRounds counts the player's open rounds on the provider's games.
+	OpenRounds(db *gorm.DB, code string, userID uint64) (int64, error)
 	// Test players: the only ones test launches are issued for.
 	TestPlayers(db *gorm.DB) ([]*entity.TestPlayer, error)
 	IsTestPlayer(db *gorm.DB, userID uint64) (bool, error)
@@ -127,4 +129,12 @@ func (*providerDao) PutTestPlayer(db *gorm.DB, p *entity.TestPlayer) error {
 func (*providerDao) DeleteTestPlayer(db *gorm.DB, userID uint64) (bool, error) {
 	res := db.Where("user_id = ?", userID).Delete(&entity.TestPlayer{})
 	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*providerDao) OpenRounds(db *gorm.DB, code string, userID uint64) (int64, error) {
+	var n int64
+	err := db.Model(&entity.Round{}).Joins("JOIN games g ON g.code = rounds.game_code").
+		Where("g.provider_code = ? AND rounds.user_id = ? AND rounds.status = ?", code, userID, entity.RoundOpen).
+		Count(&n).Error
+	return n, errors.WithStack(err)
 }

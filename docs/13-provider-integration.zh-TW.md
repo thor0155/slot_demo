@@ -69,9 +69,9 @@ task provider:check:slotdemo    # 對本機 stack 檢查我們自己的遊戲
 | game、launch URL | `-game` | 遊戲屬於該遊戲商；啟動網址回應碼低於 400 |
 | callback：signed、retried | `-callback-url` | 簽名的回呼得到 2xx，同一筆再送一次也是。範例的 `type` 是 `conformance_test`：遊戲商用不到的回呼也要確認收下 |
 | callback：bad signature、stale time、other provider | `-callback-url` | 都被拒絕（任何非 2xx；通常是 401） |
-| money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）以及之後被拒的扣注、結算與其重試。測試玩家押 1 credit（100 分）也贏 1 credit，餘額最後回到原點 |
+| money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）、之後被拒的扣注、以 0 元的最終派彩結束該局、結算與其重試。測試玩家押 1 credit（100 分）也贏 1 credit，餘額最後回到原點 |
 
-**測試玩家。** 測試啟動只發給保留作測試用的玩家帳號（`PUT /internal/v1/test-players/:uid {operator, note}`、`providerctl test-player add`），其他玩家一律 `403`。兌換啟動 token 會讓玩家永久與遊戲商建立關聯，因此不能因為打錯 ID，就把真實玩家的錢包交給還在上架中的遊戲商。每次測試啟動都會連同 `operator` 記錄在 log。`DELETE /internal/v1/providers/:code/players/:uid`（`providerctl unlink`）可以再解除玩家與遊戲商的關聯。
+**測試玩家。** 測試啟動只發給保留作測試用的玩家帳號（`PUT /internal/v1/test-players/:uid {operator, note}`、`providerctl test-player add`），其他玩家一律 `403`。兌換啟動 token 會讓玩家永久與遊戲商建立關聯，因此不能因為打錯 ID，就把真實玩家的錢包交給還在上架中的遊戲商。每次測試啟動都會連同 `operator` 記錄在 log。`DELETE /internal/v1/providers/:code/players/:uid`（`providerctl unlink`）可以再解除玩家與遊戲商的關聯；玩家在該遊戲商的遊戲還有未結束的局時會被拒絕（`409`），因為派彩與撤銷都需要這個關聯。
 
 money 檢查由工具自己發出呼叫，因此驗證的是遊戲商的憑證、範圍與平台的回應；遊戲商自己的遊戲伺服器，則透過測試啟動實際玩過來測試。
 

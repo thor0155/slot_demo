@@ -84,10 +84,24 @@ func TestConformanceBeforeListing(t *testing.T) {
 	if after := e2ekit.Balance(t, p); after != before {
 		t.Errorf("balance %d after the walkthrough, %d before", after, before)
 	}
+	before -= credit // the round below loses its bet
 
-	// the redeem linked the test player to the provider; unlinking ends that
+	// the redeem linked the test player to the provider; unlinking ends that,
+	// but not while a round of the player's is open: it could not be paid
 	unlink := e2ekit.PlatformURL + "/internal/v1/providers/" + s.prov.Code + "/players/" + p.ID
 	e2ekit.Expect(t, s.prov.Call(t, "GET", "/wallets/"+p.ID, nil), 200, "")
+	round := roundID()
+	tx := func(txID string, extra map[string]any) map[string]any {
+		m := map[string]any{"user_id": p.ID, "game_code": s.game, "round_id": round, "tx_id": round + txID}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	e2ekit.Expect(t, s.prov.Call(t, "POST", "/rounds/debit", tx("-d", map[string]any{"amount": credit})), 200, "")
+	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", unlink, nil, h), 409, "Conflict")
+	// a final credit (here of nothing: the bet lost) closes the round
+	e2ekit.Expect(t, s.prov.Call(t, "POST", "/rounds/credit", tx("-c", map[string]any{"amount": 0, "final": true})), 200, "")
 	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", unlink, nil, h), 200, "")
 	e2ekit.Expect(t, s.prov.Call(t, "GET", "/wallets/"+p.ID, nil), 404, "NotFound")
 	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", unlink, nil, h), 404, "NotFound")

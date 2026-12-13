@@ -162,7 +162,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`: add a provider or replace these fields; `status` is `active` or `suspended`; `callback_url` (optional) receives its balance callbacks |
 | POST | `/internal/v1/providers/:code/secret` | `{secret}` imports one; an empty body makes a random one. Answers `{provider, secret}`, the only time it is shown; the old secret stops working |
 | DELETE | `/internal/v1/providers/:code` | Remove a provider without games (`409` while it has some) |
-| DELETE | `/internal/v1/providers/:code/players/:uid` | Take a player away from a provider: its calls on the player get `404` until the player opens one of its games |
+| DELETE | `/internal/v1/providers/:code/players/:uid` | Take a player away from a provider: its calls on the player get `404` until the player opens one of its games. `409` while the player has an open round on the provider's games |
 | GET | `/internal/v1/test-players` | The player accounts kept for testing providers' games |
 | PUT | `/internal/v1/test-players/:uid` | `{operator, note}`: keep the account for testing (test launches are issued for these only) |
 | DELETE | `/internal/v1/test-players/:uid` | Stop keeping it |
