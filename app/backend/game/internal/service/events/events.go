@@ -56,9 +56,11 @@ func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 	return w.store.Add(tx, topic, b)
 }
 
-// ProvideWorker publishes every outbox topic to NATS. It is a lifecycle
-// server.
+// ProvideWorker publishes every outbox topic to NATS JetStream (the GAME
+// stream; streams are infrastructure, see app/infra/nats). Message IDs are
+// prefixed "game", so the stream drops a message published twice. It is a
+// lifecycle server.
 func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
 	return outbox.NewWorker(store, outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
-		outbox.NATSHandler(outbox.NATS(nats), 0), logger)
+		outbox.JetStreamHandler(nats, "game", 0), logger)
 }

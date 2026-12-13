@@ -61,7 +61,27 @@ services:
   nats:
     image: nats:2-alpine
     profiles: [infra, app]
-    command: ["-m", "8222"] # 8222: monitoring endpoint
+    # -js: JetStream (the outbox publishes to streams), stored in /data;
+    # 8222: monitoring endpoint
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes: [nats-data:/data]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Creates the JetStream streams (infra/nats/streams/*.json) and exits.
+  # Streams are infrastructure: the services only publish and subscribe.
+  nats-init:
+    image: natsio/nats-box:latest
+    profiles: [infra, app]
+    environment: { NATS_URL: "nats://nats:4222" }
+    volumes: ["./infra/nats:/nats:ro"]
+    command: ["sh", "/nats/streams.sh"]
+    depends_on:
+      nats: { condition: service_healthy }
+    restart: "no"
 
   mailpit:
     image: axllent/mailpit:latest
@@ -175,7 +195,7 @@ services:
     depends_on:
       game-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-      nats: { condition: service_started }
+      nats-init: { condition: service_completed_successfully } # the streams exist
       platform: { condition: service_started } # owns the wallets
 
   admin:
@@ -193,7 +213,7 @@ services:
     depends_on:
       admin-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-      nats: { condition: service_started }
+      nats: { condition: service_healthy }
 
   payment:
     image: slot-payment-server:${TAG:-latest}
@@ -230,7 +250,7 @@ services:
     depends_on:
       platform-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-      nats: { condition: service_started }
+      nats-init: { condition: service_completed_successfully } # the streams exist
 
   # Onboards the stack's own game provider and its game on the platform
   # (docs/13-provider-integration.md): the catalog starts empty.
@@ -272,3 +292,4 @@ services:
 
 volumes:
   mysql-data:
+  nats-data:

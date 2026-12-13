@@ -84,13 +84,25 @@ task provider:check:slotdemo     # conformance checks of game as provider slotde
 |---|---|---|
 | `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db`, `payment_db` and `platform_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
 | `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`, `platform:`) |
-| `nats` | nats:2 | Event bus and realtime broker |
+| `nats` | nats:2 | Event bus (JetStream, data in the `nats-data` volume) and realtime broker |
+| `nats-init` | natsio/nats-box | Creates the JetStream streams, then exits; `game` and `platform` start after it |
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | per-service migrate images | Run once and exit |
 | `auth` / `game` / `payment` / `platform` / `admin` | per-service server images | Start after their migration completes |
 | `game-client` | nginx + prebuilt Cocos web build | `http://localhost:5173`; profile `client` (`task client:up`) |
 | `platform-web` | nginx + React build | `http://localhost:5175`; profile `web` (`task web:up`) |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
+
+## JetStream streams
+
+game and platform publish their outbox to JetStream streams, one per service:
+
+| Stream | Subjects | Kept |
+|---|---|---|
+| `GAME` | `game.>` | 7 days |
+| `PLATFORM` | `platform.>` | 7 days |
+
+Streams are infrastructure, as NATS recommends: the services only publish and subscribe, and never create or change a stream. That keeps replicas of different versions from rewriting a stream during a rolling update, and lets the services' NATS account go without stream admin rights. The definitions are JSON files in `app/infra/nats/streams/`, in the format of `nats stream add --config`; `nats-init` creates each stream, or updates it to the file, on every `docker compose up`. To change one, edit its file and run `docker compose -f app/docker-compose.yaml run --rm nats-init`. `max_age` is in nanoseconds, and messages older than it are dropped whether consumed or not. On Kubernetes the same streams become NACK `Stream` resources (NATS's JetStream controller).
 
 ## Reaching the data stores
 
@@ -151,7 +163,7 @@ Follows the Kustomize layout of `k8s_training`:
 ```
 deploy/
 ├── bootstrap/   cert-manager ClusterIssuer, Certificate
-├── data/        MySQL / Redis / NATS (the local overlay uses operators)
+├── data/        MySQL / Redis / NATS with JetStream (the local overlay uses operators)
 ├── migration/   a migration Job per service
 └── app/
     ├── base/{auth,game,payment,admin,game-client,admin-web,gateway}
