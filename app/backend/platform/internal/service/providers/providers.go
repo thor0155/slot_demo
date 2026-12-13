@@ -194,19 +194,14 @@ var OpenRoundsError = errorx.NewCodeError(errorx.ErrorCodeConflict, "player has 
 // rounds on the provider's games is refused: the provider must finish them
 // first, or their bets could be neither paid nor refunded.
 func (s *Service) Unlink(ctx context.Context, code string, userID uint64) error {
-	open, err := s.dao.OpenRounds(s.db(ctx), code, userID)
-	if err != nil {
+	found, open, err := s.dao.Unlink(s.db(ctx), code, userID)
+	switch {
+	case err != nil:
 		return err
-	}
-	if open > 0 {
-		return OpenRoundsError
-	}
-	ok, err := s.dao.Unlink(s.db(ctx), code, userID)
-	if err != nil {
-		return err
-	}
-	if !ok {
+	case !found:
 		return PlayerNotFoundError
+	case open:
+		return OpenRoundsError
 	}
 	return nil
 }

@@ -67,7 +67,7 @@ task provider:check:slotdemo    # our own game against the local stack
 |---|---|---|
 | credential, clock | provider code and secret | a signed `GET /games` is accepted; the clock is within half of the 5-minute window |
 | game, launch URL | `-game` | the game is the provider's; its launch URL answers below 400 |
-| callback: signed, retried | `-callback-url` | a signed callback gets 2xx, and so does the same callback again. The sample's `type` is `conformance_test`: a provider acknowledges a callback it has no use for |
+| callback: signed, retried | `-callback-url` | a signed callback gets 2xx, and so does the same callback again; a redirect fails, as the platform does not follow one. The sample's `type` is `conformance_test`: a provider acknowledges a callback it has no use for |
 | callback: bad signature, stale time, other provider | `-callback-url` | each is refused (any non-2xx; 401 is usual) |
 | money | `-game` and `-launch-token` | redeem (and a second redeem refused), wallet, debit and its retry (same answer), credit closing the round, a rollback before its debit (no money moved), the debit then refused and a final credit of 0 closing that round, settle and its retry. The test player bets and wins one credit, so its balance ends where it started |
 

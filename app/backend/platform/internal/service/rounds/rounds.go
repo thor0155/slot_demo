@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"slotdemo/pkg/apierr"
+	"slotdemo/platform/internal/dao/providerd"
 	"slotdemo/platform/internal/dao/roundd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
@@ -33,13 +34,35 @@ var ProvideSet = wire.NewSet(NewService)
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type Service struct {
-	mysql   db.MysqlDB
-	dao     roundd.RoundDao
-	wallets *wallets.Service
+	mysql     db.MysqlDB
+	dao       roundd.RoundDao
+	wallets   *wallets.Service
+	providers providerd.ProviderDao
 }
 
-func NewService(mysql db.MysqlDB, dao roundd.RoundDao, w *wallets.Service) *Service {
-	return &Service{mysql: mysql, dao: dao, wallets: w}
+func NewService(mysql db.MysqlDB, dao roundd.RoundDao, w *wallets.Service, pd providerd.ProviderDao) *Service {
+	return &Service{mysql: mysql, dao: dao, wallets: w, providers: pd}
+}
+
+// PlayerNotLinkedError: the provider was never sent the player, or it was
+// taken away from it.
+var PlayerNotLinkedError = errorx.NewCodeError(errorx.ErrorCodeNotFound, "player not found")
+
+// checkLink refuses, inside tx, a call of a provider on a player not linked
+// to it. The link row stays locked FOR SHARE until tx ends, so an Unlink
+// cannot slip between this check and the round tx creates.
+func (s *Service) checkLink(tx *gorm.DB, provider string, userID uint64) error {
+	if provider == "" {
+		return nil
+	}
+	ok, err := s.providers.LinkedForShare(tx, provider, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return PlayerNotLinkedError
+	}
+	return nil
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -72,6 +95,7 @@ type SettleInput struct {
 	RoundID  string // unique per game and stable across retries
 	Bet      int64  // cents, >= 0 (0 for a free spin)
 	Win      int64  // cents, >= 0
+	Provider string // the calling provider, whose link to the player is checked; "" for none
 }
 
 func settleTxID(roundID, part string) string { return "settle:" + roundID + ":" + part }
@@ -94,6 +118,9 @@ func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		w, err := s.wallets.Lock(tx, in.UserID)
 		if err != nil {
+			return err
+		}
+		if err := s.checkLink(tx, in.Provider, in.UserID); err != nil {
 			return err
 		}
 		now := time.Now()
@@ -189,6 +216,7 @@ type TxInput struct {
 	Amount   int64  // cents: debit > 0, credit >= 0, unused by rollback
 	Final    bool   // credit: close the round
 	RefTxID  string // rollback: the debit to reverse
+	Provider string // the calling provider, whose link to the player is checked; "" for none
 }
 
 // run locks the player's wallet, answers a retry of in.TxID from its stored
@@ -200,6 +228,9 @@ func (s *Service) run(ctx context.Context, in TxInput, same func(*entity.RoundTx
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		w, err := s.wallets.Lock(tx, in.UserID)
 		if err != nil {
+			return err
+		}
+		if err := s.checkLink(tx, in.Provider, in.UserID); err != nil {
 			return err
 		}
 		prev, err := s.dao.FindTx(tx, in.GameCode, in.TxID)

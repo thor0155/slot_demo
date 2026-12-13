@@ -67,7 +67,7 @@ task provider:check:slotdemo    # 對本機 stack 檢查我們自己的遊戲
 |---|---|---|
 | credential、clock | 遊戲商代碼與密鑰 | 簽名的 `GET /games` 被接受；時鐘差在 5 分鐘容許範圍的一半以內 |
 | game、launch URL | `-game` | 遊戲屬於該遊戲商；啟動網址回應碼低於 400 |
-| callback：signed、retried | `-callback-url` | 簽名的回呼得到 2xx，同一筆再送一次也是。範例的 `type` 是 `conformance_test`：遊戲商用不到的回呼也要確認收下 |
+| callback：signed、retried | `-callback-url` | 簽名的回呼得到 2xx，同一筆再送一次也是；重新導向算失敗，因為平台不會跟隨。範例的 `type` 是 `conformance_test`：遊戲商用不到的回呼也要確認收下 |
 | callback：bad signature、stale time、other provider | `-callback-url` | 都被拒絕（任何非 2xx；通常是 401） |
 | money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）、之後被拒的扣注、以 0 元的最終派彩結束該局、結算與其重試。測試玩家押 1 credit（100 分）也贏 1 credit，餘額最後回到原點 |
 

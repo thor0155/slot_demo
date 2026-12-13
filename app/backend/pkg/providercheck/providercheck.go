@@ -73,7 +73,10 @@ type checker struct {
 	cfg    Config
 	signed *http.Client
 	plain  *http.Client
-	out    []Result
+	// noRedirect sends the callbacks: the platform does not follow a
+	// redirect either (it would be signed for another path).
+	noRedirect *http.Client
+	out        []Result
 }
 
 // Run runs the checks and returns their results in order.
@@ -87,7 +90,9 @@ func Run(ctx context.Context, cfg Config) []Result {
 	base := cfg.HTTP.Transport
 	signed := *cfg.HTTP
 	signed.Transport = &providerapi.Transport{Provider: cfg.Provider, Secret: cfg.Secret, Base: base, Now: cfg.Now}
-	c := &checker{cfg: cfg, signed: &signed, plain: cfg.HTTP}
+	noRedirect := *cfg.HTTP
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c := &checker{cfg: cfg, signed: &signed, plain: cfg.HTTP, noRedirect: &noRedirect}
 	games, ok := c.credential(ctx)
 	c.game(ctx, games, ok)
 	c.callback(ctx)
@@ -247,7 +252,7 @@ func (c *checker) callback(ctx context.Context) {
 		req.Header.Set(providerapi.HeaderProvider, provider)
 		req.Header.Set(providerapi.HeaderTimestamp, ts)
 		req.Header.Set(providerapi.HeaderSignature, sig)
-		resp, err := c.plain.Do(req)
+		resp, err := c.noRedirect.Do(req)
 		if err != nil {
 			return 0, err
 		}
@@ -258,6 +263,8 @@ func (c *checker) callback(ctx context.Context) {
 		switch {
 		case err != nil:
 			c.add(name, Fail, "unreachable: %v", err)
+		case st >= 300 && st <= 399:
+			c.add(name, Fail, "answered %d: the platform does not follow redirects; register the final URL", st)
 		case st < 200 || st > 299:
 			c.add(name, Fail, "answered %d: a callback it takes must get 2xx, or the platform sends it again", st)
 		default:

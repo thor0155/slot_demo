@@ -34,6 +34,10 @@ func TestCallbackChecks(t *testing.T) {
 	defer conformant.Close()
 	careless := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer careless.Close()
+	// a redirect to the conformant endpoint keeps the path, so a client that
+	// followed it would pass; the platform does not follow it
+	moved := httptest.NewServer(http.RedirectHandler(conformant.URL+"/cb", http.StatusPermanentRedirect))
+	defer moved.Close()
 
 	// the platform is unreachable: the credential fails, the rest still runs
 	base := Config{PlatformURL: "http://127.0.0.1:1", Provider: "acme", Secret: secret}
@@ -49,6 +53,11 @@ func TestCallbackChecks(t *testing.T) {
 	}
 	if got["credential"].Status != Fail || got["money: redeem"].Status != Skip {
 		t.Errorf("credential %+v, money %+v", got["credential"], got["money: redeem"])
+	}
+
+	cfg.CallbackURL = moved.URL + "/cb"
+	if got = results(t, cfg); got["callback: signed"].Status != Fail || got["callback: retried"].Status != Fail {
+		t.Errorf("redirecting receiver: %+v %+v", got["callback: signed"], got["callback: retried"])
 	}
 
 	cfg.CallbackURL = careless.URL
