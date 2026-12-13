@@ -9,8 +9,16 @@ export interface PageQuery {
     to?: string;
 }
 
+export interface LobbyGame {
+    code: string;
+    name: string;
+    status: 'active' | 'maintenance';
+    /** The icon's path, relative to platform's origin (platformAsset); null: none. */
+    icon_url?: string | null;
+}
+
 export interface Lobby {
-    games: { code: string; name: string; status: 'active' | 'maintenance' }[];
+    games: LobbyGame[];
     announcements: { id: string; text: string }[];
     balance: number;
 }

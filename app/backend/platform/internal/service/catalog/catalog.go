@@ -170,15 +170,18 @@ func (s *Service) saveGame(ctx context.Context, g *entity.Game, cols map[string]
 	return saved, nil
 }
 
+// DeleteGame removes the game and its icon.
 func (s *Service) DeleteGame(ctx context.Context, code string) error {
-	ok, err := s.dao.DeleteGame(s.db(ctx), code)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
-	}
-	return nil
+	return s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		ok, err := s.dao.DeleteGame(tx, code)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
+		}
+		return s.dao.DeleteIcon(tx, code)
+	})
 }
 
 // Announcements lists every announcement, past and future ones included.

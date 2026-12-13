@@ -29,6 +29,12 @@ type CatalogDao interface {
 	UpdateGame(db *gorm.DB, code, provider string, cols map[string]any) error
 	// DeleteGame reports whether a game was deleted.
 	DeleteGame(db *gorm.DB, code string) (bool, error)
+	// FindGameForUpdate locks the game's row (in db's transaction).
+	FindGameForUpdate(db *gorm.DB, code string) (*entity.Game, error)
+	// PutIcon adds or replaces the game's icon.
+	PutIcon(db *gorm.DB, icon *entity.GameIcon) error
+	FindIcon(db *gorm.DB, code string) (*entity.GameIcon, error)
+	DeleteIcon(db *gorm.DB, code string) error
 	// ListAnnouncements lists announcements by sort, newest first within a
 	// sort; with at set, only those shown at that time.
 	ListAnnouncements(db *gorm.DB, at *time.Time) ([]*entity.Announcement, error)
@@ -72,6 +78,22 @@ func (*catalogDao) UpdateGame(db *gorm.DB, code, provider string, cols map[strin
 func (*catalogDao) DeleteGame(db *gorm.DB, code string) (bool, error) {
 	res := db.Where("code = ?", code).Delete(&entity.Game{})
 	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*catalogDao) FindGameForUpdate(db *gorm.DB, code string) (*entity.Game, error) {
+	return gormtool.Take[entity.Game](db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("code = ?", code))
+}
+
+func (*catalogDao) PutIcon(db *gorm.DB, icon *entity.GameIcon) error {
+	return errors.WithStack(db.Clauses(clause.OnConflict{UpdateAll: true}).Create(icon).Error)
+}
+
+func (*catalogDao) FindIcon(db *gorm.DB, code string) (*entity.GameIcon, error) {
+	return gormtool.Take[entity.GameIcon](db.Where("game_code = ?", code))
+}
+
+func (*catalogDao) DeleteIcon(db *gorm.DB, code string) error {
+	return errors.WithStack(db.Where("game_code = ?", code).Delete(&entity.GameIcon{}).Error)
 }
 
 func (*catalogDao) ListAnnouncements(db *gorm.DB, at *time.Time) ([]*entity.Announcement, error) {

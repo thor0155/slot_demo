@@ -11,6 +11,7 @@
 //	providerctl test-player add 42 -operator ops-amy -note "acme sandbox"
 //	providerctl test-launch acme-slots -user 42 -operator ops-amy # a launch of a game not listed yet (once, within an hour)
 //	providerctl list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play
+//	providerctl icon acme-slots acme-slots.png  # an icon the provider sent some other way
 //	providerctl callbacks acme -status failed
 //	providerctl resend acme 17
 //	providerctl delete acme                     # once its games are gone
@@ -56,6 +57,9 @@ commands:
                        links the player to the game's provider for good
   unlink CODE ID       take a player away from a provider
   list-game GAME -provider CODE -name NAME -launch-url URL [-sort N] [-status active|maintenance|hidden]
+  icon GAME FILE       set the game's icon: a square PNG, JPEG or WebP, 256 to
+                       1024 pixels a side, at most 256 KB. Providers upload
+                       their own through the provider API
   callbacks CODE [-status pending|delivered|failed]
   resend CODE ID       send a failed callback again
   delete CODE          remove a provider whose games are all gone`)
@@ -124,6 +128,13 @@ func main() {
 	case "unlink":
 		need(args, 2)
 		show(call("DELETE", "/providers/"+args[0]+"/players/"+args[1], nil))
+	case "icon":
+		need(args, 2)
+		data, err := os.ReadFile(args[1])
+		if err != nil {
+			fail(err)
+		}
+		show(call("PUT", "/games/"+args[0]+"/icon", data))
 	case "list-game":
 		fs := flag.NewFlagSet("list-game", flag.ExitOnError)
 		prov := fs.String("provider", "", "provider code (required)")
@@ -225,14 +236,18 @@ func secretBody(file string) any {
 }
 
 // call sends an internal API request and returns its data, or exits with
-// the platform's error.
+// the platform's error. A []byte body is sent as it is, anything else as
+// JSON.
 func call(method, path string, body any) json.RawMessage {
 	token, err := os.ReadFile(tokenFile)
 	if err != nil {
 		fail(err)
 	}
 	var rd io.Reader
-	if body != nil {
+	ctype := "application/json"
+	if raw, ok := body.([]byte); ok {
+		rd, ctype = bytes.NewReader(raw), "application/octet-stream"
+	} else if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
@@ -242,7 +257,7 @@ func call(method, path string, body any) json.RawMessage {
 	}
 	req.Header.Set("X-Internal-Token", strings.TrimSpace(string(token)))
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", ctype)
 	}
 	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {

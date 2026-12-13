@@ -15,6 +15,20 @@ func ID(v uint64) string { return strconv.FormatUint(v, 10) }
 
 func id(v uint64) string { return ID(v) }
 
+// IconPath is the public path of a game's icon, relative to platform's base
+// URL; nil when the game has none. v (the icon's hash) changes with the icon,
+// so clients may cache the image for good.
+func IconPath(g *entity.Game) *string {
+	if g.IconHash == "" {
+		return nil
+	}
+	p := "/api/platform/v1/games/" + g.Code + "/icon?v=" + IconVersion(g.IconHash)
+	return &p
+}
+
+// IconVersion is the v of IconPath for an icon of that hash.
+func IconVersion(hash string) string { return hash[:16] }
+
 type WalletView struct {
 	UserID    string    `json:"user_id"`
 	Balance   int64     `json:"balance"`
@@ -80,10 +94,12 @@ type LobbyGameView struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	Status string `json:"status"` // active / maintenance
+	// IconURL is a path relative to platform's base URL; null: no icon.
+	IconURL *string `json:"icon_url"`
 }
 
 func NewLobbyGameView(g *entity.Game) *LobbyGameView {
-	return &LobbyGameView{Code: g.Code, Name: g.Name, Status: g.Status}
+	return &LobbyGameView{Code: g.Code, Name: g.Name, Status: g.Status, IconURL: IconPath(g)}
 }
 
 type LobbyAnnouncementView struct {
@@ -109,12 +125,14 @@ type GameView struct {
 	Status    string    `json:"status"`
 	Sort      int       `json:"sort"`
 	LaunchURL string    `json:"launch_url"`
+	IconURL   *string   `json:"icon_url"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func NewGameView(g *entity.Game) *GameView {
-	return &GameView{Code: g.Code, Provider: g.ProviderCode, Name: g.Name, Status: g.Status, Sort: g.Sort, LaunchURL: g.LaunchURL, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
+	return &GameView{Code: g.Code, Provider: g.ProviderCode, Name: g.Name, Status: g.Status, Sort: g.Sort, LaunchURL: g.LaunchURL,
+		IconURL: IconPath(g), CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
 }
 
 // AnnouncementView is an announcement for admins.
@@ -195,10 +213,13 @@ type ProviderGameView struct {
 	Name      string `json:"name"`
 	Status    string `json:"status"`
 	LaunchURL string `json:"launch_url"`
+	// IconURL is a path relative to platform's base URL; null: no icon. It
+	// is served only once the game is listed.
+	IconURL *string `json:"icon_url"`
 }
 
 func NewProviderGameView(g *entity.Game) *ProviderGameView {
-	return &ProviderGameView{Code: g.Code, Name: g.Name, Status: g.Status, LaunchURL: g.LaunchURL}
+	return &ProviderGameView{Code: g.Code, Name: g.Name, Status: g.Status, LaunchURL: g.LaunchURL, IconURL: IconPath(g)}
 }
 
 // TestPlayerView is a player account kept for testing providers' games.

@@ -33,7 +33,7 @@ flowchart LR
 | 路由 | 頁面 |
 |---|---|
 | `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入、以 Email 驗證碼註冊、重設密碼。以未驗證的 Email 登入時，驗證碼步驟直接顯示在登入頁；密碼只留在頁面的 state，不會進入 URL 或 history state。未登入時造訪其他路由都會被導到 `/login` |
-| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲。**開始遊戲** 開啟 `/play/:code`；維護中的遊戲改顯示標籤 |
+| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲，每款遊戲是一張卡片，顯示遊戲商提供的圖示（沒有圖示時顯示名稱第一個字）。**開始遊戲** 開啟 `/play/:code`；維護中的遊戲改顯示標籤 |
 | `/play/:code` | 在平台網站上方列下方的 iframe 中玩遊戲（4.6.3 階段，見[在 iframe 中遊戲](#在-iframe-中遊戲463)） |
 | `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除 |
 | `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
