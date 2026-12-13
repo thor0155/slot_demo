@@ -149,7 +149,9 @@ type memProviders struct {
 	byCode map[string]*entity.Provider
 }
 
-func (m memProviders) Find(_ *gorm.DB, code string) (*entity.Provider, error) { return m.byCode[code], nil }
+func (m memProviders) Find(_ *gorm.DB, code string) (*entity.Provider, error) {
+	return m.byCode[code], nil
+}
 
 // A provider that does not answer holds back no other provider's callbacks,
 // and every claimed callback is sent at once (within its lease).

@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"strconv"
 	"time"
 
 	"slotdemo/platform/internal/service/catalog"
+	"slotdemo/platform/internal/service/launch"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -209,5 +212,32 @@ func (ctrl *internalController) resendCallback(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, gin.H{})
+	return nil
+}
+
+type testLaunchReq struct {
+	UserID string `json:"user_id" binding:"required,max=20"`
+	Lang   string `json:"lang" binding:"omitempty,oneof=en zh-TW"`
+}
+
+// testLaunch issues a launch of any game, listed or not, for a test player,
+// so its provider can test it before it is listed.
+func (ctrl *internalController) testLaunch(c *gin.Context) error {
+	var req testLaunchReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	uid, err := strconv.ParseUint(req.UserID, 10, 64)
+	if err != nil || uid == 0 {
+		return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "user_id: a player ID")
+	}
+	if req.Lang == "" {
+		req.Lang = launch.Langs[0]
+	}
+	v, err := ctrl.launch.TestLaunch(c.Request.Context(), uid, c.Param("code"), req.Lang)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
 	return nil
 }

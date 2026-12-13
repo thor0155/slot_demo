@@ -99,6 +99,40 @@ func (s *Service) Launch(ctx context.Context, userID uint64, tv uint32, code, la
 	if err != nil {
 		return nil, err
 	}
+	return s.issue(ctx, g, userID, tv, lang)
+}
+
+// TestLaunch issues a launch for a test player chosen by an admin, so a
+// provider can test a game before it is listed (onboarding step 4): the
+// game may be hidden or in maintenance, but its provider must be active.
+// The token keeps the player's current token version.
+func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang string) (*model.LaunchView, error) {
+	g, err := s.catalog.FindGame(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	if g == nil || g.LaunchURL == "" {
+		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
+	}
+	p, err := s.providers.Find(s.mysql.Session().WithContext(ctx), g.ProviderCode)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil || p.Status != entity.ProviderActive {
+		return nil, apierr.MaintenanceError
+	}
+	tv, found, err := s.versions.GetVersion(ctx, strconv.FormatUint(userID, 10))
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "player not found")
+	}
+	return s.issue(ctx, g, userID, tv, lang)
+}
+
+func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv uint32, lang string) (*model.LaunchView, error) {
+	code := g.Code
 	u, err := url.Parse(g.LaunchURL)
 	if err != nil {
 		return nil, errors.Wrapf(err, "launch url of %s", code)

@@ -61,3 +61,21 @@ tasks:
       - test -f ../../../.secrets/provider-slotdemo.key
     cmds:
       - go run ./cmd/keygen -dir ../../../.secrets
+
+  provider:ctl:
+    desc: "Onboard and manage game providers through platform's internal API, e.g. task provider:ctl -- list (file paths are relative to app/backend/pkg)"
+    dir: "{{.BACKEND_DIR}}/pkg"
+    cmds:
+      - go run ./cmd/providerctl {{.CLI_ARGS}}
+
+  provider:check:
+    desc: "Run the provider conformance checker, e.g. task provider:check -- -provider acme -secret-file FILE -game acme-slots (file paths are relative to app/backend/pkg)"
+    dir: "{{.BACKEND_DIR}}/pkg"
+    cmds:
+      - go run ./cmd/providercheck {{.CLI_ARGS}}
+
+  provider:check:slotdemo:
+    desc: Check our own game, provider slotdemo, against the local stack (credential, game, callback endpoint)
+    dir: "{{.BACKEND_DIR}}/pkg"
+    cmds:
+      - go run ./cmd/providercheck -provider slotdemo -secret-file ../../../.secrets/provider-slotdemo.key -game cosmic-cascade -callback-url http://localhost:8082/callbacks/v1/balance {{.CLI_ARGS}}
