@@ -31,6 +31,7 @@ import (
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
+	"go.uber.org/zap"
 )
 
 var ProvideSet = wire.NewSet(NewService)
@@ -43,6 +44,9 @@ const (
 	// provider, another organisation, before it is used.
 	TestTokenTTL = time.Hour
 )
+
+// NotTestPlayerError: test launches are only for test players.
+var NotTestPlayerError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "not a test player: add it with PUT /internal/v1/test-players/:uid")
 
 // Langs are the languages a launch can ask the game to show.
 var Langs = []string{"en", "zh-TW"}
@@ -61,10 +65,12 @@ type Service struct {
 	catalog   *catalog.Service
 	providers providerd.ProviderDao
 	versions  authx.TokenVersionStore
+	logger    *zap.Logger
 }
 
-func NewService(mysql db.MysqlDB, rdb db.RedisDB, cat *catalog.Service, pd providerd.ProviderDao, versions authx.TokenVersionStore) *Service {
-	return &Service{mysql: mysql, rdb: rdb, catalog: cat, providers: pd, versions: versions}
+func NewService(mysql db.MysqlDB, rdb db.RedisDB, cat *catalog.Service, pd providerd.ProviderDao,
+	versions authx.TokenVersionStore, logger *zap.Logger) *Service {
+	return &Service{mysql: mysql, rdb: rdb, catalog: cat, providers: pd, versions: versions, logger: logger.Named("launch")}
 }
 
 func key(token string) string {
@@ -105,12 +111,21 @@ func (s *Service) Launch(ctx context.Context, userID uint64, tv uint32, code, la
 	return s.issue(ctx, g, userID, tv, lang, TokenTTL)
 }
 
-// TestLaunch issues a launch for a test player chosen by an admin, so a
+// TestLaunch issues a launch for a test player (one in test_players), so a
 // provider can test a game before it is listed (onboarding step 4): the
 // game may be hidden or in maintenance, but its provider must be active.
+// Redeeming it links the player to the provider for good, which is why only
+// test players get one.
 // The token keeps the player's current token version, works once like any
 // launch token, and lives TestTokenTTL.
-func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang string) (*model.LaunchView, error) {
+func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang, operator string) (*model.LaunchView, error) {
+	test, err := s.providers.IsTestPlayer(s.mysql.Session().WithContext(ctx), userID)
+	if err != nil {
+		return nil, err
+	}
+	if !test {
+		return nil, NotTestPlayerError
+	}
 	g, err := s.catalog.FindGame(ctx, code)
 	if err != nil {
 		return nil, err
@@ -132,7 +147,12 @@ func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang stri
 	if !found {
 		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "player not found")
 	}
-	return s.issue(ctx, g, userID, tv, lang, TestTokenTTL)
+	v, err := s.issue(ctx, g, userID, tv, lang, TestTokenTTL)
+	if err == nil {
+		s.logger.Info("test launch issued", zap.String("operator", operator), zap.Uint64("user_id", userID),
+			zap.String("game", code), zap.String("provider", g.ProviderCode))
+	}
+	return v, err
 }
 
 func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv uint32, lang string, ttl time.Duration) (*model.LaunchView, error) {

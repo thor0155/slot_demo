@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"net/url"
+	"strings"
 	"testing"
 
 	"slotdemo/pkg/e2ekit"
@@ -14,7 +15,18 @@ import (
 func testLaunch(t *testing.T, game, user string) e2ekit.Resp {
 	t.Helper()
 	return e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/games/"+game+"/test-launch",
-		map[string]any{"user_id": user}, e2ekit.Internal(t))
+		map[string]any{"user_id": user, "operator": "e2e-ops"}, e2ekit.Internal(t))
+}
+
+// testPlayer signs up a player kept for testing, removed afterwards.
+func testPlayer(t *testing.T) e2ekit.Player {
+	t.Helper()
+	p := e2ekit.NewPlayer(t, "platform")
+	url := e2ekit.PlatformURL + "/internal/v1/test-players/" + p.ID
+	e2ekit.Expect(t, e2ekit.Call(t, "PUT", url, map[string]any{"operator": "e2e-ops", "note": "conformance"},
+		e2ekit.Internal(t)), 200, "")
+	t.Cleanup(func() { e2ekit.Call(t, "DELETE", url, nil, e2ekit.Internal(t)) })
+	return p
 }
 
 func check(t *testing.T, cfg providercheck.Config) map[string]providercheck.Result {
@@ -35,13 +47,17 @@ func TestConformanceBeforeListing(t *testing.T) {
 	h := e2ekit.Internal(t)
 	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/games/"+s.game, map[string]any{
 		"provider": s.prov.Code, "name": "E2E Game", "status": "hidden", "sort": 99, "launch_url": launchURL}, h), 200, "")
-	p := e2ekit.NewPlayer(t, "platform")
+	p := testPlayer(t)
 	before := e2ekit.Balance(t, p)
 
-	// players cannot open a hidden game; a test launch can
+	// players cannot open a hidden game; a test launch can, for test players only
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/api/platform/v1/games/"+s.game+"/launch",
 		nil, e2ekit.Bearer(p.Access)), 404, "NotFound")
-	e2ekit.Expect(t, testLaunch(t, s.game, "999999999999"), 404, "NotFound")
+	real := e2ekit.NewPlayer(t, "platform")
+	e2ekit.Expect(t, testLaunch(t, s.game, real.ID), 403, "Forbidden")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/games/"+s.game+"/test-launch",
+		map[string]any{"user_id": p.ID}, h), 400, "") // no operator
+	e2ekit.Expect(t, testLaunch(t, s.game, "999999999999"), 403, "Forbidden")
 	e2ekit.Expect(t, testLaunch(t, "no-such-game", p.ID), 404, "NotFound")
 	r := testLaunch(t, s.game, p.ID)
 	e2ekit.Expect(t, r, 200, "")
@@ -61,13 +77,20 @@ func TestConformanceBeforeListing(t *testing.T) {
 	got := check(t, providercheck.Config{PlatformURL: e2ekit.PlatformURL, Provider: s.prov.Code, Secret: s.prov.Secret,
 		Game: s.game, LaunchToken: u.Query().Get("launch")})
 	for name, res := range got {
-		if res.Status == providercheck.Fail || (res.Status == providercheck.Skip && name[:6] == "money:") {
+		if res.Status == providercheck.Fail || (res.Status == providercheck.Skip && strings.HasPrefix(name, "money:")) {
 			t.Errorf("%s: %s %s", name, res.Status, res.Detail)
 		}
 	}
 	if after := e2ekit.Balance(t, p); after != before {
 		t.Errorf("balance %d after the walkthrough, %d before", after, before)
 	}
+
+	// the redeem linked the test player to the provider; unlinking ends that
+	unlink := e2ekit.PlatformURL + "/internal/v1/providers/" + s.prov.Code + "/players/" + p.ID
+	e2ekit.Expect(t, s.prov.Call(t, "GET", "/wallets/"+p.ID, nil), 200, "")
+	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", unlink, nil, h), 200, "")
+	e2ekit.Expect(t, s.prov.Call(t, "GET", "/wallets/"+p.ID, nil), 404, "NotFound")
+	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", unlink, nil, h), 404, "NotFound")
 
 	// a suspended provider's games are not launched, not even for a test
 	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code,

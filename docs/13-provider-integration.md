@@ -32,7 +32,7 @@ sequenceDiagram
 | 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`: `callback_url` (optional) receives its [balance callbacks](#balance-callbacks) |
 | 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
 | 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden** |
-| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a test player (`POST /internal/v1/games/:code/test-launch {user_id}`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
+| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a **test player** (`POST /internal/v1/games/:code/test-launch {user_id, operator}`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
 | 5. List the game | Platform | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
@@ -49,9 +49,10 @@ Both are in `app/backend/pkg/cmd` and run with `go run` (or the tasks below, fro
 
 ```bash
 task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # steps 1 and 2: prints the secret once (a new provider only)
-task provider:ctl -- test-launch acme-slots -user 42                                               # step 4: a launch URL for test player 42, once, within an hour
+task provider:ctl -- test-player add 42 -operator ops-amy -note "acme sandbox"                       # once: account 42 is kept for testing
+task provider:ctl -- test-launch acme-slots -user 42 -operator ops-amy                            # step 4: a launch URL for test player 42, once, within an hour
 task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # step 5
-task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | delete acme
+task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | unlink acme 42 | delete acme
 ```
 
 **`providercheck`** is the provider's side: it runs the checks a provider must pass before its game is listed and prints one line per check (`PASS`, `FAIL` or `SKIP`), exiting 1 if one failed.
@@ -69,6 +70,8 @@ task provider:check:slotdemo    # our own game against the local stack
 | callback: signed, retried | `-callback-url` | a signed callback gets 2xx, and so does the same callback again. The sample's `type` is `conformance_test`: a provider acknowledges a callback it has no use for |
 | callback: bad signature, stale time, other provider | `-callback-url` | each is refused (any non-2xx; 401 is usual) |
 | money | `-game` and `-launch-token` | redeem (and a second redeem refused), wallet, debit and its retry (same answer), credit closing the round, a rollback before its debit (no money moved) and the debit then refused, settle and its retry. The test player bets and wins one credit, so its balance ends where it started |
+
+**Test players.** Test launches are issued only for player accounts kept for testing (`PUT /internal/v1/test-players/:uid {operator, note}`, `providerctl test-player add`); any other player gets `403`. Redeeming a launch links the player to the provider for good, so a mistyped ID must not hand a real player's wallet to a provider still being onboarded. Each test launch is logged with its `operator`. `DELETE /internal/v1/providers/:code/players/:uid` (`providerctl unlink`) takes a player away from a provider again.
 
 The money checks make the calls themselves, so they show the provider's credential, scope and the platform's answers working; the provider's own game server is tested by playing the game through the test launch.
 

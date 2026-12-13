@@ -200,3 +200,15 @@ type ProviderGameView struct {
 func NewProviderGameView(g *entity.Game) *ProviderGameView {
 	return &ProviderGameView{Code: g.Code, Name: g.Name, Status: g.Status, LaunchURL: g.LaunchURL}
 }
+
+// TestPlayerView is a player account kept for testing providers' games.
+type TestPlayerView struct {
+	UserID    string    `json:"user_id"`
+	Operator  string    `json:"operator"`
+	Note      string    `json:"note"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func NewTestPlayerView(p *entity.TestPlayer) *TestPlayerView {
+	return &TestPlayerView{UserID: id(p.UserID), Operator: p.Operator, Note: p.Note, CreatedAt: p.CreatedAt}
+}

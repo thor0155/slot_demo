@@ -153,7 +153,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | GET | `/internal/v1/games` | Every game, hidden ones included |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`409`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
 | DELETE | `/internal/v1/games/:code` | Remove a game from the catalog (`404` if there is none) |
-| POST | `/internal/v1/games/:code/test-launch` | `{user_id, lang}` → `{url, expires_in}`: a launch for a test player, also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
+| POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`: a launch for a test player (`403` for any other), also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
 | GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
 | POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
 | PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
@@ -162,6 +162,10 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`: add a provider or replace these fields; `status` is `active` or `suspended`; `callback_url` (optional) receives its balance callbacks |
 | POST | `/internal/v1/providers/:code/secret` | `{secret}` imports one; an empty body makes a random one. Answers `{provider, secret}`, the only time it is shown; the old secret stops working |
 | DELETE | `/internal/v1/providers/:code` | Remove a provider without games (`409` while it has some) |
+| DELETE | `/internal/v1/providers/:code/players/:uid` | Take a player away from a provider: its calls on the player get `404` until the player opens one of its games |
+| GET | `/internal/v1/test-players` | The player accounts kept for testing providers' games |
+| PUT | `/internal/v1/test-players/:uid` | `{operator, note}`: keep the account for testing (test launches are issued for these only) |
+| DELETE | `/internal/v1/test-players/:uid` | Stop keeping it |
 | GET | `/internal/v1/providers/:code/callbacks` | `?status=pending\|delivered\|failed&limit=` (default 50): the provider's latest balance callbacks |
 | POST | `/internal/v1/providers/:code/callbacks/:id/resend` | Send a `failed` callback again (`404` for any other) |
 
@@ -178,6 +182,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | `games` | `code` (PK), `provider_code`, `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, `launch_url`, timestamps |
 | `providers` | `code` (PK), `name`, `status` (`active` / `suspended`), `callback_url`, `secret_enc` (the API secret sealed with AES-256-GCM, key `.secrets/provider-secrets.key`: checking a signature needs the secret itself, so it is sealed rather than hashed), timestamps |
 | `provider_players` | `provider_code` + `user_id` (PK): players who opened the provider's games, the only ones it reaches |
+| `test_players` | `user_id` (PK), `operator`, `note`, `created_at`: the only players test launches are issued for |
 | `provider_callbacks` | One balance callback to one provider: `provider_code` + `ledger_id` (unique), `payload`, `status` (`pending` / `delivered` / `failed`), `attempts`, `next_attempt_at`, `expires_at`, `last_error`, `delivered_at`. Delivered ones are deleted after 7 days |
 | `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, timestamps |
 | `outbox` | Events waiting to be published |

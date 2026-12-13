@@ -29,6 +29,14 @@ type ProviderDao interface {
 	// Link records that the player opened one of the provider's games.
 	Link(db *gorm.DB, code string, userID uint64) error
 	Linked(db *gorm.DB, code string, userID uint64) (bool, error)
+	// Unlink removes the link of a player to a provider; it reports whether
+	// there was one.
+	Unlink(db *gorm.DB, code string, userID uint64) (bool, error)
+	// Test players: the only ones test launches are issued for.
+	TestPlayers(db *gorm.DB) ([]*entity.TestPlayer, error)
+	IsTestPlayer(db *gorm.DB, userID uint64) (bool, error)
+	PutTestPlayer(db *gorm.DB, p *entity.TestPlayer) error
+	DeleteTestPlayer(db *gorm.DB, userID uint64) (bool, error)
 	// Receivers lists the active providers with a callback URL that the
 	// player is linked to.
 	Receivers(db *gorm.DB, userID uint64) ([]*entity.Provider, error)
@@ -92,4 +100,31 @@ func (*providerDao) Receivers(db *gorm.DB, userID uint64) ([]*entity.Provider, e
 		Where("pp.user_id = ? AND providers.status = ? AND providers.callback_url <> ''", userID, entity.ProviderActive).
 		Order("providers.code").Find(&list).Error
 	return list, errors.WithStack(err)
+}
+
+func (*providerDao) Unlink(db *gorm.DB, code string, userID uint64) (bool, error) {
+	res := db.Where("provider_code = ? AND user_id = ?", code, userID).Delete(&entity.ProviderPlayer{})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*providerDao) TestPlayers(db *gorm.DB) ([]*entity.TestPlayer, error) {
+	var list []*entity.TestPlayer
+	return list, errors.WithStack(db.Order("user_id").Find(&list).Error)
+}
+
+func (*providerDao) IsTestPlayer(db *gorm.DB, userID uint64) (bool, error) {
+	var n int64
+	err := db.Model(&entity.TestPlayer{}).Where("user_id = ?", userID).Count(&n).Error
+	return n > 0, errors.WithStack(err)
+}
+
+func (*providerDao) PutTestPlayer(db *gorm.DB, p *entity.TestPlayer) error {
+	return errors.WithStack(db.Clauses(clause.OnConflict{
+		DoUpdates: clause.AssignmentColumns([]string{"operator", "note"}),
+	}).Create(p).Error)
+}
+
+func (*providerDao) DeleteTestPlayer(db *gorm.DB, userID uint64) (bool, error) {
+	res := db.Where("user_id = ?", userID).Delete(&entity.TestPlayer{})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }

@@ -32,7 +32,7 @@ sequenceDiagram
 | 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`：`callback_url`（可省略）接收它的[餘額回呼](#餘額回呼) |
 | 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
 | 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏** |
-| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為測試玩家發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
+| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為**測試玩家**發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id, operator}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
 | 5. 上架遊戲 | 平台 | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
 
 遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
@@ -49,9 +49,10 @@ sequenceDiagram
 
 ```bash
 task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # 步驟 1、2：密鑰只顯示這一次（僅限新的遊戲商）
-task provider:ctl -- test-launch acme-slots -user 42                                               # 步驟 4：測試玩家 42 的啟動網址，只能用一次、一小時內有效
+task provider:ctl -- test-player add 42 -operator ops-amy -note "acme sandbox"                       # 一次性：把帳號 42 保留作測試
+task provider:ctl -- test-launch acme-slots -user 42 -operator ops-amy                            # 步驟 4：測試玩家 42 的啟動網址，只能用一次、一小時內有效
 task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # 步驟 5
-task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | delete acme
+task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | unlink acme 42 | delete acme
 ```
 
 **`providercheck`** 是遊戲商這一側：執行遊戲上架前必須通過的檢查，每項檢查印一行（`PASS`、`FAIL` 或 `SKIP`），有任何一項失敗就以 1 結束。
@@ -68,7 +69,9 @@ task provider:check:slotdemo    # 對本機 stack 檢查我們自己的遊戲
 | game、launch URL | `-game` | 遊戲屬於該遊戲商；啟動網址回應碼低於 400 |
 | callback：signed、retried | `-callback-url` | 簽名的回呼得到 2xx，同一筆再送一次也是。範例的 `type` 是 `conformance_test`：遊戲商用不到的回呼也要確認收下 |
 | callback：bad signature、stale time、other provider | `-callback-url` | 都被拒絕（任何非 2xx；通常是 401） |
-| money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）以及之後被拒的扣注、結算與其重試。測試玩家押一分也贏一分，餘額最後回到原點 |
+| money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）以及之後被拒的扣注、結算與其重試。測試玩家押 1 credit（100 分）也贏 1 credit，餘額最後回到原點 |
+
+**測試玩家。** 測試啟動只發給保留作測試用的玩家帳號（`PUT /internal/v1/test-players/:uid {operator, note}`、`providerctl test-player add`），其他玩家一律 `403`。兌換啟動 token 會讓玩家永久與遊戲商建立關聯，因此不能因為打錯 ID，就把真實玩家的錢包交給還在上架中的遊戲商。每次測試啟動都會連同 `operator` 記錄在 log。`DELETE /internal/v1/providers/:code/players/:uid`（`providerctl unlink`）可以再解除玩家與遊戲商的關聯。
 
 money 檢查由工具自己發出呼叫，因此驗證的是遊戲商的憑證、範圍與平台的回應；遊戲商自己的遊戲伺服器，則透過測試啟動實際玩過來測試。
 

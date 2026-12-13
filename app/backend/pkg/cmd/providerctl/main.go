@@ -8,7 +8,8 @@
 //	providerctl status acme suspended
 //	providerctl secret acme                     # a new secret, shown once
 //	providerctl games
-//	providerctl test-launch acme-slots -user 42 # a launch of a game not listed yet (once, within an hour)
+//	providerctl test-player add 42 -operator ops-amy -note "acme sandbox"
+//	providerctl test-launch acme-slots -user 42 -operator ops-amy # a launch of a game not listed yet (once, within an hour)
 //	providerctl list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play
 //	providerctl callbacks acme -status failed
 //	providerctl resend acme 17
@@ -45,9 +46,15 @@ commands:
   secret CODE [-secret-file FILE]
                        replace the provider's secret; the old one stops working
   games                list every game, listed or not
-  test-launch GAME -user ID [-lang en|zh-TW]
+  test-players         list the test players
+  test-player add ID -operator NAME [-note TEXT]
+  test-player remove ID
+                       the player accounts kept for testing providers' games
+  test-launch GAME -user ID -operator NAME [-lang en|zh-TW]
                        a launch URL for a test player, also for a game not
-                       listed; it works once, within an hour
+                       listed; it works once, within an hour. Redeeming it
+                       links the player to the game's provider for good
+  unlink CODE ID       take a player away from a provider
   list-game GAME -provider CODE -name NAME -launch-url URL [-sort N] [-status active|maintenance|hidden]
   callbacks CODE [-status pending|delivered|failed]
   resend CODE ID       send a failed callback again
@@ -84,16 +91,39 @@ func main() {
 		show(call("POST", "/providers/"+code+"/secret", secretBody(*file)))
 	case "games":
 		show(call("GET", "/games", nil))
+	case "test-players":
+		show(call("GET", "/test-players", nil))
+	case "test-player":
+		need(args, 2)
+		switch args[0] {
+		case "add":
+			fs := flag.NewFlagSet("test-player add", flag.ExitOnError)
+			operator := fs.String("operator", "", "who adds it (required)")
+			note := fs.String("note", "", "what it is for")
+			_ = fs.Parse(args[2:])
+			if *operator == "" {
+				usage()
+			}
+			show(call("PUT", "/test-players/"+args[1], map[string]any{"operator": *operator, "note": *note}))
+		case "remove":
+			show(call("DELETE", "/test-players/"+args[1], nil))
+		default:
+			usage()
+		}
 	case "test-launch":
 		fs := flag.NewFlagSet("test-launch", flag.ExitOnError)
 		user := fs.String("user", "", "test player ID (required)")
+		operator := fs.String("operator", "", "who asks (required, logged)")
 		lang := fs.String("lang", "", "en or zh-TW")
 		game := first(args)
 		_ = fs.Parse(args[1:])
-		if *user == "" {
+		if *user == "" || *operator == "" {
 			usage()
 		}
-		show(call("POST", "/games/"+game+"/test-launch", map[string]any{"user_id": *user, "lang": *lang}))
+		show(call("POST", "/games/"+game+"/test-launch", map[string]any{"user_id": *user, "operator": *operator, "lang": *lang}))
+	case "unlink":
+		need(args, 2)
+		show(call("DELETE", "/providers/"+args[0]+"/players/"+args[1], nil))
 	case "list-game":
 		fs := flag.NewFlagSet("list-game", flag.ExitOnError)
 		prov := fs.String("provider", "", "provider code (required)")

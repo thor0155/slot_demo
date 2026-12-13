@@ -216,12 +216,13 @@ func (ctrl *internalController) resendCallback(c *gin.Context) error {
 }
 
 type testLaunchReq struct {
-	UserID string `json:"user_id" binding:"required,max=20"`
-	Lang   string `json:"lang" binding:"omitempty,oneof=en zh-TW"`
+	UserID   string `json:"user_id" binding:"required,max=20"`
+	Lang     string `json:"lang" binding:"omitempty,oneof=en zh-TW"`
+	Operator string `json:"operator" binding:"required,max=64"`
 }
 
 // testLaunch issues a launch of any game, listed or not, for a test player,
-// so its provider can test it before it is listed.
+// so its provider can test it before it is listed. Who asked is logged.
 func (ctrl *internalController) testLaunch(c *gin.Context) error {
 	var req testLaunchReq
 	if err := httpx.Bind(c, &req); err != nil {
@@ -234,10 +235,68 @@ func (ctrl *internalController) testLaunch(c *gin.Context) error {
 	if req.Lang == "" {
 		req.Lang = launch.Langs[0]
 	}
-	v, err := ctrl.launch.TestLaunch(c.Request.Context(), uid, c.Param("code"), req.Lang)
+	v, err := ctrl.launch.TestLaunch(c.Request.Context(), uid, c.Param("code"), req.Lang, req.Operator)
 	if err != nil {
 		return err
 	}
 	httpx.OK(c, v)
+	return nil
+}
+
+func (ctrl *internalController) testPlayers(c *gin.Context) error {
+	list, err := ctrl.providers.TestPlayers(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, list)
+	return nil
+}
+
+type testPlayerReq struct {
+	Operator string `json:"operator" binding:"required,max=64"`
+	Note     string `json:"note" binding:"max=255"`
+}
+
+// putTestPlayer marks a player account as kept for testing: test launches
+// are issued for these only.
+func (ctrl *internalController) putTestPlayer(c *gin.Context) error {
+	uid, err := pathID(c, "uid")
+	if err != nil {
+		return err
+	}
+	var req testPlayerReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	if err := ctrl.providers.PutTestPlayer(c.Request.Context(), uid, req.Operator, req.Note); err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{})
+	return nil
+}
+
+func (ctrl *internalController) deleteTestPlayer(c *gin.Context) error {
+	uid, err := pathID(c, "uid")
+	if err != nil {
+		return err
+	}
+	if err := ctrl.providers.DeleteTestPlayer(c.Request.Context(), uid); err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{})
+	return nil
+}
+
+// unlinkPlayer takes a player away from a provider, which then reaches the
+// player again only after the player opens one of its games.
+func (ctrl *internalController) unlinkPlayer(c *gin.Context) error {
+	uid, err := pathID(c, "uid")
+	if err != nil {
+		return err
+	}
+	if err := ctrl.providers.Unlink(c.Request.Context(), c.Param("code"), uid); err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{})
 	return nil
 }

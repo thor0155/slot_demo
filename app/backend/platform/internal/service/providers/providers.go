@@ -184,3 +184,44 @@ func (s *Service) CheckGame(ctx context.Context, code, gameCode string) error {
 	}
 	return nil
 }
+
+// Unlink takes a player away from a provider: its calls on that player are
+// refused again until the player opens one of its games.
+func (s *Service) Unlink(ctx context.Context, code string, userID uint64) error {
+	ok, err := s.dao.Unlink(s.db(ctx), code, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return PlayerNotFoundError
+	}
+	return nil
+}
+
+func (s *Service) TestPlayers(ctx context.Context) ([]*model.TestPlayerView, error) {
+	list, err := s.dao.TestPlayers(s.db(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.TestPlayerView, len(list))
+	for i, p := range list {
+		out[i] = model.NewTestPlayerView(p)
+	}
+	return out, nil
+}
+
+// PutTestPlayer marks a player account as one kept for testing.
+func (s *Service) PutTestPlayer(ctx context.Context, userID uint64, operator, note string) error {
+	return s.dao.PutTestPlayer(s.db(ctx), &entity.TestPlayer{UserID: userID, Operator: operator, Note: note, CreatedAt: time.Now()})
+}
+
+func (s *Service) DeleteTestPlayer(ctx context.Context, userID uint64) error {
+	ok, err := s.dao.DeleteTestPlayer(s.db(ctx), userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return PlayerNotFoundError
+	}
+	return nil
+}
