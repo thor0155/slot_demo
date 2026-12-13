@@ -30,6 +30,46 @@ func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g.POST("/orders", ctrl.limiter.BySubject("order", limitCreateOrder), httpx.Handle(ctrl.createOrder))
 	g.GET("/orders", httpx.Handle(ctrl.listOrders))
 	g.GET("/orders/:id", httpx.Handle(ctrl.getOrder))
+	g.GET("/limits", httpx.Handle(ctrl.limits))
+	g.PUT("/limits", httpx.Handle(ctrl.setLimits))
+}
+
+func (ctrl *playerController) limits(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	v, err := ctrl.orders.Limits(c.Request.Context(), uid)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}
+
+// limitsReq is the player's own limits; null (or left out) is none.
+type limitsReq struct {
+	Daily   *int64 `json:"daily"`
+	Weekly  *int64 `json:"weekly"`
+	Monthly *int64 `json:"monthly"`
+}
+
+func (ctrl *playerController) setLimits(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req limitsReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	v, err := ctrl.orders.SetLimits(c.Request.Context(), uid,
+		orders.LimitsInput{"daily": req.Daily, "weekly": req.Weekly, "monthly": req.Monthly})
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
 }
 
 func (ctrl *playerController) packs(c *gin.Context) error {

@@ -76,29 +76,32 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 	}
 }
 
+// A callback moves an order only once the provider's own records confirm
+// it: one with the real signature but no payment behind it is refused.
 func TestNotify(t *testing.T) {
 	h := e2ekit.Internal(t)
 	p := e2ekit.NewPlayer(t, "pay")
 	before := e2ekit.Balance(t, p)
 	o := createOrder(t, p, "pack_500")
 
-	// forged and mismatched callbacks are rejected
-	if code, body := notify(t, o.ID, o.Amount, "success", "forged-secret"); code != 403 || body != "0|Forbidden" {
+	// forged, unconfirmed and mismatched callbacks are rejected
+	if code, body := notify(t, o.ID, o.Amount, "success", "forged-secret", ""); code != 403 || body != "0|Forbidden" {
 		t.Fatalf("forged notify: %d %s", code, body)
 	}
-	if code, _ := notify(t, o.ID, o.Amount+1, "success", ""); code != 400 {
+	if code, body := notify(t, o.ID, o.Amount, "success", "", ""); code != 400 || body != "0|InvalidRequest" {
+		t.Fatalf("signed notify the provider never sent: %d %s", code, body)
+	}
+	if code, _ := notify(t, o.ID, o.Amount+1, "success", "", ""); code != 400 {
 		t.Fatalf("amount mismatch: %d", code)
 	}
-	if code, body := notify(t, "999999999999", o.Amount, "success", ""); code != 404 || body != "0|NotFound" {
+	if code, body := notify(t, "999999999999", o.Amount, "success", "", ""); code != 404 || body != "0|NotFound" {
 		t.Fatalf("unknown order: %d %s", code, body)
 	}
 	if getOrder(t, p, o.ID).Status != "pending" || e2ekit.Balance(t, p) != before {
 		t.Fatal("rejected callbacks must not credit")
 	}
 
-	if code, body := notify(t, o.ID, o.Amount, "success", ""); code != 200 || body != "1|OK" {
-		t.Fatalf("notify: %d %s", code, body)
-	}
+	checkout(t, o, "pay")
 	waitStatus(t, p, o.ID, "credited", 5*time.Second)
 	want := before + 5500*credit
 	if got := e2ekit.Balance(t, p); got != want {
@@ -106,8 +109,12 @@ func TestNotify(t *testing.T) {
 	}
 
 	// the provider retries its callback: acknowledged, credited only once
+	status, tradeNo := providerTrade(t, o.ID)
+	if status != "paid" || tradeNo == "" {
+		t.Fatalf("provider trade: %s %s", status, tradeNo)
+	}
 	for i := 0; i < 3; i++ {
-		if code, body := notify(t, o.ID, o.Amount, "success", ""); code != 200 || body != "1|OK" {
+		if code, body := notify(t, o.ID, o.Amount, "success", "", tradeNo); code != 200 || body != "1|OK" {
 			t.Fatalf("repeated notify: %d %s", code, body)
 		}
 	}
@@ -119,21 +126,88 @@ func TestNotify(t *testing.T) {
 	}
 }
 
+// The provider's query answers only signed questions.
+func TestProviderQueryIsSigned(t *testing.T) {
+	if code, _ := post(t, "/api/payment/v1/mock/query", url.Values{"order_id": {"1"}, "nonce": {"x"}}, "forged-secret"); code != 403 {
+		t.Fatalf("unsigned query: %d", code)
+	}
+}
+
 func TestFailedPayment(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "pay")
 	before := e2ekit.Balance(t, p)
 	o := createOrder(t, p, "pack_1000")
 
-	if code, body := notify(t, o.ID, o.Amount, "fail", ""); code != 200 || body != "1|OK" {
-		t.Fatalf("fail notify: %d %s", code, body)
-	}
+	checkout(t, o, "fail")
 	if got := getOrder(t, p, o.ID); got.Status != "failed" || got.PaidAt != nil {
 		t.Fatalf("after fail: %+v", got)
 	}
 	// a late success for a failed order credits nothing
-	notify(t, o.ID, o.Amount, "success", "")
+	notify(t, o.ID, o.Amount, "success", "", "")
 	if getOrder(t, p, o.ID).Status != "failed" || e2ekit.Balance(t, p) != before {
 		t.Fatal("failed order was credited")
+	}
+}
+
+type limitView struct {
+	Period        string `json:"period"`
+	PlatformLimit int64  `json:"platform_limit"`
+	OwnLimit      *int64 `json:"own_limit"`
+	Limit         int64  `json:"limit"`
+	Used          int64  `json:"used"`
+	Remaining     int64  `json:"remaining"`
+	Pending       *struct {
+		OwnLimit    *int64    `json:"own_limit"`
+		EffectiveAt time.Time `json:"effective_at"`
+	} `json:"pending"`
+}
+
+func limits(t *testing.T, r e2ekit.Resp) map[string]limitView {
+	t.Helper()
+	e2ekit.Expect(t, r, 200, "")
+	var v struct{ Limits []limitView }
+	r.Into(t, &v)
+	out := map[string]limitView{}
+	for _, l := range v.Limits {
+		out[l.Period] = l
+	}
+	return out
+}
+
+func setLimits(t *testing.T, p e2ekit.Player, body map[string]any) e2ekit.Resp {
+	t.Helper()
+	return e2ekit.Call(t, "PUT", paymentURL+"/api/payment/v1/limits", body, e2ekit.Bearer(p.Access))
+}
+
+// A player's own deposit limit refuses orders past it; a looser one waits a
+// day, and setting the current one again cancels that.
+func TestDepositLimits(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "pay")
+	l := limits(t, e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/limits", nil, e2ekit.Bearer(p.Access)))
+	if d := l["daily"]; d.PlatformLimit <= 0 || d.OwnLimit != nil || d.Limit != d.PlatformLimit || d.Used != 0 {
+		t.Fatalf("daily limit of a new player: %+v", d)
+	}
+
+	l = limits(t, setLimits(t, p, map[string]any{"daily": 600}))
+	if d := l["daily"]; d.Limit != 600 || d.Pending != nil {
+		t.Fatalf("stricter limit: %+v", d)
+	}
+	createOrder(t, p, "pack_500")
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "pack_500"},
+		e2ekit.Bearer(p.Access)), 409, "DepositLimitExceeded")
+
+	l = limits(t, setLimits(t, p, map[string]any{"daily": 5000}))
+	d := l["daily"]
+	if d.Limit != 600 || d.Used != 500 || d.Remaining != 100 || d.Pending == nil || *d.Pending.OwnLimit != 5000 ||
+		time.Until(d.Pending.EffectiveAt) < 23*time.Hour {
+		t.Fatalf("looser limit waits a day: %+v", d)
+	}
+	if l = limits(t, setLimits(t, p, map[string]any{"daily": 600})); l["daily"].Pending != nil {
+		t.Fatalf("setting the current limit again keeps the pending one: %+v", l["daily"])
+	}
+
+	for _, bad := range []map[string]any{{"daily": 0}, {"daily": l["daily"].PlatformLimit + 1}} {
+		e2ekit.Expect(t, setLimits(t, p, bad), 400, "InvalidRequest")
 	}
 }
 

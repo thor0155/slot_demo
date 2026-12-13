@@ -53,6 +53,13 @@ payment:
   mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:/secrets/payment-mock.key}
   publicBaseURL: ${PAYMENT_PUBLIC_BASE_URL:http://localhost:8086} # where browsers reach this service
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080} # credits paid orders
+  mockAPIURL: ${PAYMENT_MOCK_API_URL:http://localhost:8080} # the mock provider's API (this service): order queries
+  queryTimeout: ${PAYMENT_QUERY_TIMEOUT:5s}
+  depositLimits: # the platform's, in TWD, over the last 24 hours / 7 days / 30 days
+    daily: ${PAYMENT_LIMIT_DAILY:10000}
+    weekly: ${PAYMENT_LIMIT_WEEKLY:30000}
+    monthly: ${PAYMENT_LIMIT_MONTHLY:60000}
+  limitIncreaseDelay: ${PAYMENT_LIMIT_INCREASE_DELAY:24h} # a player's looser limit waits this long
   orderTTL: ${PAYMENT_ORDER_TTL:30m}
   creditInterval: ${PAYMENT_CREDIT_INTERVAL:2s} # how often paid orders are retried
   creditTimeout: ${PAYMENT_CREDIT_TIMEOUT:5s}

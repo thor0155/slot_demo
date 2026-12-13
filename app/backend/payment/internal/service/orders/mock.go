@@ -5,15 +5,17 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 
 	"slotdemo/payment/internal/config"
 	"slotdemo/payment/internal/model/entity"
+	"slotdemo/payment/internal/service/mockgw"
 
+	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
 )
@@ -21,12 +23,15 @@ import (
 // MockName is the provider name stored on orders.
 const MockName = "mock"
 
-// MockProvider simulates a payment provider. Its checkout page is served by
-// the payment service itself; the "provider server" signs callbacks with
-// HMAC-SHA256 over the parameters sorted by key, like real providers do.
+// MockProvider is the merchant side of the mock payment provider: the pay
+// URL, the callbacks it verifies and the order query it sends. The provider
+// itself (checkout page, trades, query answers) is simulated by mockgw and
+// reached over HTTP at MockAPIURL, as a real provider would be.
 type MockProvider struct {
 	secret  []byte
 	baseURL string
+	apiURL  string
+	client  *http.Client
 }
 
 func NewMockProvider(cfg *config.Config) (*MockProvider, error) {
@@ -34,7 +39,8 @@ func NewMockProvider(cfg *config.Config) (*MockProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MockProvider{secret: []byte(s), baseURL: strings.TrimRight(cfg.PublicBaseURL, "/")}, nil
+	return &MockProvider{secret: []byte(s), baseURL: strings.TrimRight(cfg.PublicBaseURL, "/"),
+		apiURL: strings.TrimRight(cfg.MockAPIURL, "/"), client: &http.Client{Timeout: cfg.QueryTimeout}}, nil
 }
 
 func (p *MockProvider) Name() string    { return MockName }
@@ -60,46 +66,12 @@ func (p *MockProvider) CreatePayment(_ context.Context, o *entity.PaymentOrder) 
 	return p.baseURL + "/api/payment/v1/mock/checkout/" + strconv.FormatUint(o.ID, 10) + "?t=" + p.CheckoutToken(o.ID), nil
 }
 
-// SignNotify returns the signed callback parameters the mock provider sends.
-func (p *MockProvider) SignNotify(orderID uint64, amount int64, success bool, tradeNo string) url.Values {
-	status := "fail"
-	if success {
-		status = "success"
-	}
-	v := url.Values{
-		"order_id": {strconv.FormatUint(orderID, 10)},
-		"amount":   {strconv.FormatInt(amount, 10)},
-		"status":   {status},
-		"trade_no": {tradeNo},
-	}
-	v.Set("sig", p.sign(v))
-	return v
-}
-
-// sign: HMAC-SHA256 of "k1=v1&k2=v2..." (keys sorted, sig excluded).
-func (p *MockProvider) sign(v url.Values) string {
-	keys := make([]string, 0, len(v))
-	for k := range v {
-		if k != "sig" {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	pairs := make([]string, len(keys))
-	for i, k := range keys {
-		pairs[i] = k + "=" + v.Get(k)
-	}
-	h := hmac.New(sha256.New, p.secret)
-	h.Write([]byte(strings.Join(pairs, "&")))
-	return hex.EncodeToString(h.Sum(nil))
-}
-
 func (p *MockProvider) ParseNotify(r *http.Request) (*Notify, error) {
 	if err := r.ParseForm(); err != nil {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "bad form")
 	}
 	v := r.PostForm
-	if !hmac.Equal([]byte(v.Get("sig")), []byte(p.sign(v))) {
+	if !mockgw.Verify(p.secret, v) {
 		return nil, errorx.Errorf(errorx.ErrorCodeForbidden, "bad signature")
 	}
 	id, err1 := strconv.ParseUint(v.Get("order_id"), 10, 64)
@@ -110,3 +82,45 @@ func (p *MockProvider) ParseNotify(r *http.Request) (*Notify, error) {
 	}
 	return &Notify{OrderID: id, Amount: amount, Success: status == "success", TradeNo: v.Get("trade_no")}, nil
 }
+
+// Query asks the mock provider, over its API, for the order's trade. The
+// answer must be signed and echo the order and a fresh nonce.
+func (p *MockProvider) Query(ctx context.Context, o *entity.PaymentOrder) (*Trade, error) {
+	nonce, err := security.RandomToken(12)
+	if err != nil {
+		return nil, err
+	}
+	id := strconv.FormatUint(o.ID, 10)
+	q := url.Values{"order_id": {id}, "nonce": {nonce}}
+	q.Set("sig", mockgw.Sign(p.secret, q))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiURL+MockQueryPath, strings.NewReader(q.Encode()))
+	if err != nil {
+		return nil, errors.WithStack(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := p.client.Do(req)
+	if err != nil {
+		return nil, errors.Wrap(err, "query mock provider")
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 4096))
+	if err != nil {
+		return nil, errors.Wrap(err, "query mock provider")
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, errors.Newf("query mock provider: %d %s", res.StatusCode, body)
+	}
+	v, err := url.ParseQuery(string(body))
+	if err != nil || !mockgw.Verify(p.secret, v) || v.Get("order_id") != id || v.Get("nonce") != nonce {
+		return nil, errors.New("query mock provider: unsigned or foreign answer")
+	}
+	amount, err := strconv.ParseInt(v.Get("amount"), 10, 64)
+	status := v.Get("status")
+	if err != nil || (status != TradePaid && status != TradeFailed && status != TradeNone) {
+		return nil, errors.New("query mock provider: bad answer fields")
+	}
+	return &Trade{Status: status, Amount: amount, TradeNo: v.Get("trade_no")}, nil
+}
+
+// MockQueryPath is the mock provider's order query, under MockAPIURL.
+const MockQueryPath = "/api/payment/v1/mock/query"

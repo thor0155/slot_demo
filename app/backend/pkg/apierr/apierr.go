@@ -27,6 +27,9 @@ const (
 	// Spins (game).
 	CodeWalletUnavailable errorx.ErrorCode = "WalletUnavailable"
 	CodeSpinCancelled     errorx.ErrorCode = "SpinCancelled"
+	// Top-ups (payment, docs/03-payment.md).
+	CodeDepositLimitExceeded errorx.ErrorCode = "DepositLimitExceeded"
+	CodeProviderUnavailable  errorx.ErrorCode = "ProviderUnavailable"
 )
 
 var (
@@ -43,6 +46,7 @@ var (
 	TransactionRolledBackError = errorx.NewCodeError(CodeTransactionRolledBack, "transaction already rolled back")
 	WalletUnavailableError     = errorx.NewCodeError(CodeWalletUnavailable, "wallet unavailable, try again")
 	SpinCancelledError         = errorx.NewCodeError(CodeSpinCancelled, "spin cancelled and its bet refunded")
+	ProviderUnavailableError   = errorx.NewCodeError(CodeProviderUnavailable, "payment provider unavailable, try again")
 )
 
 func init() {
@@ -61,6 +65,8 @@ func init() {
 		CodeWalletUnavailable:     http.StatusServiceUnavailable,
 		CodeAccountLocked:         http.StatusLocked,
 		CodeMaintenance:           http.StatusServiceUnavailable,
+		CodeDepositLimitExceeded:  http.StatusConflict,
+		CodeProviderUnavailable:   http.StatusServiceUnavailable,
 	} {
 		httpx.RegisterStatus(code, status)
 	}

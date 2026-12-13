@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"slotdemo/payment/internal/config"
+	"slotdemo/payment/internal/dao/limitd"
 	"slotdemo/payment/internal/dao/orderd"
 	"slotdemo/payment/internal/model"
 	"slotdemo/payment/internal/model/entity"
 	"slotdemo/payment/internal/service/platformclient"
+	"slotdemo/pkg/apierr"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
@@ -35,6 +37,9 @@ var ProvideSet = wire.NewSet(
 // creditBatch is how many paid orders one credit worker tick handles.
 const creditBatch = 20
 
+// expiryBatch is how many overdue pending orders one expiry tick queries.
+const expiryBatch = 50
+
 // maxBackoff caps the wait between credit attempts of one order.
 const maxBackoff = 5 * time.Minute
 
@@ -42,14 +47,16 @@ type Service struct {
 	cfg      *config.Config
 	mysql    db.MysqlDB
 	dao      orderd.OrderDao
+	limits   limitd.LimitDao
 	provider Provider
 	wallets  platformclient.Wallets
 	logger   *zap.Logger
 	now      func() time.Time
 }
 
-func NewService(cfg *config.Config, mysql db.MysqlDB, dao orderd.OrderDao, p Provider, w platformclient.Wallets, logger *zap.Logger) *Service {
-	return &Service{cfg: cfg, mysql: mysql, dao: dao, provider: p, wallets: w, logger: logger.Named("orders"), now: time.Now}
+func NewService(cfg *config.Config, mysql db.MysqlDB, dao orderd.OrderDao, ld limitd.LimitDao, p Provider, w platformclient.Wallets,
+	logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, mysql: mysql, dao: dao, limits: ld, provider: p, wallets: w, logger: logger.Named("orders"), now: time.Now}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -65,6 +72,8 @@ func (s *Service) Packs() []model.PackView {
 }
 
 // Create opens a pending order and returns it with the provider's pay URL.
+// An order that would take the player past a deposit limit is refused
+// (DepositLimitExceeded, docs/03-payment.md#deposit-limits).
 func (s *Service) Create(ctx context.Context, userID uint64, packCode string) (*model.OrderView, error) {
 	pack, ok := s.cfg.FindPack(packCode)
 	if !ok {
@@ -73,7 +82,17 @@ func (s *Service) Create(ctx context.Context, userID uint64, packCode string) (*
 	now := s.now()
 	o := &entity.PaymentOrder{UserID: userID, PackCode: pack.Code, Amount: pack.Price, Credits: pack.Credits * config.CreditCents,
 		Status: entity.OrderPending, Provider: s.provider.Name(), CreatedAt: now, UpdatedAt: now}
-	if err := s.dao.Create(s.db(ctx), o); err != nil {
+	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		l, err := s.lockLimits(tx, userID, now)
+		if err != nil {
+			return err
+		}
+		if err := s.checkLimits(tx, l, pack.Price, now); err != nil {
+			return err
+		}
+		return s.dao.Create(tx, o)
+	})
+	if err != nil {
 		return nil, err
 	}
 	url, err := s.provider.CreatePayment(ctx, o)
@@ -118,34 +137,78 @@ func (s *Service) List(ctx context.Context, userID uint64, offset, limit int) ([
 	return views, total, nil
 }
 
-// HandleNotify applies a verified callback. Only pending orders change; a
-// repeated callback is accepted without changing anything. A successful
-// payment is credited right away; if platform cannot be reached the order stays
-// paid and the credit worker retries it. The callback is acknowledged either
-// way: crediting is our job, not the provider's.
+// NotConfirmedError: the provider's records do not match the callback, which
+// is then refused: a callback alone never marks an order paid.
+var NotConfirmedError = errorx.Errorf(errorx.ErrorCodeInvalidRequest, "callback not confirmed by the provider")
+
+// HandleNotify applies a signed callback once the provider confirms it.
+// Only pending orders change; a repeated callback is accepted without a
+// query or a change. The signature only shows who sent the callback: the
+// order moves only when a query to the provider finds the same trade, so a
+// forged or replayed callback (a leaked secret, say) moves no money. A paid
+// order is credited right away; if platform cannot be reached it stays paid
+// and the credit worker retries. The callback is acknowledged either way:
+// crediting is our job, not the provider's.
 func (s *Service) HandleNotify(ctx context.Context, n *Notify) error {
+	o, err := s.dao.FindByID(s.db(ctx), n.OrderID)
+	if err != nil {
+		return err
+	}
+	if o == nil {
+		return errorx.NotFoundError
+	}
+	if n.Amount != o.Amount {
+		return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount mismatch")
+	}
+	if o.Status != entity.OrderPending {
+		return nil // already settled (or expired): acknowledge, change nothing
+	}
+	t, err := s.query(ctx, o)
+	if err != nil {
+		// 503: the provider sends the callback again later
+		return apierr.ProviderUnavailableError
+	}
+	if !t.Confirms(n) {
+		s.logger.Warn("callback not confirmed by the provider", zap.Uint64("order", o.ID),
+			zap.String("claimed_trade", n.TradeNo), zap.String("provider_status", t.Status))
+		return NotConfirmedError
+	}
+	return s.settle(ctx, o.ID, t)
+}
+
+// query asks the provider for the order's trade, within QueryTimeout.
+func (s *Service) query(ctx context.Context, o *entity.PaymentOrder) (*Trade, error) {
+	qctx, cancel := context.WithTimeout(ctx, s.cfg.QueryTimeout)
+	defer cancel()
+	t, err := s.provider.Query(qctx, o)
+	if err != nil {
+		s.logger.Warn("query provider", zap.Uint64("order", o.ID), zap.Error(err))
+	}
+	return t, err
+}
+
+// settle moves a pending order to what the provider's trade says, paid or
+// failed (a trade of TradeNone changes nothing), and credits a paid one.
+func (s *Service) settle(ctx context.Context, id uint64, t *Trade) error {
+	if t.Status == TradeNone {
+		return nil
+	}
 	var paid *entity.PaymentOrder
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
-		o, err := s.dao.FindForUpdate(tx, n.OrderID)
+		o, err := s.dao.FindForUpdate(tx, id)
 		if err != nil {
 			return err
 		}
-		if o == nil {
-			return errorx.NotFoundError
+		if o == nil || o.Status != entity.OrderPending || t.Amount != o.Amount {
+			return nil // settled meanwhile, or a trade for another amount
 		}
-		if n.Amount != o.Amount {
-			return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount mismatch")
-		}
-		if o.Status != entity.OrderPending {
-			return nil // already settled (or expired): acknowledge, change nothing
-		}
-		if !n.Success {
-			return s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderFailed, "provider_trade_no": n.TradeNo})
+		if t.Status == TradeFailed {
+			return s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderFailed, "provider_trade_no": t.TradeNo})
 		}
 		now := s.now()
 		// the lease keeps the credit worker off this order while we try now
 		lease := now.Add(s.lease())
-		if err := s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderPaid, "provider_trade_no": n.TradeNo,
+		if err := s.dao.Update(tx, o.ID, map[string]any{"status": entity.OrderPaid, "provider_trade_no": t.TradeNo,
 			"paid_at": now, "next_credit_at": lease}); err != nil {
 			return err
 		}
@@ -161,6 +224,38 @@ func (s *Service) HandleNotify(ctx context.Context, n *Notify) error {
 	defer cancel()
 	s.credit(cctx, paid)
 	return nil
+}
+
+// ExpireDue settles the pending orders older than the order TTL (expiry
+// worker): each is first queried, so an order paid at the provider whose
+// callback never arrived is paid and credited rather than expired. One the
+// provider has no payment for expires; one it cannot be asked about now is
+// tried again on the next run.
+func (s *Service) ExpireDue(ctx context.Context) {
+	list, err := s.dao.ListPendingBefore(s.db(ctx), s.now().Add(-s.cfg.OrderTTL), expiryBatch)
+	if err != nil {
+		s.logger.Warn("list pending orders", zap.Error(err))
+		return
+	}
+	for _, o := range list {
+		if ctx.Err() != nil {
+			return
+		}
+		t, err := s.query(ctx, o)
+		if err != nil {
+			continue
+		}
+		if t.Status != TradeNone {
+			s.logger.Info("pending order settled by query", zap.Uint64("order", o.ID), zap.String("status", t.Status))
+			if err := s.settle(ctx, o.ID, t); err != nil {
+				s.logger.Warn("settle order", zap.Uint64("order", o.ID), zap.Error(err))
+			}
+			continue
+		}
+		if _, err := s.dao.Expire(s.db(ctx), o.ID); err != nil {
+			s.logger.Warn("expire order", zap.Uint64("order", o.ID), zap.Error(err))
+		}
+	}
 }
 
 // CreditDue credits the paid orders whose next attempt is due (credit worker).

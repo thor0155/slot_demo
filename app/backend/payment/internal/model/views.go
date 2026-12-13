@@ -34,3 +34,28 @@ type PackView struct {
 	Price   int64  `json:"price"`
 	Credits int64  `json:"credits"`
 }
+
+// LimitsView is a player's deposit limits, amounts in the (simulated)
+// currency.
+type LimitsView struct {
+	Limits []LimitView `json:"limits"`
+	// IncreaseDelay is how long a looser limit waits, in seconds.
+	IncreaseDelay int64 `json:"increase_delay"`
+}
+
+// LimitView is one deposit limit over a rolling window: daily (24 hours),
+// weekly (7 days) or monthly (30 days).
+type LimitView struct {
+	Period        string            `json:"period"`
+	PlatformLimit int64             `json:"platform_limit"`
+	OwnLimit      *int64            `json:"own_limit"` // null: none of the player's own
+	Limit         int64             `json:"limit"`     // the one that applies
+	Used          int64             `json:"used"`      // pending, paid and credited orders of the window
+	Remaining     int64             `json:"remaining"`
+	Pending       *PendingLimitView `json:"pending"` // a looser limit waiting to apply
+}
+
+type PendingLimitView struct {
+	OwnLimit    *int64    `json:"own_limit"`
+	EffectiveAt time.Time `json:"effective_at"`
+}

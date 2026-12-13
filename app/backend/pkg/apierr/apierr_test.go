@@ -15,16 +15,18 @@ import (
 func TestStatuses(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for code, want := range map[errorx.ErrorCode]int{
-		CodeInvalidPassword:     http.StatusBadRequest,
-		CodeInvalidOTP:          http.StatusBadRequest,
-		CodeWeakPassword:        http.StatusBadRequest,
-		CodeInvalidCredentials:  http.StatusUnauthorized,
-		CodeMfaRequired:         http.StatusUnauthorized,
-		CodeEmailNotVerified:    http.StatusForbidden,
-		CodeAccountBanned:       http.StatusForbidden,
-		CodeInsufficientBalance: http.StatusConflict,
-		CodeAccountLocked:       http.StatusLocked,
-		CodeMaintenance:         http.StatusServiceUnavailable,
+		CodeInvalidPassword:      http.StatusBadRequest,
+		CodeInvalidOTP:           http.StatusBadRequest,
+		CodeWeakPassword:         http.StatusBadRequest,
+		CodeInvalidCredentials:   http.StatusUnauthorized,
+		CodeMfaRequired:          http.StatusUnauthorized,
+		CodeEmailNotVerified:     http.StatusForbidden,
+		CodeAccountBanned:        http.StatusForbidden,
+		CodeInsufficientBalance:  http.StatusConflict,
+		CodeAccountLocked:        http.StatusLocked,
+		CodeMaintenance:          http.StatusServiceUnavailable,
+		CodeDepositLimitExceeded: http.StatusConflict,
+		CodeProviderUnavailable:  http.StatusServiceUnavailable,
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		if got, gotCode := httpx.StatusOf(c, errorx.Errorf(code, "test")); got != want || gotCode != code {

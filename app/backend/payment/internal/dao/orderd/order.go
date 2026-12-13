@@ -21,8 +21,15 @@ type OrderDao interface {
 	FindForUpdate(tx *gorm.DB, id uint64) (*entity.PaymentOrder, error)
 	Update(tx *gorm.DB, id uint64, values map[string]any) error
 	ListByUser(db *gorm.DB, userID uint64, offset, limit int) ([]*entity.PaymentOrder, int64, error)
-	// ExpirePending marks pending orders created before cutoff as expired.
-	ExpirePending(db *gorm.DB, cutoff time.Time) (int64, error)
+	// ListPendingBefore lists up to limit pending orders created before
+	// cutoff, oldest first.
+	ListPendingBefore(db *gorm.DB, cutoff time.Time, limit int) ([]*entity.PaymentOrder, error)
+	// Expire marks the order expired if it is still pending.
+	Expire(db *gorm.DB, id uint64) (bool, error)
+	// SumSince sums the amounts of the user's orders created at or after
+	// since that are pending, paid or credited (each window of a deposit
+	// limit). Pending ones count: they may still be paid.
+	SumSince(db *gorm.DB, userID uint64, since time.Time) (int64, error)
 	// ClaimDue returns up to limit paid orders due for a credit attempt and
 	// pushes their next attempt lease into the future, so another worker
 	// (or replica) skips them while this one calls platform.
@@ -77,11 +84,24 @@ func (*orderDao) ListByUser(db *gorm.DB, userID uint64, offset, limit int) ([]*e
 	return list, total, errors.WithStack(err)
 }
 
-func (*orderDao) ExpirePending(db *gorm.DB, cutoff time.Time) (int64, error) {
-	res := db.Model(&entity.PaymentOrder{}).
-		Where("status = ? AND created_at < ?", entity.OrderPending, cutoff).
+func (*orderDao) ListPendingBefore(db *gorm.DB, cutoff time.Time, limit int) ([]*entity.PaymentOrder, error) {
+	var list []*entity.PaymentOrder
+	err := db.Where("status = ? AND created_at < ?", entity.OrderPending, cutoff).Order("id").Limit(limit).Find(&list).Error
+	return list, errors.WithStack(err)
+}
+
+func (*orderDao) Expire(db *gorm.DB, id uint64) (bool, error) {
+	res := db.Model(&entity.PaymentOrder{}).Where("id = ? AND status = ?", id, entity.OrderPending).
 		Updates(map[string]any{"status": entity.OrderExpired, "updated_at": time.Now()})
-	return res.RowsAffected, errors.WithStack(res.Error)
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
+}
+
+func (*orderDao) SumSince(db *gorm.DB, userID uint64, since time.Time) (int64, error) {
+	var sum int64
+	err := db.Model(&entity.PaymentOrder{}).Select("COALESCE(SUM(amount), 0)").
+		Where("user_id = ? AND created_at >= ? AND status IN ?", userID, since,
+			[]string{entity.OrderPending, entity.OrderPaid, entity.OrderCredited}).Scan(&sum).Error
+	return sum, errors.WithStack(err)
 }
 
 func (*orderDao) ClaimDue(db *gorm.DB, now time.Time, lease time.Duration, limit int) ([]*entity.PaymentOrder, error) {
