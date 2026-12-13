@@ -25,6 +25,18 @@ type Config struct {
 	// PlatformInternalURL is the platform service's internal HTTP address,
 	// which credits paid orders.
 	PlatformInternalURL string `mapstructure:"platformInternalURL"`
+	// MockAPIURL is where payment reaches the mock provider's API (its order
+	// query): this service itself, as the provider is simulated here.
+	MockAPIURL string `mapstructure:"mockAPIURL"`
+	// QueryTimeout bounds one order query to the provider.
+	QueryTimeout time.Duration `mapstructure:"queryTimeout"`
+
+	// DepositLimits are the platform's limits on a player's deposits, in the
+	// (simulated) currency; a player may set lower ones of their own.
+	DepositLimits Limits `mapstructure:"depositLimits"`
+	// LimitIncreaseDelay is how long a player's looser limit waits before it
+	// applies; a stricter one applies at once.
+	LimitIncreaseDelay time.Duration `mapstructure:"limitIncreaseDelay"`
 
 	OrderTTL       time.Duration `mapstructure:"orderTTL"`
 	CreditInterval time.Duration `mapstructure:"creditInterval"`
@@ -33,6 +45,14 @@ type Config struct {
 
 	// RateLimitMultiplier scales every rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
+}
+
+// Limits are deposit limits over rolling windows: the last 24 hours, 7 days
+// and 30 days.
+type Limits struct {
+	Daily   int64 `mapstructure:"daily"`
+	Weekly  int64 `mapstructure:"weekly"`
+	Monthly int64 `mapstructure:"monthly"`
 }
 
 // Pack is a top-up pack: Price in (simulated) TWD, Credits granted.
@@ -47,6 +67,10 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		AuthIssuer:          "slotdemo-auth",
 		PublicBaseURL:       "http://localhost:8086",
 		PlatformInternalURL: "http://platform:8080",
+		MockAPIURL:          "http://localhost:8080",
+		QueryTimeout:        5 * time.Second,
+		DepositLimits:       Limits{Daily: 10000, Weekly: 30000, Monthly: 60000},
+		LimitIncreaseDelay:  24 * time.Hour,
 		OrderTTL:            30 * time.Minute,
 		CreditInterval:      2 * time.Second,
 		CreditTimeout:       5 * time.Second,

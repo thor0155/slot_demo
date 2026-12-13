@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import type { Order } from '../../api/payment';
 import { AsyncForm, Notice } from '../../components';
 import { useApp } from '../../context';
@@ -9,7 +10,8 @@ import { errorText, useI18n, type MessageKey } from '../../i18n';
 const finished = new Set(['credited', 'failed', 'expired']);
 
 /**
- * Packs from payment. Buy creates an order; its payment page opens from a
+ * Packs from payment, with the room the player's deposit limits leave (a
+ * pack above it cannot be bought). Buy creates an order; its payment page opens from a
  * click (browsers block windows opened later). The order is then polled
  * until it is credited, failed or expired. The client never marks an order
  * paid: only the provider's callback to payment does.
@@ -20,6 +22,9 @@ export default function TopUp() {
     const queries = useQueryClient();
     const packs = useQuery({ queryKey: ['packs'], queryFn: () => api.payment.packs(), staleTime: 60_000 });
     const recent = useQuery({ queryKey: ['orders'], queryFn: () => api.payment.orders({ page: 1, size: 5 }) });
+    const limits = useQuery({ queryKey: ['limits'], queryFn: () => api.payment.limits() });
+    // the most the player may still top up: the tightest of their limits
+    const room = limits.data ? Math.min(...limits.data.limits.map((l) => l.remaining)) : null;
     const [orderId, setOrderId] = useState<string | null>(null);
     const [payUrl, setPayUrl] = useState('');
     const order = useQuery({
@@ -32,9 +37,9 @@ export default function TopUp() {
 
     useEffect(() => {
         if (status === 'credited') {
-            for (const key of ['wallet', 'lobby', 'ledger', 'orders']) void queries.invalidateQueries({ queryKey: [key] });
+            for (const key of ['wallet', 'lobby', 'ledger', 'orders', 'limits']) void queries.invalidateQueries({ queryKey: [key] });
         } else if (status) {
-            void queries.invalidateQueries({ queryKey: ['orders'] });
+            for (const key of ['orders', 'limits']) void queries.invalidateQueries({ queryKey: [key] });
         }
     }, [status, queries]);
 
@@ -43,6 +48,7 @@ export default function TopUp() {
         setPayUrl(o.pay_url ?? '');
         setOrderId(o.id);
         queries.setQueryData(['order', o.id], o);
+        void queries.invalidateQueries({ queryKey: ['limits'] });
     }
 
     const orderText = (o: Order) => t('topup.order', { id: o.id, status: t(`order.status.${o.status}` as MessageKey) });
@@ -51,14 +57,23 @@ export default function TopUp() {
         <>
             <h2>{t('topup.choose')}</h2>
             {packs.isError && <Notice kind="error">{errorText(t, packs.error)}</Notice>}
+            {room !== null && (
+                <p className="hint" data-testid="room">
+                    {t('topup.room', { room: room.toLocaleString('en-US') })} <Link to="/member/limits">{t('topup.limits')}</Link>
+                </p>
+            )}
             <ul className="packs">
                 {packs.data?.map((p) => (
                     <li key={p.code} className="pack">
                         <strong>{credits(p.credits)}</strong>
                         <span className="muted">{t('topup.price', { price: p.price })}</span>
-                        <AsyncForm submit={() => buy(p.code)} label={t('topup.buy')}>
-                            {null}
-                        </AsyncForm>
+                        {room !== null && p.price > room ? (
+                            <span className="tag">{t('topup.overLimit')}</span>
+                        ) : (
+                            <AsyncForm submit={() => buy(p.code)} label={t('topup.buy')}>
+                                {null}
+                            </AsyncForm>
+                        )}
                     </li>
                 ))}
             </ul>

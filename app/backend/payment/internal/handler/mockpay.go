@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -10,25 +11,27 @@ import (
 
 	"slotdemo/payment/internal/config"
 	"slotdemo/payment/internal/model/entity"
+	"slotdemo/payment/internal/service/mockgw"
 	"slotdemo/payment/internal/service/orders"
 
 	"github.com/gin-gonic/gin"
 	"github.com/thor0155/go-framework/httpx"
-	"github.com/thor0155/go-framework/security"
 )
 
 var limitCheckout = httpx.Limit{Max: 60, Window: time.Minute}
 
-// mockPayController plays the payment provider: its checkout page, and the
-// signed server-to-server callback (notify) the payment service verifies.
+// mockPayController plays the payment provider: its checkout page and its
+// order query (mockgw), and the endpoint its signed server-to-server
+// callback (notify) reaches, which payment verifies and confirms by a query.
 type mockPayController struct {
 	orders  *orders.Service
 	mock    *orders.MockProvider
+	gw      *mockgw.Gateway
 	limiter *httpx.RateLimiter
 }
 
-func NewMockPayController(p *orders.Service, mock *orders.MockProvider, l *httpx.RateLimiter) *mockPayController {
-	return &mockPayController{orders: p, mock: mock, limiter: l}
+func NewMockPayController(p *orders.Service, mock *orders.MockProvider, gw *mockgw.Gateway, l *httpx.RateLimiter) *mockPayController {
+	return &mockPayController{orders: p, mock: mock, gw: gw, limiter: l}
 }
 
 func (ctrl *mockPayController) Register(rg *gin.RouterGroup) {
@@ -36,6 +39,9 @@ func (ctrl *mockPayController) Register(rg *gin.RouterGroup) {
 	g.GET("/checkout/:id", ctrl.checkoutPage)
 	g.POST("/checkout/:id", ctrl.checkoutAction)
 	g.POST("/notify", ctrl.notify)
+	// server to server and signed, like notify, but asked by payment itself
+	// for every callback: not under the browsers' limit
+	rg.POST(orders.MockQueryPath, ctrl.query)
 }
 
 var checkoutTmpl = template.Must(template.New("checkout").Parse(`<!DOCTYPE html>
@@ -88,12 +94,13 @@ func (ctrl *mockPayController) checkoutPage(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	_ = checkoutTmpl.Execute(c.Writer, checkoutData{
 		ID: strconv.FormatUint(o.ID, 10), Pack: o.PackCode, Status: o.Status, Token: token,
-		Amount: o.Amount, Credits: o.Credits / config.CreditCents, Pending: o.Status == entity.OrderPending,
+		Amount: o.Amount, Credits: o.Credits / config.CreditCents, Pending: ctrl.gw.Open(o),
 	})
 }
 
-// checkoutAction is the provider deciding the payment: it signs a callback and
-// delivers it through the same verification path as an external callback.
+// checkoutAction is the provider deciding the payment: it records the trade,
+// then signs a callback and delivers it through the same path as an
+// external one (verified, then confirmed by a query).
 func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 	o, ok := ctrl.order(c, c.PostForm("t"))
 	if !ok {
@@ -104,12 +111,22 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 		c.String(http.StatusBadRequest, "unknown action")
 		return
 	}
-	tradeNo, err := security.RandomToken(12)
+	back := c.Request.URL.Path + "?t=" + url.QueryEscape(c.PostForm("t"))
+	if !ctrl.gw.Open(o) {
+		// a stale page: the order is settled, expired or past its window
+		c.Redirect(http.StatusSeeOther, back)
+		return
+	}
+	trade, err := ctrl.gw.Decide(c.Request.Context(), o, action == "pay")
+	if errors.Is(err, mockgw.ErrClosed) {
+		c.Redirect(http.StatusSeeOther, back)
+		return
+	}
 	if err != nil {
 		httpx.Error(c, err)
 		return
 	}
-	form := ctrl.mock.SignNotify(o.ID, o.Amount, action == "pay", "MOCK"+tradeNo)
+	form := ctrl.gw.Notify(trade)
 	req, _ := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, "/notify", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	n, err := ctrl.mock.ParseNotify(req)
@@ -121,7 +138,7 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 		return
 	}
 	// back to the page, which now shows the final status
-	c.Redirect(http.StatusSeeOther, c.Request.URL.Path+"?t="+url.QueryEscape(c.PostForm("t")))
+	c.Redirect(http.StatusSeeOther, back)
 }
 
 // notify is the provider's server-to-server callback.
@@ -138,4 +155,22 @@ func (ctrl *mockPayController) notify(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusOK, ctrl.orders.Provider().AckBody())
+}
+
+// query is the provider answering an order query, signed.
+func (ctrl *mockPayController) query(c *gin.Context) {
+	if err := c.Request.ParseForm(); err != nil {
+		c.String(http.StatusBadRequest, "bad form")
+		return
+	}
+	v, err := ctrl.gw.Query(c.Request.Context(), c.Request.PostForm)
+	if errors.Is(err, mockgw.ErrBadQuery) {
+		c.String(http.StatusForbidden, "bad query")
+		return
+	}
+	if err != nil {
+		c.String(http.StatusInternalServerError, "error")
+		return
+	}
+	c.Data(http.StatusOK, "application/x-www-form-urlencoded", []byte(v.Encode()))
 }

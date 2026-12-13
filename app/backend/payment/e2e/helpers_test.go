@@ -81,12 +81,23 @@ func waitStatus(t *testing.T, p e2ekit.Player, id, want string, within time.Dura
 
 // notify sends a provider callback signed like the mock provider does
 // (HMAC-SHA256 over the sorted parameters). key "" uses the real secret.
-func notify(t *testing.T, orderID string, amount int64, status, key string) (int, string) {
+// tradeNo "" makes one up: the provider has no such trade.
+func notify(t *testing.T, orderID string, amount int64, status, key, tradeNo string) (int, string) {
+	t.Helper()
+	if tradeNo == "" {
+		tradeNo = "E2E" + itoa(time.Now().UnixNano())
+	}
+	v := url.Values{"order_id": {orderID}, "amount": {itoa(amount)}, "status": {status}, "trade_no": {tradeNo}}
+	return post(t, "/api/payment/v1/mock/notify", v, key)
+}
+
+// post signs v like the mock provider (key "" is the real secret) and posts
+// it to path; it returns the status and body.
+func post(t *testing.T, path string, v url.Values, key string) (int, string) {
 	t.Helper()
 	if key == "" {
 		key = e2ekit.Secret(t, "payment-mock.key")
 	}
-	v := url.Values{"order_id": {orderID}, "amount": {itoa(amount)}, "status": {status}, "trade_no": {"E2E" + itoa(time.Now().UnixNano())}}
 	keys := make([]string, 0, len(v))
 	for k := range v {
 		keys = append(keys, k)
@@ -99,13 +110,36 @@ func notify(t *testing.T, orderID string, amount int64, status, key string) (int
 	h := hmac.New(sha256.New, []byte(key))
 	h.Write([]byte(strings.Join(pairs, "&")))
 	v.Set("sig", hex.EncodeToString(h.Sum(nil)))
-	res, err := e2ekit.HTTP.PostForm(paymentURL+"/api/payment/v1/mock/notify", v)
+	res, err := e2ekit.HTTP.PostForm(paymentURL+path, v)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b)
+}
+
+// checkout presses pay or fail on the order's mock checkout page: the
+// provider records the trade and sends its callback.
+func checkout(t *testing.T, o order, action string) {
+	t.Helper()
+	u, _ := url.Parse(o.PayURL)
+	base := strings.Split(o.PayURL, "?")[0]
+	if res := postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {action}}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%s: %d", action, res.StatusCode)
+	}
+}
+
+// providerTrade asks the mock provider, as payment does, what it recorded
+// for the order: status and trade number.
+func providerTrade(t *testing.T, orderID string) (string, string) {
+	t.Helper()
+	code, body := post(t, "/api/payment/v1/mock/query", url.Values{"order_id": {orderID}, "nonce": {"e2e"}}, "")
+	if code != 200 {
+		t.Fatalf("query: %d %s", code, body)
+	}
+	v, _ := url.ParseQuery(body)
+	return v.Get("status"), v.Get("trade_no")
 }
 
 func get(t *testing.T, u string) (int, string) {

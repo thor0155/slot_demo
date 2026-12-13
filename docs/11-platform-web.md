@@ -38,7 +38,8 @@ flowchart LR
 | `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal |
 | `/member/wallet` | Ledger, filtered by type, 10 per page |
 | `/member/bets` | Rounds from `GET /api/platform/v1/rounds` |
-| `/member/topup` | Packs from payment; the order is polled every 2 s until it is credited, failed or expired. The header balance and the wallet pages refresh when it is credited |
+| `/member/topup` | Packs from payment; the order is polled every 2 s until it is credited, failed or expired. The header balance and the wallet pages refresh when it is credited. It shows how much the deposit limits still allow, and packs above that are marked instead of offered |
+| `/member/limits` | Deposit limits per window (24 hours, 7 days, 30 days): the limit, used and remaining, and a pending raise with its time. The player sets or clears their own limits here (see [03-payment.md](03-payment.md#deposit-limits)) |
 
 **Tokens.** The access token lives in memory only. The refresh token and the user are kept in `localStorage`, so a reload or a new tab stays signed in: the first request after a page load refreshes first. Refresh tokens rotate, and a second refresh with the same token would look like reuse and revoke the whole family. So concurrent requests share one refresh, and across tabs refreshes run one at a time under a Web Lock, each reading the latest token from storage first. Tabs follow each other through the `storage` event: a sign-out in one tab signs out all of them. A request that gets `TokenExpired` refreshes once and retries. A refresh the server refuses (4xx) ends the session; a network failure keeps it.
 

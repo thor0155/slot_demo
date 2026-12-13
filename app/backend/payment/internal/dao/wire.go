@@ -2,6 +2,7 @@
 package dao
 
 import (
+	"slotdemo/payment/internal/dao/limitd"
 	"slotdemo/payment/internal/dao/orderd"
 
 	"github.com/google/wire"
@@ -9,4 +10,5 @@ import (
 
 var ProvideSet = wire.NewSet(
 	orderd.ProvideSet,
+	limitd.ProvideSet,
 )

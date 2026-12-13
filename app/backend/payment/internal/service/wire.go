@@ -3,6 +3,7 @@ package service
 
 import (
 	"slotdemo/payment/internal/service/infra"
+	"slotdemo/payment/internal/service/mockgw"
 	"slotdemo/payment/internal/service/orders"
 	"slotdemo/payment/internal/service/platformclient"
 
@@ -14,6 +15,7 @@ var ProvideSet = wire.NewSet(
 	infra.ProvideSet,
 	platformclient.ProvideSet,
 	orders.ProvideSet,
+	mockgw.ProvideSet,
 	ProvideServiceObjects,
 )
 

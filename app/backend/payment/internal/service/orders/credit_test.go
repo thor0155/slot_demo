@@ -7,6 +7,7 @@ package orders
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"strconv"
 	"sync"
@@ -14,9 +15,13 @@ import (
 	"time"
 
 	"slotdemo/payment/cmd/migrate/migration/v202612100000"
+	"slotdemo/payment/cmd/migrate/migration/v202612200000"
 	"slotdemo/payment/internal/config"
+	"slotdemo/payment/internal/dao/limitd"
 	"slotdemo/payment/internal/dao/orderd"
 	"slotdemo/payment/internal/model/entity"
+
+	"slotdemo/pkg/apierr"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +32,44 @@ import (
 	"gorm.io/gorm"
 )
 
-var mysqlEnv = testenv.MySQL{Init: v202612100000.GormMigration.Migrate}
+var mysqlEnv = testenv.MySQL{Init: func(g *gorm.DB) error {
+	if err := v202612100000.GormMigration.Migrate(g); err != nil {
+		return err
+	}
+	return v202612200000.GormMigration.Migrate(g)
+}}
+
+// fakeProvider is the provider's side: trades holds what it recorded per
+// order (none: it has no payment for the order); err makes queries fail.
+type fakeProvider struct {
+	mu     sync.Mutex
+	trades map[uint64]*Trade
+	err    error
+}
+
+func (p *fakeProvider) Name() string    { return MockName }
+func (p *fakeProvider) AckBody() string { return "1|OK" }
+func (p *fakeProvider) CreatePayment(_ context.Context, o *entity.PaymentOrder) (string, error) {
+	return "https://pay.test/" + strconv.FormatUint(o.ID, 10), nil
+}
+func (p *fakeProvider) ParseNotify(*http.Request) (*Notify, error) { return nil, errors.New("unused") }
+func (p *fakeProvider) Query(_ context.Context, o *entity.PaymentOrder) (*Trade, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.err != nil {
+		return nil, p.err
+	}
+	if t, ok := p.trades[o.ID]; ok {
+		return t, nil
+	}
+	return &Trade{Status: TradeNone}, nil
+}
+
+func (p *fakeProvider) record(id uint64, t *Trade) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.trades[id] = t
+}
 
 func TestMain(m *testing.M) {
 	code := m.Run()
@@ -98,12 +140,13 @@ func (w *fakeWallets) total() int {
 }
 
 type fixture struct {
-	t       *testing.T
-	db      *gorm.DB
-	s       *Service
-	dao     orderd.OrderDao
-	wallets *fakeWallets
-	clock   time.Time
+	t        *testing.T
+	db       *gorm.DB
+	s        *Service
+	dao      orderd.OrderDao
+	wallets  *fakeWallets
+	provider *fakeProvider
+	clock    time.Time
 }
 
 var errPlatformDown = errors.New("platform unreachable")
@@ -112,10 +155,14 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	g := mysqlEnv.DB(t)
 	require.NoError(t, g.Exec("TRUNCATE TABLE payment_orders").Error)
+	require.NoError(t, g.Exec("TRUNCATE TABLE deposit_limits").Error)
 	f := &fixture{t: t, db: g, dao: orderd.NewOrderDao(), wallets: &fakeWallets{},
-		clock: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
-	cfg := &config.Config{CreditTimeout: 5 * time.Second}
-	f.s = NewService(cfg, testDB{g: g}, f.dao, nil, f.wallets, zap.NewNop())
+		provider: &fakeProvider{trades: map[uint64]*Trade{}},
+		clock:    time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+	cfg := &config.Config{CreditTimeout: 5 * time.Second, QueryTimeout: 5 * time.Second, OrderTTL: 30 * time.Minute,
+		DepositLimits: config.Limits{Daily: 1000, Weekly: 3000, Monthly: 6000}, LimitIncreaseDelay: 24 * time.Hour,
+		Packs: []config.Pack{{Code: "pack_100", Price: 100, Credits: 1000}, {Code: "pack_500", Price: 500, Credits: 5500}}}
+	f.s = NewService(cfg, testDB{g: g}, f.dao, limitd.NewLimitDao(), f.provider, f.wallets, zap.NewNop())
 	f.s.now = func() time.Time { return f.clock }
 	return f
 }
@@ -142,7 +189,14 @@ func (f *fixture) reload(id uint64) *entity.PaymentOrder {
 	return o
 }
 
+// notify is the provider recording the payment (or failure) and sending its
+// callback.
 func (f *fixture) notify(o *entity.PaymentOrder, success bool) error {
+	status := TradeFailed
+	if success {
+		status = TradePaid
+	}
+	f.provider.record(o.ID, &Trade{Status: status, Amount: o.Amount, TradeNo: "T1"})
 	return f.s.HandleNotify(context.Background(), &Notify{OrderID: o.ID, Amount: o.Amount, Success: success, TradeNo: "T1"})
 }
 
@@ -237,7 +291,7 @@ func TestCreditErrorTruncated(t *testing.T) {
 }
 
 func TestSettledOrdersAreNotCredited(t *testing.T) {
-	for _, status := range []string{entity.OrderFailed, entity.OrderExpired, entity.OrderCredited, entity.OrderPaid} {
+	for _, status := range []string{entity.OrderFailed, entity.OrderCredited, entity.OrderPaid} {
 		t.Run(status, func(t *testing.T) {
 			f := newFixture(t)
 			o := f.order(status)
@@ -246,6 +300,28 @@ func TestSettledOrdersAreNotCredited(t *testing.T) {
 			assert.Zero(t, f.wallets.total(), "a callback must not credit a %s order", status)
 		})
 	}
+}
+
+// A payment the provider confirms for an order that has already expired (the
+// player paid just as it expired) is still credited: the money was taken.
+// Anything else leaves the expired order alone.
+func TestLatePaymentIsCredited(t *testing.T) {
+	f := newFixture(t)
+	failed := f.order(entity.OrderExpired)
+	require.NoError(t, f.notify(failed, false))
+	assert.Equal(t, entity.OrderExpired, f.reload(failed.ID).Status)
+
+	forged := f.order(entity.OrderExpired)
+	err := f.s.HandleNotify(context.Background(), &Notify{OrderID: forged.ID, Amount: 100, Success: true, TradeNo: "X"})
+	assert.ErrorIs(t, err, NotConfirmedError)
+	assert.Equal(t, entity.OrderExpired, f.reload(forged.ID).Status)
+
+	late := f.order(entity.OrderExpired)
+	require.NoError(t, f.notify(late, true))
+	got := f.reload(late.ID)
+	assert.Equal(t, entity.OrderCredited, got.Status)
+	assert.Equal(t, "T1", got.ProviderTradeNo)
+	assert.Equal(t, 1, f.wallets.total(), "credited once")
 }
 
 func TestFailedPayment(t *testing.T) {
@@ -361,13 +437,69 @@ func TestClaimDueSkipsLockedRows(t *testing.T) {
 	}
 }
 
-func TestExpireLeavesPaidOrders(t *testing.T) {
+// A callback is applied only once the provider's records confirm it: a
+// forged one (valid signature, no such payment) changes nothing.
+func TestNotifyNeedsTheProvidersConfirmation(t *testing.T) {
 	f := newFixture(t)
-	pending := f.order(entity.OrderPending)
+	o := f.order(entity.OrderPending)
+	forged := &Notify{OrderID: o.ID, Amount: o.Amount, Success: true, TradeNo: "FAKE"}
+	err := f.s.HandleNotify(context.Background(), forged)
+	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err))
+	assert.Equal(t, entity.OrderPending, f.reload(o.ID).Status)
+
+	// the provider has a payment, but another trade or outcome
+	f.provider.record(o.ID, &Trade{Status: TradeFailed, Amount: o.Amount, TradeNo: "FAKE"})
+	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(f.s.HandleNotify(context.Background(), forged)))
+	assert.Equal(t, entity.OrderPending, f.reload(o.ID).Status)
+	assert.Empty(t, f.wallets.calls)
+}
+
+// A provider that cannot be asked gets 503, so it sends the callback again;
+// the order waits.
+func TestNotifyWhenTheProviderCannotBeAsked(t *testing.T) {
+	f := newFixture(t)
+	o := f.order(entity.OrderPending)
+	f.provider.err = errors.New("provider down")
+	err := f.notify(o, true)
+	assert.Equal(t, apierr.CodeProviderUnavailable, errorx.GetCode(err))
+	assert.Equal(t, entity.OrderPending, f.reload(o.ID).Status)
+
+	f.provider.err = nil
+	require.NoError(t, f.notify(o, true))
+	assert.Equal(t, entity.OrderCredited, f.reload(o.ID).Status)
+}
+
+// Overdue pending orders are queried before they expire: one paid at the
+// provider whose callback never came is paid and credited, one failed there
+// fails, one it has nothing for expires, and one it cannot be asked about
+// waits for the next run. Paid orders are left alone.
+func TestExpireDueQueriesFirst(t *testing.T) {
+	f := newFixture(t)
+	lostCallback := f.order(entity.OrderPending)
+	failed := f.order(entity.OrderPending)
+	unpaid := f.order(entity.OrderPending)
 	paid := f.order(entity.OrderPaid)
-	n, err := f.dao.ExpirePending(f.gdb(), f.clock.Add(time.Minute))
-	require.NoError(t, err)
-	assert.Equal(t, int64(1), n)
-	assert.Equal(t, entity.OrderExpired, f.reload(pending.ID).Status)
+	f.provider.record(lostCallback.ID, &Trade{Status: TradePaid, Amount: 100, TradeNo: "T9"})
+	f.provider.record(failed.ID, &Trade{Status: TradeFailed, Amount: 100, TradeNo: "T8"})
+
+	f.clock = f.clock.Add(29 * time.Minute) // not overdue yet
+	f.s.ExpireDue(context.Background())
+	assert.Equal(t, entity.OrderPending, f.reload(unpaid.ID).Status)
+
+	f.clock = f.clock.Add(2 * time.Minute)
+	f.s.ExpireDue(context.Background())
+	assert.Equal(t, entity.OrderCredited, f.reload(lostCallback.ID).Status)
+	assert.Equal(t, "T9", f.reload(lostCallback.ID).ProviderTradeNo)
+	assert.Equal(t, entity.OrderFailed, f.reload(failed.ID).Status)
+	assert.Equal(t, entity.OrderExpired, f.reload(unpaid.ID).Status)
 	assert.Equal(t, entity.OrderPaid, f.reload(paid.ID).Status)
+}
+
+func TestExpireDueWaitsForTheProvider(t *testing.T) {
+	f := newFixture(t)
+	o := f.order(entity.OrderPending)
+	f.provider.err = errors.New("provider down")
+	f.clock = f.clock.Add(time.Hour)
+	f.s.ExpireDue(context.Background())
+	assert.Equal(t, entity.OrderPending, f.reload(o.ID).Status)
 }

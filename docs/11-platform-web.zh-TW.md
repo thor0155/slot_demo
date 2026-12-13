@@ -38,7 +38,8 @@ flowchart LR
 | `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除 |
 | `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
 | `/member/bets` | 局紀錄，來自 `GET /api/platform/v1/rounds` |
-| `/member/topup` | payment 的儲值方案；每 2 秒輪詢訂單，直到入帳、失敗或逾期。入帳後頁首餘額與錢包頁面會重新整理 |
+| `/member/topup` | payment 的儲值方案；每 2 秒輪詢訂單，直到入帳、失敗或逾期。入帳後頁首餘額與錢包頁面會重新整理。頁面顯示儲值上限內還能儲值多少，超過的方案會標示而不提供購買 |
+| `/member/limits` | 各區間（24 小時、7 天、30 天）的儲值上限：上限、已用、剩餘，以及待生效的調高與生效時間。玩家在此設定或取消自訂上限（見 [03-payment.zh-TW.md](03-payment.zh-TW.md#儲值上限)） |
 
 **Token。** access token 只存在記憶體中。refresh token 與使用者資料存在 `localStorage`，因此重新整理頁面或開新分頁仍保持登入：頁面載入後的第一個請求會先 refresh。refresh token 會輪替，用同一個 token 再 refresh 一次會被視為重複使用，並撤銷整個 family。因此同時發出的請求共用同一次 refresh；跨分頁則以 Web Lock 讓 refresh 依序進行，每次都先從 storage 讀取最新的 token。各分頁透過 `storage` 事件同步：在一個分頁登出，所有分頁都會登出。收到 `TokenExpired` 的請求會 refresh 一次後重試。伺服器拒絕的 refresh（4xx）會結束登入狀態；網路錯誤則保留。
 

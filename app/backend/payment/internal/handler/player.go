@@ -30,6 +30,40 @@ func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	g.POST("/orders", ctrl.limiter.BySubject("order", limitCreateOrder), httpx.Handle(ctrl.createOrder))
 	g.GET("/orders", httpx.Handle(ctrl.listOrders))
 	g.GET("/orders/:id", httpx.Handle(ctrl.getOrder))
+	g.GET("/limits", httpx.Handle(ctrl.limits))
+	g.PATCH("/limits", httpx.Handle(ctrl.setLimits))
+}
+
+func (ctrl *playerController) limits(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	v, err := ctrl.orders.Limits(c.Request.Context(), uid)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}
+
+func (ctrl *playerController) setLimits(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	// a patch: {daily, weekly, monthly}, each a limit or null for none; a
+	// period left out keeps its limit and its pending raise
+	var req orders.LimitsInput
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	v, err := ctrl.orders.SetLimits(c.Request.Context(), uid, req)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
 }
 
 func (ctrl *playerController) packs(c *gin.Context) error {

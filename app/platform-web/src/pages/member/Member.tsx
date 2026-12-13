@@ -1,6 +1,7 @@
 import { NavLink, Navigate, useParams } from 'react-router';
 import { useI18n, type MessageKey } from '../../i18n';
 import Bets from './Bets';
+import Limits from './Limits';
 import Profile from './Profile';
 import Security from './Security';
 import TopUp from './TopUp';
@@ -12,6 +13,7 @@ const tabs: { id: string; label: MessageKey; view: () => React.JSX.Element }[] =
     { id: 'wallet', label: 'member.wallet', view: WalletHistory },
     { id: 'bets', label: 'member.bets', view: Bets },
     { id: 'topup', label: 'member.topup', view: TopUp },
+    { id: 'limits', label: 'member.limits', view: Limits },
 ];
 
 export default function Member() {
