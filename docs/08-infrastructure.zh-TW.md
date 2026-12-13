@@ -91,7 +91,7 @@ task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執�
 | `auth` / `game` / `payment` / `platform` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
 | `game-client` | nginx + 預先建置的 Cocos web build | `http://localhost:5173`；profile `client`（`task client:up`） |
 | `platform-web` | nginx + React build | `http://localhost:5175`；profile `web`（`task web:up`） |
-| `admin-web` | nginx + React build | `http://localhost:5174` |
+| `admin-web` | nginx + React build，把 `/api/admin/` 轉給 admin | `http://localhost:5174`；profile `web`（`task admin-web:up`） |
 
 ## JetStream stream
 
@@ -149,7 +149,7 @@ app/backend/
 | 一般設定 | `configs/*.yaml` + 環境變數 | ConfigMap |
 | 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret、遊戲商密鑰的加密金鑰與遊戲商密鑰） | 根目錄 `.env`（不進版控，提供 `.env.example`） | Secret |
 
-開發用的 JWT 金鑰對（auth、admin、遊戲 session）以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）；它會保留既有檔案、只補上缺少的，因此拉下需要新金鑰的變更後要再執行一次（4.6.2 起需要 `game-jwt.key`）。
+開發用的 JWT 金鑰對（auth、admin、遊戲 session）以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）；它會保留既有檔案、只補上缺少的，因此拉下需要新金鑰的變更後要再執行一次（4.6.2 起需要 `game-jwt.key`；5.1 起需要 `admin-totp.key` 與首位超級管理員的 TOTP 金鑰 `admin-bootstrap.totp`）。
 
 ## 可觀測性
 

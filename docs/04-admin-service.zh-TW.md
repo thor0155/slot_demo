@@ -10,6 +10,41 @@
 - **強制 TOTP**：首次登入必須綁定 TOTP，之後每次登入都需輸入。
 - 首位超級管理員由 migrate 依環境變數 `ADMIN_BOOTSTRAP_EMAIL`、`ADMIN_BOOTSTRAP_PASSWORD` 建立。
 
+### 登入與 session（5.1 階段）
+
+```mermaid
+sequenceDiagram
+    participant W as admin-web
+    participant A as admin
+    W->>A: POST /auth/login {email, password}
+    alt 已設定 TOTP
+        A-->>W: {mfa_required, mfa_token}
+        W->>A: POST /auth/login/mfa {mfa_token, code}
+    else 首次登入或重設後
+        A-->>W: {enroll_required, enroll_token, secret, otpauth_uri}
+        Note over W: 顯示 QR Code 與金鑰，以驗證器 App 掃描
+        W->>A: POST /auth/totp/enable {enroll_token, code}
+    end
+    A-->>W: {access_token, admin} + Set-Cookie admin_refresh（HttpOnly、SameSite=Strict、Path=/api/admin/v1/auth）
+```
+
+| 要點 | 做法 |
+|---|---|
+| 沒有 TOTP 就沒有 session | 只有密碼永遠無法登入：回應一定是下一步（輸入驗證碼或綁定）。`mfa_token` / `enroll_token` 在 Redis 保存 5 分鐘、最多試 5 次驗證碼。綁定時要用該金鑰算出的驗證碼正確，金鑰才會保存 |
+| 驗證碼 | 拒絕重放（每位管理員每個 30 秒區間只能用一次）；連續錯 5 次，15 分鐘內不再驗證 TOTP |
+| 密碼 | 連續錯 5 次鎖定 15 分鐘；被鎖定、停用或不存在的帳號都回答成密碼錯誤（`InvalidCredentials`），雜湊成本也相同 |
+| Access Token | 15 分鐘，`aud: admin`，使用獨立的 Ed25519 金鑰（`admin-jwt.key`），並檢查 token version。每個請求都重新載入管理員，角色不會從過期的 token 讀取 |
+| Refresh Token | 12 小時，每次 refresh 都輪替並偵測重複使用（已輪替的 token 再次出現就撤銷整個 family）。以 HttpOnly Cookie 傳遞，只送往 `/api/admin/v1/auth`，不會出現在任何 body；`/auth/refresh` 與 `/auth/logout` 還必須帶 `X-Requested-With` header，跨站表單送不出這個 header。`ADMIN_COOKIE_SECURE=false` 只用於純 HTTP 的環境 |
+| 同源 | admin-web 的 nginx 把 `/api/admin/` 轉給 admin（開發時由 Vite 轉），Cookie 屬於第一方 |
+| 變更密碼 | `PUT /me/password` 檢查目前密碼，結束其他所有 session，並回傳新的 session |
+| TOTP 金鑰 | 以 `admin-totp.key` 用 AES-256-GCM 加密，與玩家使用的金鑰分開 |
+
+### 管理員管理（5.1 階段）
+
+超級管理員以 Email、名稱、角色與初始密碼建立管理員（初始密碼需安全地交給對方），新管理員首次登入時綁定 TOTP。超級管理員可以修改名稱、變更角色、停用或啟用，以及重設 TOTP（手機遺失時）。變更角色或狀態、重設 TOTP 都會立即結束該管理員的 session。管理員不能變更自己的角色或狀態，也不能重設自己的 TOTP；最後一位啟用中的超級管理員不能被降級或停用（在鎖定超級管理員資料列的情況下檢查，兩位超級管理員同時互相降級時不會兩者都成功）。
+
+**首位超級管理員。** `admin-migrate` 執行完 migration 後，若 `admin_users` 是空的且設定了 `ADMIN_BOOTSTRAP_EMAIL`（與 `ADMIN_BOOTSTRAP_PASSWORD`），就建立一位；否則什麼都不做。正式環境不設定 `ADMIN_BOOTSTRAP_TOTP_FILE`，該管理員首次登入時綁定 TOTP。compose 環境把它設為 `.secrets/admin-bootstrap.totp`（由 `task keys:generate` 產生），首位超級管理員（`admin@slotdemo.local` / `admin_dev_pw1`）一開始就以測試知道的金鑰完成綁定；要手動登入時，把這個金鑰加入驗證器 App 即可。
+
 ### 角色（RBAC）
 
 | 權限 | super_admin | finance | operator | viewer |
@@ -41,7 +76,7 @@
 | 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
-所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。
+所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。紀錄與異動寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`），之後的階段再加入各自的動作。
 
 ## 即時監控
 
@@ -67,8 +102,9 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 
 | 分類 | Method | Path |
 |---|---|---|
-| 認證 | POST | `/auth/login`、`/auth/login/mfa`、`/auth/totp/setup`、`/auth/totp/enable`、`/auth/refresh`、`/auth/logout` |
-| 本人 | GET | `/me` |
+| 認證 | POST | `/auth/login`、`/auth/login/mfa`、`/auth/totp/enable`、`/auth/refresh`、`/auth/logout` |
+| 本人 | GET | `/me`（含角色的權限） |
+| | PUT | `/me/password` |
 | 儀表板 | GET | `/dashboard/summary`、`/dashboard/timeseries` |
 | 會員 | GET | `/members`、`/members/:id` |
 | | PUT | `/members/:id/status` |
@@ -79,8 +115,10 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | 報表 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments` |
 | 對帳 | GET/POST | `/reconciliations`、`/reconciliations/:id/items`、`/reconciliations/items/:id/resolve` |
 | 設定 | GET/PUT | `/settings` |
-| 管理員 | GET/POST/PUT | `/admins`、`/admins/:id` |
-| 稽核 | GET | `/audit-logs` |
+| 管理員 | GET/POST/PUT | `/admins`、`/admins/:id`（名稱、角色、狀態、原因） |
+| | POST | `/admins/:id/totp/reset`（原因） |
+| | GET | `/roles` |
+| 稽核 | GET | `/audit-logs`（篩選 `admin_id`、`action`、`target_type`、`target_id`、`from`、`to`；新的在前） |
 
 WebSocket（`/ws`）：Hello 帶管理員 Token，之後由伺服器推送 `DashboardTick`（每秒統計）、`RoundFeed`（下注動態）、`BigWin`。
 

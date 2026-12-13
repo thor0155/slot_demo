@@ -10,6 +10,41 @@ Provides the API for the admin web: the admins' own account system, member manag
 - **TOTP is mandatory**: the first login must enroll TOTP, and every login after that requires a code.
 - The first super admin is created by migrate from the environment variables `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD`.
 
+### Sign-in and sessions (phase 5.1)
+
+```mermaid
+sequenceDiagram
+    participant W as admin-web
+    participant A as admin
+    W->>A: POST /auth/login {email, password}
+    alt TOTP set up
+        A-->>W: {mfa_required, mfa_token}
+        W->>A: POST /auth/login/mfa {mfa_token, code}
+    else first login, or after a reset
+        A-->>W: {enroll_required, enroll_token, secret, otpauth_uri}
+        Note over W: QR code and the key, scanned into an authenticator
+        W->>A: POST /auth/totp/enable {enroll_token, code}
+    end
+    A-->>W: {access_token, admin} + Set-Cookie admin_refresh (HttpOnly, SameSite=Strict, Path=/api/admin/v1/auth)
+```
+
+| Point | Approach |
+|---|---|
+| No session without TOTP | A password alone never signs in: the answer is the next step, a code or an enrollment. The `mfa_token` / `enroll_token` lives 5 minutes in Redis and allows 5 codes. Enrollment keeps the secret only once a code from it is right |
+| Codes | Replayed codes are refused (one use per admin and 30 s step); 5 wrong codes block TOTP checks for 15 minutes |
+| Passwords | 5 wrong passwords lock the account for 15 minutes; a locked, disabled or unknown account answers like a wrong password (`InvalidCredentials`), with the same hashing cost |
+| Access token | 15 minutes, `aud: admin`, its own Ed25519 key (`admin-jwt.key`), checked with the token version. Every request loads the admin, so a role is never read from a stale token |
+| Refresh token | 12 hours, rotated on every refresh with reuse detection (a rotated token presented again revokes its family). It is an HttpOnly cookie sent to `/api/admin/v1/auth` only, never in a body; `/auth/refresh` and `/auth/logout` also need the `X-Requested-With` header, which a cross-site form cannot send. `ADMIN_COOKIE_SECURE=false` only for a plain HTTP stack |
+| Same origin | admin-web's nginx proxies `/api/admin/` to admin (Vite does it in development), so the cookie is first-party |
+| Password change | `PUT /me/password` checks the current password, ends every other session and returns a new one |
+| TOTP secrets | Sealed with AES-256-GCM under `admin-totp.key`, a key apart from the players' |
+
+### Managing admins (phase 5.1)
+
+A super admin creates admins with an email, a name, a role and an initial password to hand over; the new admin enrolls TOTP on the first login. A super admin can rename an admin, change their role, disable or enable them, and reset their TOTP (a lost phone). A new role or status, and a TOTP reset, end the admin's sessions at once. Admins cannot change their own role or status, nor reset their own TOTP, and the last active super admin cannot be demoted or disabled (checked under a lock of the super admins, so two super admins demoting each other at once cannot both succeed).
+
+**First super admin.** After its migrations, `admin-migrate` creates one when `admin_users` is empty and `ADMIN_BOOTSTRAP_EMAIL` is set (with `ADMIN_BOOTSTRAP_PASSWORD`); otherwise it does nothing. Production leaves `ADMIN_BOOTSTRAP_TOTP_FILE` unset, so that admin enrolls TOTP on the first login. The compose stack sets it to `.secrets/admin-bootstrap.totp` (from `task keys:generate`), so the first super admin (`admin@slotdemo.local` / `admin_dev_pw1`) starts enrolled with a secret the tests know; add that secret to an authenticator app to sign in by hand.
+
 ### Roles (RBAC)
 
 | Permission | super_admin | finance | operator | viewer |
@@ -41,7 +76,7 @@ The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md
 | Revenue and payment reports, reconciliation | platform and payment `/internal/v1/reports/*`, payment `/internal/v1/reconciliations*` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
-Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time.
+Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. The entry is written in the transaction of the change, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs.
 
 ## Live monitoring
 
@@ -67,8 +102,9 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 
 | Area | Method | Path |
 |---|---|---|
-| Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/setup`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
-| Self | GET | `/me` |
+| Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
+| Self | GET | `/me` (with the role's permissions) |
+| | PUT | `/me/password` |
 | Dashboard | GET | `/dashboard/summary`, `/dashboard/timeseries` |
 | Members | GET | `/members`, `/members/:id` |
 | | PUT | `/members/:id/status` |
@@ -79,8 +115,10 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | Reports | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` |
 | Reconciliation | GET/POST | `/reconciliations`, `/reconciliations/:id/items`, `/reconciliations/items/:id/resolve` |
 | Settings | GET/PUT | `/settings` |
-| Admins | GET/POST/PUT | `/admins`, `/admins/:id` |
-| Audit | GET | `/audit-logs` |
+| Admins | GET/POST/PUT | `/admins`, `/admins/:id` (name, role, status, reason) |
+| | POST | `/admins/:id/totp/reset` (reason) |
+| | GET | `/roles` |
+| Audit | GET | `/audit-logs` (filters `admin_id`, `action`, `target_type`, `target_id`, `from`, `to`; newest first) |
 
 WebSocket (`/ws`): Hello carries the admin token; the server then pushes `DashboardTick` (statistics every second), `RoundFeed` (bet feed) and `BigWin`.
 
