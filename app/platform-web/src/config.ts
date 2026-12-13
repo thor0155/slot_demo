@@ -29,3 +29,11 @@ export function loadConfig(raw: Partial<AppConfig> = window.__APP_CONFIG__ ?? {}
     }
     return out;
 }
+
+/**
+ * The URL of a file platform serves, such as a game icon: platform gives the
+ * path from its origin (/api/platform/v1/...), which is platformUrl's.
+ */
+export function platformAsset(config: AppConfig, path: string): string {
+    return new URL(path, config.platformUrl).toString();
+}
