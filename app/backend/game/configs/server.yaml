@@ -45,10 +45,6 @@ components:
       reconnectWait: ${MQ_NATS_RECONNECT_WAIT:2s}
       connectTimeout: ${MQ_NATS_CONNECT_TIMEOUT:2s}
       drainTimeout: ${MQ_NATS_DRAIN_TIMEOUT:5s}
-      streams: # 啟動時建立(或更新)的 JetStream stream；outbox 發布到這裡
-        - name: GAME
-          subjects: ["game.>"]
-          maxAge: ${MQ_NATS_STREAM_MAX_AGE:168h}
 
 servers:
   http-server:

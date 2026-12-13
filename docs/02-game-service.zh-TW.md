@@ -186,7 +186,7 @@ WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 進行 Hello
 |---|---|---|
 | `game.round.settled` | 每局結算 | round_id、user_id、game_code、bet、win、multiplier、is_free_spin、created_at |
 
-事件透過 **transactional outbox** 發布：與業務資料同一交易寫入 `outbox`，由背景 worker 發送，確保「資料已寫入就一定會發事件」（至少一次）。worker 以 `FOR UPDATE SKIP LOCKED` 鎖定待發送的資料列，因此可以多個副本同時執行，並發布到 JetStream stream `GAME`（`game.>`，保留 7 天；game 啟動時依 `components.mq.nats.streams` 建立），stream 確認存下後才標記為已發送。每則訊息帶 ID `game-<outbox id>`，崩潰後重發的資料列會在 stream 的 2 分鐘去重窗口內被丟棄。已發送的資料列保留 7 天後刪除。消費端仍須以 round_id 去重。錢包事件（`platform.wallet.changed`）由 platform 發布。
+事件透過 **transactional outbox** 發布：與業務資料同一交易寫入 `outbox`，由背景 worker 發送，確保「資料已寫入就一定會發事件」（至少一次）。worker 以 `FOR UPDATE SKIP LOCKED` 鎖定待發送的資料列，因此可以多個副本同時執行，並發布到 JetStream stream `GAME`（`game.>`，保留 7 天；定義在 `app/infra/nats/streams/`，見 [08](08-infrastructure.zh-TW.md#jetstream-stream)），stream 確認存下後才標記為已發送。每則訊息帶 ID `game-<outbox id>`，崩潰後重發的資料列會在 stream 的 2 分鐘去重窗口內被丟棄。已發送的資料列保留 7 天後刪除。消費端仍須以 round_id 去重。錢包事件（`platform.wallet.changed`）由 platform 發布。
 
 ## 測試
 

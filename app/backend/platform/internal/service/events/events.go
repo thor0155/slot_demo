@@ -59,7 +59,7 @@ func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 }
 
 // ProvideWorker publishes every outbox topic to NATS JetStream (the PLATFORM
-// stream, configured under components.mq.nats.streams). Message IDs are
+// stream; streams are infrastructure, see app/infra/nats). Message IDs are
 // prefixed "platform", so the stream drops a message published twice. It is a
 // lifecycle server.
 func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {

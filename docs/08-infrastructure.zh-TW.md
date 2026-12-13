@@ -85,12 +85,24 @@ task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執�
 | `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`、`payment_db`、`platform_db`，各服務使用自己的帳號。初始化腳本是冪等的：`task docker:mysql:init` 會在既有 volume 上重跑，補上之後新增的資料庫與帳號 |
 | `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`、`payment:`、`platform:`）區隔 |
 | `nats` | nats:2 | 事件匯流排（JetStream，資料存在 `nats-data` volume）與 realtime broker |
+| `nats-init` | natsio/nats-box | 建立 JetStream stream 後結束；`game` 與 `platform` 在它完成後才啟動 |
 | `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
 | `auth-migrate` / `game-migrate` / `payment-migrate` / `platform-migrate` / `admin-migrate` | 各服務 migrate 映像 | 一次性執行後結束 |
 | `auth` / `game` / `payment` / `platform` / `admin` | 各服務 server 映像 | 依賴 migrate 完成後啟動 |
 | `game-client` | nginx + 預先建置的 Cocos web build | `http://localhost:5173`；profile `client`（`task client:up`） |
 | `platform-web` | nginx + React build | `http://localhost:5175`；profile `web`（`task web:up`） |
 | `admin-web` | nginx + React build | `http://localhost:5174` |
+
+## JetStream stream
+
+game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
+
+| Stream | Subjects | 保留 |
+|---|---|---|
+| `GAME` | `game.>` | 7 天 |
+| `PLATFORM` | `platform.>` | 7 天 |
+
+依 NATS 的建議，stream 屬於基礎設施：服務只負責發布與訂閱，不建立也不修改 stream。這樣滾動更新時不同版本的副本不會互相改寫 stream，服務的 NATS 帳號也不需要 stream 管理權限。定義是 `app/infra/nats/streams/` 裡的 JSON 檔，格式與 `nats stream add --config` 相同；每次 `docker compose up` 時，`nats-init` 會建立各個 stream，或把它更新成檔案的內容。要修改時，改檔案後執行 `docker compose -f app/docker-compose.yaml run --rm nats-init`。`max_age` 以奈秒為單位，超過的訊息不論是否已被消費都會刪除。到 Kubernetes 階段，同樣的 stream 改用 NACK（NATS 的 JetStream controller）的 `Stream` 資源宣告。
 
 ## 存取基礎設施
 
