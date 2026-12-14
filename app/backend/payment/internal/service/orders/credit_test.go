@@ -49,6 +49,9 @@ type fakeProvider struct {
 
 func (p *fakeProvider) Name() string    { return MockName }
 func (p *fakeProvider) AckBody() string { return "1|OK" }
+func (p *fakeProvider) Statement(context.Context, time.Time, time.Time) ([]StatementLine, error) {
+	return nil, errors.New("unused")
+}
 func (p *fakeProvider) CreatePayment(_ context.Context, o *entity.PaymentOrder) (string, error) {
 	return "https://pay.test/" + strconv.FormatUint(o.ID, 10), nil
 }
@@ -493,6 +496,20 @@ func TestExpireDueQueriesFirst(t *testing.T) {
 	assert.Equal(t, entity.OrderFailed, f.reload(failed.ID).Status)
 	assert.Equal(t, entity.OrderExpired, f.reload(unpaid.ID).Status)
 	assert.Equal(t, entity.OrderPaid, f.reload(paid.ID).Status)
+}
+
+// A trade for another amount never settles the order (the callback is
+// rejected, and settle refuses it), so the order expires rather than being
+// queried forever; reconciliation reports the charge.
+func TestExpireDueExpiresAWrongAmount(t *testing.T) {
+	f := newFixture(t)
+	o := f.order(entity.OrderPending)
+	f.provider.record(o.ID, &Trade{Status: TradePaid, Amount: 101, TradeNo: "T7"})
+	f.clock = f.clock.Add(time.Hour)
+	f.s.ExpireDue(context.Background())
+	got := f.reload(o.ID)
+	assert.Equal(t, entity.OrderExpired, got.Status)
+	assert.Empty(t, got.ProviderTradeNo)
 }
 
 func TestExpireDueWaitsForTheProvider(t *testing.T) {

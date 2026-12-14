@@ -251,8 +251,9 @@ func (s *Service) settle(ctx context.Context, id uint64, t *Trade) error {
 // ExpireDue settles the pending orders older than the order TTL (expiry
 // worker): each is first queried, so an order paid at the provider whose
 // callback never arrived is paid and credited rather than expired. One the
-// provider has no payment for expires; one it cannot be asked about now is
-// tried again on the next run.
+// provider has no payment for, or a trade for another amount (which settle
+// would never accept), expires; one it cannot be asked about now is tried
+// again on the next run.
 func (s *Service) ExpireDue(ctx context.Context) {
 	list, err := s.dao.ListPendingBefore(s.db(ctx), s.now().Add(-s.cfg.OrderTTL), expiryBatch)
 	if err != nil {
@@ -267,7 +268,12 @@ func (s *Service) ExpireDue(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		if t.Status != TradeNone {
+		if t.Status != TradeNone && t.Amount != o.Amount {
+			// the provider took another amount: settle never moves such an
+			// order, so it expires; reconciliation reports the charge
+			s.logger.Warn("provider trade for another amount, expiring the order", zap.Uint64("order", o.ID),
+				zap.String("trade", t.TradeNo), zap.Int64("amount", o.Amount), zap.Int64("charged", t.Amount))
+		} else if t.Status != TradeNone {
 			s.logger.Info("pending order settled by query", zap.Uint64("order", o.ID), zap.String("status", t.Status))
 			if err := s.settle(ctx, o.ID, t); err != nil {
 				s.logger.Warn("settle order", zap.Uint64("order", o.ID), zap.Error(err))
