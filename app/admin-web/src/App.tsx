@@ -6,12 +6,12 @@ import Account from './pages/Account';
 import Admins from './pages/Admins';
 import Announcements from './pages/Announcements';
 import AuditLogs from './pages/AuditLogs';
+import Dashboard from './pages/Dashboard';
 import Games from './pages/Games';
 import Login from './pages/Login';
 import MemberDetail from './pages/MemberDetail';
 import Members from './pages/Members';
 import Online from './pages/Online';
-import Overview from './pages/Overview';
 import Shell from './pages/Shell';
 import { BetsPage, LedgerPage, PaymentsPage } from './pages/records';
 
@@ -39,7 +39,7 @@ export default function AppRoutes() {
     return (
         <Routes>
             <Route element={<Shell />}>
-                <Route index element={<Overview />} />
+                <Route index element={<Allowed perm="members.view"><Dashboard /></Allowed>} />
                 <Route path="members" element={<Allowed perm="members.view"><Members /></Allowed>} />
                 <Route path="members/:id" element={<Allowed perm="members.view"><MemberDetail /></Allowed>} />
                 <Route path="ledger" element={<Allowed perm="members.view"><LedgerPage /></Allowed>} />

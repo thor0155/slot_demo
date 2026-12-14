@@ -112,11 +112,21 @@ sequenceDiagram
 
 ### 管理後台 Opcode（admin `/ws`）
 
-| 方向 | 類型 | Payload |
-|---|---|---|
-| C→S | `Hello` | admin token |
-| S→C | `DashboardTick` | online、today（bet、win、ggr、rtp、rounds、players）、每秒推送 |
-| S→C | `RoundFeed` | user_id、nickname、game_code、bet、win、created_at |
-| S→C | `BigWin` | 同上，加上 multiplier |
+即時儀表板（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#即時監控)）。frame 格式與遊戲相同。金額以分為單位，時間為 unix 毫秒。
 
-實際的 opcode 數值與 payload 型別分別定義在後端 `protocol/` 與客戶端 `net/protocol/`，兩邊必須一致。
+| Type | 方向 | 名稱 | Payload |
+|---|---|---|---|
+| 1 | C→S | `Hello` | token（管理員的 access token） |
+| 2 | S→C | `Welcome` | admin_id、server_time |
+| 3 | C→S | `Ping` | （空） |
+| 4 | S→C | `Pong` | （空） |
+| 40 | S→C | `DashboardTick` | at、online（−1：未知）、today（date、bet、win、ggr、rtp、rounds、players）、minutes[]（at、bet、win、rounds；最近 60 分鐘，當前分鐘在最後）；每秒推送 |
+| 41 | S→C | `RoundFeed` | game_code、round_id、user_id、nickname、bet、win、multiple（派彩 ÷ 下注，沒有下注時為 0）、big、closed_at |
+| 42 | S→C | `BigWin` | 同 `RoundFeed` |
+| 99 | S→C | `Error` | code、message |
+
+- **握手**：第一則訊息必須是 `Hello`，帶有效的管理員 access token，且角色具有 `members.view`。否則伺服器送出 `Error`（`InvalidToken`、`TokenExpired`、`Forbidden` 等）並關閉連線。
+- **之後的檢查**：伺服器每 15 秒重新檢查管理員。session 已結束或管理員已停用的儀表板會收到 `Error{InvalidToken}` 並被關閉。請先更新 token 再重新連線。
+- **送達保證**：最多送達一次。儀表板開啟或重新連線時，讀取 `GET /api/admin/v1/dashboard/summary` 與 `/dashboard/feed`。
+
+遊戲的型別定義在 game 的 `internal/protocol/` 與客戶端的 `net/protocol/`；儀表板的定義在 admin 的 `internal/protocol/` 與 admin-web 的 `src/live/protocol.ts`。兩邊必須一致。

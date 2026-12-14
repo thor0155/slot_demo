@@ -73,7 +73,7 @@ sequenceDiagram
 | 遊戲目錄、公告 | platform `/internal/v1/games*`、`/internal/v1/announcements*` |
 | 儲值訂單 | payment `/internal/v1/orders` |
 | 線上玩家、踢線 | game `/internal/v1/players*` |
-| 即時監控 | NATS `game.round.settled`、`platform.wallet.changed` |
+| 即時監控 | NATS `platform.round.closed`；線上玩家數來自 game 的 `/internal/v1/players/online` |
 | 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
@@ -107,23 +107,33 @@ admin 以 `X-Internal-Token`（`INTERNAL_TOKEN_FILE`）呼叫 `AUTH_INTERNAL_URL
 
 ## 即時監控
 
+5.2c 階段。儀表板計算 platform 結束的局，所以任何 provider 的局都會算進去，不論是我們自己的遊戲還是第三方的。
+
 ```mermaid
 flowchart LR
-    game["game"] -- outbox --> nats[["NATS<br/>game.round.settled"]]
-    nats --> mon["admin<br/>monitor 訂閱者"]
-    mon -- "更新分鐘桶統計" --> redis[("Redis<br/>admin:stat:{yyyymmddHHMM} → bet/win/rounds<br/>admin:stat:players:{yyyymmdd} → HyperLogLog")]
-    mon -- "大獎（win ≥ 總注 × 50）加入即時動態" --> hub["admin realtime Hub"]
-    hub -- WS --> dash["React 儀表板"]
+    platform["platform"] -- "outbox，與該局同一個交易" --> nats[["NATS PLATFORM stream<br/>platform.round.closed"]]
+    nats -- "durable consumer admin-dashboard<br/>（每個事件只給一個節點）" --> mon["admin<br/>儀表板 consumer"]
+    mon -- "一支 script：只計一次" --> redis[("Redis admin:{dash}:*<br/>每日與每分鐘合計、玩家（HyperLogLog）、動態")]
+    mon -- "RoundFeed、BigWin" --> hub["admin realtime Hub<br/>（broker：所有節點）"]
+    tick["儀表板推送器<br/>（每個節點，每秒）"] -- 讀取 --> redis
+    tick -- "DashboardTick 給自己節點上的儀表板" --> dash["admin-web 儀表板"]
+    hub -- WS --> dash
 ```
 
 儀表板內容：
 
-- 線上玩家數
-- 今日下注總額、派彩總額、GGR（下注 − 派彩）、實際 RTP、局數、活躍玩家數
-- 最近 60 分鐘的每分鐘下注/派彩折線圖
-- 即時下注動態與大獎動態
+- 線上玩家數（game 的數字，5 秒內重複使用；game 沒回應時顯示 `—`）
+- 今日下注、派彩、GGR（下注 − 派彩）、RTP（派彩 ÷ 下注）、局數與活躍玩家數（估計值）
+- 最近 60 分鐘每分鐘的下注、派彩與局數
+- 最新 50 局與最新 20 筆大獎
 
-admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redis 統計（以 round_id 去重），推播則透過 realtime 框架的 broker 跨節點送達。
+**計算方式。** 每局結束時 platform 寫出 `platform.round.closed`：可能是一次 settle 呼叫，也可能是以 debit、credit、rollback 進行的局的最後一筆 credit。事件帶淨下注額（扣掉已 rollback 的 debit）與總派彩。沒有結束的局不會計入。所有 admin 節點共用一個 durable consumer `admin-dashboard` 讀取事件，所以每個事件只會交給一個節點。consumer 第一次建立時從今天零點開始讀；之後從上次停下的地方接續，所以 admin 停機期間發出的事件，回來後會補算。計入一局由一支 Redis script 完成：先把 `{game_code}:{round_id}` 標記為已計入（保留 8 天，比 stream 保留事件的時間長），再累加當日與當分鐘的合計、當日玩家與動態。重送的事件不會重複計入。Redis 沒有接受的事件會在 2 秒後重送。這些 key 共用 hash tag `{dash}`，所以在 Redis cluster 上也能執行。日與分鐘依 `REPORT_TIMEZONE`（預設 `Asia/Taipei`）切分，與報表相同（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)）。這些數字來自事件，可能和報表略有差異。
+
+**大獎。** 有下注、且派彩至少是下注 `ADMIN_BIG_WIN_MULTIPLE`（50）倍的局。免費局（沒有下注）不算大獎。
+
+**推送。** 計入某局的節點透過 realtime broker 把它以 `RoundFeed` 送給所有開著的儀表板；大獎另外再送一次 `BigWin`。每隔 `ADMIN_DASHBOARD_INTERVAL`（1 秒），每個節點把 `DashboardTick` 送給開在自己節點上的儀表板。推送都是盡力而為。儀表板剛開啟、或錯過推送時，會讀取 `GET /dashboard/summary` 與 `GET /dashboard/feed`。
+
+**誰可以看。** WebSocket 使用 admin 的 realtime port（8081，由 admin-web 的 nginx 代理為 `/ws`）。`Hello` 帶管理員的 access token，檢查方式與 HTTP API 相同，角色需要 `members.view`。開著的儀表板會比 access token 活得久，所以每 15 秒會重新檢查 token 版本與管理員狀態。session 已結束或管理員已停用的儀表板會收到 `Error{InvalidToken}` 並被關閉。admin-web 接著會更新 token 後重新連線，或登出。
 
 ## API（前綴 `/api/admin/v1`）
 
@@ -132,7 +142,7 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | 認證 | POST | `/auth/login`、`/auth/login/mfa`、`/auth/totp/enable`、`/auth/refresh`、`/auth/logout` |
 | 本人 | GET | `/me`（含角色的權限，以及 `adjust_limit`：單筆調整可動用的點數，不限額或無權限時為 null；登入與換發的回應也帶相同內容） |
 | | PUT | `/me/password` |
-| 儀表板 | GET | `/dashboard/summary`、`/dashboard/timeseries` |
+| 儀表板 | GET | `/dashboard/summary`（線上玩家數、今日合計、最近 60 分鐘）、`/dashboard/feed`（最新的局與大獎） |
 | 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |
 | | PUT | `/members/:id/status`（`{status: active\|banned, reason}`） |
 | | POST | `/members/:id/kick`（`{reason}`；回應 `{sessions}`） |
@@ -154,7 +164,7 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | | GET | `/roles` |
 | 稽核 | GET | `/audit-logs`（篩選 `admin_id`、`action`、`target_type`、`target_id`、`from`、`to`；新的在前） |
 
-WebSocket（`/ws`）：Hello 帶管理員 Token，之後由伺服器推送 `DashboardTick`（每秒統計）、`RoundFeed`（下注動態）、`BigWin`。
+WebSocket（`/ws`，realtime port）：`Hello` 帶管理員的 access token；伺服器回 `Welcome`，之後推送 `DashboardTick`（摘要，每秒）、`RoundFeed`（每一局結束）與 `BigWin`（[07-protocol.zh-TW.md](07-protocol.zh-TW.md#管理後台-opcodeadmin-ws)）。
 
 ## 資料表（admin_db）
 

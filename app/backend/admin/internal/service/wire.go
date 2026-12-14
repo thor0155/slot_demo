@@ -7,10 +7,12 @@ import (
 	"slotdemo/admin/internal/service/infra"
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/mfa"
+	"slotdemo/admin/internal/service/monitor"
 	"slotdemo/admin/internal/service/sessions"
 	"slotdemo/admin/internal/service/upstream"
 
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/obj"
 )
 
 var ProvideSet = wire.NewSet(
@@ -22,4 +24,12 @@ var ProvideSet = wire.NewSet(
 	upstream.ProvideSet,
 	members.ProvideSet,
 	catalog.ProvideSet,
+	monitor.ProvideSet,
+	ProvideServiceObjects,
 )
+
+type Objects obj.Objects
+
+// ProvideServiceObjects lists the background workers the lifecycle starts
+// and stops. A worker nothing depends on is only built if it is listed here.
+func ProvideServiceObjects(m monitor.Objects) Objects { return Objects(m) }

@@ -30,7 +30,7 @@ interface Page {
 }
 
 export const pages: Page[] = [
-    { path: '/', label: 'Overview', icon: <DashboardOutlined /> },
+    { path: '/', label: 'Dashboard', icon: <DashboardOutlined />, perm: 'members.view' },
     { path: '/members', label: 'Members', icon: <IdcardOutlined />, perm: 'members.view' },
     { path: '/ledger', label: 'Ledger', icon: <TransactionOutlined />, perm: 'members.view' },
     { path: '/bets', label: 'Bets', icon: <ThunderboltOutlined />, perm: 'members.view' },

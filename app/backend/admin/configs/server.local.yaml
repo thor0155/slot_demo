@@ -18,6 +18,9 @@ servers:
     port: ${HTTP_SERVER_PORT:8084}
     cors:
       enabled: ${HTTP_CORS_ENABLED:true}
+  realtime:
+    websocket:
+      port: ${REALTIME_WEBSOCKET_PORT:8085}
 
 admin:
   jwtPrivateKeyFile: ${ADMIN_JWT_PRIVATE_KEY_FILE:../../../.secrets/admin-jwt.key}

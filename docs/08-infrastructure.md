@@ -91,7 +91,7 @@ task provider:check:slotdemo     # conformance checks of game as provider slotde
 | `auth` / `game` / `payment` / `platform` / `admin` | per-service server images | Start after their migration completes |
 | `game-client` | nginx + prebuilt Cocos web build | `http://localhost:5173`; profile `client` (`task client:up`) |
 | `platform-web` | nginx + React build | `http://localhost:5175`; profile `web` (`task web:up`) |
-| `admin-web` | nginx + React build, proxying `/api/admin/` to admin | `http://localhost:5174`; profile `web` (`task admin-web:up`). It sits on its own network `admin-front` at the fixed address `172.30.0.10`, the only proxy admin trusts (`HTTP_TRUSTED_PROXIES`): the audit log and the per-IP limits see the admin's address, and a direct caller cannot forge `X-Forwarded-For`. In production, trust the ingress or load balancer in front of admin the same way |
+| `admin-web` | nginx + React build, proxying `/api/admin/` to admin and the dashboard's `/ws` to admin's realtime port | `http://localhost:5174`; profile `web` (`task admin-web:up`). It sits on its own network `admin-front` at the fixed address `172.30.0.10`, the only proxy admin trusts (`HTTP_TRUSTED_PROXIES`): the audit log and the per-IP limits see the admin's address, and a direct caller cannot forge `X-Forwarded-For`. In production, trust the ingress or load balancer in front of admin the same way |
 
 ## JetStream streams
 

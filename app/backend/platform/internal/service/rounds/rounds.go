@@ -18,6 +18,7 @@ import (
 	"slotdemo/platform/internal/dao/roundd"
 	"slotdemo/platform/internal/model"
 	"slotdemo/platform/internal/model/entity"
+	"slotdemo/platform/internal/service/events"
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/cockroachdb/errors"
@@ -38,10 +39,11 @@ type Service struct {
 	dao       roundd.RoundDao
 	wallets   *wallets.Service
 	providers providerd.ProviderDao
+	events    *events.Writer
 }
 
-func NewService(mysql db.MysqlDB, dao roundd.RoundDao, w *wallets.Service, pd providerd.ProviderDao) *Service {
-	return &Service{mysql: mysql, dao: dao, wallets: w, providers: pd}
+func NewService(mysql db.MysqlDB, dao roundd.RoundDao, w *wallets.Service, pd providerd.ProviderDao, ev *events.Writer) *Service {
+	return &Service{mysql: mysql, dao: dao, wallets: w, providers: pd, events: ev}
 }
 
 // PlayerNotLinkedError: the provider was never sent the player, or it was
@@ -174,7 +176,10 @@ func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView
 		}
 		r.BalanceAfter = w.Balance
 		out.Balance = w.Balance
-		return s.dao.Save(tx, r)
+		if err := s.dao.Save(tx, r); err != nil {
+			return err
+		}
+		return s.events.RoundClosed(tx, r)
 	})
 	if err != nil {
 		return nil, err
@@ -370,6 +375,11 @@ func (s *Service) Credit(ctx context.Context, in TxInput) (*model.RoundTxView, e
 		}
 		if err := s.saveRound(tx, r, w); err != nil {
 			return nil, err
+		}
+		if in.Final {
+			if err := s.events.RoundClosed(tx, r); err != nil {
+				return nil, err
+			}
 		}
 		return &entity.RoundTx{Type: entity.TxCredit, Amount: in.Amount, Final: in.Final, LedgerID: ledgerID}, nil
 	})

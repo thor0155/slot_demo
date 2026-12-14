@@ -5,8 +5,9 @@ server {
 
     # admin is looked up when a request comes, not once at start: nginx starts
     # even while admin is down or being replaced, and follows it to a new
-    # address (a recreated container). The resolver and the admin URL come
-    # from NGINX_RESOLVER and ADMIN_API_URL, filled in at start (Dockerfile).
+    # address (a recreated container). The resolver and the admin URLs come
+    # from NGINX_RESOLVER, ADMIN_API_URL and ADMIN_WS_URL, filled in at start
+    # (Dockerfile).
     resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
 
     # the admin API, same-origin for the refresh cookie
@@ -16,6 +17,18 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # the live dashboard's WebSocket, on admin's realtime port
+    location = /ws {
+        set $admin_ws ${ADMIN_WS_URL};
+        proxy_pass $admin_ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 1h;
     }
 
     # file names carry a content hash

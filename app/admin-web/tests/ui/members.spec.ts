@@ -1,34 +1,12 @@
 // Members end to end: a player signs up through auth (the code from
 // Mailpit); the super admin finds them, adjusts the balance through the
 // review step, bans and unbans them, and finds both in the audit log.
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { newPlayer } from './players';
 import { signInSuper } from './signin';
 
-const authURL = process.env.AUTH_URL ?? 'http://localhost:8081';
-const mailpitURL = process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025';
-
-/** Signs up and verifies a player; returns the email. */
-async function newPlayer(request: APIRequestContext): Promise<string> {
-    const mail = `ui-player-${Date.now()}@example.test`;
-    const pw = 'Passw0rd!';
-    expect((await request.post(`${authURL}/api/auth/v1/register`, { data: { email: mail, password: pw, nickname: 'UI Player' } })).status()).toBe(202);
-    let code = '';
-    for (let i = 0; i < 50 && !code; i++) {
-        const found = await (await request.get(`${mailpitURL}/api/v1/search?query=${encodeURIComponent(`to:"${mail}"`)}`)).json();
-        const id = found.messages?.[0]?.ID;
-        if (id) {
-            const msg = await (await request.get(`${mailpitURL}/api/v1/message/${id}`)).json();
-            code = /\b\d{6}\b/.exec(msg.Text ?? '')?.[0] ?? '';
-        }
-        if (!code) await new Promise((r) => setTimeout(r, 200));
-    }
-    expect(code).not.toBe('');
-    expect((await request.post(`${authURL}/api/auth/v1/register/verify`, { data: { email: mail, password: pw, code } })).status()).toBe(200);
-    return mail;
-}
-
 test('a super admin adjusts a balance and bans a member', async ({ page, request }) => {
-    const player = await newPlayer(request);
+    const player = (await newPlayer(request)).email;
     await signInSuper(page, '/members');
 
     await page.getByPlaceholder('Email or nickname').fill(player);

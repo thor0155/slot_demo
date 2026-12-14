@@ -34,7 +34,7 @@ test('admins sign in with 2FA, and a super admin manages admins', async ({ page 
     await expect(page.getByTestId('totp-qr')).toBeVisible();
     const key = (await page.getByTestId('totp-secret').textContent())!.trim();
     await code(page, key, 'Turn on 2FA and sign in');
-    await expect(page.getByRole('heading', { name: 'Welcome, UI Viewer' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
     await expect(page.getByTestId('nav')).not.toContainText('Admins');
 
     // a reload keeps the session; a page the role lacks is refused

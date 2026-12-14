@@ -4,7 +4,7 @@ English | [繁體中文](06-admin-web.zh-TW.md)
 
 The back office used by operators. It calls the admin service API and receives live monitoring data over WebSocket.
 
-Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the layout and its menu by role, the overview, admins, the audit log and the account page. Phase 5.2a added members, member details (ban and unban, balance adjustments) and the ledger, bets and top-up order queries. Phase 5.2b added the online players, kicking a member, the game catalog and the announcements. The other pages come with their phases.
+Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the layout and its menu by role, admins, the audit log and the account page. Phase 5.2a added members, member details (ban and unban, balance adjustments) and the ledger, bets and top-up order queries. Phase 5.2b added the online players, kicking a member, the game catalog and the announcements. Phase 5.2c added the live dashboard, which replaced the overview as the home page. The other pages come with their phases.
 
 ## Technology
 
@@ -13,18 +13,18 @@ Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the 
 | Framework | React 19 + TypeScript + Vite |
 | UI | Ant Design 6 (Table, Form, Layout, Modal) and its icons; the theme is in `src/theme.ts` |
 | Server state | TanStack Query (caching, paging, refetching) |
-| Client state | Zustand (the session; later the live statistics) |
+| Client state | Zustand (the session); the dashboard keeps its live figures in its own state |
 | Routing | React Router |
-| Charts | ECharts (echarts-for-react), from phase 5.2 |
+| Charts | ECharts (echarts-for-react, from ECharts' core with only the charts used), loaded with the dashboard |
 | TOTP enrollment | qrcode.react (the QR code of the new secret) |
-| Realtime | WebSocket + msgpack (protocol definitions shared with the game client) |
+| Realtime | WebSocket + msgpack (@msgpack/msgpack), the same frames as the game client |
 
 ## Pages
 
 | Page | Contents | Minimum role |
 |---|---|---|
 | Login | Email + password → TOTP; the first login guides TOTP enrollment (shows a QR code) | — |
-| Dashboard | Online players, today's bets/wins/GGR/RTP, per-minute trend chart, live bet and big win feeds | viewer |
+| Dashboard (home) | Online players, today's bets, wins, GGR, RTP, rounds and active players; bets, wins and rounds per minute over the last hour; the latest rounds and big wins as they close; a Live / Reconnecting tag | viewer |
 | Members | Search (email or nickname), status filter, paging | viewer |
 | Member details | Profile and sign-in state, the latest sign-ins, wallet balance, and the member's ledger, bets and top-ups in tabs; actions: ban/unban, credit/debit, kick | viewer (actions need operator) |
 | Online players | Members connected to a game now, with the count; refreshes every 15 seconds; kick | viewer (kick needs operator) |
@@ -47,8 +47,9 @@ Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the 
 app/admin-web/src/
 ├── api/          fetch wrapper (http.ts), the admin API (admin.ts), errors
 ├── session.ts    the session: in-memory access token, refresh by cookie, cross-tab lock and sign-out
-├── context.tsx   the API and session for the components; useCan(permission)
-├── pages/        Login, Shell (layout and menu), Overview, Members, MemberDetail, KickDialog,
+├── context.tsx   the API, the session and the WebSocket factory for the components; useCan(permission)
+├── live/         the dashboard's WebSocket: frames and messages (protocol.ts), the connection (client.ts)
+├── pages/        Login, Shell (layout and menu), Dashboard, TrendChart, Members, MemberDetail, KickDialog,
 │                 records (ledger, bets and top-up tables and pages), Online, Games,
 │                 Announcements, Admins, AuditLogs, Account
 ├── dialogs.ts    what change dialogs share: locked while the change is on its way, the reason rule
@@ -57,7 +58,11 @@ app/admin-web/src/
 └── main.tsx, App.tsx (routes, pages by permission)
 ```
 
-Later phases add `realtime/` (WebSocket) and shared components as they need them.
+Later phases add shared components as they need them.
+
+## Live dashboard
+
+The dashboard reads `GET /dashboard/summary` and `GET /dashboard/feed` when it opens, and opens `/ws` on the page's own origin (`ws:` or `wss:` as the page). It sends `Hello` with the access token and then takes `DashboardTick`, `RoundFeed` and `BigWin` ([07-protocol.md](07-protocol.md#admin-web-opcodes)). It keeps the newer of the figures it read and was pushed. The feeds hold each round once, newest first, at most 50 rounds and 20 big wins. A lost connection is opened again after 1, 2, 4… seconds, at most 15. When the server refused the token (`Error{InvalidToken}`), the page refreshes the session first. A refused refresh signs the admin out, and the tag shows Disconnected. Leaving the page closes the connection.
 
 ## Security
 
@@ -68,6 +73,6 @@ Later phases add `realtime/` (WebSocket) and shared components as they need them
 
 ## Build and deployment
 
-- Development: `task admin-web:dev` (Vite at `http://localhost:5174`, proxying `/api/admin` to `http://localhost:8084`, or `ADMIN_API`).
-- Deployment: static files served by an nginx container, which also proxies `/api/admin/` to the admin service so the API is same-origin; it sets `X-Frame-Options: DENY`. nginx looks admin up on each request through a resolver (`NGINX_RESOLVER`, Docker's `127.0.0.11` by default; `ADMIN_API_URL` is `http://admin:8080`). It therefore starts while admin is down (the API answers 502 until admin is back) and follows a recreated admin to its new address. On Kubernetes, set the cluster DNS and the full service name, since nginx ignores search domains. `task admin-web:up` serves it at `http://localhost:5174` (compose profile `web`).
-- Tests: `task admin-web:test` (type check and Vitest: the session, sign-in and enrollment, the menu by role, member details with the adjustment review, its key and limits, and the ban reason) and `task admin-web:ui` (Playwright in the installed Chrome: the first super admin signs in with TOTP, creates a viewer, finds it in the audit log; the viewer enrolls 2FA, sees only what a viewer may, and signs out. Then a player signs up through auth and Mailpit, and the super admin finds them, adjusts the balance, bans and unbans them, and finds both in the audit log). The first super admin's TOTP codes are computed from `.secrets/admin-bootstrap.totp`.
+- Development: `task admin-web:dev` (Vite at `http://localhost:5174`, proxying `/api/admin` to `http://localhost:8084`, or `ADMIN_API`, and the dashboard's `/ws` to `ws://localhost:8085`, or `ADMIN_WS`).
+- Deployment: static files served by an nginx container, which also proxies `/api/admin/` to the admin service so the API is same-origin, and `/ws` to admin's realtime port (`ADMIN_WS_URL`, `http://admin:8081/ws`) for the dashboard; it sets `X-Frame-Options: DENY`. nginx looks admin up on each request through a resolver (`NGINX_RESOLVER`, Docker's `127.0.0.11` by default; `ADMIN_API_URL` is `http://admin:8080`). It therefore starts while admin is down (the API answers 502 until admin is back) and follows a recreated admin to its new address. On Kubernetes, set the cluster DNS and the full service name, since nginx ignores search domains. `task admin-web:up` serves it at `http://localhost:5174` (compose profile `web`).
+- Tests: `task admin-web:test` (type check and Vitest: the session, sign-in and enrollment, the menu by role, member details with the adjustment review, its key and limits, the ban reason, and the dashboard: its frames, reconnecting and refreshing a refused token, and the figures and feeds it reads and is pushed) and `task admin-web:ui` (Playwright in the installed Chrome: the first super admin signs in with TOTP, creates a viewer, finds it in the audit log; the viewer enrolls 2FA, sees only what a viewer may, and signs out. Then a player signs up through auth and Mailpit, and the super admin finds them, adjusts the balance, bans and unbans them, and finds both in the audit log. Last, a test provider settles a big win for a new player, and the dashboard shows it in both feeds as it closes). The first super admin's TOTP codes are computed from `.secrets/admin-bootstrap.totp`.

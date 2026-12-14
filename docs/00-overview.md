@@ -178,7 +178,7 @@ slot_demo/
    - **5.2** operations
      - **5.2a** members and money: members, ban/unban, wallets and adjustments, ledger, bets and top-up order queries ✅
      - **5.2b** catalog and announcements, online players and kick ✅
-     - **5.2c** live dashboard
+     - **5.2c** live dashboard: platform's round.closed events counted in Redis, pushed over admin's WebSocket ✅
    - **5.3** platform gaming reports: daily bets, wins, GGR, bonuses and NGR, internal report API, bonuses apart from corrections
    - **5.4** payment cash reports and reconciliation, against the mock provider's statement and against platform's deposits
    - **5.5** admin finance pages: revenue, top players, payments, reconciliation, and a finance role

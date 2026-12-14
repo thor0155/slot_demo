@@ -3,7 +3,9 @@ package config
 
 import (
 	"time"
+	_ "time/tzdata" // the report timezone, in images without a zone database
 
+	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/config"
 )
 
@@ -42,6 +44,15 @@ type Config struct {
 
 	// RateLimitMultiplier scales every per-IP rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
+
+	// The live dashboard (docs/04-admin-service.md#live-monitoring).
+	// ReportTimezone is where a day starts and ends, as in the reports.
+	ReportTimezone string `mapstructure:"reportTimezone"`
+	// BigWinMultiple: a round that wins at least this many times its bet is
+	// a big win.
+	BigWinMultiple int64 `mapstructure:"bigWinMultiple"`
+	// DashboardInterval is how often an open dashboard gets its statistics.
+	DashboardInterval time.Duration `mapstructure:"dashboardInterval"`
 }
 
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
@@ -62,9 +73,15 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		UpstreamTimeout:     5 * time.Second,
 		AdjustLimit:         100000,
 		RateLimitMultiplier: 1,
+		ReportTimezone:      "Asia/Taipei",
+		BigWinMultiple:      50,
+		DashboardInterval:   time.Second,
 	}
 	if err := helper.UnmarshalKey("admin", &cfg); err != nil {
 		return nil, err
+	}
+	if _, err := time.LoadLocation(cfg.ReportTimezone); err != nil {
+		return nil, errors.Wrapf(err, "admin.reportTimezone %q", cfg.ReportTimezone)
 	}
 	return &cfg, nil
 }

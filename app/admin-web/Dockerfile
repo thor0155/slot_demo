@@ -1,5 +1,6 @@
 # The back office: a Vite build served by nginx, which also proxies the admin
-# API (/api/admin/) so the refresh cookie stays same-origin.
+# API (/api/admin/) so the refresh cookie stays same-origin, and the live
+# dashboard's WebSocket (/ws).
 FROM node:24-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
@@ -14,6 +15,7 @@ COPY --from=build /src/dist /usr/share/nginx/html
 # 127.0.0.11 is Docker's DNS. On Kubernetes set the cluster's DNS and a full
 # name (admin.<namespace>.svc.cluster.local): nginx ignores search domains.
 ENV ADMIN_API_URL=http://admin:8080 \
+    ADMIN_WS_URL=http://admin:8081/ws \
     NGINX_RESOLVER=127.0.0.11
 COPY docker/default.conf.template /etc/nginx/templates/default.conf.template
 RUN chown -R nginx:nginx /usr/share/nginx/html

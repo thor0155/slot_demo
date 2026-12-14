@@ -112,11 +112,21 @@ Each WebSocket binary message is one frame: a 9-byte header (magic `0x5754`, ver
 
 ### Admin web opcodes (admin `/ws`)
 
-| Direction | Type | Payload |
-|---|---|---|
-| C→S | `Hello` | admin token |
-| S→C | `DashboardTick` | online, today (bet, win, ggr, rtp, rounds, players), pushed every second |
-| S→C | `RoundFeed` | user_id, nickname, game_code, bet, win, created_at |
-| S→C | `BigWin` | as above, plus multiplier |
+The live dashboard ([04-admin-service.md](04-admin-service.md#live-monitoring)). Frames are the same as the game's. Amounts are cents and times are unix milliseconds.
 
-The actual opcode numbers and payload types are defined in the backend `protocol/` and the client `net/protocol/`; both sides must match.
+| Type | Direction | Name | Payload |
+|---|---|---|---|
+| 1 | C→S | `Hello` | token (the admin's access token) |
+| 2 | S→C | `Welcome` | admin_id, server_time |
+| 3 | C→S | `Ping` | (empty) |
+| 4 | S→C | `Pong` | (empty) |
+| 40 | S→C | `DashboardTick` | at, online (−1: unknown), today (date, bet, win, ggr, rtp, rounds, players), minutes[] (at, bet, win, rounds; the last 60, the current one last); every second |
+| 41 | S→C | `RoundFeed` | game_code, round_id, user_id, nickname, bet, win, multiple (win ÷ bet, 0 without a bet), big, closed_at |
+| 42 | S→C | `BigWin` | as `RoundFeed` |
+| 99 | S→C | `Error` | code, message |
+
+- **Handshake**: the first message must be `Hello` with a valid admin access token whose role has `members.view`. Otherwise the server sends `Error` (`InvalidToken`, `TokenExpired`, `Forbidden`, …) and closes the connection.
+- **Later checks**: every 15 seconds the server checks the admin again. A dashboard whose sessions ended, or whose admin was disabled, gets `Error{InvalidToken}` and is closed. Refresh the token, then connect again.
+- **Delivery**: at most once. A dashboard that opens or reconnects reads `GET /api/admin/v1/dashboard/summary` and `/dashboard/feed`.
+
+The game's types are defined in game's `internal/protocol/` and the client's `net/protocol/`; the dashboard's in admin's `internal/protocol/` and admin-web's `src/live/protocol.ts`. Both sides must match.
