@@ -45,6 +45,18 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 
 **First super admin.** After its migrations, `admin-migrate` creates one when `admin_users` is empty and `ADMIN_BOOTSTRAP_EMAIL` is set (with `ADMIN_BOOTSTRAP_PASSWORD`); otherwise it does nothing. Production leaves `ADMIN_BOOTSTRAP_TOTP_FILE` unset, so that admin enrolls TOTP on the first login. The compose stack sets it to `.secrets/admin-bootstrap.totp` (from `task keys:generate`), so the first super admin (`admin@slotdemo.local` / `admin_dev_pw1`) starts enrolled with a secret the tests know; add that secret to an authenticator app to sign in by hand.
 
+What happens without the variables:
+
+| Where `admin-migrate` runs | `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` not given | First super admin |
+|---|---|---|
+| Docker Compose (`app/docker-compose.yaml`) | Compose fills in `admin@slotdemo.local` / `admin_dev_pw1` and the TOTP file `/secrets/admin-bootstrap.totp` | Created with those values, TOTP already enrolled |
+| Elsewhere (`go run ./cmd/migrate`, Kubernetes) | `configs/migrate*.yaml` defaults the email to empty | **None**: migrate logs `no ADMIN_BOOTSTRAP_EMAIL` and nobody can sign in |
+
+- There is no built-in default account: only the compose file supplies one, for development. Override it in `.env` (`ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`); set `ADMIN_BOOTSTRAP_TOTP_FILE=` (empty) to enroll TOTP with a QR code on the first login instead.
+- The password must meet the policy (8-128 characters with letters and digits); otherwise migrate fails.
+- The variables only count while `admin_users` is empty. Once an admin exists, changing them does nothing: they neither add an admin nor change a password. Other admins are created in admin-web (**Admins**).
+- With no admin yet, set the variables and run `admin-migrate` again; the migrations already applied are skipped.
+
 ### Roles (RBAC)
 
 | Permission | super_admin | finance | operator | viewer |

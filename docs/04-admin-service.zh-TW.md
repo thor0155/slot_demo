@@ -45,6 +45,18 @@ sequenceDiagram
 
 **首位超級管理員。** `admin-migrate` 執行完 migration 後，若 `admin_users` 是空的且設定了 `ADMIN_BOOTSTRAP_EMAIL`（與 `ADMIN_BOOTSTRAP_PASSWORD`），就建立一位；否則什麼都不做。正式環境不設定 `ADMIN_BOOTSTRAP_TOTP_FILE`，該管理員首次登入時綁定 TOTP。compose 環境把它設為 `.secrets/admin-bootstrap.totp`（由 `task keys:generate` 產生），首位超級管理員（`admin@slotdemo.local` / `admin_dev_pw1`）一開始就以測試知道的金鑰完成綁定；要手動登入時，把這個金鑰加入驗證器 App 即可。
 
+沒有給環境變數時：
+
+| `admin-migrate` 執行的地方 | 未提供 `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` | 首位超級管理員 |
+|---|---|---|
+| Docker Compose（`app/docker-compose.yaml`） | compose 自動帶入 `admin@slotdemo.local` / `admin_dev_pw1` 與 TOTP 檔 `/secrets/admin-bootstrap.totp` | 以這組值建立，TOTP 已綁定 |
+| 其他（`go run ./cmd/migrate`、Kubernetes） | `configs/migrate*.yaml` 的 Email 預設為空 | **不建立**：migrate 記錄 `no ADMIN_BOOTSTRAP_EMAIL`，沒有人能登入 |
+
+- 程式本身沒有預設帳號，只有 compose 檔為開發環境提供一組。可在 `.env` 覆寫（`ADMIN_BOOTSTRAP_EMAIL`、`ADMIN_BOOTSTRAP_PASSWORD`）；設定 `ADMIN_BOOTSTRAP_TOTP_FILE=`（留空）則改為首次登入時掃 QR code 綁定 TOTP。
+- 密碼必須符合規則（8–128 字元，含英文字母與數字），否則 migrate 會失敗。
+- 這些變數只在 `admin_users` 為空時有作用。已有管理員後再改它們不會有任何效果：不會新增管理員，也不會改密碼。其他管理員請在 admin-web 的 **Admins** 頁建立。
+- 尚無管理員時，設定變數後重跑 `admin-migrate` 即可；已套用的 migration 會略過。
+
 ### 角色（RBAC）
 
 | 權限 | super_admin | finance | operator | viewer |
