@@ -389,10 +389,10 @@ func TestScheduleDue(t *testing.T) {
 		StartedBy: recond.ScheduleStarter, StartedAt: at(8, 1, 30, 0)})
 	f.g.Create(&entity.ReconRun{Day: date(9), Kind: entity.ReconProvider, Status: entity.RunDone,
 		StartedBy: "admin:1", StartedAt: at(10, 1, 30, 0)})
-	// 9 failed 5 minutes ago: it waits
+	// 9 failed 5 minutes ago: it waits, and 10 with it
 	f.g.Create(&entity.ReconRun{Day: date(9), Kind: entity.ReconProvider, Status: entity.RunFailed,
 		StartedBy: recond.ScheduleStarter, StartedAt: at(11, 1, 24, 0), FinishedAt: ptr(at(11, 1, 25, 0))})
-	if got := days(); got != fmt.Sprint([]time.Time{date(8), date(10)}) {
+	if got := days(); got != fmt.Sprint([]time.Time{date(8)}) {
 		t.Fatalf("catching up: %s", got)
 	}
 	f.now = at(11, 1, 36, 0)
@@ -405,5 +405,49 @@ func TestScheduleDue(t *testing.T) {
 	}
 	if d, _ := f.s.Due(ctx, entity.ReconPlatform, at130); len(d) != 0 {
 		t.Fatalf("platform: %v", d)
+	}
+}
+
+// A day whose scheduled run fails is not skipped: the days after it wait
+// for its retry.
+func TestScheduleRetriesAFailedDay(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	at130 := 90 * time.Minute
+	days := func() string {
+		d, err := f.s.Due(ctx, entity.ReconProvider, at130)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(d)
+	}
+	f.g.Create(&entity.ReconRun{Day: date(7), Kind: entity.ReconProvider, Status: entity.RunDone,
+		StartedBy: recond.ScheduleStarter, StartedAt: at(8, 1, 30, 0)})
+	f.now = at(11, 2, 0, 0)
+	f.provider.err = errors.New("provider down")
+	f.platform.err = errors.New("platform down")
+	f.s.Scheduled(ctx, at130)
+	if got := days(); got != "[]" {
+		t.Fatalf("waiting for the retry: %s", got)
+	}
+	var runs []entity.ReconRun
+	f.g.Where("kind = ?", entity.ReconProvider).Order("day").Find(&runs)
+	if len(runs) != 2 || !runs[1].Day.Equal(date(8)) || runs[1].Status != entity.RunFailed {
+		t.Fatalf("runs: %+v", runs)
+	}
+	f.provider.err, f.platform.err = nil, nil
+	f.now = at(11, 2, 10, 0)
+	if got := days(); got != fmt.Sprint([]time.Time{date(8), date(9), date(10)}) {
+		t.Fatalf("retrying: %s", got)
+	}
+	f.s.Scheduled(ctx, at130)
+	if got := days(); got != "[]" {
+		t.Fatalf("after the retry: %s", got)
+	}
+	var done int64
+	f.g.Model(&entity.ReconRun{}).Where("kind = ? AND status = ? AND day > ?", entity.ReconProvider,
+		entity.RunDone, date(7)).Count(&done)
+	if done != 3 {
+		t.Fatalf("days done: %d", done)
 	}
 }

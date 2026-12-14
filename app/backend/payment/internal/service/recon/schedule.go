@@ -23,7 +23,9 @@ const retryAfter = 10 * time.Minute
 // once reconAt has passed today, else the day before). With no scheduled
 // run yet, only the latest due day: a new deployment does not reconcile
 // its whole past. A day whose scheduled run failed less than retryAfter
-// ago waits.
+// ago waits, and the days after it with it: Scheduled stops at a day that
+// does not finish, so the days scheduled runs finished have no gap and
+// the day after the last of them is the oldest one still to run.
 func (s *Service) Due(ctx context.Context, kind string, at time.Duration) ([]time.Time, error) {
 	now := s.now()
 	today := s.DayOf(now)
@@ -47,15 +49,17 @@ func (s *Service) Due(ctx context.Context, kind string, at time.Duration) ([]tim
 			return nil, err
 		}
 		if failed != nil && now.Sub(*failed) < retryAfter {
-			continue
+			break
 		}
 		out = append(out, d)
 	}
 	return out, nil
 }
 
-// Scheduled runs the due days of both kinds, oldest first. A day that
-// fails is tried again later; one that runs elsewhere is left to it.
+// Scheduled runs the due days of both kinds, oldest first. At a day that
+// does not finish (it fails, or runs elsewhere) the kind stops until the
+// next tick: the day is tried again, retryAfter after a failure, before
+// the days after it, so none is skipped.
 func (s *Service) Scheduled(ctx context.Context, at time.Duration) {
 	for _, kind := range []string{entity.ReconProvider, entity.ReconPlatform} {
 		days, err := s.Due(ctx, kind, at)
@@ -69,16 +73,19 @@ func (s *Service) Scheduled(ctx context.Context, at time.Duration) {
 			}
 			r, err := s.Reconcile(ctx, d, kind, recond.ScheduleStarter)
 			if errors.Is(err, RunningError) {
-				continue
+				break
 			}
 			if err != nil {
 				s.logger.Warn("reconciliation not started", zap.String("day", d.Format(time.DateOnly)),
 					zap.String("kind", kind), zap.Error(err))
-				continue
+				break
+			}
+			if r.Status != entity.RunDone {
+				// finish logged why
+				break
 			}
 			s.logger.Info("reconciled", zap.String("day", d.Format(time.DateOnly)), zap.String("kind", kind),
-				zap.String("status", r.Status), zap.Int64("matched", r.Matched), zap.Int64("issues", r.Issues),
-				zap.Int64("cleared", r.Cleared))
+				zap.Int64("matched", r.Matched), zap.Int64("issues", r.Issues), zap.Int64("cleared", r.Cleared))
 		}
 	}
 }
