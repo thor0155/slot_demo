@@ -28,6 +28,9 @@ const (
 // and an event Redis did not take (redelivered after it).
 const retryWait = 2 * time.Second
 
+// nicknameTimeout bounds the nickname lookup of an event.
+const nicknameTimeout = time.Second
+
 // roundClosedEvent is platform's events.RoundClosedEvent.
 type roundClosedEvent struct {
 	GameCode string    `json:"game_code"`
@@ -113,9 +116,13 @@ func (c *Consumer) handle(msg jetstream.Msg) {
 		_ = msg.Term()
 		return
 	}
+	// the nickname is a nicety: a slow auth must not hold up the counting
+	nctx, ncancel := context.WithTimeout(c.ctx, nicknameTimeout)
+	nick := c.svc.Nickname(nctx, ev.UserID)
+	ncancel()
 	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
 	defer cancel()
-	r := &Round{GameCode: ev.GameCode, RoundID: ev.RoundID, UserID: ev.UserID, Nickname: c.svc.Nickname(ctx, ev.UserID),
+	r := &Round{GameCode: ev.GameCode, RoundID: ev.RoundID, UserID: ev.UserID, Nickname: nick,
 		Bet: ev.Bet, Win: ev.Win, Big: c.stats.Big(ev.Bet, ev.Win), ClosedAt: ev.ClosedAt.UnixMilli()}
 	if ev.Bet > 0 {
 		r.Multiple = math.Round(float64(ev.Win)/float64(ev.Bet)*100) / 100

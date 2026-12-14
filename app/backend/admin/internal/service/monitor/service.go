@@ -86,10 +86,13 @@ type Feed struct {
 // dashboards share one count instead of asking game every second.
 const onlineTTL = 5 * time.Second
 
-// nameTTL is how long a member's nickname is kept for the feed.
+// nameTTL is how long a member's nickname is kept for the feed; a lookup
+// that failed is not tried again for nameFailTTL, so a slow or down auth
+// is not asked for every event (the feed shows the member's ID instead).
 const (
-	nameTTL   = 10 * time.Minute
-	nameLimit = 10000
+	nameTTL     = 10 * time.Minute
+	nameFailTTL = 30 * time.Second
+	nameLimit   = 10000
 )
 
 type name struct {
@@ -160,19 +163,18 @@ func (s *Service) Nickname(ctx context.Context, userID string) string {
 		Nickname string `json:"nickname"`
 	}
 	q := url.Values{"ids": {userID}, "size": {"1"}}
+	nick, ttl := "", nameTTL
 	if _, err := s.up.Auth.Get(ctx, "/internal/v1/users", q, &list); err != nil {
 		s.logger.Warn("member nickname", zap.String("user_id", userID), zap.Error(err))
-		return ""
-	}
-	nick := ""
-	if len(list) == 1 && list[0].ID == userID {
+		ttl = nameFailTTL
+	} else if len(list) == 1 && list[0].ID == userID {
 		nick = list[0].Nickname
 	}
 	s.namesMu.Lock()
 	if len(s.names) >= nameLimit {
 		clear(s.names)
 	}
-	s.names[userID] = name{nick: nick, exp: time.Now().Add(nameTTL)}
+	s.names[userID] = name{nick: nick, exp: time.Now().Add(ttl)}
 	s.namesMu.Unlock()
 	return nick
 }
