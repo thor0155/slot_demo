@@ -28,7 +28,7 @@ flowchart LR
 
 ## 平台網站（4.6.1）
 
-`app/platform-web` 是 Vite + React + TypeScript 應用程式，使用 React Router 與 TanStack Query。文字提供英文與繁體中文，預設跟隨瀏覽器，也可在頁首切換。CSS 為精簡的純 CSS。
+`app/platform-web` 是 Vite + React + TypeScript 應用程式，使用 React Router 與 TanStack Query。文字提供英文與繁體中文，預設跟隨瀏覽器，也可在頁首切換。介面使用 Ant Design 6，風格與 admin-web 一致：主題（紫色主色、深色頁首）集中在 `src/theme.ts`，antd 的語系跟著所選語言切換，另以少量 `styles.css` 處理版面、大廳遊戲卡片與手機版頁首。
 
 | 路由 | 頁面 |
 |---|---|

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '../api/errors';
-import { AsyncForm, Field, Notice } from '../components';
+import { LockOutlined, MailOutlined, SafetyOutlined } from '@ant-design/icons';
+import { AsyncForm, AuthCard, Field, Notice } from '../components';
 import { useApp } from '../context';
 import { useI18n } from '../i18n';
 import VerifyEmail from './VerifyEmail';
@@ -47,25 +48,42 @@ export default function Login() {
         return <VerifyEmail email={email.trim()} password={password} />;
     }
     return (
-        <section className="card narrow">
-            <h1>{t('login.title')}</h1>
+        <AuthCard
+            title={t('login.title')}
+            footer={
+                <>
+                    <Link to="/register">{t('login.register')}</Link>
+                    <Link to="/forgot">{t('login.forgot')}</Link>
+                </>
+            }
+        >
             {state?.expired && <Notice>{t('login.expired')}</Notice>}
             {state?.reset && <Notice kind="success">{t('login.reset')}</Notice>}
             {mfaToken ? (
-                <AsyncForm submit={mfa} label={t('login.mfaSubmit')}>
+                <AsyncForm submit={mfa} label={t('login.mfaSubmit')} block>
                     <Notice>{t('login.mfa')}</Notice>
-                    <Field label={t('form.code')} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" />
+                    <Field
+                        label={t('form.code')}
+                        value={code}
+                        onChange={setCode}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        prefix={<SafetyOutlined aria-hidden />}
+                    />
                 </AsyncForm>
             ) : (
-                <AsyncForm submit={login} label={t('login.submit')}>
-                    <Field label={t('form.email')} value={email} onChange={setEmail} type="email" autoComplete="username" />
-                    <Field label={t('form.password')} value={password} onChange={setPassword} type="password" autoComplete="current-password" />
+                <AsyncForm submit={login} label={t('login.submit')} block>
+                    <Field label={t('form.email')} value={email} onChange={setEmail} type="email" autoComplete="username" prefix={<MailOutlined aria-hidden />} />
+                    <Field
+                        label={t('form.password')}
+                        value={password}
+                        onChange={setPassword}
+                        type="password"
+                        autoComplete="current-password"
+                        prefix={<LockOutlined aria-hidden />}
+                    />
                 </AsyncForm>
             )}
-            <p className="links">
-                <Link to="/register">{t('login.register')}</Link>
-                <Link to="/forgot">{t('login.forgot')}</Link>
-            </p>
-        </section>
+        </AuthCard>
     );
 }

@@ -145,6 +145,7 @@ slot_demo/
 | 後端 | Go 1.26、Gin、google/wire、GORM（MySQL）、go-redis v9、nats.go、Viper |
 | 遊戲客戶端 | Cocos Creator 3.8（TypeScript）、@msgpack/msgpack |
 | 管理後台 | React 19、TypeScript、Vite、Ant Design、TanStack Query、Zustand、ECharts |
+| 平台前端 | React 19、TypeScript、Vite、Ant Design、React Router、TanStack Query |
 | 資料 | MySQL 8.4、Redis 7、NATS 2 |
 | 部署 | Docker Compose → Kubernetes（Kustomize、Envoy Gateway）、GitHub Actions |
 | 任務 | Task（`taskfile.yaml`） |

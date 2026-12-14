@@ -50,7 +50,11 @@ test('Play opens the game in an iframe with a one-time launch token', async ({ p
     const [launchRes, session] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith('/games/cosmic-cascade/launch')),
         page.waitForResponse((r) => r.url().endsWith('/api/game/v1/sessions')),
-        page.getByRole('link', { name: 'Play' }).click(),
+        page
+            .getByRole('listitem')
+            .filter({ hasText: 'Cosmic Cascade' })
+            .getByRole('link', { name: 'Play' })
+            .click(),
     ]);
     await expect(page).toHaveURL(/\/play\/cosmic-cascade$/);
     expect(context.pages()).toHaveLength(1); // no new tab

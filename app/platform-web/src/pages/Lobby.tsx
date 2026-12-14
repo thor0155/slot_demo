@@ -1,10 +1,12 @@
+import { NotificationOutlined, PlayCircleFilled, ToolOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
+import { Card, Empty, Flex, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { LobbyGame } from '../api/platform';
 import { Notice } from '../components';
 import { platformAsset } from '../config';
-import { useApp } from '../context';
+import { useApp, useUser } from '../context';
 import { errorText, useI18n } from '../i18n';
 
 /**
@@ -15,43 +17,63 @@ import { errorText, useI18n } from '../i18n';
 export default function Lobby() {
     const { t } = useI18n();
     const { api } = useApp();
+    const user = useUser();
     const lobby = useQuery({ queryKey: ['lobby'], queryFn: () => api.platform.lobby() });
 
+    const hero = (
+        <div className="hero">
+            <Typography.Title level={2} style={{ margin: 0 }}>
+                {t('lobby.welcome', { name: user?.nickname || user?.email || '' })}
+            </Typography.Title>
+            <Typography.Text type="secondary">{t('lobby.subtitle')}</Typography.Text>
+        </div>
+    );
     if (lobby.isError) return <Notice kind="error">{errorText(t, lobby.error)}</Notice>;
-    if (!lobby.data) return <p className="muted">{t('form.busy')}</p>;
+    if (!lobby.data) {
+        return (
+            <Flex vertical gap={24}>
+                {hero}
+                <Skeleton active />
+            </Flex>
+        );
+    }
     const { games, announcements } = lobby.data;
     return (
-        <>
+        <Flex vertical gap={24}>
+            {hero}
             {announcements.length > 0 && (
-                <section className="card">
-                    <h2>{t('lobby.announcements')}</h2>
-                    <ul className="announcements">
+                <Card size="small" title={<Flex gap={8}><NotificationOutlined aria-hidden />{t('lobby.announcements')}</Flex>}>
+                    <ul className="announcements" style={{ margin: 0, paddingLeft: 20 }}>
                         {announcements.map((a) => (
                             <li key={a.id}>{a.text}</li>
                         ))}
                     </ul>
-                </section>
+                </Card>
             )}
-            <section className="card">
-                <h2>{t('lobby.games')}</h2>
-                {games.length === 0 && <p className="muted">{t('lobby.empty')}</p>}
+            <section>
+                <Typography.Title level={4}>{t('lobby.games')}</Typography.Title>
+                {games.length === 0 && <Empty description={t('lobby.empty')} />}
                 <ul className="games">
                     {games.map((g) => (
-                        <li key={g.code} className="game">
-                            <GameIcon game={g} />
-                            <strong>{g.name}</strong>
-                            {g.status === 'active' ? (
-                                <Link className="button" to={`/play/${encodeURIComponent(g.code)}`}>
-                                    {t('lobby.play')}
-                                </Link>
-                            ) : (
-                                <span className="tag">{t('lobby.maintenance')}</span>
-                            )}
+                        <li key={g.code}>
+                            <Card className="game" cover={<GameIcon game={g} />}>
+                                <span className="game-name">{g.name}</span>
+                                {g.status === 'active' ? (
+                                    <Link className="play-button" to={`/play/${encodeURIComponent(g.code)}`}>
+                                        <PlayCircleFilled aria-hidden />
+                                        {t('lobby.play')}
+                                    </Link>
+                                ) : (
+                                    <Tag icon={<ToolOutlined aria-hidden />} color="warning" style={{ alignSelf: 'flex-start' }}>
+                                        {t('lobby.maintenance')}
+                                    </Tag>
+                                )}
+                            </Card>
                         </li>
                     ))}
                 </ul>
             </section>
-        </>
+        </Flex>
     );
 }
 

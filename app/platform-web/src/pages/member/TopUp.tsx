@@ -1,4 +1,6 @@
+import { CheckCircleFilled, CreditCardOutlined, LoadingOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Card, Flex, Table, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { Order } from '../../api/payment';
@@ -52,55 +54,86 @@ export default function TopUp() {
     }
 
     const orderText = (o: Order) => t('topup.order', { id: o.id, status: t(`order.status.${o.status}` as MessageKey) });
+    const statusText = (s: Order['status']) => t(`order.status.${s}` as MessageKey);
 
     return (
-        <>
-            <h2>{t('topup.choose')}</h2>
-            {packs.isError && <Notice kind="error">{errorText(t, packs.error)}</Notice>}
-            {room !== null && (
-                <p className="hint" data-testid="room">
-                    {t('topup.room', { room: room.toLocaleString('en-US') })} <Link to="/member/limits">{t('topup.limits')}</Link>
-                </p>
-            )}
-            <ul className="packs">
-                {packs.data?.map((p) => (
-                    <li key={p.code} className="pack">
-                        <strong>{credits(p.credits)}</strong>
-                        <span className="muted">{t('topup.price', { price: p.price })}</span>
-                        {room !== null && p.price > room ? (
-                            <span className="tag">{t('topup.overLimit')}</span>
-                        ) : (
-                            <AsyncForm submit={() => buy(p.code)} label={t('topup.buy')}>
-                                {null}
-                            </AsyncForm>
-                        )}
-                    </li>
-                ))}
-            </ul>
+        <Flex vertical gap={20}>
+            <div>
+                <Typography.Title level={4}>{t('topup.choose')}</Typography.Title>
+                {packs.isError && <Notice kind="error">{errorText(t, packs.error)}</Notice>}
+                {room !== null && (
+                    <Typography.Paragraph type="secondary" data-testid="room">
+                        {t('topup.room', { room: room.toLocaleString('en-US') })} <Link to="/member/limits">{t('topup.limits')}</Link>
+                    </Typography.Paragraph>
+                )}
+                <ul className="packs">
+                    {packs.data?.map((p) => (
+                        <li key={p.code}>
+                            <Card className="pack" hoverable={room === null || p.price <= room}>
+                                <ThunderboltFilled aria-hidden style={{ fontSize: 28, color: '#6d4aff' }} />
+                                <span className="pack-credits">{credits(p.credits)}</span>
+                                <Typography.Text type="secondary">{t('topup.price', { price: p.price })}</Typography.Text>
+                                {room !== null && p.price > room ? (
+                                    <Tag color="warning">{t('topup.overLimit')}</Tag>
+                                ) : (
+                                    <AsyncForm submit={() => buy(p.code)} label={t('topup.buy')}>
+                                        {null}
+                                    </AsyncForm>
+                                )}
+                            </Card>
+                        </li>
+                    ))}
+                </ul>
+            </div>
 
             {order.data && (
-                <div className="order" data-testid="order">
-                    <Notice kind={status === 'credited' ? 'success' : status === 'failed' || status === 'expired' ? 'error' : 'info'}>
-                        {orderText(order.data)}
-                    </Notice>
-                    {status === 'pending' && payUrl && (
-                        <a className="button" href={payUrl} target="_blank" rel="noopener" data-testid="pay-link">
-                            {t('topup.pay')}
-                        </a>
-                    )}
-                    {status === 'credited' && <Notice kind="success">{t('topup.credited')}</Notice>}
-                </div>
+                <Card type="inner" title={t('topup.status')} data-testid="order">
+                    <Flex vertical gap={12} align="flex-start">
+                        <Alert
+                            showIcon
+                            type={status === 'credited' ? 'success' : status === 'failed' || status === 'expired' ? 'error' : 'info'}
+                            icon={status === 'pending' || status === 'paid' ? <LoadingOutlined /> : undefined}
+                            title={orderText(order.data)}
+                            role="status"
+                        />
+                        {status === 'pending' && payUrl && (
+                            <Button type="primary" icon={<CreditCardOutlined aria-hidden />} href={payUrl} target="_blank" rel="noopener" data-testid="pay-link">
+                                {t('topup.pay')}
+                            </Button>
+                        )}
+                        {status === 'credited' && (
+                            <Typography.Text type="success">
+                                <CheckCircleFilled aria-hidden /> {t('topup.credited')}
+                            </Typography.Text>
+                        )}
+                    </Flex>
+                </Card>
             )}
 
-            <h2>{t('topup.recent')}</h2>
-            <ul className="orders">
-                {recent.data?.items.map((o) => (
-                    <li key={o.id}>
-                        {dateTime(o.created_at, lang)} · {credits(o.credits)} · {orderText(o)}
-                    </li>
-                ))}
-            </ul>
-            {recent.data?.items.length === 0 && <p className="muted">{t('table.empty')}</p>}
-        </>
+            <div>
+                <Typography.Title level={4}>{t('topup.recent')}</Typography.Title>
+                <Table<Order>
+                    rowKey="id"
+                    size="middle"
+                    pagination={false}
+                    loading={recent.isLoading}
+                    dataSource={recent.data?.items}
+                    locale={{ emptyText: t('table.empty') }}
+                    scroll={{ x: 520 }}
+                    columns={[
+                        { title: t('table.time'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v, lang)}</span> },
+                        { title: t('table.order'), dataIndex: 'id', render: (v: string) => <span className="mono">#{v}</span> },
+                        { title: t('table.credits'), dataIndex: 'credits', align: 'right' as const, render: (v: number) => <span className="num">{credits(v)}</span> },
+                        {
+                            title: t('table.status'),
+                            dataIndex: 'status',
+                            render: (s: Order['status']) => (
+                                <Tag color={s === 'credited' ? 'green' : s === 'failed' || s === 'expired' ? 'red' : s === 'paid' ? 'gold' : 'default'}>{statusText(s)}</Tag>
+                            ),
+                        },
+                    ]}
+                />
+            </div>
+        </Flex>
     );
 }

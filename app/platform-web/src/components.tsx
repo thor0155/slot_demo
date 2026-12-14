@@ -1,5 +1,7 @@
-// Small shared pieces: forms, notices, the pager.
-import { useState, type FormEvent, type ReactNode } from 'react';
+// Shared pieces on Ant Design: labelled fields, notices, the form that runs
+// an async submit, the pager and the frame of the sign-in pages.
+import { Alert, Button, Card, Flex, Form, Input, Pagination, Typography } from 'antd';
+import { useId, useState, type ReactNode } from 'react';
 import { errorText, useI18n } from './i18n';
 
 export function Field(props: {
@@ -9,39 +11,39 @@ export function Field(props: {
     type?: string;
     autoComplete?: string;
     inputMode?: 'numeric' | 'email' | 'text';
+    prefix?: ReactNode;
 }) {
+    const id = useId();
+    const input = {
+        id,
+        value: props.value,
+        autoComplete: props.autoComplete,
+        inputMode: props.inputMode,
+        prefix: props.prefix,
+        size: 'large' as const,
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => props.onChange(e.target.value),
+    };
     return (
-        <label className="field">
-            <span>{props.label}</span>
-            <input
-                type={props.type ?? 'text'}
-                value={props.value}
-                autoComplete={props.autoComplete}
-                inputMode={props.inputMode}
-                onChange={(e) => props.onChange(e.target.value)}
-            />
-        </label>
+        <Form.Item label={props.label} htmlFor={id}>
+            {props.type === 'password' ? <Input.Password {...input} /> : <Input type={props.type ?? 'text'} {...input} />}
+        </Form.Item>
     );
 }
 
+/** A message; only an error is announced as an alert. */
 export function Notice({ kind = 'info', children }: { kind?: 'info' | 'error' | 'success'; children: ReactNode }) {
-    return (
-        <p className={`notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
-            {children}
-        </p>
-    );
+    return <Alert type={kind} showIcon title={children} role={kind === 'error' ? 'alert' : 'status'} style={{ marginBottom: 12 }} />;
 }
 
 /**
- * A form that runs an async submit, disables itself meanwhile and shows the
+ * A form that runs an async submit, shows its button busy meanwhile and the
  * error it throws in the user's language.
  */
-export function AsyncForm(props: { submit: () => Promise<void>; label: string; children: ReactNode; extra?: ReactNode }) {
+export function AsyncForm(props: { submit: () => Promise<void>; label: string; children: ReactNode; extra?: ReactNode; block?: boolean }) {
     const { t } = useI18n();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<unknown>(null);
-    async function onSubmit(e: FormEvent) {
-        e.preventDefault();
+    async function onFinish() {
         setBusy(true);
         setError(null);
         try {
@@ -53,31 +55,41 @@ export function AsyncForm(props: { submit: () => Promise<void>; label: string; c
         }
     }
     return (
-        <form className="form" onSubmit={onSubmit}>
+        <Form layout="vertical" requiredMark={false} onFinish={onFinish} className="async-form">
             {props.children}
             {error !== null && <Notice kind="error">{errorText(t, error)}</Notice>}
-            <div className="actions">
-                <button type="submit" disabled={busy}>
-                    {busy ? t('form.busy') : props.label}
-                </button>
+            <Flex gap={12} align="center" wrap>
+                <Button type="primary" htmlType="submit" loading={busy} size={props.block ? 'large' : 'middle'} block={props.block}>
+                    {props.label}
+                </Button>
                 {props.extra}
-            </div>
-        </form>
+            </Flex>
+        </Form>
     );
 }
 
 export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (p: number) => void }) {
-    const { t } = useI18n();
-    const pages = Math.max(1, Math.ceil(total / size));
     return (
-        <div className="pager">
-            <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-                {t('page.prev')}
-            </button>
-            <span>{t('page.of', { page, pages })}</span>
-            <button type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-                {t('page.next')}
-            </button>
-        </div>
+        <Flex justify="flex-end" style={{ marginTop: 16 }}>
+            <Pagination current={page} pageSize={size} total={total} onChange={onPage} showSizeChanger={false} hideOnSinglePage />
+        </Flex>
+    );
+}
+
+/** The card of a sign-in page: brand, title and the form. */
+export function AuthCard({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
+    const { t } = useI18n();
+    return (
+        <Card className="auth-card">
+            <Flex vertical align="center" gap={8} style={{ marginBottom: 20 }}>
+                <div className="brand-mark">S</div>
+                <Typography.Title level={3} style={{ margin: 0 }}>
+                    {title}
+                </Typography.Title>
+                <Typography.Text type="secondary">{t('app.tagline')}</Typography.Text>
+            </Flex>
+            {children}
+            {footer && <div className="auth-footer">{footer}</div>}
+        </Card>
     );
 }

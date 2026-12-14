@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Flex, Table, Tag } from 'antd';
 import { useState } from 'react';
-import { Notice, Pager } from '../../components';
+import type { Round } from '../../api/platform';
+import { Notice } from '../../components';
 import { useApp } from '../../context';
 import { credits, dateTime } from '../../format';
 import { errorText, useI18n } from '../../i18n';
@@ -23,35 +25,36 @@ export default function Bets() {
     const lobby = useQuery({ queryKey: ['lobby'], queryFn: () => api.platform.lobby() });
     const name = (code: string) => lobby.data?.games.find((g) => g.code === code)?.name ?? code;
 
+    const columns = [
+        { title: t('table.time'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v, lang)}</span> },
+        { title: t('table.game'), dataIndex: 'game_code', render: name },
+        { title: t('table.round'), dataIndex: 'round_id', render: (v: string) => <span className="mono">{v}</span> },
+        { title: t('table.bet'), dataIndex: 'bet', align: 'right' as const, render: (v: number) => <span className="num">{credits(v)}</span> },
+        {
+            title: t('table.win'),
+            dataIndex: 'win',
+            align: 'right' as const,
+            render: (v: number) => <span className={`num ${v > 0 ? 'pos' : ''}`}>{credits(v)}</span>,
+        },
+        {
+            title: t('table.status'),
+            dataIndex: 'status',
+            render: (s: string) => <Tag color={s === 'open' ? 'processing' : 'default'}>{t(s === 'open' ? 'round.open' : 'round.closed')}</Tag>,
+        },
+    ];
+
     return (
-        <>
+        <Flex vertical gap={16}>
             {list.isError && <Notice kind="error">{errorText(t, list.error)}</Notice>}
-            <table>
-                <thead>
-                    <tr>
-                        <th>{t('table.time')}</th>
-                        <th>{t('table.game')}</th>
-                        <th>{t('table.round')}</th>
-                        <th className="num">{t('table.bet')}</th>
-                        <th className="num">{t('table.win')}</th>
-                        <th>{t('table.status')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {list.data?.items.map((r) => (
-                        <tr key={r.id}>
-                            <td>{dateTime(r.created_at, lang)}</td>
-                            <td>{name(r.game_code)}</td>
-                            <td className="mono">{r.round_id}</td>
-                            <td className="num">{credits(r.bet)}</td>
-                            <td className="num">{credits(r.win)}</td>
-                            <td>{t(r.status === 'open' ? 'round.open' : 'round.closed')}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            {list.data?.items.length === 0 && <p className="muted">{t('table.empty')}</p>}
-            {list.data && <Pager page={page} size={size} total={list.data.page.total} onPage={setPage} />}
-        </>
+            <Table<Round>
+                rowKey="id"
+                columns={columns}
+                dataSource={list.data?.items}
+                loading={list.isLoading}
+                locale={{ emptyText: t('table.empty') }}
+                scroll={{ x: 720 }}
+                pagination={{ current: page, pageSize: size, total: list.data?.page.total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}
+            />
+        </Flex>
     );
 }

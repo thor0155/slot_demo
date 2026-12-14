@@ -1,63 +1,312 @@
-/* Minimal styles: a demo, not a design (see docs/11-platform-web.md). */
-:root {
-    font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans TC', sans-serif;
-    color: #1d2330;
-    background: #f3f4f7;
-    --accent: #3b5bdb;
-    --line: #d9dce3;
+/* The player site on Ant Design (docs/11-platform-web.md): layout and the
+   few things antd does not draw, the game cards, the balance and the frame. */
+html,
+body,
+#root {
+    margin: 0;
+    min-height: 100vh;
 }
-body { margin: 0; }
-a { color: var(--accent); }
-.shell { max-width: 960px; margin: 0 auto; padding: 0 16px 32px; }
-.topbar { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
-.brand { font-weight: 700; font-size: 1.2rem; text-decoration: none; color: inherit; }
-.nav { display: flex; align-items: center; gap: 14px; flex: 1; flex-wrap: wrap; }
-.nav a { text-decoration: none; }
-.nav a.active, .tabs a.active { font-weight: 700; text-decoration: underline; }
-.balance { margin-left: auto; font-weight: 600; }
-.card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; }
-.narrow { max-width: 380px; margin: 24px auto; }
-h1 { font-size: 1.4rem; margin-top: 0; }
-h2 { font-size: 1.1rem; }
-.form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
-.field { display: flex; flex-direction: column; gap: 4px; }
-.field.inline { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 8px; }
-input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; }
-button, .button { font: inherit; padding: 6px 14px; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
-button:disabled { opacity: 0.5; cursor: default; }
-button.link { background: none; border: none; color: var(--accent); padding: 0; }
-.actions { display: flex; gap: 12px; align-items: center; }
-.links { display: flex; justify-content: space-between; }
-.notice { padding: 8px 10px; border-radius: 4px; background: #eef1fb; margin: 4px 0; }
-.notice.error { background: #fdecec; color: #a61b1b; }
-.notice.success { background: #e9f7ee; color: #1b6e34; }
-.hint, .muted { color: #6b7280; font-size: 0.9rem; }
-.games, .packs, .orders, .announcements { list-style: none; padding: 0; margin: 0; }
-.pack { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.pack strong { min-width: 160px; }
-/* games: a grid of cards, each with its provider's icon */
-.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
-.game { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; text-align: center; }
-.game-icon { width: 100%; aspect-ratio: 1; border-radius: 12px; object-fit: cover; background: #0c0a1e; }
-.game-icon.placeholder { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 3rem; font-weight: 700; background: linear-gradient(135deg, #3b5bdb, #7048e8); }
-.pack .form { margin: 0; }
-.announcements li { padding: 4px 0; }
-.tag { background: #fff3d6; color: #8a5a00; border-radius: 4px; padding: 2px 8px; font-size: 0.85rem; }
-.tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
-.facts dt { color: #6b7280; }
-.facts dd { margin: 0; }
-.key { display: block; font-size: 1.1rem; letter-spacing: 1px; padding: 8px; background: #f3f4f7; border-radius: 4px; }
-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.num { text-align: right; font-variant-numeric: tabular-nums; }
-.pos { color: #1b6e34; }
-.neg { color: #a61b1b; }
-.mono { font-family: ui-monospace, monospace; font-size: 0.85rem; }
-.pager { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 8px; }
-.order { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-footer { color: #6b7280; font-size: 0.85rem; text-align: center; margin-top: 24px; }
-.play-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.play-bar h1 { margin: 0; }
+
+/* ---------------------------------------------------------------- brand */
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #fff;
+    text-decoration: none;
+    flex: none;
+}
+.brand:hover {
+    color: #fff;
+}
+.brand-name {
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: 0.2px;
+}
+.brand-mark {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-weight: 800;
+    font-size: 22px;
+    background: linear-gradient(135deg, #6d4aff, #ff4d9d);
+    box-shadow: 0 6px 18px rgba(109, 74, 255, 0.35);
+}
+.brand-mark.small {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    font-size: 17px;
+}
+
+/* --------------------------------------------------------- sign-in pages */
+.auth-page {
+    min-height: 100vh;
+    padding: 16px 24px 24px;
+    box-sizing: border-box;
+    background:
+        radial-gradient(circle at 15% 20%, rgba(109, 74, 255, 0.22), transparent 42%),
+        radial-gradient(circle at 85% 80%, rgba(255, 77, 157, 0.16), transparent 42%),
+        #f5f6fb;
+}
+.auth-card {
+    width: 100%;
+    max-width: 420px;
+    box-shadow: 0 16px 48px rgba(15, 23, 42, 0.12);
+}
+.auth-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- shell */
+.shell {
+    min-height: 100vh;
+}
+.header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.25);
+}
+.header .nav {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border-bottom: none;
+}
+.header-right {
+    flex: none;
+}
+.balance-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 14px;
+    border-radius: 999px;
+    color: #fff;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(135deg, rgba(109, 74, 255, 0.85), rgba(255, 77, 157, 0.75));
+    line-height: 28px;
+    white-space: nowrap;
+}
+.on-dark.ant-btn {
+    color: rgba(255, 255, 255, 0.85);
+}
+.on-dark.ant-btn:hover {
+    color: #fff !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+}
+.avatar {
+    background: #6d4aff;
+    flex: none;
+}
+.content {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px;
+    box-sizing: border-box;
+}
+.footer {
+    display: block;
+    text-align: center;
+    color: #8c8fa3;
+    font-size: 13px;
+    padding: 16px;
+}
+
+/* ---------------------------------------------------------------- lobby */
+.hero {
+    padding: 28px 32px;
+    border-radius: 16px;
+    color: #fff;
+    background:
+        radial-gradient(circle at 90% 10%, rgba(255, 77, 157, 0.45), transparent 45%),
+        linear-gradient(135deg, #1e1b4b, #4c1d95 60%, #6d4aff);
+}
+.hero h2 {
+    color: #fff !important;
+}
+.hero .ant-typography-secondary {
+    color: rgba(255, 255, 255, 0.75) !important;
+}
+.games {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 20px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.game {
+    overflow: hidden;
+    transition:
+        transform 0.15s,
+        box-shadow 0.15s;
+}
+.game:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+.game .ant-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+}
+.game-icon {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+    background: #0c0a1e;
+}
+.game-icon.placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 3.5rem;
+    font-weight: 800;
+    background: linear-gradient(135deg, #6d4aff, #ff4d9d);
+}
+.game-name {
+    font-weight: 600;
+    font-size: 15px;
+}
+/* Play is a link (it opens a page), drawn as the primary button */
+.play-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    border-radius: 10px;
+    color: #fff !important;
+    font-weight: 600;
+    text-decoration: none;
+    background: linear-gradient(135deg, #6d4aff, #8b5cf6);
+    transition: filter 0.15s;
+}
+.play-button:hover {
+    filter: brightness(1.1);
+}
+
+/* ----------------------------------------------------------- top-up page */
+.packs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 16px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.pack {
+    text-align: center;
+}
+.pack .ant-card-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+.pack-credits {
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.pack .async-form {
+    width: 100%;
+}
+.pack .async-form .ant-btn {
+    width: 100%;
+}
+
+/* --------------------------------------------------------------- tables */
+.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.pos {
+    color: #389e0d;
+}
+.neg {
+    color: #cf1322;
+}
+.mono {
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+}
+.key {
+    display: block;
+    font-family: ui-monospace, monospace;
+    font-size: 16px;
+    letter-spacing: 1px;
+    padding: 10px 12px;
+    background: #f5f6fb;
+    border-radius: 8px;
+    word-break: break-all;
+}
+.qr {
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #f0f0f0;
+    border-radius: 12px;
+    width: fit-content;
+}
+
+/* ----------------------------------------------------------------- play */
 /* the game is laid out for 1280 x 720 and scales to the frame */
-.game-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; background: #0c0a1e; }
+.game-frame {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    border-radius: 14px;
+    background: #0c0a1e;
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.25);
+}
+
+@media (max-width: 760px) {
+    /* two rows: the brand and the account on top, the menu below */
+    .header {
+        flex-wrap: wrap;
+        height: auto;
+        row-gap: 0;
+        column-gap: 8px;
+        padding: 8px 12px 0;
+        line-height: normal;
+    }
+    .header .nav {
+        order: 3;
+        flex-basis: 100%;
+        line-height: 44px;
+    }
+    .header-right {
+        margin-left: auto;
+    }
+    .balance-pill {
+        padding: 4px 10px;
+    }
+    .brand-name,
+    .header-right .ant-btn > span:not(.ant-btn-icon) {
+        display: none;
+    }
+    .content {
+        padding: 16px 12px;
+    }
+}

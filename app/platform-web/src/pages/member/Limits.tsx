@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Divider, Skeleton, Table, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
-import type { LimitPeriod, OwnLimits } from '../../api/payment';
+import type { DepositLimit, LimitPeriod, OwnLimits } from '../../api/payment';
 import { AsyncForm, Field, Notice } from '../../components';
 import { useApp } from '../../context';
 import { dateTime } from '../../format';
@@ -40,7 +41,7 @@ export default function Limits() {
     }, [data]);
 
     if (limits.isError) return <Notice kind="error">{errorText(t, limits.error)}</Notice>;
-    if (!data) return <p className="muted">{t('form.busy')}</p>;
+    if (!data) return <Skeleton active />;
 
     async function save() {
         setSaved(false);
@@ -58,43 +59,47 @@ export default function Limits() {
     const hours = Math.round(data.increase_delay / 3600);
     return (
         <>
-            <h2>{t('limits.title')}</h2>
-            <p className="hint">{t('limits.hint', { hours })}</p>
-            <table className="table">
-                <thead>
-                    <tr>
-                        <th>{t('limits.period')}</th>
-                        <th>{t('limits.limit')}</th>
-                        <th>{t('limits.used')}</th>
-                        <th>{t('limits.remaining')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {data.limits.map((l) => (
-                        <tr key={l.period} data-testid={`limit-${l.period}`}>
-                            <td>{t(`limits.${l.period}` as MessageKey)}</td>
-                            <td>
+            <Typography.Title level={4}>{t('limits.title')}</Typography.Title>
+            <Typography.Paragraph type="secondary">{t('limits.hint', { hours })}</Typography.Paragraph>
+            <Table<DepositLimit>
+                rowKey="period"
+                size="middle"
+                pagination={false}
+                dataSource={data.limits}
+                onRow={(l) => ({ 'data-testid': `limit-${l.period}` }) as React.HTMLAttributes<HTMLElement>}
+                scroll={{ x: 560 }}
+                columns={[
+                    { title: t('limits.period'), dataIndex: 'period', render: (p: LimitPeriod) => t(`limits.${p}` as MessageKey) },
+                    {
+                        title: t('limits.limit'),
+                        key: 'limit',
+                        render: (_: unknown, l: DepositLimit) => (
+                            <>
                                 {twd(l.limit)}
-                                {l.own_limit === null && <span className="muted"> ({t('limits.platform')})</span>}
+                                {l.own_limit === null && <Typography.Text type="secondary"> ({t('limits.platform')})</Typography.Text>}
                                 {l.pending && (
-                                    <div className="muted">
-                                        {t('limits.pending', {
-                                            limit: l.pending.own_limit === null ? t('limits.none') : twd(l.pending.own_limit),
-                                            at: dateTime(l.pending.effective_at, lang),
-                                        })}
+                                    <div>
+                                        <Tag color="processing" style={{ marginTop: 4 }}>
+                                            {t('limits.pending', {
+                                                limit: l.pending.own_limit === null ? t('limits.none') : twd(l.pending.own_limit),
+                                                at: dateTime(l.pending.effective_at, lang),
+                                            })}
+                                        </Tag>
                                     </div>
                                 )}
-                            </td>
-                            <td>{twd(l.used)}</td>
-                            <td>{twd(l.remaining)}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
+                            </>
+                        ),
+                    },
+                    { title: t('limits.used'), dataIndex: 'used', render: twd },
+                    { title: t('limits.remaining'), dataIndex: 'remaining', render: (v: number) => <Typography.Text strong>{twd(v)}</Typography.Text> },
+                ]}
+            />
 
-            <h2>{t('limits.own')}</h2>
+            <Divider />
+            <Typography.Title level={4}>{t('limits.own')}</Typography.Title>
+            <div style={{ maxWidth: 420 }}>
             <AsyncForm submit={save} label={t('form.save')}>
-                <p className="hint">{t('limits.ownHint')}</p>
+                <Typography.Paragraph type="secondary">{t('limits.ownHint')}</Typography.Paragraph>
                 {data.limits.map((l) => (
                     <Field
                         key={l.period}
@@ -106,6 +111,7 @@ export default function Limits() {
                 ))}
                 {saved && <Notice kind="success">{t('limits.saved')}</Notice>}
             </AsyncForm>
+            </div>
         </>
     );
 }

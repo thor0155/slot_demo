@@ -1,4 +1,5 @@
-import { NavLink, Navigate, useParams } from 'react-router';
+import { Card, Tabs } from 'antd';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { useI18n, type MessageKey } from '../../i18n';
 import Bets from './Bets';
 import Limits from './Limits';
@@ -16,22 +17,22 @@ const tabs: { id: string; label: MessageKey; view: () => React.JSX.Element }[] =
     { id: 'limits', label: 'member.limits', view: Limits },
 ];
 
+/** The member center: a tab per page, each with its own URL. */
 export default function Member() {
     const { t } = useI18n();
     const { tab } = useParams();
+    const navigate = useNavigate();
     const current = tabs.find((x) => x.id === tab);
     if (!current) return <Navigate to="/member/profile" replace />;
     const View = current.view;
     return (
-        <section className="card">
-            <nav className="tabs">
-                {tabs.map((x) => (
-                    <NavLink key={x.id} to={`/member/${x.id}`}>
-                        {t(x.label)}
-                    </NavLink>
-                ))}
-            </nav>
+        <Card>
+            <Tabs
+                activeKey={current.id}
+                onChange={(id) => navigate(`/member/${id}`)}
+                items={tabs.map((x) => ({ key: x.id, label: t(x.label) }))}
+            />
             <View />
-        </section>
+        </Card>
     );
 }

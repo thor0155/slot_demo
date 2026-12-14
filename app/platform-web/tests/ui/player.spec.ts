@@ -47,7 +47,7 @@ test('a player signs up, tops up and signs in again', async ({ page }) => {
 
     await page.getByRole('link', { name: 'Member center' }).click();
     await expect(page.getByText(email)).toBeVisible();
-    await page.getByRole('link', { name: 'Wallet history' }).click();
+    await page.getByRole('tab', { name: 'Wallet history' }).click();
     await expect(page.getByRole('cell', { name: 'Signup bonus' })).toBeVisible();
 
     // top-up through the mock checkout

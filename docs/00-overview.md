@@ -145,6 +145,7 @@ slot_demo/
 | Backend | Go 1.26, Gin, google/wire, GORM (MySQL), go-redis v9, nats.go, Viper |
 | Game client | Cocos Creator 3.8 (TypeScript), @msgpack/msgpack |
 | Admin web | React 19, TypeScript, Vite, Ant Design, TanStack Query, Zustand, ECharts |
+| Platform web | React 19, TypeScript, Vite, Ant Design, React Router, TanStack Query |
 | Data | MySQL 8.4, Redis 7, NATS 2 |
 | Deployment | Docker Compose → Kubernetes (Kustomize, Envoy Gateway), GitHub Actions |
 | Tasks | Task (`taskfile.yaml`) |

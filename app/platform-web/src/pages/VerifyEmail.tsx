@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { AsyncForm, Field, Notice } from '../components';
+import { SafetyOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
+import { AsyncForm, AuthCard, Field, Notice } from '../components';
 import { useApp } from '../context';
 import { useI18n } from '../i18n';
 
@@ -27,21 +29,27 @@ export default function VerifyEmail({ email, password }: { email: string; passwo
     }
 
     return (
-        <section className="card narrow">
-            <h1>{t('register.verifyTitle')}</h1>
+        <AuthCard title={t('register.verifyTitle')}>
             <Notice>{t('register.verifyHint', { email })}</Notice>
             {resent && <Notice kind="success">{t('register.resent')}</Notice>}
             <AsyncForm
                 submit={verify}
                 label={t('register.verify')}
                 extra={
-                    <button type="button" className="link" onClick={() => void resend().catch(() => undefined)}>
+                    <Button type="link" onClick={() => void resend().catch(() => undefined)}>
                         {t('register.resend')}
-                    </button>
+                    </Button>
                 }
             >
-                <Field label={t('form.code')} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" />
+                <Field
+                    label={t('form.code')}
+                    value={code}
+                    onChange={setCode}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    prefix={<SafetyOutlined aria-hidden />}
+                />
             </AsyncForm>
-        </section>
+        </AuthCard>
     );
 }

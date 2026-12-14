@@ -28,7 +28,7 @@ flowchart LR
 
 ## The site (4.6.1)
 
-`app/platform-web` is a Vite + React + TypeScript app with React Router and TanStack Query. Texts are in English and Traditional Chinese, following the browser and switchable in the header. The CSS is plain and minimal.
+`app/platform-web` is a Vite + React + TypeScript app with React Router and TanStack Query. Texts are in English and Traditional Chinese, following the browser and switchable in the header. The UI is built on Ant Design 6, styled like admin-web: one theme (violet primary, dark header) in `src/theme.ts`, an antd locale that follows the chosen language, and a small `styles.css` for the layout, the lobby cards and the mobile header.
 
 | Route | Page |
 |---|---|

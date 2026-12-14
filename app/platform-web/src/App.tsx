@@ -1,9 +1,11 @@
 // Routes. Signed-out visitors see the sign-in pages; everything else needs
 // a session. A session that ends (sign-out, or a refresh auth refused) sends
 // the player back to the sign-in page.
+import { AppstoreOutlined, CreditCardOutlined, GlobalOutlined, LogoutOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Avatar, Button, Flex, Layout, Menu, Tooltip, Typography } from 'antd';
 import { useEffect, type ReactNode } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useApp, useUser } from './context';
 import { credits } from './format';
 import { useI18n } from './i18n';
@@ -23,18 +25,18 @@ export default function App() {
 
     if (!user) {
         return (
-            <Shell>
+            <AuthShell>
                 <Routes>
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
                     <Route path="/forgot" element={<Forgot />} />
                     <Route path="*" element={<ToLogin />} />
                 </Routes>
-            </Shell>
+            </AuthShell>
         );
     }
     return (
-        <Shell header={<Header />}>
+        <Shell>
             <Routes>
                 <Route path="/" element={<Lobby />} />
                 <Route path="/play/:code" element={<Play />} />
@@ -53,29 +55,46 @@ function ToLogin() {
     return <Navigate to="/login" replace state={ended ? { expired: true } : undefined} />;
 }
 
-function Shell({ header, children }: { header?: ReactNode; children: ReactNode }) {
+function LangSwitch({ dark }: { dark?: boolean }) {
     const { t, lang, setLang } = useI18n();
     return (
-        <div className="shell">
-            <div className="topbar">
-                <Link to="/" className="brand">
-                    {t('app.title')}
-                </Link>
-                {header}
-                <button type="button" className="link" onClick={() => setLang(lang === 'en' ? 'zh-TW' : 'en')}>
-                    {t('lang.switch')}
-                </button>
-            </div>
-            <main>{children}</main>
-            <footer>{t('app.virtual')}</footer>
-        </div>
+        <Button
+            type="text"
+            icon={<GlobalOutlined aria-hidden />}
+            className={dark ? 'on-dark' : undefined}
+            aria-label={t('lang.switch')}
+            onClick={() => setLang(lang === 'en' ? 'zh-TW' : 'en')}
+        >
+            {t('lang.switch')}
+        </Button>
     );
 }
 
-function Header() {
+/** The sign-in pages: a card on the brand's backdrop. */
+function AuthShell({ children }: { children: ReactNode }) {
+    const { t } = useI18n();
+    return (
+        <Flex vertical className="auth-page">
+            <Flex justify="flex-end">
+                <LangSwitch />
+            </Flex>
+            <Flex flex={1} align="center" justify="center">
+                {children}
+            </Flex>
+            <Typography.Text type="secondary" className="footer">
+                {t('app.virtual')}
+            </Typography.Text>
+        </Flex>
+    );
+}
+
+/** The signed-in frame: the header with the menu, the balance and the account. */
+function Shell({ children }: { children: ReactNode }) {
     const { t } = useI18n();
     const { api } = useApp();
+    const user = useUser();
     const navigate = useNavigate();
+    const at = useLocation().pathname;
     const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => api.platform.wallet() });
     async function signOut() {
         const token = api.session.refreshToken;
@@ -83,19 +102,44 @@ function Header() {
         navigate('/login', { replace: true });
         await api.auth.logout(token).catch(() => undefined); // the session ends here either way
     }
+    const selected = at === '/' || at.startsWith('/play') ? 'lobby' : at === '/member/topup' ? 'topup' : at.startsWith('/member') ? 'member' : '';
+    const name = user?.nickname || user?.email || '';
     return (
-        <nav className="nav">
-            <NavLink to="/" end>
-                {t('nav.lobby')}
-            </NavLink>
-            <NavLink to="/member/profile">{t('nav.member')}</NavLink>
-            <NavLink to="/member/topup">{t('nav.topup')}</NavLink>
-            <span className="balance" data-testid="balance">
-                {t('nav.balance')}: {wallet.data ? credits(wallet.data.balance) : '—'}
-            </span>
-            <button type="button" className="link" onClick={signOut}>
-                {t('nav.signout')}
-            </button>
-        </nav>
+        <Layout className="shell">
+            <Layout.Header className="header">
+                <Link to="/" className="brand">
+                    <div className="brand-mark small">S</div>
+                    <span className="brand-name">{t('app.title')}</span>
+                </Link>
+                <Menu
+                    theme="dark"
+                    mode="horizontal"
+                    selectedKeys={[selected]}
+                    className="nav"
+                    items={[
+                        { key: 'lobby', icon: <AppstoreOutlined aria-hidden />, label: <Link to="/">{t('nav.lobby')}</Link> },
+                        { key: 'member', icon: <UserOutlined aria-hidden />, label: <Link to="/member/profile">{t('nav.member')}</Link> },
+                        { key: 'topup', icon: <CreditCardOutlined aria-hidden />, label: <Link to="/member/topup">{t('nav.topup')}</Link> },
+                    ]}
+                />
+                <Flex align="center" gap={8} className="header-right">
+                    <div className="balance-pill">
+                        <WalletOutlined aria-hidden />
+                        <span data-testid="balance">
+                            {t('nav.balance')}: {wallet.data ? credits(wallet.data.balance) : '—'}
+                        </span>
+                    </div>
+                    <LangSwitch dark />
+                    <Tooltip title={user?.email}>
+                        <Avatar className="avatar">{name.charAt(0).toUpperCase()}</Avatar>
+                    </Tooltip>
+                    <Button type="text" className="on-dark" icon={<LogoutOutlined aria-hidden />} onClick={signOut} aria-label={t('nav.signout')}>
+                        {t('nav.signout')}
+                    </Button>
+                </Flex>
+            </Layout.Header>
+            <Layout.Content className="content">{children}</Layout.Content>
+            <Layout.Footer className="footer">{t('app.virtual')}</Layout.Footer>
+        </Layout>
     );
 }
