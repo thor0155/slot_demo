@@ -179,14 +179,29 @@ func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInp
 	return &after, nil
 }
 
-// lostCreate answers an add of a game that exists. If it holds the very
-// fields asked for and has no entry since it last left the catalog (none,
-// or a delete last), an earlier attempt (this one's first try, most likely)
-// made it but failed to record that: the entry is written now, marked
-// recorded_late, and the game returned. Otherwise the code is taken.
+// lostCreateWindow is how recently a game must have been made for an add
+// to take it for its own earlier attempt: long enough for an operator to
+// read the error and press Add again, short enough that a game seeded or
+// onboarded before (one admin never recorded) is not claimed by an add.
+const lostCreateWindow = 15 * time.Minute
+
+// mayBeLostCreate says whether g may be an add's earlier attempt: it holds
+// the very fields asked for and was made within lostCreateWindow.
+func mayBeLostCreate(g *Game, in GameInput, now time.Time) bool {
+	if g.Provider != in.Provider || g.Name != in.Name || g.Status != in.Status || g.Sort != in.Sort || g.LaunchURL != in.LaunchURL {
+		return false
+	}
+	return now.Sub(g.CreatedAt) <= lostCreateWindow
+}
+
+// lostCreate answers an add of a game that exists. If it may be this add's
+// earlier attempt (mayBeLostCreate) and has no entry since it last left the
+// catalog (none, or a delete last), that attempt made it but failed to
+// record it: the entry is written now, marked recorded_late, and the game
+// returned. Otherwise the code is taken.
 func (s *Service) lostCreate(ctx context.Context, by Actor, g *Game, in GameInput, reason string) (*Game, error) {
 	taken := errorx.Errorf(errorx.ErrorCodeConflict, "a game with this code exists")
-	if g.Provider != in.Provider || g.Name != in.Name || g.Status != in.Status || g.Sort != in.Sort || g.LaunchURL != in.LaunchURL {
+	if !mayBeLostCreate(g, in, time.Now()) {
 		return nil, taken
 	}
 	last, err := s.audit.Latest(ctx, audit.TargetGame, g.Code, audit.ActionGamePut, audit.ActionGameIcon, audit.ActionGameDelete)
