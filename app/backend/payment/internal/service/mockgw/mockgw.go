@@ -14,6 +14,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/url"
 	"sort"
 	"strconv"
@@ -95,8 +96,10 @@ func (g *Gateway) Open(o *entity.PaymentOrder) bool {
 
 // Decide records the player paying (or failing) the order on the checkout
 // page. The first decision stands: a second click gets the first trade.
-// Without one, a decision after the payment window is ErrClosed.
-func (g *Gateway) Decide(ctx context.Context, o *entity.PaymentOrder, pay bool) (*entity.MockTrade, error) {
+// Without one, a decision after the payment window is ErrClosed. amount is
+// what the provider charges: the order's, or another one to make a
+// mismatch on purpose.
+func (g *Gateway) Decide(ctx context.Context, o *entity.PaymentOrder, pay bool, amount int64) (*entity.MockTrade, error) {
 	if t, err := g.trade(ctx, o.ID); err != nil || t != nil {
 		return t, err
 	}
@@ -107,7 +110,7 @@ func (g *Gateway) Decide(ctx context.Context, o *entity.PaymentOrder, pay bool) 
 	if err != nil {
 		return nil, err
 	}
-	t := &entity.MockTrade{OrderID: o.ID, TradeNo: "MOCK" + no, Amount: o.Amount, Status: StatusFailed, CreatedAt: time.Now()}
+	t := &entity.MockTrade{OrderID: o.ID, TradeNo: "MOCK" + no, Amount: amount, Status: StatusFailed, CreatedAt: time.Now()}
 	if pay {
 		t.Status = StatusPaid
 	}
@@ -115,6 +118,11 @@ func (g *Gateway) Decide(ctx context.Context, o *entity.PaymentOrder, pay bool) 
 		return nil, errors.WithStack(err)
 	}
 	return g.trade(ctx, o.ID)
+}
+
+// Trade is the provider's trade for the order, nil before the player decided.
+func (g *Gateway) Trade(ctx context.Context, orderID uint64) (*entity.MockTrade, error) {
+	return g.trade(ctx, orderID)
 }
 
 func (g *Gateway) trade(ctx context.Context, orderID uint64) (*entity.MockTrade, error) {
@@ -165,4 +173,51 @@ func (g *Gateway) Query(ctx context.Context, q url.Values) (url.Values, error) {
 	}
 	v.Set("sig", Sign(g.secret, v))
 	return v, nil
+}
+
+// StatementLine is one trade on the statement, as the provider sends it.
+type StatementLine struct {
+	TradeNo   string    `json:"trade_no"`
+	OrderID   string    `json:"order_id"`
+	Amount    int64     `json:"amount"`
+	Status    string    `json:"status"`
+	ChargedAt time.Time `json:"charged_at"`
+}
+
+// MaxStatementSpan is the longest span one statement request covers.
+const MaxStatementSpan = 4 * 24 * time.Hour
+
+// Statement answers a signed statement request (from, to: RFC 3339, and a
+// nonce) with the trades made in [from, to), oldest first: the lines as
+// JSON, and a signature over the nonce and those exact bytes.
+func (g *Gateway) Statement(ctx context.Context, q url.Values) (lines []byte, sig string, err error) {
+	from, err1 := time.Parse(time.RFC3339Nano, q.Get("from"))
+	to, err2 := time.Parse(time.RFC3339Nano, q.Get("to"))
+	if !Verify(g.secret, q) || err1 != nil || err2 != nil || q.Get("nonce") == "" || to.Before(from) ||
+		to.Sub(from) > MaxStatementSpan {
+		return nil, "", ErrBadQuery
+	}
+	var trades []entity.MockTrade
+	if err := g.db(ctx).Where("created_at >= ? AND created_at < ?", from, to).Order("created_at, order_id").
+		Find(&trades).Error; err != nil {
+		return nil, "", errors.WithStack(err)
+	}
+	out := make([]StatementLine, len(trades))
+	for i, t := range trades {
+		out[i] = StatementLine{TradeNo: t.TradeNo, OrderID: strconv.FormatUint(t.OrderID, 10), Amount: t.Amount,
+			Status: t.Status, ChargedAt: t.CreatedAt.UTC()}
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, "", errors.WithStack(err)
+	}
+	return b, StatementSig(g.secret, q.Get("nonce"), b), nil
+}
+
+// StatementSig signs a statement answer: its nonce and its body.
+func StatementSig(secret []byte, nonce string, body []byte) string {
+	h := hmac.New(sha256.New, secret)
+	h.Write([]byte(nonce + "\n"))
+	h.Write(body)
+	return hex.EncodeToString(h.Sum(nil))
 }

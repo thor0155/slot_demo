@@ -67,3 +67,95 @@ type MockTrade struct {
 }
 
 func (*MockTrade) TableName() string { return "mock_trades" }
+
+// Report day statuses: open while its figures may still change.
+const (
+	ReportOpen   = "open"
+	ReportClosed = "closed"
+)
+
+// ReportDay is one report day of the cash report; its date reads back as
+// midnight UTC, the day itself runs in the report timezone.
+type ReportDay struct {
+	Day             time.Time `gorm:"primaryKey"`
+	Status          string
+	Created         int64
+	Paid            int64
+	PaidAmount      int64
+	Credited        int64
+	CreditedCredits int64
+	RebuiltAt       time.Time
+}
+
+func (*ReportDay) TableName() string { return "report_days" }
+
+// ReportPaymentDaily is one provider's orders of one pack on one day.
+type ReportPaymentDaily struct {
+	Day             time.Time `gorm:"primaryKey"`
+	Provider        string    `gorm:"primaryKey"`
+	PackCode        string    `gorm:"primaryKey"`
+	Created         int64
+	Paid            int64
+	PaidAmount      int64
+	Credited        int64
+	CreditedCredits int64
+	Failed          int64
+	Expired         int64
+}
+
+func (*ReportPaymentDaily) TableName() string { return "report_payment_daily" }
+
+// Reconciliation kinds, run statuses and item statuses.
+const (
+	ReconProvider = "provider"
+	ReconPlatform = "platform"
+
+	RunRunning = "running"
+	RunDone    = "done"
+	RunFailed  = "failed"
+
+	ItemOpen     = "open"
+	ItemResolved = "resolved"
+	ItemCleared  = "cleared"
+)
+
+// ReconRun is one reconciliation of a day and kind.
+type ReconRun struct {
+	ID         uint64 `gorm:"primaryKey"`
+	Day        time.Time
+	Kind       string
+	Status     string
+	Matched    int64
+	Issues     int64
+	Cleared    int64
+	StartedBy  string
+	RunningKey *string
+	Error      string
+	StartedAt  time.Time
+	FinishedAt *time.Time
+}
+
+func (*ReconRun) TableName() string { return "recon_runs" }
+
+// ReconItem is one issue of a day and kind, kept across runs.
+type ReconItem struct {
+	ID         uint64 `gorm:"primaryKey"`
+	Day        time.Time
+	Kind       string
+	Issue      string
+	ItemKey    string
+	OrderID    uint64
+	TradeNo    string
+	Ours       string // JSON
+	Theirs     string // JSON
+	Status     string
+	FirstRunID uint64
+	LastRunID  uint64
+	ResolvedBy string
+	ResolvedAt *time.Time
+	Note       string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+func (*ReconItem) TableName() string { return "recon_items" }

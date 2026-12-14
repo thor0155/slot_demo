@@ -40,8 +40,10 @@ func (ctrl *mockPayController) Register(rg *gin.RouterGroup) {
 	g.POST("/checkout/:id", ctrl.checkoutAction)
 	g.POST("/notify", ctrl.notify)
 	// server to server and signed, like notify, but asked by payment itself
-	// for every callback: not under the browsers' limit
+	// (for every callback, and by reconciliation): not under the browsers'
+	// limit
 	rg.POST(orders.MockQueryPath, ctrl.query)
+	rg.POST(orders.MockStatementPath, ctrl.statement)
 }
 
 var checkoutTmpl = template.Must(template.New("checkout").Parse(`<!DOCTYPE html>
@@ -54,20 +56,31 @@ h1{font-size:18px;margin:0 0 4px}.note{color:#9aa0c0;font-size:12px;margin-botto
 dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0 0 20px}dt{color:#9aa0c0}dd{margin:0}
 button{border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer;margin-right:8px}
 .pay{background:#3ddc97;color:#08101f}.fail{background:#ff5d73;color:#fff}.status{font-weight:600}
+.odd{background:#3a3f6b;color:#e8e8f0;font-size:13px;margin-top:10px}.odds{border-top:1px solid #2c3160;margin-top:16px;padding-top:6px}
 </style></head><body><div class="card">
 <h1>Mock Pay</h1><div class="note">Simulated payment provider. No real money is charged.</div>
 <dl><dt>Order</dt><dd>#{{.ID}}</dd><dt>Pack</dt><dd>{{.Pack}}</dd><dt>Amount</dt><dd>TWD {{.Amount}}</dd>
-<dt>Credits</dt><dd>{{.Credits}}</dd><dt>Status</dt><dd class="status">{{.Status}}</dd></dl>
+<dt>Credits</dt><dd>{{.Credits}}</dd><dt>Status</dt><dd class="status">{{.Status}}</dd>
+{{if .Trade}}<dt>Provider</dt><dd>{{.Trade}}</dd>{{end}}</dl>
 {{if .Pending}}<form method="post"><input type="hidden" name="t" value="{{.Token}}">
-<button class="pay" name="action" value="pay">Pay</button><button class="fail" name="action" value="fail">Fail</button></form>
+<button class="pay" name="action" value="pay">Pay</button><button class="fail" name="action" value="fail">Fail</button>
+<div class="odds"><div class="note">Mismatches for reconciliation to find:</div>
+<button class="odd" name="action" value="pay_lost">Pay, lose the callback</button>
+<button class="odd" name="action" value="pay_wrong">Pay a wrong amount</button></div></form>
 {{else}}<p>You can close this window and return to the game.</p>{{end}}
 </div></body></html>`))
 
 type checkoutData struct {
-	ID, Pack, Status, Token string
-	Amount, Credits         int64
-	Pending                 bool
+	ID, Pack, Status, Token, Trade string
+	Amount, Credits                int64
+	Pending                        bool
 }
+
+// checkout actions: the two odd ones make mismatches on purpose
+// (docs/12-accounting.md#reconciliation). pay_lost charges but sends no
+// callback; pay_wrong charges 1 more than the price, and its callback is
+// rejected.
+var checkoutActions = map[string]bool{"pay": true, "fail": true, "pay_lost": true, "pay_wrong": true}
 
 // order loads the order named in the path after checking the checkout token.
 func (ctrl *mockPayController) order(c *gin.Context, token string) (*entity.PaymentOrder, bool) {
@@ -90,12 +103,21 @@ func (ctrl *mockPayController) checkoutPage(c *gin.Context) {
 	if !ok {
 		return
 	}
+	t, err := ctrl.gw.Trade(c.Request.Context(), o.ID)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "error")
+		return
+	}
+	d := checkoutData{
+		ID: strconv.FormatUint(o.ID, 10), Pack: o.PackCode, Status: o.Status, Token: token,
+		Amount: o.Amount, Credits: o.Credits / config.CreditCents, Pending: t == nil && ctrl.gw.Open(o),
+	}
+	if t != nil {
+		d.Trade = t.Status + ", TWD " + strconv.FormatInt(t.Amount, 10)
+	}
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Header("Cache-Control", "no-store")
-	_ = checkoutTmpl.Execute(c.Writer, checkoutData{
-		ID: strconv.FormatUint(o.ID, 10), Pack: o.PackCode, Status: o.Status, Token: token,
-		Amount: o.Amount, Credits: o.Credits / config.CreditCents, Pending: ctrl.gw.Open(o),
-	})
+	_ = checkoutTmpl.Execute(c.Writer, d)
 }
 
 // checkoutAction is the provider deciding the payment: it records the trade,
@@ -107,7 +129,7 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 		return
 	}
 	action := c.PostForm("action")
-	if action != "pay" && action != "fail" {
+	if !checkoutActions[action] {
 		c.String(http.StatusBadRequest, "unknown action")
 		return
 	}
@@ -117,13 +139,22 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 		c.Redirect(http.StatusSeeOther, back)
 		return
 	}
-	trade, err := ctrl.gw.Decide(c.Request.Context(), o, action == "pay")
+	amount := o.Amount
+	if action == "pay_wrong" {
+		amount++
+	}
+	trade, err := ctrl.gw.Decide(c.Request.Context(), o, action != "fail", amount)
 	if errors.Is(err, mockgw.ErrClosed) {
 		c.Redirect(http.StatusSeeOther, back)
 		return
 	}
 	if err != nil {
 		httpx.Error(c, err)
+		return
+	}
+	if action == "pay_lost" && trade.Amount == o.Amount {
+		// charged, but the callback never arrives
+		c.Redirect(http.StatusSeeOther, back)
 		return
 	}
 	form := ctrl.gw.Notify(trade)
@@ -133,11 +164,12 @@ func (ctrl *mockPayController) checkoutAction(c *gin.Context) {
 	if err == nil {
 		err = ctrl.orders.HandleNotify(c.Request.Context(), n)
 	}
-	if err != nil {
+	if err != nil && trade.Amount == o.Amount {
 		httpx.Error(c, err)
 		return
 	}
-	// back to the page, which now shows the final status
+	// back to the page, which now shows the final status (a callback for a
+	// wrong amount is rejected: the order stays pending)
 	c.Redirect(http.StatusSeeOther, back)
 }
 
@@ -173,4 +205,23 @@ func (ctrl *mockPayController) query(c *gin.Context) {
 		return
 	}
 	c.Data(http.StatusOK, "application/x-www-form-urlencoded", []byte(v.Encode()))
+}
+
+// statement is the provider answering a statement request, signed.
+func (ctrl *mockPayController) statement(c *gin.Context) {
+	if err := c.Request.ParseForm(); err != nil {
+		c.String(http.StatusBadRequest, "bad form")
+		return
+	}
+	body, sig, err := ctrl.gw.Statement(c.Request.Context(), c.Request.PostForm)
+	if errors.Is(err, mockgw.ErrBadQuery) {
+		c.String(http.StatusForbidden, "bad query")
+		return
+	}
+	if err != nil {
+		c.String(http.StatusInternalServerError, "error")
+		return
+	}
+	c.Header(orders.MockStatementSigHeader, sig)
+	c.Data(http.StatusOK, "application/json", body)
 }

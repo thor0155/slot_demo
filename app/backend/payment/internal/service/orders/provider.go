@@ -3,6 +3,7 @@ package orders
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"slotdemo/payment/internal/model/entity"
 )
@@ -20,6 +21,19 @@ type Provider interface {
 	Query(ctx context.Context, order *entity.PaymentOrder) (*Trade, error)
 	// AckBody is returned to the provider when a callback is accepted.
 	AckBody() string
+	// Statement is the provider's record of the trades made in [from, to),
+	// for reconciliation: what it charged, whatever reached us. Real
+	// providers publish it as a daily settlement file.
+	Statement(ctx context.Context, from, to time.Time) ([]StatementLine, error)
+}
+
+// StatementLine is one trade on the provider's statement.
+type StatementLine struct {
+	TradeNo   string    `json:"trade_no"`
+	OrderID   uint64    `json:"order_id,string"`
+	Amount    int64     `json:"amount"`
+	Status    string    `json:"status"` // TradePaid or TradeFailed
+	ChargedAt time.Time `json:"charged_at"`
 }
 
 // Notify is a verified provider callback.

@@ -5,59 +5,25 @@ import (
 	"strconv"
 	"time"
 
+	"slotdemo/pkg/reportday"
 	"slotdemo/platform/internal/dao/reportd"
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/thor0155/go-framework/errorx"
 )
 
-// Groups of the summary.
+// The calendar's groups, ranges and limits (pkg/reportday).
 const (
-	GroupDay   = "day"
-	GroupMonth = "month"
-	GroupYear  = "year"
+	GroupDay   = reportday.GroupDay
+	GroupMonth = reportday.GroupMonth
+	GroupYear  = reportday.GroupYear
 )
 
-// How long a range may be: 400 days by day (and for the other reports), 36
-// months by month, 10 years by year.
-const (
-	maxDays   = 400
-	maxMonths = 36
-	maxYears  = 10
-)
+type Range = reportday.Range
+
+func ParseRange(from, to, group string) (Range, error) { return reportday.ParseRange(from, to, group) }
 
 func invalid(msg string) error { return errorx.Errorf(errorx.ErrorCodeInvalidRequest, msg) }
-
-// Range is a span of report days, from and to included.
-type Range struct{ From, To time.Time }
-
-// ParseRange reads from and to (YYYY-MM-DD) and checks the range for group
-// ("" for the reports that are not grouped: by day's limit).
-func ParseRange(from, to, group string) (Range, error) {
-	f, err1 := time.Parse(time.DateOnly, from)
-	t, err2 := time.Parse(time.DateOnly, to)
-	if err1 != nil || err2 != nil {
-		return Range{}, invalid("from and to: YYYY-MM-DD")
-	}
-	if t.Before(f) {
-		return Range{}, invalid("to is before from")
-	}
-	switch group {
-	case GroupMonth:
-		if months := (t.Year()-f.Year())*12 + int(t.Month()-f.Month()) + 1; months > maxMonths {
-			return Range{}, invalid("at most " + strconv.Itoa(maxMonths) + " months")
-		}
-	case GroupYear:
-		if t.Year()-f.Year()+1 > maxYears {
-			return Range{}, invalid("at most " + strconv.Itoa(maxYears) + " years")
-		}
-	default:
-		if int(t.Sub(f).Hours()/24)+1 > maxDays {
-			return Range{}, invalid("at most " + strconv.Itoa(maxDays) + " days")
-		}
-	}
-	return Range{From: f, To: t}, nil
-}
 
 // Figures are the gaming figures of a period, a game or a player. Bets are
 // net of rollbacks; RTP is Wins / Bets (0 without bets).
@@ -94,21 +60,10 @@ type Period struct {
 	Closed      bool  `json:"closed"`
 }
 
-func periodFormat(group string) (string, string) {
-	switch group {
-	case GroupMonth:
-		return reportd.PeriodMonth, "2006-01"
-	case GroupYear:
-		return reportd.PeriodYear, "2006"
-	default:
-		return reportd.PeriodDay, time.DateOnly
-	}
-}
-
 // Summary is one row per period of r, every period listed, with or without
 // play.
 func (s *Service) Summary(ctx context.Context, r Range, group string) ([]Period, error) {
-	sqlFmt, goFmt := periodFormat(group)
+	sqlFmt, goFmt := reportday.PeriodFormat(group)
 	var out []Period
 	index := map[string]*Period{}
 	days := map[string]int64{} // days of the range in each period

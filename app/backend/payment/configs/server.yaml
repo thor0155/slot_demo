@@ -64,6 +64,12 @@ payment:
   creditInterval: ${PAYMENT_CREDIT_INTERVAL:2s} # how often paid orders are retried
   creditTimeout: ${PAYMENT_CREDIT_TIMEOUT:5s}
   rateLimitMultiplier: ${PAYMENT_RATE_LIMIT_MULTIPLIER:1}
+  # cash reports and reconciliation (docs/12-accounting.md)
+  reportTimezone: ${REPORT_TIMEZONE:Asia/Taipei} # a report day runs midnight to midnight here
+  reportInterval: ${PAYMENT_REPORT_INTERVAL:5m} # how often open days are rebuilt
+  reportCloseAfter: ${PAYMENT_REPORT_CLOSE_AFTER:1h} # a day closes this long after it ended
+  reconAt: ${PAYMENT_RECON_AT:01:30} # each day, reconcile the day before (HH:MM, report timezone)
+  reconTimeout: ${PAYMENT_RECON_TIMEOUT:5m}
 
 log:
   level: ${LOG_LEVEL:info}

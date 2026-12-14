@@ -3,8 +3,12 @@
 package config
 
 import (
+	"strconv"
+	"strings"
 	"time"
+	_ "time/tzdata" // the report timezone, without the system's zone files
 
+	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/config"
 )
 
@@ -45,6 +49,42 @@ type Config struct {
 
 	// RateLimitMultiplier scales every rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
+
+	// The cash reports (docs/12-accounting.md): days run midnight to
+	// midnight in ReportTimezone (platform's too); open days are rebuilt
+	// every ReportInterval, and a day closes once ReportCloseAfter has
+	// passed since it ended.
+	ReportTimezone   string        `mapstructure:"reportTimezone"`
+	ReportInterval   time.Duration `mapstructure:"reportInterval"`
+	ReportCloseAfter time.Duration `mapstructure:"reportCloseAfter"`
+	// ReconAt is when, each day in the report timezone (HH:MM), the day
+	// before is reconciled. It must come after both sides closed that day.
+	ReconAt string `mapstructure:"reconAt"`
+	// ReconTimeout bounds one reconciliation run.
+	ReconTimeout time.Duration `mapstructure:"reconTimeout"`
+}
+
+// Location is the report timezone.
+func (c *Config) Location() *time.Location {
+	loc, _ := time.LoadLocation(c.ReportTimezone) // checked by NewConfig
+	return loc
+}
+
+// ReconOffset is ReconAt as the time since midnight.
+func (c *Config) ReconOffset() time.Duration {
+	d, _ := parseClock(c.ReconAt) // checked by NewConfig
+	return d
+}
+
+// parseClock reads HH:MM.
+func parseClock(s string) (time.Duration, error) {
+	h, m, ok := strings.Cut(s, ":")
+	hh, err1 := strconv.Atoi(h)
+	mm, err2 := strconv.Atoi(m)
+	if !ok || len(h) != 2 || len(m) != 2 || err1 != nil || err2 != nil || hh > 23 || mm > 59 || hh < 0 || mm < 0 {
+		return 0, errors.Newf("want HH:MM, got %q", s)
+	}
+	return time.Duration(hh)*time.Hour + time.Duration(mm)*time.Minute, nil
 }
 
 // Limits are deposit limits over rolling windows: the last 24 hours, 7 days
@@ -75,6 +115,11 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		CreditInterval:      2 * time.Second,
 		CreditTimeout:       5 * time.Second,
 		RateLimitMultiplier: 1,
+		ReportTimezone:      "Asia/Taipei",
+		ReportInterval:      5 * time.Minute,
+		ReportCloseAfter:    time.Hour,
+		ReconAt:             "01:30",
+		ReconTimeout:        5 * time.Minute,
 		Packs: []Pack{
 			{Code: "pack_100", Price: 100, Credits: 1000},
 			{Code: "pack_500", Price: 500, Credits: 5500},
@@ -83,6 +128,24 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	}
 	if err := helper.UnmarshalKey("payment", &cfg); err != nil {
 		return nil, err
+	}
+	if _, err := time.LoadLocation(cfg.ReportTimezone); err != nil {
+		return nil, errors.Wrapf(err, "payment.reportTimezone %q", cfg.ReportTimezone)
+	}
+	if cfg.ReportInterval <= 0 || cfg.ReconTimeout <= 0 {
+		return nil, errors.New("payment.reportInterval and payment.reconTimeout must be positive")
+	}
+	if cfg.ReportCloseAfter < 0 {
+		return nil, errors.Errorf("payment.reportCloseAfter must not be negative, got %s", cfg.ReportCloseAfter)
+	}
+	at, err := parseClock(cfg.ReconAt)
+	if err != nil {
+		return nil, errors.Wrap(err, "payment.reconAt")
+	}
+	// platform's deposits of the day before are complete only once it closed
+	// that day (docs/12-accounting.md); payment's close the same way
+	if at < cfg.ReportCloseAfter {
+		return nil, errors.Errorf("payment.reconAt %s comes before the day closes (%s after midnight)", cfg.ReconAt, cfg.ReportCloseAfter)
 	}
 	return &cfg, nil
 }

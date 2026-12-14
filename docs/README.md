@@ -18,7 +18,7 @@ This directory describes each subsystem of Slot Demo: what it is responsible for
 | [09-security.md](09-security.md) | Security design summary |
 | [10-platform.md](10-platform.md) | Platform service (phase 4.5): player wallet and ledger, round settlement, seamless wallet API, game catalog and announcements |
 | [11-platform-web.md](11-platform-web.md) | Platform web (React) and game launch (phase 4.6) |
-| [12-accounting.md](12-accounting.md) | Accounting and reports (phase 5; platform reports built in 5.3): GGR and NGR from platform's ledger, cash reports and reconciliation in payment, finance pages in admin |
+| [12-accounting.md](12-accounting.md) | Accounting and reports (phase 5; platform reports in 5.3, payment reports and reconciliation in 5.4): GGR and NGR from platform's ledger, cash reports and reconciliation in payment, finance pages in admin |
 | [13-provider-integration.md](13-provider-integration.md) | Provider integration (phase 4.6.4): onboarding a game provider, the signed provider API, what a provider may reach |
 
 Development process:
