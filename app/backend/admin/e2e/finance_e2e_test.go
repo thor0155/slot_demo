@@ -127,6 +127,20 @@ func TestFinanceReports(t *testing.T) {
 
 	r = call(t, "GET", "/reports/games?from="+day+"&to="+day, nil, fin)
 	e2ekit.Expect(t, r, 200, "")
+	// by year, the games of five years (over 400 days) go with the summary
+	year, _ := strconv.Atoi(day[:4])
+	years := "from=" + strconv.Itoa(year-4) + "-01-01&to=" + strconv.Itoa(year) + "-12-31"
+	r = call(t, "GET", "/reports/revenue?group=year&"+years, nil, fin)
+	e2ekit.Expect(t, r, 200, "")
+	r.Into(t, &rev)
+	if len(rev) != 5 || rev[4].Period != day[:4] {
+		t.Fatalf("revenue by year: %s", r.Raw)
+	}
+	e2ekit.Expect(t, call(t, "GET", "/reports/games?group=year&"+years, nil, fin), 200, "")
+	e2ekit.Expect(t, call(t, "GET", "/reports/games?"+years, nil, fin), 400, "InvalidRequest")
+	if res := download(t, fin, "/reports/games?format=csv&group=year&"+years); !strings.HasPrefix(res.Body, "\xEF\xBB\xBFgame_code,") {
+		t.Fatalf("games csv: %q", res.Body)
+	}
 
 	r = call(t, "GET", "/reports/players?sort=bets&limit=100&from="+day+"&to="+day, nil, fin)
 	e2ekit.Expect(t, r, 200, "")

@@ -80,6 +80,16 @@ describe('Revenue', () => {
         expect(call.url).toMatch(/from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&group=day/);
     });
 
+    it('asks for whole years, the games with the same grouping', async () => {
+        const v = open('/revenue', () => ok([]));
+        fireEvent.click(within(await screen.findByTestId('group')).getByText('Year'));
+        await waitFor(() => expect(v.calls.some((c) => c.url.includes('/reports/games') && c.url.includes('group=year'))).toBe(true));
+        const games = v.calls.find((c) => c.url.includes('/reports/games') && c.url.includes('group=year'))!.url;
+        const year = new Date().getFullYear();
+        expect(games).toContain(`from=${year - 4}-01-01&to=${year}-12-31`);
+        expect(v.calls.some((c) => c.url.includes('/reports/revenue') && c.url.includes('group=year'))).toBe(true);
+    });
+
     it('asks for whole months when grouped by month', async () => {
         const v = open('/revenue', () => ok([]));
         fireEvent.click(within(await screen.findByTestId('group')).getByText('Month'));

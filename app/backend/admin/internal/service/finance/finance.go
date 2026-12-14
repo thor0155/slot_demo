@@ -84,10 +84,14 @@ type Game struct {
 	Figures
 }
 
-// Games is each game played in the range, the most bet first.
-func (s *Service) Games(ctx context.Context, r Range) ([]Game, error) {
+// Games is each game played in the range, the most bet first. group is
+// the revenue report's grouping it goes with: the range is limited as for
+// that grouping (10 years by year, say).
+func (s *Service) Games(ctx context.Context, r Range, group string) ([]Game, error) {
+	q := r.query()
+	q.Set("group", group)
 	out := []Game{}
-	_, err := s.up.Platform.Get(ctx, "/internal/v1/reports/games", r.query(), &out)
+	_, err := s.up.Platform.Get(ctx, "/internal/v1/reports/games", q, &out)
 	return out, err
 }
 

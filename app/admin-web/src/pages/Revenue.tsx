@@ -38,7 +38,7 @@ export default function Revenue() {
     const [period, setPeriod] = useState<Period>({ group: 'day', range: defaultRange('day') });
     const range = dayRange(period.group, period.range);
     const summary = useQuery({ queryKey: ['revenue', range, period.group], queryFn: () => api.revenue(range, period.group) });
-    const games = useQuery({ queryKey: ['game-report', range], queryFn: () => api.gameReport(range) });
+    const games = useQuery({ queryKey: ['game-report', range, period.group], queryFn: () => api.gameReport(range, period.group) });
     const rows = summary.data ?? [];
     const t = totals(rows);
     const unit = { day: 'day', month: 'month', year: 'year' }[period.group];
@@ -121,7 +121,7 @@ export default function Revenue() {
                     data-testid="revenue-table"
                 />
             </Card>
-            <Card title="By game" size="small" extra={<ExportButton report="games" query={{ ...range }} disabled={!games.data?.length} />}>
+            <Card title="By game" size="small" extra={<ExportButton report="games" query={{ ...range, group: period.group }} disabled={!games.data?.length} />}>
                 {games.error && <Typography.Text type="danger">{errorText(games.error)}</Typography.Text>}
                 <Table<GameFigures>
                     rowKey="game_code"

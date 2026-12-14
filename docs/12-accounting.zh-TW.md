@@ -92,7 +92,7 @@ flowchart LR
 | 方法 | 路徑 | 回應 |
 |---|---|---|
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
-| GET | `/internal/v1/reports/games?from&to` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標 |
+| GET | `/internal/v1/reports/games?from&to&group` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標，加總整個範圍。`group`（`day`、`month` 或 `year`）是搭配的總表的分組，只決定範圍的上限 |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
 | GET | `/internal/v1/reports/deposits?from&to&after&limit` | 那些日子的 `deposit` 帳變，依帳變順序分頁：`{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`。`limit` ≤ 1000（預設 500）；把 `next_after` 當作下一頁的 `after`，直到它為空。以帳變 ID 而非 offset 分頁，不會重複。已關帳的日子（結束後超過 `PLATFORM_REPORT_CLOSE_AFTER`）也不會漏掉。尚未關帳的日子，即使剛過午夜，仍可能漏掉在較大 ID 已被讀到之後才提交的帳變：ID 在 INSERT 時配發，不是在提交時。供 payment 對帳使用，對帳在一天關帳後才檢查那一天（讀隔天的資料只是為了配對跨午夜的紀錄） |
 | POST | `/internal/v1/reports/rebuild` | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |

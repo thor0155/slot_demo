@@ -54,6 +54,10 @@ test('the finance pages show the books and reconcile a wrong charge', async ({ p
         expect((await download).suggestedFilename()).toMatch(/^revenue_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.csv$/);
         await page.getByTestId('group').getByText('Month').click();
         await expect(page.getByTestId('revenue-table').getByRole('row', { name: new RegExp(today().slice(0, 7)) })).toBeVisible();
+        // by year, five years: the games too, past 400 days
+        await page.getByTestId('group').getByText('Year').click();
+        await expect(page.getByTestId('revenue-table').getByRole('row', { name: new RegExp(`^${today().slice(0, 4)}`) })).toBeVisible();
+        await expect(page.getByTestId('games-table')).toContainText(provider.game);
 
         // top players: a row opens the member
         await page.getByTestId('nav').getByText('Top players').click();

@@ -92,7 +92,7 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
-| GET | `/internal/v1/reports/games?from&to` | One row per game (per provider after 4.6.4) with the same gaming measures |
+| GET | `/internal/v1/reports/games?from&to&group` | One row per game (per provider after 4.6.4) with the same gaming measures, over the whole range. `group` (`day`, `month` or `year`) is that of the summary it goes with and only sets the range's limit |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
 | GET | `/internal/v1/reports/deposits?from&to&after&limit` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty. Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
 | POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |

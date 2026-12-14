@@ -65,9 +65,19 @@ func (ctrl *reportsController) summary(c *gin.Context) error {
 	return nil
 }
 
+// gamesQuery takes the grouping of the summary it goes with, for its range
+// limit only: the games are summed over the whole range.
+type gamesQuery struct {
+	dayRangeQuery
+	Group string `form:"group" binding:"omitempty,oneof=day month year"`
+}
+
 func (ctrl *reportsController) games(c *gin.Context) error {
-	var q dayRangeQuery
-	r, err := bindRange(c, &q, &q, "")
+	var q gamesQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	r, err := reports.ParseRange(q.From, q.To, q.Group)
 	if err != nil {
 		return err
 	}

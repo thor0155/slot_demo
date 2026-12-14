@@ -81,11 +81,11 @@ func (ctrl *financeController) revenue(c *gin.Context) error {
 }
 
 func (ctrl *financeController) games(c *gin.Context) error {
-	var q reportQuery
+	var q groupedQuery
 	if err := httpx.BindQuery(c, &q); err != nil {
 		return err
 	}
-	list, err := ctrl.finance.Games(c.Request.Context(), q.rng())
+	list, err := ctrl.finance.Games(c.Request.Context(), q.rng(), q.group())
 	if err != nil || !q.csv() {
 		return answer(c, list, err)
 	}
@@ -94,7 +94,7 @@ func (ctrl *financeController) games(c *gin.Context) error {
 		rows = append(rows, []string{text(g.GameCode), text(g.Provider), cents(g.Bets), cents(g.Wins), cents(g.GGR),
 			rate(g.RTP), num(g.Rounds), num(g.Players)})
 	}
-	return ctrl.export(c, "games", map[string]string{"from": q.From, "to": q.To}, rows)
+	return ctrl.export(c, "games", map[string]string{"from": q.From, "to": q.To, "group": q.Group}, rows)
 }
 
 type playersQuery struct {

@@ -525,8 +525,9 @@ export class AdminApi {
         return this.http.get('/reports/revenue', { ...r, group });
     }
 
-    gameReport(r: DayRange): Promise<GameFigures[]> {
-        return this.http.get('/reports/games', { ...r });
+    /** The games of the range; group is the revenue report's, which sets the range's limit. */
+    gameReport(r: DayRange, group: ReportGroup): Promise<GameFigures[]> {
+        return this.http.get('/reports/games', { ...r, group });
     }
 
     topPlayers(r: DayRange, sort: PlayerSort, limit: number): Promise<TopPlayer[]> {

@@ -121,12 +121,20 @@ func TestReports(t *testing.T) {
 		"/summary?from=" + day + "&to=2020-01-01",
 		"/summary?from=2020-01-01&to=2026-12-31&group=week",
 		"/games?from=2020-01-01&to=2026-12-31",
+		"/games?from=2020-01-01&to=2026-12-31&group=month",
+		"/games?from=2016-01-01&to=2026-12-31&group=year",
 		"/players?from=" + day + "&to=" + day + "&sort=rtp",
 		"/players?from=" + day + "&to=" + day + "&limit=101",
 		"/deposits?from=" + day + "&to=" + day + "&limit=1001",
 		"/deposits?from=" + day + "&to=" + day + "&after=x",
 	} {
 		e2ekit.Expect(t, e2ekit.Call(t, "GET", base+bad, nil, h), 400, "InvalidRequest")
+	}
+	// the games of a summary by month or year: the range is limited as the
+	// summary's
+	for _, good := range []string{"/games?from=2024-01-01&to=2026-12-31&group=month",
+		"/games?from=2022-01-01&to=2026-12-31&group=year"} {
+		e2ekit.Expect(t, e2ekit.Call(t, "GET", base+good, nil, h), 200, "")
 	}
 	r = e2ekit.Call(t, "GET", base+"/deposits?from="+day+"&to="+day+"&limit=1", nil, h)
 	e2ekit.Expect(t, r, 200, "")
