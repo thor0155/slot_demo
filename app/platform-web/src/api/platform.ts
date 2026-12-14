@@ -29,7 +29,7 @@ export interface Wallet {
     updated_at: string;
 }
 
-export const ledgerTypes = ['signup_bonus', 'bet', 'payout', 'bet_rollback', 'deposit', 'admin_adjust'] as const;
+export const ledgerTypes = ['signup_bonus', 'bet', 'payout', 'bet_rollback', 'deposit', 'bonus', 'admin_adjust'] as const;
 export type LedgerType = (typeof ledgerTypes)[number];
 
 export interface LedgerEntry {

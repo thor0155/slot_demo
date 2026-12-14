@@ -34,10 +34,14 @@ function open(perms: Permission[], handler: Handler = () => empty, adjustLimit: 
 
 const operator: Permission[] = ['members.view', 'members.status', 'wallet.adjust'];
 
+// a bonus by default; debit makes it a correction that takes money away
 async function fillAdjust(amount: string, debit = false, reason = 'Goodwill') {
     fireEvent.click(await screen.findByRole('button', { name: 'Adjust balance' }));
     const dialog = await screen.findByRole('dialog');
-    if (debit) fireEvent.click(within(dialog).getByText('Debit (deduct)'));
+    if (debit) {
+        fireEvent.click(within(dialog).getByText('Correction'));
+        fireEvent.click(await within(dialog).findByText('Debit (deduct)'));
+    }
     fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value: amount } });
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: reason } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Review' }));
@@ -58,11 +62,12 @@ describe('Member detail', () => {
     it('reviews an adjustment before it is sent, once, in cents', async () => {
         const v = open(operator, (c) =>
             c.method === 'POST'
-                ? ok({ id: '99', user_id: '7', type: 'admin_adjust', amount: 50000, balance_after: 150000, ref_type: 'admin', ref_id: 'k', operator: 'admin:1', remark: 'Goodwill', created_at: '2026-12-10T09:00:00Z' })
+                ? ok({ id: '99', user_id: '7', type: 'bonus', amount: 50000, balance_after: 150000, ref_type: 'admin', ref_id: 'k', operator: 'admin:1', remark: 'Goodwill', created_at: '2026-12-10T09:00:00Z' })
                 : empty,
         );
         const dialog = await fillAdjust('500');
         const review = await within(dialog).findByTestId('adjust-review');
+        expect(review.textContent).toContain('Bonus');
         expect(review.textContent).toContain('+500.00 credits');
         expect(review.textContent).toContain('1,000.00 → 1,500.00');
         expect(v.calls.some((c) => c.method === 'POST')).toBe(false);
@@ -71,7 +76,8 @@ describe('Member detail', () => {
         await waitFor(() => expect(v.calls.filter((c) => c.method === 'POST')).toHaveLength(1));
         const post = v.calls.find((c) => c.method === 'POST')!;
         expect(post.url).toContain('/members/7/wallet/adjust');
-        const body = post.body as { amount: number; reason: string; idempotency_key: string };
+        const body = post.body as { kind: string; amount: number; reason: string; idempotency_key: string };
+        expect(body.kind).toBe('bonus');
         expect(body.amount).toBe(50000);
         expect(body.reason).toBe('Goodwill');
         expect(body.idempotency_key).toMatch(/^[0-9a-f]{32}$/);
@@ -99,7 +105,8 @@ describe('Member detail', () => {
         // the outcome is unknown: the retry carries the same key
         fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm adjustment' }));
         await waitFor(() => expect(v.calls.filter((c) => c.method === 'POST')).toHaveLength(2));
-        const [a, b] = v.calls.filter((c) => c.method === 'POST').map((c) => c.body as { amount: number; idempotency_key: string });
+        const [a, b] = v.calls.filter((c) => c.method === 'POST').map((c) => c.body as { kind: string; amount: number; idempotency_key: string });
+        expect(a.kind).toBe('correction');
         expect(a.amount).toBe(-2000);
         expect(b.idempotency_key).toBe(a.idempotency_key);
     });

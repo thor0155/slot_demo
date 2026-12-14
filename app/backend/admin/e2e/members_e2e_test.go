@@ -114,7 +114,7 @@ func TestPendingMemberHasNoWallet(t *testing.T) {
 		t.Fatalf("pending member: %+v", m)
 	}
 	e2ekit.Expect(t, call(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
-		"amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super), 409, "Conflict")
+		"kind": "correction", "amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super), 409, "Conflict")
 	e2ekit.Expect(t, call(t, "PUT", "/members/"+list[0].ID+"/status",
 		map[string]any{"status": "banned", "reason": "e2e"}, super), 409, "Conflict")
 }
@@ -164,7 +164,13 @@ func TestBanAndUnban(t *testing.T) {
 func adjust(t *testing.T, a *Admin, id string, amount int64, key string) e2ekit.Resp {
 	t.Helper()
 	return call(t, "POST", "/members/"+id+"/wallet/adjust",
-		map[string]any{"amount": amount, "reason": "e2e correction", "idempotency_key": key}, a)
+		map[string]any{"kind": "correction", "amount": amount, "reason": "e2e correction", "idempotency_key": key}, a)
+}
+
+func bonus(t *testing.T, a *Admin, id string, amount int64, key string) e2ekit.Resp {
+	t.Helper()
+	return call(t, "POST", "/members/"+id+"/wallet/adjust",
+		map[string]any{"kind": "bonus", "amount": amount, "reason": "e2e bonus", "idempotency_key": key}, a)
 }
 
 func TestWalletAdjust(t *testing.T) {
@@ -188,7 +194,11 @@ func TestWalletAdjust(t *testing.T) {
 	e2ekit.Expect(t, adjust(t, operator, p.ID, 0, key), 400, "InvalidRequest")
 	e2ekit.Expect(t, adjust(t, operator, p.ID, 500*credit, "short"), 400, "InvalidRequest")
 	e2ekit.Expect(t, call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
-		map[string]any{"amount": 100, "idempotency_key": key}, operator), 400, "InvalidRequest")
+		map[string]any{"kind": "correction", "amount": 100, "idempotency_key": key}, operator), 400, "InvalidRequest")
+	e2ekit.Expect(t, call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+		map[string]any{"amount": 100, "reason": "e2e", "idempotency_key": key}, operator), 400, "InvalidRequest")
+	e2ekit.Expect(t, call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+		map[string]any{"kind": "gift", "amount": 100, "reason": "e2e", "idempotency_key": key}, operator), 400, "InvalidRequest")
 
 	r := adjust(t, operator, p.ID, 500*credit, key)
 	e2ekit.Expect(t, r, 200, "")
@@ -241,6 +251,24 @@ func TestWalletAdjust(t *testing.T) {
 		t.Fatalf("ledger: %s", r.Raw)
 	}
 	e2ekit.Expect(t, call(t, "GET", "/ledger?type=bogus", nil, viewer), 400, "InvalidRequest")
+
+	// a bonus is a credit of its own ledger type, so the reports count it
+	// against NGR; it cannot take money away
+	e2ekit.Expect(t, bonus(t, operator, p.ID, -1*credit, key+"-bonusd"), 400, "InvalidRequest")
+	r = bonus(t, operator, p.ID, 20*credit, key+"-bonus")
+	e2ekit.Expect(t, r, 200, "")
+	var b ledgerEntry
+	r.Into(t, &b)
+	if b.Type != "bonus" || b.Amount != 20*credit || b.BalanceAfter != before+520*credit || b.Remark != "e2e bonus" {
+		t.Fatalf("bonus: %+v", b)
+	}
+	// the key of a correction cannot be reused for a bonus
+	e2ekit.Expect(t, bonus(t, operator, p.ID, 500*credit, key), 409, "Conflict")
+	r = call(t, "GET", "/ledger?type=bonus&user_id="+p.ID, nil, viewer)
+	e2ekit.Expect(t, r, 200, "")
+	if total(t, r) != 1 {
+		t.Fatalf("bonus ledger: %s", r.Raw)
+	}
 	e2ekit.Expect(t, adjust(t, operator, "999999999999", 1*credit, key+"-nobody"), 404, "NotFound")
 }
 

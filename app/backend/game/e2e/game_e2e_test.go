@@ -250,22 +250,22 @@ func TestInternalAdminAPI(t *testing.T) {
 	h := e2ekit.Internal(t)
 	before := e2ekit.Balance(t, p)
 
-	// an admin adjustment in platform is pushed
+	// an admin bonus in platform is pushed
 	key := "e2e-adjust-" + itoa(time.Now().UnixNano())
 	adjURL := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/adjust"
-	adj := map[string]any{"amount": 500 * credit, "reason": "goodwill", "idempotency_key": key, "operator": "e2e-admin"}
+	adj := map[string]any{"kind": "bonus", "amount": 500 * credit, "reason": "goodwill", "idempotency_key": key, "operator": "e2e-admin"}
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", adjURL, adj, h), 200, "")
 	var upd struct {
 		Balance int64  `msgpack:"balance"`
 		Reason  string `msgpack:"reason"`
 	}
 	w.expectMsg(tBalanceUpdate, &upd)
-	if upd.Reason != "admin_adjust" || upd.Balance != before+500*credit {
+	if upd.Reason != "bonus" || upd.Balance != before+500*credit {
 		t.Fatalf("push %+v", upd)
 	}
 
 	// a spin the player cannot afford is refused by platform and leaves no round
-	drain := map[string]any{"amount": -(before + 500*credit), "reason": "drain", "idempotency_key": key + "-drain", "operator": "e2e-admin"}
+	drain := map[string]any{"kind": "correction", "amount": -(before + 500*credit), "reason": "drain", "idempotency_key": key + "-drain", "operator": "e2e-admin"}
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", adjURL, drain, h), 200, "")
 	w.expectMsg(tBalanceUpdate, &upd)
 	if e := decode[wsError](t, w.spin(reqID(), credit)); e.Code != "InsufficientBalance" {

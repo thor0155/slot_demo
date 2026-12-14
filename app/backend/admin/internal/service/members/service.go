@@ -289,11 +289,19 @@ func (s *Service) Online(ctx context.Context, page, size int) (*OnlineView, erro
 	return out, nil
 }
 
+// Adjustment kinds: a bonus is a gift to the player (a credit, counted
+// against NGR in the reports); a correction fixes a mistake either way.
+const (
+	AdjustBonus      = "bonus"
+	AdjustCorrection = "correction"
+)
+
 // AdjustInput credits (a positive amount) or debits (negative) a wallet.
 // The key is the admin web's for one confirmed adjustment: a retry with it
 // is applied (and recorded) once.
 type AdjustInput struct {
-	Amount         int64 // cents
+	Kind           string // AdjustBonus or AdjustCorrection
+	Amount         int64  // cents
 	Reason         string
 	IdempotencyKey string
 }
@@ -304,6 +312,15 @@ type AdjustInput struct {
 func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInput) (*LedgerEntry, error) {
 	if in.Amount == 0 {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must not be zero")
+	}
+	switch in.Kind {
+	case AdjustCorrection:
+	case AdjustBonus:
+		if in.Amount < 0 {
+			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a bonus must be a credit")
+		}
+	default:
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "kind must be bonus or correction")
 	}
 	limit := s.cfg.AdjustLimit * CreditCents
 	if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjustUnlimited) && (in.Amount > limit || in.Amount < -limit) {
@@ -322,7 +339,7 @@ func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInpu
 	}
 	var e LedgerEntry
 	_, err = s.up.Platform.Do(ctx, http.MethodPost, walletPath(id)+"/adjust", map[string]any{
-		"amount": in.Amount, "reason": reason, "idempotency_key": in.IdempotencyKey,
+		"kind": in.Kind, "amount": in.Amount, "reason": reason, "idempotency_key": in.IdempotencyKey,
 		"operator": "admin:" + strconv.FormatUint(by.Admin.ID, 10)}, &e)
 	if err != nil {
 		return nil, err
@@ -334,7 +351,7 @@ func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInpu
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionWalletAdjust,
 		TargetType: audit.TargetMember, TargetID: m.ID,
 		Before: map[string]int64{"balance": e.BalanceAfter - e.Amount},
-		After:  adjustAfter{Balance: e.BalanceAfter, Amount: e.Amount, LedgerID: e.ID},
+		After:  adjustAfter{Kind: in.Kind, Balance: e.BalanceAfter, Amount: e.Amount, LedgerID: e.ID},
 		Reason: reason, IP: by.IP})
 	if err != nil {
 		return nil, err
@@ -343,6 +360,7 @@ func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInpu
 }
 
 type adjustAfter struct {
+	Kind     string `json:"kind"`
 	Balance  int64  `json:"balance"`
 	Amount   int64  `json:"amount"`
 	LedgerID string `json:"ledger_id"`
