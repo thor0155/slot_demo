@@ -16,7 +16,8 @@ export interface Call {
     body: unknown;
 }
 
-export type Answer = { status: number; body?: unknown };
+/** body goes as JSON; text (a file) as it is, with headers. */
+export type Answer = { status: number; body?: unknown; text?: string; headers?: Record<string, string> };
 export type Handler = (c: Call) => Answer | Promise<Answer>;
 
 /** A fetch that answers with handler and records every call. */
@@ -32,6 +33,7 @@ export function fakeFetch(handler: Handler) {
         };
         calls.push(c);
         const r = await handler(c);
+        if (r.text !== undefined) return new Response(r.text, { status: r.status, headers: r.headers });
         return new Response(r.body === undefined ? null : JSON.stringify(r.body), { status: r.status });
     };
     return { fn, calls };

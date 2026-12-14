@@ -21,6 +21,9 @@ const actions: Record<string, { label: string; color: string }> = {
     'announcement.create': { label: 'Announcement added', color: 'purple' },
     'announcement.update': { label: 'Announcement changed', color: 'purple' },
     'announcement.delete': { label: 'Announcement deleted', color: 'purple' },
+    'report.export': { label: 'Report exported', color: 'gold' },
+    'recon.start': { label: 'Reconciliation started', color: 'gold' },
+    'recon.resolve': { label: 'Issue resolved', color: 'gold' },
 };
 
 function ActionTag({ action }: { action: string }) {

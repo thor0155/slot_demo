@@ -8,12 +8,14 @@ export function dateTime(iso: string | null | undefined): string {
 
 export const roleLabel: Record<Role, string> = {
     super_admin: 'Super admin',
+    finance: 'Finance',
     operator: 'Operator',
     viewer: 'Viewer',
 };
 
 export const roleColor: Record<Role, string> = {
     super_admin: 'volcano',
+    finance: 'gold',
     operator: 'geekblue',
     viewer: 'default',
 };

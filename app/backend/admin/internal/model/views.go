@@ -44,7 +44,8 @@ func NewAdminView(a *entity.AdminUser) AdminView {
 // WithLimits adds what only the admin's own view carries: the adjust limit
 // (config adjustLimit), which the backend enforces anyway.
 func (v AdminView) WithLimits(role string, adjustLimit int64) AdminView {
-	if rbac.Allowed(role, rbac.PermWalletAdjust) && !rbac.Allowed(role, rbac.PermWalletAdjustUnlimited) {
+	adjusts := rbac.Allowed(role, rbac.PermWalletAdjust) || rbac.Allowed(role, rbac.PermWalletBonus)
+	if adjusts && !rbac.Allowed(role, rbac.PermWalletAdjustUnlimited) {
 		v.AdjustLimit = &adjustLimit
 	}
 	return v

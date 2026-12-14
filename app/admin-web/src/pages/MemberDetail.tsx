@@ -17,7 +17,9 @@ export default function MemberDetail() {
     const { api } = useServices();
     const navigate = useNavigate();
     const canBan = useCan('members.status');
-    const canAdjust = useCan('wallet.adjust');
+    const canCorrect = useCan('wallet.adjust');
+    const canBonus = useCan('wallet.bonus');
+    const canAdjust = canCorrect || canBonus;
     const canKick = useCan('members.kick');
     const [dialog, setDialog] = useState<'status' | 'adjust' | 'kick' | null>(null);
     const member = useQuery({ queryKey: ['member', id], queryFn: () => api.member(id) });
@@ -85,7 +87,7 @@ export default function MemberDetail() {
                                 <Typography.Text type="secondary">Updated {dateTime(m.wallet.updated_at)}</Typography.Text>
                                 {canAdjust && (
                                     <Button type="primary" onClick={() => setDialog('adjust')}>
-                                        Adjust balance
+                                        {canCorrect ? 'Adjust balance' : 'Give a bonus'}
                                     </Button>
                                 )}
                             </Flex>
@@ -108,7 +110,7 @@ export default function MemberDetail() {
             </Card>
             {dialog === 'status' && m && <StatusDialog member={m} onClose={() => setDialog(null)} />}
             {dialog === 'kick' && m && <KickDialog member={m} onClose={() => setDialog(null)} />}
-            {dialog === 'adjust' && m?.wallet && <AdjustDialog member={m} onClose={() => setDialog(null)} />}
+            {dialog === 'adjust' && m?.wallet && <AdjustDialog member={m} corrections={canCorrect} onClose={() => setDialog(null)} />}
         </Flex>
     );
 }
@@ -197,9 +199,10 @@ interface AdjustReview {
 /**
  * Give a bonus, or credit or debit a wallet as a correction, in two steps: the form, then a confirmation of
  * the change and the balance it leaves. One key per dialog: a retry after
- * an unknown outcome (a timeout) is applied once.
+ * an unknown outcome (a timeout) is applied once. Without corrections
+ * (finance) the dialog gives bonuses only.
  */
-function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void }) {
+function AdjustDialog({ member, corrections, onClose }: { member: Detail; corrections: boolean; onClose: () => void }) {
     const { api } = useServices();
     const { message } = App.useApp();
     const refresh = useRefresh(member.id);
@@ -224,7 +227,7 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
     return (
         <Modal
             open
-            title={`Adjust the balance of ${member.email}`}
+            title={corrections ? `Adjust the balance of ${member.email}` : `Give ${member.email} a bonus`}
             okText={review ? 'Confirm adjustment' : 'Review'}
             okButtonProps={{ danger: !!review && review.cents < 0 }}
             cancelText={review ? 'Back' : 'Cancel'}
@@ -258,26 +261,28 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
                     requiredMark={false}
                     initialValues={{ kind: 'bonus', direction: 'credit' }}
                     onFinish={(v) => {
-                        const debit = v.kind === 'correction' && v.direction === 'debit';
+                        // without the kind field (bonuses only) a bonus
+                        const kind = v.kind ?? 'bonus';
+                        const debit = kind === 'correction' && v.direction === 'debit';
                         const cents = Math.round(v.amount * 100) * (debit ? -1 : 1);
                         adjust.reset();
-                        setReview({ kind: v.kind, cents, reason: v.reason.trim() });
+                        setReview({ kind, cents, reason: v.reason.trim() });
                     }}
                 >
-                    <Form.Item
-                        name="kind"
-                        label="Kind"
-                        extra="A bonus is a gift to the player and counts against NGR; a correction fixes a mistake."
-                    >
-                        <Radio.Group
-                            optionType="button"
-                            buttonStyle="solid"
-                            options={[
-                                { value: 'bonus', label: 'Bonus' },
-                                { value: 'correction', label: 'Correction' },
-                            ]}
-                        />
-                    </Form.Item>
+                    {corrections ? (
+                        <Form.Item name="kind" label="Kind" extra="A bonus is a gift to the player and counts against NGR; a correction fixes a mistake.">
+                            <Radio.Group
+                                optionType="button"
+                                buttonStyle="solid"
+                                options={[
+                                    { value: 'bonus', label: 'Bonus' },
+                                    { value: 'correction', label: 'Correction' },
+                                ]}
+                            />
+                        </Form.Item>
+                    ) : (
+                        <Typography.Paragraph type="secondary">A bonus is a gift to the player and counts against NGR.</Typography.Paragraph>
+                    )}
                     <Form.Item noStyle dependencies={['kind']}>
                         {({ getFieldValue }) =>
                             getFieldValue('kind') === 'correction' && (

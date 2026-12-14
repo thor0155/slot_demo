@@ -38,14 +38,20 @@ const (
 	ActionNoticeCreate   = "announcement.create"
 	ActionNoticeUpdate   = "announcement.update"
 	ActionNoticeDelete   = "announcement.delete"
+	ActionReportExport   = "report.export"
+	ActionReconStart     = "recon.start"
+	ActionReconResolve   = "recon.resolve"
 )
 
 // Target types.
 const (
-	TargetAdmin  = "admin"        // the admin account actions
-	TargetMember = "member"       // the member and wallet actions
-	TargetGame   = "game"         // a game of the catalog, by code
-	TargetNotice = "announcement" // an announcement, by ID
+	TargetAdmin     = "admin"        // the admin account actions
+	TargetMember    = "member"       // the member and wallet actions
+	TargetGame      = "game"         // a game of the catalog, by code
+	TargetNotice    = "announcement" // an announcement, by ID
+	TargetReport    = "report"       // a finance report, by name (revenue, games, players, payments)
+	TargetReconRun  = "recon_run"    // a reconciliation run of payment, by ID
+	TargetReconItem = "recon_item"   // a reconciliation issue of payment, by ID
 )
 
 // Entry is one write. Before and After are marshalled to JSON (nil: none).
