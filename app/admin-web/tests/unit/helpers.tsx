@@ -25,7 +25,8 @@ export function fakeFetch(handler: Handler) {
             url,
             method: init?.method ?? 'GET',
             headers: (init?.headers ?? {}) as Record<string, string>,
-            body: init?.body ? JSON.parse(String(init.body)) : undefined,
+            // a Blob (an upload) stays as it is
+            body: init?.body instanceof Blob ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined,
         };
         calls.push(c);
         const r = await handler(c);
@@ -44,7 +45,7 @@ export function admin(over: Partial<Admin> = {}): Admin {
         role: 'super_admin',
         status: 'active',
         totp_enabled: true,
-        permissions: ['admins.manage', 'audit.view', 'members.view', 'members.status', 'wallet.adjust', 'wallet.adjust.unlimited'],
+        permissions: ['admins.manage', 'audit.view', 'catalog.manage', 'members.view', 'members.status', 'members.kick', 'wallet.adjust', 'wallet.adjust.unlimited'],
         last_login_at: null,
         created_at: '2026-12-01T00:00:00Z',
         ...over,

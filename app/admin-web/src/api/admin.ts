@@ -7,6 +7,8 @@ export type Permission =
     | 'audit.view'
     | 'members.view'
     | 'members.status'
+    | 'members.kick'
+    | 'catalog.manage'
     | 'wallet.adjust'
     | 'wallet.adjust.unlimited';
 
@@ -194,6 +196,63 @@ export interface Adjustment {
     idempotency_key: string;
 }
 
+export type GameStatus = 'active' | 'maintenance' | 'hidden';
+
+/** A catalog entry; icon_url is admin's own path to the icon, null without one. */
+export interface Game {
+    code: string;
+    provider: string;
+    name: string;
+    status: GameStatus;
+    sort: number;
+    launch_url: string;
+    icon_url: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+/** Every field of a game; a game never changes provider. */
+export interface GameInput {
+    provider: string;
+    name: string;
+    status: GameStatus;
+    sort: number;
+    launch_url: string;
+    reason?: string;
+    /** Adding a new game: a game with the code already is a conflict, not replaced. */
+    create?: boolean;
+}
+
+export interface Provider {
+    code: string;
+    name: string;
+    status: string;
+}
+
+/** A line the lobby shows from starts_at (or at once) until ends_at (or for good). */
+export interface Announcement {
+    id: string;
+    text: string;
+    sort: number;
+    starts_at: string | null;
+    ends_at: string | null;
+    operator: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AnnouncementInput {
+    text: string;
+    sort: number;
+    starts_at: string | null;
+    ends_at: string | null;
+}
+
+export interface NewAnnouncement extends AnnouncementInput {
+    /** One per new announcement: a retry with it adds it once. */
+    idempotency_key: string;
+}
+
 export class AdminApi {
     constructor(readonly http: HttpClient) {}
 
@@ -265,6 +324,54 @@ export class AdminApi {
 
     adjustWallet(id: string, a: Adjustment): Promise<LedgerEntry> {
         return this.http.post(`/members/${encodeURIComponent(id)}/wallet/adjust`, a);
+    }
+
+    /** Ends the member's game sessions; the answer is how many there were. */
+    kickMember(id: string, reason: string): Promise<{ sessions: number }> {
+        return this.http.post(`/members/${encodeURIComponent(id)}/kick`, { reason });
+    }
+
+    /** Members with a game session open, newest member first; page.total counts them all. */
+    online(page: number, size: number): Promise<ListResult<Member>> {
+        return this.http.list('/players/online', { page, size });
+    }
+
+    games(): Promise<Game[]> {
+        return this.http.get('/games');
+    }
+
+    /** Adds the game, or replaces every field of it. */
+    putGame(code: string, g: GameInput): Promise<Game> {
+        return this.http.put(`/games/${encodeURIComponent(code)}`, g);
+    }
+
+    /** A square PNG, JPEG or WebP, 256 to 1024 pixels a side. */
+    putGameIcon(code: string, icon: Blob): Promise<Game> {
+        return this.http.put(`/games/${encodeURIComponent(code)}/icon`, icon);
+    }
+
+    deleteGame(code: string, reason?: string): Promise<void> {
+        return this.http.delete(`/games/${encodeURIComponent(code)}`, reason ? { reason } : undefined);
+    }
+
+    providers(): Promise<Provider[]> {
+        return this.http.get('/providers');
+    }
+
+    announcements(): Promise<Announcement[]> {
+        return this.http.get('/announcements');
+    }
+
+    createAnnouncement(a: NewAnnouncement): Promise<Announcement> {
+        return this.http.post('/announcements', a);
+    }
+
+    updateAnnouncement(id: string, a: AnnouncementInput): Promise<Announcement> {
+        return this.http.put(`/announcements/${encodeURIComponent(id)}`, a);
+    }
+
+    deleteAnnouncement(id: string): Promise<void> {
+        return this.http.delete(`/announcements/${encodeURIComponent(id)}`);
     }
 
     ledger(q: RecordQuery): Promise<ListResult<LedgerEntry>> {

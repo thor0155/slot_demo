@@ -245,6 +245,16 @@ func TestInternalMemberAPIAndBan(t *testing.T) {
 	if !strings.Contains(string(list.Raw), email) {
 		t.Fatalf("member not listed: %s", list.Raw)
 	}
+	// by IDs (admin's online players page)
+	byIDs := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=999999999999,"+uid, nil, h)
+	e2ekit.Expect(t, byIDs, 200, "")
+	var found []struct{ ID string }
+	byIDs.Into(t, &found)
+	if len(found) != 1 || found[0].ID != uid {
+		t.Fatalf("by ids: %s", byIDs.Raw)
+	}
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=1,x", nil, h), 400, "InvalidRequest")
+	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=0", nil, h), 400, "InvalidRequest")
 	detail := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users/"+uid, nil, h)
 	e2ekit.Expect(t, detail, 200, "")
 	if logs, _ := detail.Map(t)["recent_logins"].([]any); len(logs) == 0 {

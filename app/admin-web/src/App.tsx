@@ -4,10 +4,13 @@ import type { Permission } from './api/admin';
 import { useCan, useSession } from './context';
 import Account from './pages/Account';
 import Admins from './pages/Admins';
+import Announcements from './pages/Announcements';
 import AuditLogs from './pages/AuditLogs';
+import Games from './pages/Games';
 import Login from './pages/Login';
 import MemberDetail from './pages/MemberDetail';
 import Members from './pages/Members';
+import Online from './pages/Online';
 import Overview from './pages/Overview';
 import Shell from './pages/Shell';
 import { BetsPage, LedgerPage, PaymentsPage } from './pages/records';
@@ -42,6 +45,9 @@ export default function AppRoutes() {
                 <Route path="ledger" element={<Allowed perm="members.view"><LedgerPage /></Allowed>} />
                 <Route path="bets" element={<Allowed perm="members.view"><BetsPage /></Allowed>} />
                 <Route path="payments" element={<Allowed perm="members.view"><PaymentsPage /></Allowed>} />
+                <Route path="online" element={<Allowed perm="members.view"><Online /></Allowed>} />
+                <Route path="games" element={<Allowed perm="catalog.manage"><Games /></Allowed>} />
+                <Route path="announcements" element={<Allowed perm="catalog.manage"><Announcements /></Allowed>} />
                 <Route path="admins" element={<Allowed perm="admins.manage"><Admins /></Allowed>} />
                 <Route path="audit-logs" element={<Allowed perm="audit.view"><AuditLogs /></Allowed>} />
                 <Route path="account" element={<Account />} />

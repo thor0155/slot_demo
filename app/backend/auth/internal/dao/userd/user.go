@@ -14,6 +14,7 @@ import (
 type ListFilter struct {
 	Keyword string
 	Status  string
+	IDs     []uint64 // only these users, when not empty
 	Offset  int
 	Limit   int
 }
@@ -84,6 +85,9 @@ func (*userDao) List(db *gorm.DB, f ListFilter) ([]*entity.User, int64, error) {
 	q := db.Model(&entity.User{})
 	if f.Status != "" {
 		q = q.Where("status = ?", f.Status)
+	}
+	if len(f.IDs) > 0 {
+		q = q.Where("id IN ?", f.IDs)
 	}
 	if kw := strings.TrimSpace(f.Keyword); kw != "" {
 		like := "%" + escapeLike(kw) + "%"

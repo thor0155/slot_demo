@@ -4,7 +4,7 @@ English | [繁體中文](06-admin-web.zh-TW.md)
 
 The back office used by operators. It calls the admin service API and receives live monitoring data over WebSocket.
 
-Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the layout and its menu by role, the overview, admins, the audit log and the account page. Phase 5.2a added members, member details (ban and unban, balance adjustments) and the ledger, bets and top-up order queries. The other pages come with their phases.
+Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the layout and its menu by role, the overview, admins, the audit log and the account page. Phase 5.2a added members, member details (ban and unban, balance adjustments) and the ledger, bets and top-up order queries. Phase 5.2b added the online players, kicking a member, the game catalog and the announcements. The other pages come with their phases.
 
 ## Technology
 
@@ -26,7 +26,8 @@ Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the 
 | Login | Email + password → TOTP; the first login guides TOTP enrollment (shows a QR code) | — |
 | Dashboard | Online players, today's bets/wins/GGR/RTP, per-minute trend chart, live bet and big win feeds | viewer |
 | Members | Search (email or nickname), status filter, paging | viewer |
-| Member details | Profile and sign-in state, the latest sign-ins, wallet balance, and the member's ledger, bets and top-ups in tabs; actions: ban/unban, credit/debit, kick (5.2b) | viewer (actions need operator) |
+| Member details | Profile and sign-in state, the latest sign-ins, wallet balance, and the member's ledger, bets and top-ups in tabs; actions: ban/unban, credit/debit, kick | viewer (actions need operator) |
+| Online players | Members connected to a game now, with the count; refreshes every 15 seconds; kick | viewer (kick needs operator) |
 | Bets | Search by member, game, minimum win, dates; open a round to see its result | viewer |
 | Ledger | Search by member, type, dates | viewer |
 | Top-up orders | Search by member, order, status, dates; open an order for the provider's trade number and crediting | viewer |
@@ -34,6 +35,8 @@ Phase 5.1 built the frame: sign-in with TOTP (enrollment on a first login), the 
 | Top players | By GGR, bets or wins over a range | finance |
 | Payments | Cash-in and orders by period and pack; CSV export | finance |
 | Reconciliation | Runs against the provider and platform, their issues side by side, start a run, resolve an issue | finance |
+| Games | The catalog with icons: add or edit a game (status, sort, launch URL), upload its icon, remove it | operator |
+| Announcements | The lobby's lines, shown as scheduled, live or ended; add, edit (start, end, sort), delete | operator |
 | Game settings | Bet options, maintenance mode switch | super_admin |
 | Admins | Create/disable admins, assign roles, reset TOTP | super_admin |
 | Audit logs | Record of every write | super_admin |
@@ -45,8 +48,10 @@ app/admin-web/src/
 ├── api/          fetch wrapper (http.ts), the admin API (admin.ts), errors
 ├── session.ts    the session: in-memory access token, refresh by cookie, cross-tab lock and sign-out
 ├── context.tsx   the API and session for the components; useCan(permission)
-├── pages/        Login, Shell (layout and menu), Overview, Members, MemberDetail,
-│                 records (ledger, bets and top-up tables and pages), Admins, AuditLogs, Account
+├── pages/        Login, Shell (layout and menu), Overview, Members, MemberDetail, KickDialog,
+│                 records (ledger, bets and top-up tables and pages), Online, Games,
+│                 Announcements, Admins, AuditLogs, Account
+├── dialogs.ts    what change dialogs share: locked while the change is on its way, the reason rule
 ├── theme.ts      the Ant Design theme
 ├── format.ts     dates, credits, role labels, error messages
 └── main.tsx, App.tsx (routes, pages by permission)

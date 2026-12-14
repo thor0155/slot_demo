@@ -159,7 +159,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | DELETE | `/internal/v1/games/:code` | Remove a game and its icon from the catalog (`404` if there is none) |
 | POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`: a launch for a test player (`403` for any other), also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
 | GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
-| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`: add one; `ends_at` must be after `starts_at` |
+| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator, idempotency_key}`: add one; `ends_at` must be after `starts_at`. With a key (optional, 8–64 characters) a retry returns the first announcement, and the key with other content is `Conflict` |
 | PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
 | DELETE | `/internal/v1/announcements/:id` | Remove one |
 | GET | `/internal/v1/providers` | Every provider: `{code, name, status, has_secret}` (never the secret) |
@@ -189,7 +189,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | `provider_players` | `provider_code` + `user_id` (PK): players who opened the provider's games, the only ones it reaches |
 | `test_players` | `user_id` (PK), `operator`, `note`, `created_at`: the only players test launches are issued for |
 | `provider_callbacks` | One balance callback to one provider: `provider_code` + `ledger_id` (unique), `payload`, `status` (`pending` / `delivered` / `failed`), `attempts`, `next_attempt_at`, `expires_at`, `last_error`, `delivered_at`. Delivered ones are deleted after 7 days |
-| `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, timestamps |
+| `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, `idempotency_key` (unique, optional), timestamps |
 | `outbox` | Events waiting to be published |
 
 ## Running and testing

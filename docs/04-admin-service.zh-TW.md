@@ -50,14 +50,15 @@ sequenceDiagram
 | 權限 | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
 | 查看儀表板、會員、下注、帳變、訂單（`members.view`） | ✓ | ✓ | ✓ | ✓ |
-| 封鎖/解封（`members.status`）、踢線 | ✓ | | ✓ | |
+| 封鎖/解封（`members.status`） | ✓ | | ✓ | |
+| 踢出遊戲（`members.kick`） | ✓ | | ✓ | |
 | 錢包更正（單筆 ≤ 100,000 點，`wallet.adjust`） | ✓ | | ✓ | |
 | 錢包更正（不限額，`wallet.adjust.unlimited`） | ✓ | | | |
 | 贈點（單筆 ≤ 100,000 點） | ✓ | ✓ | | |
 | 贈點（不限額） | ✓ | | | |
 | 營收與金流報表、對帳、CSV 匯出 | ✓ | ✓ | | |
 | 遊戲設定（下注選項、維護模式） | ✓ | | | |
-| 遊戲目錄與公告 | ✓ | | ✓ | |
+| 遊戲目錄與公告（`catalog.manage`） | ✓ | | ✓ | |
 | 管理員帳號管理、檢視稽核紀錄 | ✓ | | | |
 
 **finance** 角色、贈點與報表於 5 階段加入（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#角色)）。
@@ -80,16 +81,29 @@ sequenceDiagram
 
 由其他服務執行的異動（auth 的封鎖、platform 的調整）無法與 admin 的資料庫共用交易。這類紀錄在該服務完成異動後才寫入；重試的調整只記錄一次：platform 對重試回應第一次的帳變，admin 若已有該帳變 ID 的紀錄就不再寫入。封鎖或解封若沒有造成變更，會與該會員最後記錄的狀態比對（沒有紀錄的會員視為 active）。兩者不同代表先前的嘗試已完成變更但沒記錄成功，此時補寫該筆紀錄。
 
+目錄也一樣。重試新增公告時會送同一把冪等鍵，platform 回應第一次建立的公告，admin 只在還沒有紀錄時才寫入。刪除時若遊戲或公告已不存在，會看該目標最新的一筆紀錄：如果不是刪除，代表先前的嘗試已刪掉卻沒記錄成功，此時補寫，前值為最後記錄的欄位，後值為 `{recorded_late: true}`。完全沒有紀錄的目標就視為不存在。新增遊戲時 code 已存在會回 conflict；但如果該遊戲的欄位與這次要求的完全相同、是 15 分鐘內建立的，而且自上次離開目錄後沒有任何紀錄（沒有紀錄，或最後一筆是刪除），代表先前的嘗試已建立卻沒記錄成功，此時補寫 `game.put`（前值為 null，後值含 `recorded_late: true`）。15 分鐘讓操作者有時間看到錯誤再按一次新增；也避免較早由 seed 或 onboarding 建立、admin 從未記錄的遊戲，被欄位相同的新增誤記成這位管理員建立的。取代遊戲、圖示或公告，以及踢線，可以直接重試，會再記一次。
+
+這類紀錄的寫入不受請求影響，用戶端放棄也不會取消；寫入失敗會再試兩次（間隔 200 ms 與 800 ms）。仍然失敗時，整筆紀錄會寫進 error log（`audit entry not written`）作為最後的紀錄，管理員收到 500。
+
 ### 會員與錢包（5.2a 階段）
 
 admin 以 `X-Internal-Token`（`INTERNAL_TOKEN_FILE`）呼叫 `AUTH_INTERNAL_URL`、`GAME_INTERNAL_URL`、`PLATFORM_INTERNAL_URL` 與 `PAYMENT_INTERNAL_URL` 的內部 API（預設 `http://<服務>:8080`；每次呼叫上限為 `ADMIN_UPSTREAM_TIMEOUT`，5s）。400、404、409 或 429 的拒絕會連同錯誤碼與訊息傳給管理員（例如 `InsufficientBalance`）。其他失敗（例如內部 token 被拒）一律回 500，管理後台不會誤以為是自己的登入失效。
 
 - **會員：** 列表可搜尋 Email 與暱稱，並依狀態（pending、active、banned）篩選。會員詳情另含登入狀態、最近 20 筆登入紀錄與錢包。未驗證的會員還沒有錢包：platform 在第一次讀取時開立錢包並發放註冊贈點，所以 Email 驗證前 admin 不讀取錢包。
-- **封鎖與解封：** 需填原因。封鎖會立即結束會員的所有登入（auth 撤銷全部 token）。未驗證的會員不能封鎖（409）。設定成會員目前的狀態不會有任何變更，也不記錄。
+- **封鎖與解封：** 需填原因。封鎖會立即結束會員的所有登入：auth 撤銷全部 token，接著 admin 請 game 關閉該會員的遊戲連線（原因 `banned`）。否則 game 要等會員送出下一則訊息才會發現；踢線失敗只記 log、不會撤回封鎖，因為 token 已撤銷，會員本來就進不來。未驗證的會員不能封鎖（409）。設定成會員目前的狀態不會有任何變更，也不記錄。
 - **調整：** 金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。
 - **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。這些查詢轉給 platform、game 與 payment，只帶各服務認得的篩選，由該服務驗證；時間為 RFC 3339，`[from, to)`。
 
 稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{balance, amount, ledger_id}`），目標類型為 `member`。
+
+### 營運（5.2b 階段）
+
+- **線上玩家：** game 列出連在任一節點上的玩家（realtime presence）；admin 依會員由新到舊排序、取出該頁，再到 auth 查會員資料（`/internal/v1/users?ids=`）。`page.total` 是全部線上玩家數。
+- **踢線：** 需填原因（`members.kick`）。game 對會員的連線送出踢線通知（原因 `admin`）並關閉；回應會說關了幾條連線（會員不在線上時為 0，仍會記錄）。和封鎖不同，踢線只斷線：會員可以馬上再開遊戲。
+- **遊戲目錄：** 列出、新增或整筆取代遊戲（新增時送 `create: true`，code 已被使用就回 `Conflict`，不會在不知情下被取代；`provider`、`name`、`status` 為 active、maintenance 或 hidden、`sort`、`launch_url`；遊戲不能換供應商）、移除遊戲，以及上傳圖示（正方形 PNG、JPEG 或 WebP，邊長 256 到 1024 像素，最多 1 MiB；由 platform 檢查）。供應商選項來自 `/providers`。platform 公開提供圖示；admin 在 `/api/admin/v1/games/:code/icon` 提供同一張圖示（同樣公開，因為 `<img>` 無法帶 token），並把 `icon_url` 改寫成這個路徑，所以管理後台不需要連到 platform 的路由。ETag 會原樣轉送，瀏覽器只需重新驗證，不必再下載。
+- **公告：** 大廳顯示的文字，各有 `sort` 與選填的開始、結束時間（RFC 3339；不填代表立即開始、永不結束）。新增時需帶 `idempotency_key`（8–64 字元，每則新公告一把；管理後台每個對話框產生一把）：用同一把重試會拿到第一次建立的公告，同一把搭配不同內容則為 `Conflict`。platform 會把管理員記為操作者（`admin:<id>`）。
+
+目錄變更的原因為選填。稽核動作：`member.kick`（後值 `{sessions}`，目標 `member`）；`game.put`（遊戲欄位的前後值，新遊戲的前值為 null）、`game.icon`（後值 `{icon_url, bytes}`）與 `game.delete`（前值），目標 `game`；`announcement.create`、`announcement.update`（前後值）與 `announcement.delete`（前值；如上所述在重試時補寫者，後值為 `{recorded_late: true}`），目標 `announcement`。補寫的 `game.delete` 後值相同。
 
 ## 即時監控
 
@@ -121,10 +135,17 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | 儀表板 | GET | `/dashboard/summary`、`/dashboard/timeseries` |
 | 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |
 | | PUT | `/members/:id/status`（`{status: active\|banned, reason}`） |
-| | POST | `/members/:id/kick`（5.2b 階段） |
+| | POST | `/members/:id/kick`（`{reason}`；回應 `{sessions}`） |
+| | GET | `/players/online`（`page`、`size`；目前在玩的會員） |
 | 錢包 | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust`（`{amount, reason, idempotency_key}`） |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
+| 目錄 | GET | `/games`、`/providers` |
+| | PUT/DELETE | `/games/:code`（`{provider, name, status, sort, launch_url, reason, create}`；DELETE 可帶選填的 `{reason}`） |
+| | PUT | `/games/:code/icon`（圖片本身作為 body，類型放在 `Content-Type`） |
+| | GET | `/games/:code/icon`（公開：來自 platform 的圖示） |
+| | GET/POST | `/announcements`（`{text, sort, starts_at, ends_at, idempotency_key}`；key 只用於新增） |
+| | PUT/DELETE | `/announcements/:id` |
 | 報表 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments` |
 | 對帳 | GET/POST | `/reconciliations`、`/reconciliations/:id/items`、`/reconciliations/items/:id/resolve` |
 | 設定 | GET/PUT | `/settings` |

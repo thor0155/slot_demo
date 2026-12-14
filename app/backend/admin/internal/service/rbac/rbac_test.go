@@ -20,7 +20,10 @@ func TestRoles(t *testing.T) {
 		assert.False(t, Allowed(r, PermAuditView), r)
 	}
 	assert.Equal(t, []Permission{PermMembersView}, Permissions(RoleViewer))
-	assert.Equal(t, []Permission{PermMembersStatus, PermMembersView, PermWalletAdjust}, Permissions(RoleOperator))
+	assert.Equal(t, []Permission{PermCatalogManage, PermMembersKick, PermMembersStatus, PermMembersView, PermWalletAdjust},
+		Permissions(RoleOperator))
+	assert.False(t, Allowed(RoleViewer, PermMembersKick))
+	assert.False(t, Allowed(RoleViewer, PermCatalogManage))
 	assert.True(t, Allowed(RoleSuperAdmin, PermWalletAdjustUnlimited))
 	assert.False(t, Allowed(RoleOperator, PermWalletAdjustUnlimited))
 	assert.False(t, Allowed(RoleViewer, PermWalletAdjust))

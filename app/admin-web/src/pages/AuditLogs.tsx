@@ -14,6 +14,13 @@ const actions: Record<string, { label: string; color: string }> = {
     'admin.totp_reset': { label: '2FA reset', color: 'red' },
     'member.status': { label: 'Member ban/unban', color: 'volcano' },
     'wallet.adjust': { label: 'Wallet adjustment', color: 'magenta' },
+    'member.kick': { label: 'Member kicked', color: 'orange' },
+    'game.put': { label: 'Game saved', color: 'cyan' },
+    'game.icon': { label: 'Game icon', color: 'cyan' },
+    'game.delete': { label: 'Game removed', color: 'red' },
+    'announcement.create': { label: 'Announcement added', color: 'purple' },
+    'announcement.update': { label: 'Announcement changed', color: 'purple' },
+    'announcement.delete': { label: 'Announcement deleted', color: 'purple' },
 };
 
 function ActionTag({ action }: { action: string }) {

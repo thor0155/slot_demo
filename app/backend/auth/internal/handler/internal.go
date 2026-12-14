@@ -1,11 +1,15 @@
 package handler
 
 import (
+	"strconv"
+	"strings"
+
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/members"
 
 	"github.com/gin-gonic/gin"
+	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -31,6 +35,31 @@ type listUsersReq struct {
 	httpx.PageQuery
 	Keyword string `form:"keyword" binding:"max=254"`
 	Status  string `form:"status" binding:"omitempty,oneof=pending active banned"`
+	// IDs is a comma-separated list of up to 100 user IDs (admin's online
+	// players page reads one page of them at once).
+	IDs string `form:"ids" binding:"max=2100"`
+}
+
+const maxListIDs = 100
+
+// parseIDs reads a comma-separated list of IDs.
+func parseIDs(s string) ([]uint64, error) {
+	if s == "" {
+		return nil, nil
+	}
+	parts := strings.Split(s, ",")
+	if len(parts) > maxListIDs {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "ids: at most 100")
+	}
+	ids := make([]uint64, 0, len(parts))
+	for _, p := range parts {
+		id, err := strconv.ParseUint(strings.TrimSpace(p), 10, 64)
+		if err != nil || id == 0 {
+			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "ids: comma-separated user IDs")
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 func (ctrl *internalController) list(c *gin.Context) error {
@@ -39,8 +68,12 @@ func (ctrl *internalController) list(c *gin.Context) error {
 		return err
 	}
 	req.Normalize()
+	ids, err := parseIDs(req.IDs)
+	if err != nil {
+		return err
+	}
 	users, total, err := ctrl.members.List(c.Request.Context(), userd.ListFilter{
-		Keyword: req.Keyword, Status: req.Status, Offset: req.Offset(), Limit: req.Size,
+		Keyword: req.Keyword, Status: req.Status, IDs: ids, Offset: req.Offset(), Limit: req.Size,
 	})
 	if err != nil {
 		return err

@@ -43,7 +43,7 @@
 
 | Method | Path | 說明 |
 |---|---|---|
-| GET | `/users` | 會員列表（關鍵字、狀態、分頁） |
+| GET | `/users` | 會員列表（關鍵字、狀態、分頁；`ids`：最多 100 個以逗號分隔的 ID，供 admin 的線上玩家使用） |
 | GET | `/users/:id` | 會員詳情（含最近登入紀錄） |
 | PUT | `/users/:id/status` | 封鎖/解封；封鎖時遞增 `token_version` 並撤銷所有 Refresh Token |
 

@@ -11,10 +11,11 @@ var ProvideSet = wire.NewSet(
 	NewMeController,
 	NewAdminsController,
 	NewMembersController,
+	NewCatalogController,
 	ProvideHttpRouters,
 )
 
 func ProvideHttpRouters(a *authController, m *meController, ad *adminsController,
-	mb *membersController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{a, m, ad, mb}
+	mb *membersController, ct *catalogController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{a, m, ad, mb, ct}
 }

@@ -18,6 +18,9 @@ describe('Shell', () => {
         expect(nav.textContent).toContain('Admins');
         expect(nav.textContent).toContain('Audit log');
         expect(nav.textContent).toContain('Members');
+        expect(nav.textContent).toContain('Games');
+        expect(nav.textContent).toContain('Announcements');
+        expect(nav.textContent).toContain('Online players');
     });
 
     it('hides the pages a viewer may not open, and refuses them by URL', async () => {
@@ -27,6 +30,14 @@ describe('Shell', () => {
         expect(nav.textContent).toContain('Top-up orders');
         expect(nav.textContent).not.toContain('Admins');
         expect(nav.textContent).not.toContain('Audit log');
+        expect(nav.textContent).toContain('Online players');
+        expect(nav.textContent).not.toContain('Games');
+        expect(nav.textContent).not.toContain('Announcements');
+        expect(await screen.findByText('Not allowed')).toBeTruthy();
+    });
+
+    it('refuses the catalog to a viewer by URL', async () => {
+        signedIn(admin({ role: 'viewer', permissions: ['members.view'] }), '/games');
         expect(await screen.findByText('Not allowed')).toBeTruthy();
     });
 });

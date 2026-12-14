@@ -1,22 +1,15 @@
-import { ArrowLeftOutlined, CheckOutlined, ReloadOutlined, StopOutlined, WalletOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckOutlined, DisconnectOutlined, ReloadOutlined, StopOutlined, WalletOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Col, Descriptions, Flex, Form, Input, InputNumber, Modal, Radio, Result, Row, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { LoginRecord, MemberDetail as Detail } from '../api/admin';
 import { useCan, useServices, useSession } from '../context';
+import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { credits, dateTime, errorText, signedCredits } from '../format';
+import KickDialog from './KickDialog';
 import { MemberStatusBadge } from './Members';
 import { LedgerTable, PaymentsTable, RoundsTable } from './records';
-
-/**
- * An idempotency key: 32 hex characters. crypto.randomUUID needs a secure
- * context (HTTPS or localhost), and the compose stack serves the back office
- * over plain HTTP, also to other machines; getRandomValues works everywhere.
- */
-export function newKey(): string {
-    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** One member: profile and sign-ins, wallet, ban, adjustments and their records. */
 export default function MemberDetail() {
@@ -25,7 +18,8 @@ export default function MemberDetail() {
     const navigate = useNavigate();
     const canBan = useCan('members.status');
     const canAdjust = useCan('wallet.adjust');
-    const [dialog, setDialog] = useState<'status' | 'adjust' | null>(null);
+    const canKick = useCan('members.kick');
+    const [dialog, setDialog] = useState<'status' | 'adjust' | 'kick' | null>(null);
     const member = useQuery({ queryKey: ['member', id], queryFn: () => api.member(id) });
 
     const back = (
@@ -51,6 +45,11 @@ export default function MemberDetail() {
                 </Space>
                 <Space>
                     <Button icon={<ReloadOutlined />} onClick={() => void member.refetch()} aria-label="Reload" />
+                    {canKick && m && m.status === 'active' && (
+                        <Button icon={<DisconnectOutlined />} onClick={() => setDialog('kick')}>
+                            Kick
+                        </Button>
+                    )}
                     {canBan && m && m.status !== 'pending' && (
                         <Button danger={!banned} icon={banned ? <CheckOutlined /> : <StopOutlined />} onClick={() => setDialog('status')}>
                             {banned ? 'Unban' : 'Ban'}
@@ -108,6 +107,7 @@ export default function MemberDetail() {
                 />
             </Card>
             {dialog === 'status' && m && <StatusDialog member={m} onClose={() => setDialog(null)} />}
+            {dialog === 'kick' && m && <KickDialog member={m} onClose={() => setDialog(null)} />}
             {dialog === 'adjust' && m?.wallet && <AdjustDialog member={m} onClose={() => setDialog(null)} />}
         </Flex>
     );
@@ -136,26 +136,6 @@ function useRefresh(id: string) {
     };
 }
 
-/**
- * The closing props of a dialog whose change is on its way: Cancel or Back,
- * the X, Esc and the mask do nothing until the answer comes. Closed early,
- * an adjustment's success would go unseen and its retry would come from a
- * new dialog with a new key: applied twice.
- */
-function lockWhile(pending: boolean, onCancel: () => void) {
-    return {
-        onCancel: () => {
-            if (!pending) onCancel();
-        },
-        confirmLoading: pending,
-        cancelButtonProps: { disabled: pending },
-        closable: !pending,
-        keyboard: !pending,
-        maskClosable: false,
-    };
-}
-
-const reasonRule = [{ required: true, whitespace: true, message: 'Give a reason: it goes to the audit log' }];
 
 function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void }) {
     const { api } = useServices();
@@ -182,7 +162,7 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
             {...lockWhile(change.isPending, onClose)}
         >
             <Typography.Paragraph type="secondary">
-                {ban ? 'The member is signed out everywhere at once and cannot sign in until unbanned.' : 'The member can sign in again.'}
+                {ban ? 'The member is signed out everywhere and their game sessions end at once; they cannot sign in until unbanned.' : 'The member can sign in again.'}
             </Typography.Paragraph>
             {change.error && <Alert type="error" showIcon message={errorText(change.error)} style={{ marginBottom: 12 }} />}
             <Form
