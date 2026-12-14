@@ -221,14 +221,17 @@ type ProviderPlayer struct {
 func (*ProviderPlayer) TableName() string { return "provider_players" }
 
 type Announcement struct {
-	ID        uint64 `gorm:"primaryKey"`
-	Text      string
-	Sort      int
-	StartsAt  *time.Time
-	EndsAt    *time.Time
-	Operator  string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID       uint64 `gorm:"primaryKey"`
+	Text     string
+	Sort     int
+	StartsAt *time.Time
+	EndsAt   *time.Time
+	Operator string
+	// IdempotencyKey is the creator's key: a retried create returns the
+	// first announcement. NULL when made without one.
+	IdempotencyKey *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 func (*Announcement) TableName() string { return "announcements" }

@@ -7,6 +7,7 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
+	"github.com/go-sql-driver/mysql"
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
@@ -40,6 +41,10 @@ type CatalogDao interface {
 	ListAnnouncements(db *gorm.DB, at *time.Time) ([]*entity.Announcement, error)
 	FindAnnouncement(db *gorm.DB, id uint64) (*entity.Announcement, error)
 	SaveAnnouncement(db *gorm.DB, a *entity.Announcement) error
+	// CreateAnnouncement inserts a; ErrDuplicateKey when its idempotency key
+	// is taken.
+	CreateAnnouncement(db *gorm.DB, a *entity.Announcement) error
+	FindAnnouncementByKey(db *gorm.DB, key string) (*entity.Announcement, error)
 	DeleteAnnouncement(db *gorm.DB, id uint64) (bool, error)
 }
 
@@ -111,6 +116,22 @@ func (*catalogDao) FindAnnouncement(db *gorm.DB, id uint64) (*entity.Announcemen
 
 func (*catalogDao) SaveAnnouncement(db *gorm.DB, a *entity.Announcement) error {
 	return errors.WithStack(db.Save(a).Error)
+}
+
+// ErrDuplicateKey: another announcement holds the idempotency key.
+var ErrDuplicateKey = errors.New("duplicate announcement idempotency key")
+
+func (*catalogDao) CreateAnnouncement(db *gorm.DB, a *entity.Announcement) error {
+	err := db.Create(a).Error
+	var me *mysql.MySQLError
+	if errors.As(err, &me) && me.Number == 1062 {
+		return ErrDuplicateKey
+	}
+	return errors.WithStack(err)
+}
+
+func (*catalogDao) FindAnnouncementByKey(db *gorm.DB, key string) (*entity.Announcement, error) {
+	return gormtool.Take[entity.Announcement](db.Where("idempotency_key = ?", key))
 }
 
 func (*catalogDao) DeleteAnnouncement(db *gorm.DB, id uint64) (bool, error) {

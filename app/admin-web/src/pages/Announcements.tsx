@@ -5,7 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import type { Announcement } from '../api/admin';
 import { useServices } from '../context';
-import { lockWhile } from '../dialogs';
+import { lockWhile, newKey } from '../dialogs';
 import { dateTime, errorText } from '../format';
 
 type Phase = 'scheduled' | 'live' | 'ended';
@@ -100,10 +100,12 @@ function AnnouncementDialog({ item, onClose }: { item: Announcement | null; onCl
     const { api } = useServices();
     const { message } = App.useApp();
     const refresh = useRefresh();
+    // one key per dialog: a retry after an unknown outcome adds it once
+    const [key] = useState(newKey);
     const save = useMutation({
         mutationFn: (v: NoticeForm) => {
             const a = { text: v.text.trim(), sort: v.sort ?? 0, starts_at: v.starts_at?.toISOString() ?? null, ends_at: v.ends_at?.toISOString() ?? null };
-            return item ? api.updateAnnouncement(item.id, a) : api.createAnnouncement(a);
+            return item ? api.updateAnnouncement(item.id, a) : api.createAnnouncement({ ...a, idempotency_key: key });
         },
         onSuccess: () => {
             message.success(item ? 'Announcement saved' : 'Announcement added');

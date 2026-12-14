@@ -20,3 +20,12 @@ export function lockWhile(pending: boolean, onCancel: () => void) {
 }
 
 export const reasonRule = [{ required: true, whitespace: true, message: 'Give a reason: it goes to the audit log' }];
+
+/**
+ * An idempotency key: 32 hex characters. crypto.randomUUID needs a secure
+ * context (HTTPS or localhost), and the compose stack serves the back office
+ * over plain HTTP, also to other machines; getRandomValues works everywhere.
+ */
+export function newKey(): string {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}

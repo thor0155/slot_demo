@@ -13,6 +13,7 @@ import (
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/wallets"
 
+	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
@@ -203,6 +204,9 @@ type AnnouncementInput struct {
 	StartsAt *time.Time
 	EndsAt   *time.Time
 	Operator string
+	// IdempotencyKey, on a create, makes a retry return the first
+	// announcement instead of adding another; empty: none.
+	IdempotencyKey string
 }
 
 func (in AnnouncementInput) check() error {
@@ -212,6 +216,16 @@ func (in AnnouncementInput) check() error {
 	return nil
 }
 
+// sameAnnouncement: a holds what in would create.
+func sameAnnouncement(a *entity.Announcement, in AnnouncementInput) bool {
+	// the columns keep milliseconds (MySQL rounds the rest)
+	sameTime := func(x, y *time.Time) bool {
+		return (x == nil) == (y == nil) && (x == nil || x.Sub(*y).Abs() < time.Millisecond)
+	}
+	return a.Text == in.Text && a.Sort == in.Sort && a.Operator == in.Operator &&
+		sameTime(a.StartsAt, in.StartsAt) && sameTime(a.EndsAt, in.EndsAt)
+}
+
 func (s *Service) CreateAnnouncement(ctx context.Context, in AnnouncementInput) (*model.AnnouncementView, error) {
 	if err := in.check(); err != nil {
 		return nil, err
@@ -219,7 +233,28 @@ func (s *Service) CreateAnnouncement(ctx context.Context, in AnnouncementInput) 
 	now := time.Now()
 	a := &entity.Announcement{Text: in.Text, Sort: in.Sort, StartsAt: in.StartsAt, EndsAt: in.EndsAt,
 		Operator: in.Operator, CreatedAt: now, UpdatedAt: now}
-	if err := s.dao.SaveAnnouncement(s.db(ctx), a); err != nil {
+	if in.IdempotencyKey == "" {
+		if err := s.dao.SaveAnnouncement(s.db(ctx), a); err != nil {
+			return nil, err
+		}
+		return model.NewAnnouncementView(a), nil
+	}
+	a.IdempotencyKey = &in.IdempotencyKey
+	err := s.dao.CreateAnnouncement(s.db(ctx), a)
+	if errors.Is(err, catalogd.ErrDuplicateKey) {
+		// a retry: the first announcement, if it is the same one
+		first, ferr := s.dao.FindAnnouncementByKey(s.db(ctx), in.IdempotencyKey)
+		switch {
+		case ferr != nil:
+			return nil, ferr
+		case first == nil: // deleted between the insert and this read
+			return nil, errorx.Errorf(errorx.ErrorCodeConflict, "idempotency key already used")
+		case !sameAnnouncement(first, in):
+			return nil, errorx.Errorf(errorx.ErrorCodeConflict, "idempotency key already used for another announcement")
+		}
+		return model.NewAnnouncementView(first), nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return model.NewAnnouncementView(a), nil

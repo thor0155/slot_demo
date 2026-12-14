@@ -81,6 +81,10 @@ Every write (ban, wallet adjustment, settings change, admin account change) is w
 
 A change another service makes (a ban in auth, an adjustment in platform) cannot share a transaction with admin's database. Its entry is written once that service has applied the change, and a retried adjustment is recorded once: platform answers a retry with its first ledger entry, and admin skips an entry whose ledger ID it already holds. A ban or unban that changes nothing is compared with the last status recorded for the member (a member without entries was active). A difference means an earlier attempt applied the change but failed to record it, so the entry is written then.
 
+The same holds for the catalog. A retried announcement create sends the same idempotency key, platform answers with the first announcement, and admin writes its entry only if none exists. A delete that finds the game or announcement gone already looks at the target's newest entry: if that is not a delete, an earlier attempt removed it without recording it, so the entry is written then, with the last recorded fields as before and after `{recorded_late: true}`. A target with no entries is simply not found. Replacing a game, an icon or an announcement, and kicking, may be retried as they are and are recorded again.
+
+Such an entry outlives the request, so a client that gives up does not cancel it, and a failed insert is tried twice more (after 200 ms and 800 ms). If none succeeds, the whole entry goes to the error log (`audit entry not written`) as the record of last resort, and the admin gets a 500.
+
 ### Members and wallets (phase 5.2a)
 
 admin calls the internal APIs with `X-Internal-Token` (`INTERNAL_TOKEN_FILE`) at `AUTH_INTERNAL_URL`, `GAME_INTERNAL_URL`, `PLATFORM_INTERNAL_URL` and `PAYMENT_INTERNAL_URL` (`http://<service>:8080` by default; `ADMIN_UPSTREAM_TIMEOUT`, 5s, bounds each call). A refusal with 400, 404, 409 or 429 reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
@@ -96,10 +100,10 @@ Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (be
 
 - **Online players:** game lists the players connected to any node (realtime presence); admin sorts them newest member first, takes the page and looks the members up in auth (`/internal/v1/users?ids=`). `page.total` counts every player online.
 - **Kick:** needs a reason (`members.kick`). game sends the member's sessions the kick notice (reason `admin`) and closes them; the answer says how many there were (0 when the member was not playing, still recorded). Unlike a ban it only disconnects: the member may launch the game again.
-- **Game catalog:** list, add or replace a game (`provider`, `name`, `status` active, maintenance or hidden, `sort`, `launch_url`; a game never changes provider), remove one, and upload its icon (a square PNG, JPEG or WebP, 256 to 1024 pixels a side, at most 1 MiB; platform checks it). The provider choice comes from `/providers`. platform serves icons publicly; admin serves the same icon at `/api/admin/v1/games/:code/icon` (public too, since an `<img>` cannot send a token) and rewrites `icon_url` to it, so the admin web needs no route to platform. ETags pass through, so a browser revalidates instead of downloading again.
-- **Announcements:** the lines the lobby shows, each with a `sort` and an optional start and end (RFC 3339; none means at once and for good). platform records the admin as the operator (`admin:<id>`).
+- **Game catalog:** list, add or replace a game (adding sends `create: true`, so a code already in use is `Conflict` rather than replaced unseen; `provider`, `name`, `status` active, maintenance or hidden, `sort`, `launch_url`; a game never changes provider), remove one, and upload its icon (a square PNG, JPEG or WebP, 256 to 1024 pixels a side, at most 1 MiB; platform checks it). The provider choice comes from `/providers`. platform serves icons publicly; admin serves the same icon at `/api/admin/v1/games/:code/icon` (public too, since an `<img>` cannot send a token) and rewrites `icon_url` to it, so the admin web needs no route to platform. ETags pass through, so a browser revalidates instead of downloading again.
+- **Announcements:** the lines the lobby shows, each with a `sort` and an optional start and end (RFC 3339; none means at once and for good). A create needs an `idempotency_key` (8–64 characters, one per new announcement; the admin web makes one per dialog): a retry with it returns the first announcement, and the key with other content is `Conflict`. platform records the admin as the operator (`admin:<id>`).
 
-A reason is optional for catalog changes. Audit actions: `member.kick` (after `{sessions}`, target `member`); `game.put` (before/after the game's fields, before null for a new game), `game.icon` (after `{icon_url, bytes}`) and `game.delete` (before), target `game`; `announcement.create`, `announcement.update` (before/after) and `announcement.delete` (before), target `announcement`.
+A reason is optional for catalog changes. Audit actions: `member.kick` (after `{sessions}`, target `member`); `game.put` (before/after the game's fields, before null for a new game), `game.icon` (after `{icon_url, bytes}`) and `game.delete` (before), target `game`; `announcement.create`, `announcement.update` (before/after) and `announcement.delete` (before; after `{recorded_late: true}` when written on a retry, as above), target `announcement`. A late `game.delete` carries the same after.
 
 ## Live monitoring
 
@@ -137,10 +141,10 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | | POST | `/members/:id/wallet/adjust` (`{amount, reason, idempotency_key}`) |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
 | Catalog | GET | `/games`, `/providers` |
-| | PUT/DELETE | `/games/:code` (`{provider, name, status, sort, launch_url, reason}`; DELETE takes an optional `{reason}`) |
+| | PUT/DELETE | `/games/:code` (`{provider, name, status, sort, launch_url, reason, create}`; DELETE takes an optional `{reason}`) |
 | | PUT | `/games/:code/icon` (the image as the body, its type as `Content-Type`) |
 | | GET | `/games/:code/icon` (public: the icon, from platform) |
-| | GET/POST | `/announcements` (`{text, sort, starts_at, ends_at}`) |
+| | GET/POST | `/announcements` (`{text, sort, starts_at, ends_at, idempotency_key}`; the key on a create only) |
 | | PUT/DELETE | `/announcements/:id` |
 | Reports | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` |
 | Reconciliation | GET/POST | `/reconciliations`, `/reconciliations/:id/items`, `/reconciliations/items/:id/resolve` |

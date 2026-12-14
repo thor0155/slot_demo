@@ -62,12 +62,14 @@ type Announcement struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 }
 
-// AnnouncementInput is every field of an announcement.
+// AnnouncementInput is every field of an announcement. IdempotencyKey, on
+// a create, makes platform answer a retry with the first announcement.
 type AnnouncementInput struct {
-	Text     string     `json:"text"`
-	Sort     int        `json:"sort"`
-	StartsAt *time.Time `json:"starts_at"`
-	EndsAt   *time.Time `json:"ends_at"`
+	Text           string     `json:"text"`
+	Sort           int        `json:"sort"`
+	StartsAt       *time.Time `json:"starts_at"`
+	EndsAt         *time.Time `json:"ends_at"`
+	IdempotencyKey string     `json:"idempotency_key,omitempty"`
 }
 
 type Actor = admins.Actor
@@ -152,11 +154,16 @@ func gameFields(g *Game) map[string]any {
 	return map[string]any{"provider": g.Provider, "name": g.Name, "status": g.Status, "sort": g.Sort, "launch_url": g.LaunchURL}
 }
 
-// PutGame adds a game or replaces its fields.
-func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInput, reason string) (*Game, error) {
+// PutGame adds a game or replaces its fields. create says the admin means a
+// new game: one with the code already is a conflict, not replaced unseen.
+// (platform refuses a game of another provider anyway.)
+func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInput, reason string, create bool) (*Game, error) {
 	before, err := s.game(ctx, code)
 	if err != nil {
 		return nil, err
+	}
+	if create && before != nil {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "a game with this code exists")
 	}
 	var after Game
 	if _, err := s.up.Platform.Do(ctx, http.MethodPut, gamePath(code), in, &after); err != nil {
@@ -202,13 +209,35 @@ func (s *Service) DeleteGame(ctx context.Context, by Actor, code, reason string)
 		return err
 	}
 	if before == nil {
-		return errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
+		return s.lostDelete(ctx, by, audit.TargetGame, code, audit.ActionGameDelete, reason, "game not found",
+			audit.ActionGamePut, audit.ActionGameIcon)
 	}
 	if _, err := s.up.Platform.Do(ctx, http.MethodDelete, gamePath(code), nil, nil); err != nil {
 		return err
 	}
 	return s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGameDelete, TargetType: audit.TargetGame,
 		TargetID: code, Before: gameFields(before), Reason: strings.TrimSpace(reason), IP: by.IP})
+}
+
+// lostDelete answers a delete of a target that is gone already. If its
+// newest entry is not a delete, an earlier attempt (this one's first try,
+// most likely) removed it but failed to record that: the entry is written
+// now, marked recorded_late, with the last recorded state as before.
+// Otherwise there is nothing to delete.
+func (s *Service) lostDelete(ctx context.Context, by Actor, targetType, targetID, deleteAction, reason, notFound string, changes ...string) error {
+	last, err := s.audit.Latest(ctx, targetType, targetID, append(changes, deleteAction)...)
+	if err != nil {
+		return err
+	}
+	if last == nil || last.Action == deleteAction {
+		return errorx.Errorf(errorx.ErrorCodeNotFound, notFound)
+	}
+	var before any
+	if last.Action != audit.ActionGameIcon { // the others record the fields
+		before = last.After
+	}
+	return s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: deleteAction, TargetType: targetType,
+		TargetID: targetID, Before: before, After: map[string]bool{"recorded_late": true}, Reason: strings.TrimSpace(reason), IP: by.IP})
 }
 
 // Announcements lists every announcement, past and future ones included.
@@ -254,6 +283,13 @@ func (s *Service) CreateAnnouncement(ctx context.Context, by Actor, in Announcem
 	if _, err := s.up.Platform.Do(ctx, http.MethodPost, "/internal/v1/announcements", req, &a); err != nil {
 		return nil, err
 	}
+	// a retry gets the first announcement back: recorded once
+	if done, err := s.audit.Exists(ctx, audit.ActionNoticeCreate, audit.TargetNotice, a.ID); err != nil || done {
+		if err != nil {
+			return nil, err
+		}
+		return &a, nil
+	}
 	err := s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeCreate,
 		TargetType: audit.TargetNotice, TargetID: a.ID, After: noticeFields(&a), IP: by.IP})
 	if err != nil {
@@ -282,6 +318,10 @@ func (s *Service) UpdateAnnouncement(ctx context.Context, by Actor, id uint64, i
 
 func (s *Service) DeleteAnnouncement(ctx context.Context, by Actor, id uint64) error {
 	before, err := s.announcement(ctx, id)
+	if err != nil && errorx.GetCode(err) == errorx.ErrorCodeNotFound {
+		return s.lostDelete(ctx, by, audit.TargetNotice, strconv.FormatUint(id, 10), audit.ActionNoticeDelete, "",
+			"announcement not found", audit.ActionNoticeCreate, audit.ActionNoticeUpdate)
+	}
 	if err != nil {
 		return err
 	}

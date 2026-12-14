@@ -81,6 +81,10 @@ sequenceDiagram
 
 由其他服務執行的異動（auth 的封鎖、platform 的調整）無法與 admin 的資料庫共用交易。這類紀錄在該服務完成異動後才寫入；重試的調整只記錄一次：platform 對重試回應第一次的帳變，admin 若已有該帳變 ID 的紀錄就不再寫入。封鎖或解封若沒有造成變更，會與該會員最後記錄的狀態比對（沒有紀錄的會員視為 active）。兩者不同代表先前的嘗試已完成變更但沒記錄成功，此時補寫該筆紀錄。
 
+目錄也一樣。重試新增公告時會送同一把冪等鍵，platform 回應第一次建立的公告，admin 只在還沒有紀錄時才寫入。刪除時若遊戲或公告已不存在，會看該目標最新的一筆紀錄：如果不是刪除，代表先前的嘗試已刪掉卻沒記錄成功，此時補寫，前值為最後記錄的欄位，後值為 `{recorded_late: true}`。完全沒有紀錄的目標就視為不存在。取代遊戲、圖示或公告，以及踢線，可以直接重試，會再記一次。
+
+這類紀錄的寫入不受請求影響，用戶端放棄也不會取消；寫入失敗會再試兩次（間隔 200 ms 與 800 ms）。仍然失敗時，整筆紀錄會寫進 error log（`audit entry not written`）作為最後的紀錄，管理員收到 500。
+
 ### 會員與錢包（5.2a 階段）
 
 admin 以 `X-Internal-Token`（`INTERNAL_TOKEN_FILE`）呼叫 `AUTH_INTERNAL_URL`、`GAME_INTERNAL_URL`、`PLATFORM_INTERNAL_URL` 與 `PAYMENT_INTERNAL_URL` 的內部 API（預設 `http://<服務>:8080`；每次呼叫上限為 `ADMIN_UPSTREAM_TIMEOUT`，5s）。400、404、409 或 429 的拒絕會連同錯誤碼與訊息傳給管理員（例如 `InsufficientBalance`）。其他失敗（例如內部 token 被拒）一律回 500，管理後台不會誤以為是自己的登入失效。
@@ -96,10 +100,10 @@ admin 以 `X-Internal-Token`（`INTERNAL_TOKEN_FILE`）呼叫 `AUTH_INTERNAL_URL
 
 - **線上玩家：** game 列出連在任一節點上的玩家（realtime presence）；admin 依會員由新到舊排序、取出該頁，再到 auth 查會員資料（`/internal/v1/users?ids=`）。`page.total` 是全部線上玩家數。
 - **踢線：** 需填原因（`members.kick`）。game 對會員的連線送出踢線通知（原因 `admin`）並關閉；回應會說關了幾條連線（會員不在線上時為 0，仍會記錄）。和封鎖不同，踢線只斷線：會員可以馬上再開遊戲。
-- **遊戲目錄：** 列出、新增或整筆取代遊戲（`provider`、`name`、`status` 為 active、maintenance 或 hidden、`sort`、`launch_url`；遊戲不能換供應商）、移除遊戲，以及上傳圖示（正方形 PNG、JPEG 或 WebP，邊長 256 到 1024 像素，最多 1 MiB；由 platform 檢查）。供應商選項來自 `/providers`。platform 公開提供圖示；admin 在 `/api/admin/v1/games/:code/icon` 提供同一張圖示（同樣公開，因為 `<img>` 無法帶 token），並把 `icon_url` 改寫成這個路徑，所以管理後台不需要連到 platform 的路由。ETag 會原樣轉送，瀏覽器只需重新驗證，不必再下載。
-- **公告：** 大廳顯示的文字，各有 `sort` 與選填的開始、結束時間（RFC 3339；不填代表立即開始、永不結束）。platform 會把管理員記為操作者（`admin:<id>`）。
+- **遊戲目錄：** 列出、新增或整筆取代遊戲（新增時送 `create: true`，code 已被使用就回 `Conflict`，不會在不知情下被取代；`provider`、`name`、`status` 為 active、maintenance 或 hidden、`sort`、`launch_url`；遊戲不能換供應商）、移除遊戲，以及上傳圖示（正方形 PNG、JPEG 或 WebP，邊長 256 到 1024 像素，最多 1 MiB；由 platform 檢查）。供應商選項來自 `/providers`。platform 公開提供圖示；admin 在 `/api/admin/v1/games/:code/icon` 提供同一張圖示（同樣公開，因為 `<img>` 無法帶 token），並把 `icon_url` 改寫成這個路徑，所以管理後台不需要連到 platform 的路由。ETag 會原樣轉送，瀏覽器只需重新驗證，不必再下載。
+- **公告：** 大廳顯示的文字，各有 `sort` 與選填的開始、結束時間（RFC 3339；不填代表立即開始、永不結束）。新增時需帶 `idempotency_key`（8–64 字元，每則新公告一把；管理後台每個對話框產生一把）：用同一把重試會拿到第一次建立的公告，同一把搭配不同內容則為 `Conflict`。platform 會把管理員記為操作者（`admin:<id>`）。
 
-目錄變更的原因為選填。稽核動作：`member.kick`（後值 `{sessions}`，目標 `member`）；`game.put`（遊戲欄位的前後值，新遊戲的前值為 null）、`game.icon`（後值 `{icon_url, bytes}`）與 `game.delete`（前值），目標 `game`；`announcement.create`、`announcement.update`（前後值）與 `announcement.delete`（前值），目標 `announcement`。
+目錄變更的原因為選填。稽核動作：`member.kick`（後值 `{sessions}`，目標 `member`）；`game.put`（遊戲欄位的前後值，新遊戲的前值為 null）、`game.icon`（後值 `{icon_url, bytes}`）與 `game.delete`（前值），目標 `game`；`announcement.create`、`announcement.update`（前後值）與 `announcement.delete`（前值；如上所述在重試時補寫者，後值為 `{recorded_late: true}`），目標 `announcement`。補寫的 `game.delete` 後值相同。
 
 ## 即時監控
 
@@ -137,10 +141,10 @@ admin 可以多副本部署：每個副本都訂閱 NATS 並寫入同一份 Redi
 | | POST | `/members/:id/wallet/adjust`（`{amount, reason, idempotency_key}`） |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
 | 目錄 | GET | `/games`、`/providers` |
-| | PUT/DELETE | `/games/:code`（`{provider, name, status, sort, launch_url, reason}`；DELETE 可帶選填的 `{reason}`） |
+| | PUT/DELETE | `/games/:code`（`{provider, name, status, sort, launch_url, reason, create}`；DELETE 可帶選填的 `{reason}`） |
 | | PUT | `/games/:code/icon`（圖片本身作為 body，類型放在 `Content-Type`） |
 | | GET | `/games/:code/icon`（公開：來自 platform 的圖示） |
-| | GET/POST | `/announcements`（`{text, sort, starts_at, ends_at}`） |
+| | GET/POST | `/announcements`（`{text, sort, starts_at, ends_at, idempotency_key}`；key 只用於新增） |
 | | PUT/DELETE | `/announcements/:id` |
 | 報表 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments` |
 | 對帳 | GET/POST | `/reconciliations`、`/reconciliations/:id/items`、`/reconciliations/items/:id/resolve` |

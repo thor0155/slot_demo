@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"slotdemo/admin/internal/dao/admind"
 	"slotdemo/admin/internal/dao/auditd"
@@ -15,6 +16,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
@@ -62,10 +64,11 @@ type Service struct {
 	mysql  db.MysqlDB
 	logs   auditd.AuditDao
 	admins admind.AdminDao
+	logger *zap.Logger
 }
 
-func NewService(mysql db.MysqlDB, logs auditd.AuditDao, admins admind.AdminDao) *Service {
-	return &Service{mysql: mysql, logs: logs, admins: admins}
+func NewService(mysql db.MysqlDB, logs auditd.AuditDao, admins admind.AdminDao, logger *zap.Logger) *Service {
+	return &Service{mysql: mysql, logs: logs, admins: admins, logger: logger.Named("audit")}
 }
 
 func jsonOf(v any) (*string, error) {
@@ -108,10 +111,58 @@ func (s *Service) LatestAfter(ctx context.Context, action, targetType, targetID,
 	return s.logs.LatestAfter(s.mysql.Session().WithContext(ctx), action, targetType, targetID, path)
 }
 
+// writeRetries are the pauses before Write tries again.
+var writeRetries = []time.Duration{200 * time.Millisecond, 800 * time.Millisecond}
+
 // Write records e on its own: for a change another service made, which
-// shares no transaction with this database.
+// shares no transaction with this database. The change is already made, so
+// the entry outlives the request (a client that gives up does not cancel
+// it) and a failed insert is tried again. If none succeeds the whole entry
+// goes to the error log, the record of last resort, and the error is
+// returned.
 func (s *Service) Write(ctx context.Context, e Entry) error {
-	return s.Record(s.mysql.Session().WithContext(ctx), e)
+	ctx = context.WithoutCancel(ctx)
+	var err error
+	for i := 0; i <= len(writeRetries); i++ {
+		if i > 0 {
+			time.Sleep(writeRetries[i-1])
+		}
+		wctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err = s.Record(s.mysql.Session().WithContext(wctx), e)
+		cancel()
+		if err == nil {
+			return nil
+		}
+	}
+	s.logger.Error("audit entry not written", zap.Uint64("admin", e.AdminID), zap.String("action", e.Action),
+		zap.String("target_type", e.TargetType), zap.String("target_id", e.TargetID), zap.Any("before", e.Before),
+		zap.Any("after", e.After), zap.String("reason", e.Reason), zap.String("ip", e.IP), zap.Error(err))
+	return err
+}
+
+// Exists reports whether an entry of action on the target exists.
+func (s *Service) Exists(ctx context.Context, action, targetType, targetID string) (bool, error) {
+	return s.logs.Exists(s.mysql.Session().WithContext(ctx), action, targetType, targetID)
+}
+
+// Last is the newest entry on a target: its action and after (JSON, or nil).
+type Last struct {
+	Action string
+	After  json.RawMessage
+}
+
+// Latest returns the newest entry on the target of one of actions; nil
+// when there is none.
+func (s *Service) Latest(ctx context.Context, targetType, targetID string, actions ...string) (*Last, error) {
+	l, err := s.logs.Latest(s.mysql.Session().WithContext(ctx), targetType, targetID, actions)
+	if err != nil || l == nil {
+		return nil, err
+	}
+	out := &Last{Action: l.Action}
+	if l.After != nil {
+		out.After = json.RawMessage(*l.After)
+	}
+	return out, nil
 }
 
 // List returns a page of entries matching f, newest first, with each

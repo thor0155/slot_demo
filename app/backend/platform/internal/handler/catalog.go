@@ -86,10 +86,13 @@ type announcementReq struct {
 	StartsAt *time.Time `json:"starts_at"`
 	EndsAt   *time.Time `json:"ends_at"`
 	Operator string     `json:"operator" binding:"required,max=64"`
+	// IdempotencyKey, on a create: a retry returns the first announcement.
+	IdempotencyKey string `json:"idempotency_key" binding:"omitempty,min=8,max=64"`
 }
 
 func (r announcementReq) input() catalog.AnnouncementInput {
-	return catalog.AnnouncementInput{Text: r.Text, Sort: r.Sort, StartsAt: r.StartsAt, EndsAt: r.EndsAt, Operator: r.Operator}
+	return catalog.AnnouncementInput{Text: r.Text, Sort: r.Sort, StartsAt: r.StartsAt, EndsAt: r.EndsAt,
+		Operator: r.Operator, IdempotencyKey: r.IdempotencyKey}
 }
 
 func (ctrl *internalController) createAnnouncement(c *gin.Context) error {

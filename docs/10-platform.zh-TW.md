@@ -159,7 +159,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲及其圖示（不存在時回 `404`） |
 | POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`：為測試玩家發出啟動（其他玩家回 `403`），隱藏或維護中的遊戲也可以（遊戲商停權時回 `503`），讓遊戲商在上架前測試。token 只能用一次，一小時內有效（`expires_in` 3600） |
 | GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
-| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator}`：新增一則；`ends_at` 必須晚於 `starts_at` |
+| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator, idempotency_key}`：新增一則；`ends_at` 必須晚於 `starts_at`。帶 key（選填，8–64 字元）時，重試會拿到第一次建立的公告，同一把 key 搭配不同內容則為 `Conflict` |
 | PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |
 | DELETE | `/internal/v1/announcements/:id` | 刪除一則 |
 | GET | `/internal/v1/providers` | 所有遊戲商：`{code, name, status, has_secret}`（不會顯示密鑰） |
@@ -189,7 +189,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | `provider_players` | `provider_code` + `user_id`（PK）：開啟過該遊戲商遊戲的玩家，也是它唯一能存取的玩家 |
 | `test_players` | `user_id`（PK）、`operator`、`note`、`created_at`：測試啟動唯一會發給的玩家 |
 | `provider_callbacks` | 送給一家遊戲商的一筆餘額回呼：`provider_code` + `ledger_id`（唯一）、`payload`、`status`（`pending` / `delivered` / `failed`）、`attempts`、`next_attempt_at`、`expires_at`、`last_error`、`delivered_at`。已送達的保留 7 天後刪除 |
-| `announcements` | `text`、`sort`、`starts_at`、`ends_at`（皆可為空）、`operator`、時間戳記 |
+| `announcements` | `text`、`sort`、`starts_at`、`ends_at`（皆可為空）、`operator`、`idempotency_key`（唯一，可為空）、時間戳記 |
 | `outbox` | 等待發佈的事件 |
 
 ## 執行與測試

@@ -121,12 +121,20 @@ func TestCatalogGames(t *testing.T) {
 		t.Fatalf("providers: %s", r.Raw)
 	}
 
+	in["create"] = true
 	r = call(t, "PUT", path, in, operator)
 	e2ekit.Expect(t, r, 200, "")
+	// adding it again is a conflict, not a silent replace
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Other", "status": "active",
+		"create": true}, operator), 409, "Conflict")
+	delete(in, "create")
 	g := findGame(t, operator, code)
 	if g == nil || g.Name != "Admin E2E" || g.Status != "hidden" || g.Sort != 7 || g.Provider != p.Code || g.IconURL != nil {
 		t.Fatalf("game after put: %+v", g)
 	}
+	// a game never changes provider (platform refuses it)
+	other := e2ekit.NewProvider(t)
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"provider": other.Code, "name": "Moved", "status": "active"}, operator), 409, "Conflict")
 	in["status"], in["reason"] = "active", "launch"
 	e2ekit.Expect(t, call(t, "PUT", path, in, operator), 200, "")
 	logs := auditsOf(t, "game.put", "game", code)
@@ -174,19 +182,54 @@ func TestCatalogGames(t *testing.T) {
 	}
 }
 
+// A delete whose entry was lost (platform removed the game, the audit
+// insert failed): the retry finds the game gone and records it then.
+func TestCatalogDeleteRetryRecordsALostEntry(t *testing.T) {
+	p := e2ekit.NewProvider(t)
+	operator := signedIn(t, "operator")
+	code := p.AddGame(t, "http://localhost:5173/")
+	path := "/games/" + code
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Lost", "status": "active"}, operator), 200, "")
+	// the first attempt's effect, without its entry
+	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", e2ekit.PlatformURL+"/internal/v1/games/"+code, nil, e2ekit.Internal(t)), 200, "")
+
+	e2ekit.Expect(t, call(t, "DELETE", path, map[string]any{"reason": "retry"}, operator), 200, "")
+	logs := auditsOf(t, "game.delete", "game", code)
+	if len(logs) != 1 || logs[0].Reason != "retry" || string(logs[0].After) != `{"recorded_late":true}` ||
+		!strings.Contains(string(logs[0].Before), `"name":"Lost"`) {
+		t.Fatalf("game.delete audit: %+v", logs)
+	}
+	// recorded once; a code never seen is simply not found
+	e2ekit.Expect(t, call(t, "DELETE", path, nil, operator), 404, "")
+	e2ekit.Expect(t, call(t, "DELETE", "/games/e2e-never-"+itoa(time.Now().UnixNano()%1e9), nil, operator), 404, "")
+}
+
 func TestAnnouncements(t *testing.T) {
 	viewer, operator := signedIn(t, "viewer"), signedIn(t, "operator")
 	e2ekit.Expect(t, call(t, "GET", "/announcements", nil, viewer), 403, "Forbidden")
 	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": "x"}, viewer), 403, "Forbidden")
-	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": ""}, operator), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": strings.Repeat("a", 501)}, operator), 400, "InvalidRequest")
+	key := "e2e-key-" + itoa(time.Now().UnixNano())
+	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": "", "idempotency_key": key}, operator), 400, "InvalidRequest")
+	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": strings.Repeat("a", 501), "idempotency_key": key}, operator), 400, "InvalidRequest")
+	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": "no key"}, operator), 400, "InvalidRequest")
 
 	text := "e2e notice " + itoa(time.Now().UnixNano())
 	starts := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-	r := call(t, "POST", "/announcements", map[string]any{"text": text, "sort": 3, "starts_at": starts}, operator)
+	body := map[string]any{"text": text, "sort": 3, "starts_at": starts, "idempotency_key": key}
+	r := call(t, "POST", "/announcements", body, operator)
 	e2ekit.Expect(t, r, 201, "")
 	var a announcement
 	r.Into(t, &a)
+	// a retry with the key gets the same announcement, recorded once; the
+	// key with other text is a conflict
+	r = call(t, "POST", "/announcements", body, operator)
+	e2ekit.Expect(t, r, 201, "")
+	var again announcement
+	r.Into(t, &again)
+	if again.ID != a.ID {
+		t.Fatalf("retry made another announcement: %s vs %s", again.ID, a.ID)
+	}
+	e2ekit.Expect(t, call(t, "POST", "/announcements", map[string]any{"text": text + "?", "idempotency_key": key}, operator), 409, "Conflict")
 	if a.ID == "" || a.Text != text || a.Sort != 3 || a.StartsAt == nil || !a.StartsAt.Equal(starts) ||
 		a.EndsAt != nil || a.Operator != "admin:"+operator.ID {
 		t.Fatalf("created: %s", r.Raw)
@@ -223,5 +266,17 @@ func TestAnnouncements(t *testing.T) {
 		if logs := auditsOf(t, action, "announcement", a.ID); len(logs) != 1 || logs[0].AdminID != operator.ID {
 			t.Fatalf("%s audit: %+v", action, logs)
 		}
+	}
+
+	// a delete whose entry was lost is recorded on the retry
+	r = call(t, "POST", "/announcements", map[string]any{"text": text + " lost", "idempotency_key": key + "-2"}, operator)
+	e2ekit.Expect(t, r, 201, "")
+	var lost announcement
+	r.Into(t, &lost)
+	e2ekit.Expect(t, e2ekit.Call(t, "DELETE", e2ekit.PlatformURL+"/internal/v1/announcements/"+lost.ID, nil, e2ekit.Internal(t)), 200, "")
+	e2ekit.Expect(t, call(t, "DELETE", "/announcements/"+lost.ID, nil, operator), 200, "")
+	if logs := auditsOf(t, "announcement.delete", "announcement", lost.ID); len(logs) != 1 ||
+		string(logs[0].After) != `{"recorded_late":true}` || !strings.Contains(string(logs[0].Before), "lost") {
+		t.Fatalf("late announcement.delete: %+v", logs)
 	}
 }

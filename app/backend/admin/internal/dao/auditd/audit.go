@@ -31,6 +31,11 @@ type AuditDao interface {
 	// LatestAfter returns the value (a string) at the JSON path of the after
 	// of the newest entry of action on the target; "" when there is none.
 	LatestAfter(db *gorm.DB, action, targetType, targetID, path string) (string, error)
+	// Exists reports whether an entry of action on the target exists.
+	Exists(db *gorm.DB, action, targetType, targetID string) (bool, error)
+	// Latest returns the newest entry on the target of one of actions; nil
+	// when there is none.
+	Latest(db *gorm.DB, targetType, targetID string, actions []string) (*entity.AuditLog, error)
 }
 
 type auditDao struct{}
@@ -77,6 +82,24 @@ func (*auditDao) HasAfter(db *gorm.DB, action, targetType, targetID, path, value
 			targetID, targetType, action, path, value).
 		Limit(1).Count(&n).Error
 	return n > 0, errors.WithStack(err)
+}
+
+func (*auditDao) Exists(db *gorm.DB, action, targetType, targetID string) (bool, error) {
+	var n int64
+	err := db.Model(&entity.AuditLog{}).
+		Where("target_id = ? AND target_type = ? AND action = ?", targetID, targetType, action).
+		Limit(1).Count(&n).Error
+	return n > 0, errors.WithStack(err)
+}
+
+func (*auditDao) Latest(db *gorm.DB, targetType, targetID string, actions []string) (*entity.AuditLog, error) {
+	var list []*entity.AuditLog
+	err := db.Where("target_id = ? AND target_type = ? AND action IN ?", targetID, targetType, actions).
+		Order("id DESC").Limit(1).Find(&list).Error
+	if err != nil || len(list) == 0 {
+		return nil, errors.WithStack(err)
+	}
+	return list[0], nil
 }
 
 func (*auditDao) LatestAfter(db *gorm.DB, action, targetType, targetID, path string) (string, error) {

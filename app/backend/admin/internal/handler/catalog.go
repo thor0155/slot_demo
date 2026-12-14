@@ -69,6 +69,8 @@ type gameReq struct {
 	Sort      int    `json:"sort"`
 	LaunchURL string `json:"launch_url" binding:"max=255"`
 	Reason    string `json:"reason" binding:"max=255"`
+	// Create: the admin adds a new game, so an existing code is a conflict.
+	Create bool `json:"create"`
 }
 
 func (ctrl *catalogController) putGame(c *gin.Context) error {
@@ -77,7 +79,7 @@ func (ctrl *catalogController) putGame(c *gin.Context) error {
 		return err
 	}
 	g, err := ctrl.catalog.PutGame(c.Request.Context(), actor(c), c.Param("code"), catalog.GameInput{
-		Provider: req.Provider, Name: req.Name, Status: req.Status, Sort: req.Sort, LaunchURL: req.LaunchURL}, req.Reason)
+		Provider: req.Provider, Name: req.Name, Status: req.Status, Sort: req.Sort, LaunchURL: req.LaunchURL}, req.Reason, req.Create)
 	if err != nil {
 		return err
 	}
@@ -156,6 +158,9 @@ type announcementReq struct {
 	Sort     int        `json:"sort"`
 	StartsAt *time.Time `json:"starts_at"`
 	EndsAt   *time.Time `json:"ends_at"`
+	// IdempotencyKey is required on a create (one per new announcement):
+	// a retry adds it once. An update ignores it.
+	IdempotencyKey string `json:"idempotency_key" binding:"omitempty,min=8,max=64"`
 }
 
 func bindAnnouncement(c *gin.Context) (catalog.AnnouncementInput, error) {
@@ -163,13 +168,17 @@ func bindAnnouncement(c *gin.Context) (catalog.AnnouncementInput, error) {
 	if err := httpx.Bind(c, &req); err != nil {
 		return catalog.AnnouncementInput{}, err
 	}
-	return catalog.AnnouncementInput{Text: req.Text, Sort: req.Sort, StartsAt: req.StartsAt, EndsAt: req.EndsAt}, nil
+	return catalog.AnnouncementInput{Text: req.Text, Sort: req.Sort, StartsAt: req.StartsAt, EndsAt: req.EndsAt,
+		IdempotencyKey: req.IdempotencyKey}, nil
 }
 
 func (ctrl *catalogController) createAnnouncement(c *gin.Context) error {
 	in, err := bindAnnouncement(c)
 	if err != nil {
 		return err
+	}
+	if in.IdempotencyKey == "" {
+		return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency_key: required")
 	}
 	a, err := ctrl.catalog.CreateAnnouncement(c.Request.Context(), actor(c), in)
 	if err != nil {
@@ -188,6 +197,7 @@ func (ctrl *catalogController) updateAnnouncement(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
+	in.IdempotencyKey = ""
 	a, err := ctrl.catalog.UpdateAnnouncement(c.Request.Context(), actor(c), id, in)
 	if err != nil {
 		return err

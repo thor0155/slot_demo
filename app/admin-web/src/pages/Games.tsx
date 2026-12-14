@@ -133,7 +133,8 @@ function GameDialog({ game, onClose }: { game: Game | null; onClose: () => void 
     const refresh = useRefresh();
     const providers = useQuery({ queryKey: ['providers'], queryFn: () => api.providers() });
     const save = useMutation({
-        mutationFn: ({ code, ...g }: GameForm) => api.putGame(code, g),
+        // a new game says so: an existing code is refused, not replaced
+        mutationFn: ({ code, ...g }: GameForm) => api.putGame(code, game ? g : { ...g, create: true }),
         onSuccess: (g) => {
             message.success(game ? `${g.name} saved` : `${g.name} added`);
             refresh();

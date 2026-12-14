@@ -219,6 +219,8 @@ export interface GameInput {
     sort: number;
     launch_url: string;
     reason?: string;
+    /** Adding a new game: a game with the code already is a conflict, not replaced. */
+    create?: boolean;
 }
 
 export interface Provider {
@@ -244,6 +246,11 @@ export interface AnnouncementInput {
     sort: number;
     starts_at: string | null;
     ends_at: string | null;
+}
+
+export interface NewAnnouncement extends AnnouncementInput {
+    /** One per new announcement: a retry with it adds it once. */
+    idempotency_key: string;
 }
 
 export class AdminApi {
@@ -355,7 +362,7 @@ export class AdminApi {
         return this.http.get('/announcements');
     }
 
-    createAnnouncement(a: AnnouncementInput): Promise<Announcement> {
+    createAnnouncement(a: NewAnnouncement): Promise<Announcement> {
         return this.http.post('/announcements', a);
     }
 

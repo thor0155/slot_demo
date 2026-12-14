@@ -65,6 +65,20 @@ describe('Games', () => {
         expect(put.body).toEqual({ provider: 'slotdemo', name: 'Cosmic Cascade II', status: 'active', sort: 1, launch_url: 'http://localhost:5173/' });
     });
 
+    it('adds a new game as such, so an existing code is refused', async () => {
+        const v = open('/games', (c) => (c.method === 'PUT' ? fail(409, 'Conflict') : catalog(c)));
+        fireEvent.click(await screen.findByRole('button', { name: /Add game/ }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.change(within(dialog).getByLabelText('Code'), { target: { value: 'cosmic-cascade' } });
+        fireEvent.mouseDown(within(dialog).getByLabelText('Provider'));
+        fireEvent.click(await screen.findByTitle('Slot Demo (slotdemo)'));
+        fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Copy' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+        await waitFor(() => expect(v.calls.find((c) => c.method === 'PUT')).toBeTruthy());
+        expect(v.calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ provider: 'slotdemo', name: 'Copy', create: true });
+        expect(await within(dialog).findByText('Conflict')).toBeTruthy();
+    });
+
     it('checks a new game code', async () => {
         const v = open('/games', catalog);
         fireEvent.click(await screen.findByRole('button', { name: /Add game/ }));
@@ -107,15 +121,25 @@ describe('Announcements', () => {
         expect(phaseOf({ starts_at: null, ends_at: '2026-12-09T00:00:00Z' }, now)).toBe('ended');
     });
 
-    it('adds one with no start or end', async () => {
-        const v = open('/announcements', (c) => (c.method === 'GET' ? ok([notice]) : { status: 201, body: { data: notice } }));
+    it('adds one with no start or end, with a key a retry keeps', async () => {
+        let posts = 0;
+        const v = open('/announcements', (c) => {
+            if (c.method === 'GET') return ok([notice]);
+            return ++posts === 1 ? fail(503, 'Unavailable') : { status: 201, body: { data: notice } };
+        });
         expect(await screen.findByText('Double wins this weekend')).toBeTruthy();
         fireEvent.click(screen.getByRole('button', { name: /New announcement/ }));
         const dialog = await screen.findByRole('dialog');
         fireEvent.change(within(dialog).getByLabelText('Text'), { target: { value: ' Maintenance at 3 am ' } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
-        await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')?.body).toEqual({ text: 'Maintenance at 3 am', sort: 0, starts_at: null, ends_at: null }));
+        expect(await within(dialog).findByText('Unavailable')).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        const bodies = v.calls.filter((c) => c.method === 'POST').map((c) => c.body as { idempotency_key: string });
+        expect(bodies).toHaveLength(2);
+        expect(bodies[0]).toMatchObject({ text: 'Maintenance at 3 am', sort: 0, starts_at: null, ends_at: null });
+        expect(bodies[0].idempotency_key).toMatch(/^[0-9a-f]{32}$/);
+        expect(bodies[1].idempotency_key).toBe(bodies[0].idempotency_key);
     });
 
     it('deletes one after asking', async () => {

@@ -5,20 +5,11 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import type { LoginRecord, MemberDetail as Detail } from '../api/admin';
 import { useCan, useServices, useSession } from '../context';
-import { lockWhile, reasonRule } from '../dialogs';
+import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { credits, dateTime, errorText, signedCredits } from '../format';
 import KickDialog from './KickDialog';
 import { MemberStatusBadge } from './Members';
 import { LedgerTable, PaymentsTable, RoundsTable } from './records';
-
-/**
- * An idempotency key: 32 hex characters. crypto.randomUUID needs a secure
- * context (HTTPS or localhost), and the compose stack serves the back office
- * over plain HTTP, also to other machines; getRandomValues works everywhere.
- */
-export function newKey(): string {
-    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** One member: profile and sign-ins, wallet, ban, adjustments and their records. */
 export default function MemberDetail() {
