@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MemberDetail, Permission, ReconItem, ReconRun, RevenuePeriod } from '../../src/api/admin';
+import type { MemberDetail, PaymentPeriod, Permission, ReconItem, ReconRun, RevenuePeriod } from '../../src/api/admin';
 import AppRoutes from '../../src/App';
 import { totals } from '../../src/pages/Revenue';
 import { admin, fail, ok, renderWith, session, type Handler } from './helpers';
 
-vi.mock('../../src/pages/ReportChart', () => ({ default: () => <div data-testid="chart" /> }));
+vi.mock('../../src/pages/ReportChart', () => ({ default: ({ periods }: { periods: string[] }) => <div data-testid="chart">{periods.join(',')}</div> }));
 
 afterEach(cleanup);
 
@@ -134,6 +134,25 @@ describe('CSV export', () => {
         open('/revenue', (c) => (c.url.includes('format=csv') ? fail(403, 'Forbidden') : c.url.includes('/reports/revenue') ? ok(days) : ok([])));
         await clickExport();
         expect(await screen.findByText('Forbidden')).toBeTruthy();
+    });
+});
+
+function pay(period: string, over: Partial<PaymentPeriod> = {}): PaymentPeriod {
+    return { period, created: 0, paid: 0, paid_amount: 0, credited: 0, credited_credits: 0, failed: 0, expired: 0, closed: true, ...over };
+}
+
+describe('Payments', () => {
+    it('keeps every period in the chart and tiles when the table is by pack', async () => {
+        const periods = [pay('2026-12-12'), pay('2026-12-13', { paid: 1, paid_amount: 100 }), pay('2026-12-14')];
+        const v = open('/payment-reports', (c) =>
+            c.url.includes('by=pack') ? ok([pay('2026-12-13', { pack_code: 'pack_100', paid: 1, paid_amount: 100 })]) : c.url.includes('/reports/payments') ? ok(periods) : ok([]),
+        );
+        await waitFor(() => expect(screen.getByTestId('chart').textContent).toBe('2026-12-12,2026-12-13,2026-12-14'));
+        fireEvent.click(screen.getByTestId('by-pack'));
+        expect(await within(screen.getByTestId('payments-report-table')).findByText('pack_100')).toBeTruthy();
+        expect(screen.getByTestId('chart').textContent).toBe('2026-12-12,2026-12-13,2026-12-14');
+        expect(screen.getByTestId('tile-Cash-in').textContent).toContain('TWD 100');
+        expect(v.calls.filter((c) => c.url.includes('by=pack'))).toHaveLength(1);
     });
 });
 

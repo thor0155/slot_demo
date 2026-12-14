@@ -23,36 +23,26 @@ export function paymentTotals(rows: PaymentPeriod[]) {
     return t;
 }
 
-/** One row per period, the packs of a period summed. */
-function byPeriod(rows: PaymentPeriod[]): PaymentPeriod[] {
-    const out: PaymentPeriod[] = [];
-    for (const r of rows) {
-        const last = out[out.length - 1];
-        if (last && last.period === r.period) {
-            out[out.length - 1] = {
-                ...last,
-                paid_amount: last.paid_amount + r.paid_amount,
-                credited_credits: last.credited_credits + r.credited_credits,
-            };
-        } else {
-            out.push({ ...r, pack_code: undefined });
-        }
-    }
-    return out;
-}
-
 export default function PaymentReports() {
     const { api } = useServices();
     const [period, setPeriod] = useState<Period>({ group: 'day', range: defaultRange('day') });
     const [byPack, setByPack] = useState(false);
     const range = dayRange(period.group, period.range);
+    // the tiles and the chart: every period listed, with or without sales
     const report = useQuery({
-        queryKey: ['payment-report', range, period.group, byPack],
-        queryFn: () => api.paymentReport(range, period.group, byPack),
+        queryKey: ['payment-report', range, period.group, false],
+        queryFn: () => api.paymentReport(range, period.group, false),
     });
-    const rows = report.data ?? [];
-    const t = paymentTotals(rows);
-    const chart = byPack ? byPeriod(rows) : rows;
+    // the table by pack: only the periods and packs sold
+    const packs = useQuery({
+        queryKey: ['payment-report', range, period.group, true],
+        queryFn: () => api.paymentReport(range, period.group, true),
+        enabled: byPack,
+    });
+    const chart = report.data ?? [];
+    const t = paymentTotals(chart);
+    const table = byPack ? packs : report;
+    const rows = table.data ?? [];
     const unit = { day: 'day', month: 'month', year: 'year' }[period.group];
 
     const columns = [
@@ -79,10 +69,10 @@ export default function PaymentReports() {
                         <Switch checked={byPack} onChange={setByPack} size="small" data-testid="by-pack" />
                         <Typography.Text>By pack</Typography.Text>
                     </Flex>
-                    <Button icon={<ReloadOutlined />} aria-label="Reload" onClick={() => void report.refetch()} />
+                    <Button icon={<ReloadOutlined />} aria-label="Reload" onClick={() => void Promise.all([report.refetch(), byPack && packs.refetch()])} />
                 </Flex>
             </Flex>
-            {report.error && <Typography.Text type="danger">{errorText(report.error)}</Typography.Text>}
+            {(report.error || table.error) && <Typography.Text type="danger">{errorText(report.error ?? table.error)}</Typography.Text>}
             <Tiles
                 loading={report.isLoading}
                 tiles={[
@@ -108,7 +98,7 @@ export default function PaymentReports() {
                     size="small"
                     columns={columns}
                     dataSource={[...rows].reverse()}
-                    loading={report.isLoading}
+                    loading={table.isLoading}
                     scroll={{ x: 1000 }}
                     pagination={{ pageSize: 31, hideOnSinglePage: true }}
                     data-testid="payments-report-table"
