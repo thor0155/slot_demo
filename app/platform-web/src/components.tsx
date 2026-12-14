@@ -1,6 +1,6 @@
 // Shared pieces on Ant Design: labelled fields, notices, the form that runs
 // an async submit, the pager and the frame of the sign-in pages.
-import { Alert, Button, Card, Flex, Form, Input, Pagination, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Form, Input, Typography } from 'antd';
 import { useId, useState, type ReactNode } from 'react';
 import { errorText, useI18n } from './i18n';
 
@@ -65,14 +65,6 @@ export function AsyncForm(props: { submit: () => Promise<void>; label: string; c
                 {props.extra}
             </Flex>
         </Form>
-    );
-}
-
-export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (p: number) => void }) {
-    return (
-        <Flex justify="flex-end" style={{ marginTop: 16 }}>
-            <Pagination current={page} pageSize={size} total={total} onChange={onPage} showSizeChanger={false} hideOnSinglePage />
-        </Flex>
     );
 }
 
