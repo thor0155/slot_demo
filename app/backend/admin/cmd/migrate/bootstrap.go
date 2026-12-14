@@ -45,20 +45,22 @@ func (r *bootstrapRunner) Run(ctx cmder.CmderContext) {
 	if len(ctx.GetErrors()) > 0 {
 		return // a migration failed: admin_users may not be there
 	}
-	if r.cfg.Email == "" {
-		n, err := admind.NewAdminDao().Count(r.mysql.Client())
-		if err != nil {
-			ctx.Error(err)
-			return
-		}
-		if n == 0 {
-			// a back office nobody can sign in to: fail the deployment now
-			ctx.Error(errors.New("no admin yet and no ADMIN_BOOTSTRAP_EMAIL: set ADMIN_BOOTSTRAP_EMAIL and " +
-				"ADMIN_BOOTSTRAP_PASSWORD and run migrate again, or create one with `admin create` " +
-				"(docs/04-admin-service.md)"))
-			return
-		}
+	// admins first: once there are some, the bootstrap settings are not
+	// looked at, so stale or removed ones never fail a deployment
+	n, err := admind.NewAdminDao().Count(r.mysql.Client())
+	if err != nil {
+		ctx.Error(err)
+		return
+	}
+	if n > 0 {
 		r.logger.Info("admins exist: no first super admin to create")
+		return
+	}
+	if r.cfg.Email == "" {
+		// a back office nobody can sign in to: fail the deployment now
+		ctx.Error(errors.New("no admin yet and no ADMIN_BOOTSTRAP_EMAIL: set ADMIN_BOOTSTRAP_EMAIL and " +
+			"ADMIN_BOOTSTRAP_PASSWORD and run migrate again, or create one with `admin create` " +
+			"(docs/04-admin-service.md)"))
 		return
 	}
 	in := admins.BootstrapInput{Email: r.cfg.Email, Password: r.cfg.Password}
@@ -83,7 +85,7 @@ func (r *bootstrapRunner) Run(ctx cmder.CmderContext) {
 	if created {
 		r.logger.Info("first super admin created", zap.String("email", r.cfg.Email), zap.Bool("totp_enrolled", in.TOTPSecret != ""))
 	} else {
-		r.logger.Info("admins exist: no first super admin created")
+		r.logger.Info("admins exist: no first super admin created") // another migrate got there first
 	}
 }
 

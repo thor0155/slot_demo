@@ -52,7 +52,7 @@ sequenceDiagram
 
 - 程式本身沒有預設帳號，只有 compose 檔為開發環境提供一組。可在 `.env` 覆寫（`ADMIN_BOOTSTRAP_EMAIL`、`ADMIN_BOOTSTRAP_PASSWORD`）；設定 `ADMIN_BOOTSTRAP_TOTP_FILE=`（留空）則改為首次登入時掃 QR code 綁定 TOTP。
 - 密碼必須符合規則（8–128 字元，含英文字母與數字），否則 migrate 會失敗。
-- 這些變數只在 `admin_users` 為空時有作用。已有管理員後再改它們不會有任何效果：不會新增管理員，也不會改密碼。其他管理員請在 admin-web 的 **Admins** 頁建立，或用下面的管理指令。
+- 這些變數只在 `admin_users` 為空時有作用。已有管理員後就不會再讀取它們（TOTP 檔也一樣）：不會新增管理員，也不會改密碼，過時或已移除的值也不會讓部署失敗。其他管理員請在 admin-web 的 **Admins** 頁建立，或用下面的管理指令。
 - 因為缺少這些變數而失敗時，設定後重跑 `admin-migrate` 即可（已套用的 migration 會略過），或用 `admin create` 建立管理員。
 - migrate 或管理指令有任何錯誤時，程式都以結束代碼 1 結束。
 
@@ -71,9 +71,9 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 | 指令 | 參數 | 說明 |
 |---|---|---|
 | `admin create` | `--email`（必填）、`--name`、`--role`、`--password-stdin`、`--reason` | 不論是否已有管理員都可使用；Email 已存在時拒絕（請用 `admin reset`） |
-| `admin reset` | `--email`（必填）、`--password-stdin` 或 `--password`（讀 `ADMIN_PASSWORD`）、`--totp`、`--activate`、`--role`、`--reason` | 至少要有一項變更。最後一位啟用中的超級管理員不能被降級。會結束該管理員的 session：refresh token 立即失效；已發出的 access token 在到期前（`accessTTL`，15 分鐘）仍可使用，因為指令不連 Redis |
+| `admin reset` | `--email`（必填）、`--password-stdin` 或 `--password`（讀 `ADMIN_PASSWORD`）、`--totp`、`--activate`、`--role`、`--reason` | 至少要有一項變更；沒有實際變更（已是啟用、未鎖定且角色相同）時拒絕執行，session 保留。最後一位啟用中的超級管理員不能被降級。會結束該管理員的 session：refresh token 立即失效；已發出的 access token 在到期前（`accessTTL`，15 分鐘）仍可使用，因為指令不連 Redis |
 
-每項變更都與在 admin-web 操作一樣寫入稽核紀錄（`admin.create`、`admin.update`、`admin.totp_reset`，新密碼則為 `admin.password_reset`），操作者 ID 為 0、顯示為 `cli`，並記下原因（預設 `admin CLI`）。在 Kubernetes 上，以 migrate 映像的一次性 Job 或 `kubectl run` 執行相同指令。
+每項變更都與在 admin-web 操作一樣寫入稽核紀錄（`admin.create`；狀態、角色或解除鎖定為 `admin.update`；`admin.totp_reset`；新密碼則為 `admin.password_reset`），操作者 ID 為 0、顯示為 `cli`，並記下原因（預設 `admin CLI`）。在 Kubernetes 上，以 migrate 映像的一次性 Job 或 `kubectl run` 執行相同指令。
 
 ### 角色（RBAC）
 

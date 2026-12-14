@@ -67,6 +67,8 @@ func CLICreate(db *gorm.DB, in CLICreateInput) (*entity.AdminUser, error) {
 	return a, nil
 }
 
+var errNoChange = errors.New("nothing changed: the admin is already active, unlocked and in that role")
+
 // CLIResetInput says what to reset; empty fields are left alone.
 type CLIResetInput struct {
 	Email    string
@@ -145,7 +147,11 @@ func CLIReset(db *gorm.DB, in CLIResetInput) (*entity.AdminUser, error) {
 		}
 		before, after, values := adminState{}, adminState{}, map[string]any{}
 		if in.Activate {
-			values["failed_login_count"], values["locked_until"] = 0, nil
+			if a.FailedLoginCount > 0 || a.LockedUntil != nil {
+				on, off := true, false
+				before.Locked, after.Locked = &on, &off
+				values["failed_login_count"], values["locked_until"] = 0, nil
+			}
 			if a.Status != entity.StatusActive {
 				before.Status, after.Status, values["status"] = a.Status, entity.StatusActive, entity.StatusActive
 				a.Status = entity.StatusActive
@@ -162,11 +168,14 @@ func CLIReset(db *gorm.DB, in CLIResetInput) (*entity.AdminUser, error) {
 			if err := admins.Update(tx, a.ID, values); err != nil {
 				return err
 			}
-			if before != (adminState{}) {
-				if err := record(audit.ActionAdminUpdate, before, after); err != nil {
-					return err
-				}
+			if err := record(audit.ActionAdminUpdate, before, after); err != nil {
+				return err
 			}
+		}
+		if hash == "" && !in.TOTP && len(values) == 0 {
+			// already active, unlocked and in that role: no change, so the
+			// admin's sessions stay
+			return errNoChange
 		}
 		if _, err := admins.IncrementTokenVersion(tx, a.ID); err != nil {
 			return err

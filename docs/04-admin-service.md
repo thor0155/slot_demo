@@ -52,7 +52,7 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 
 - There is no built-in default account: only the compose file supplies one, for development. Override it in `.env` (`ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`); set `ADMIN_BOOTSTRAP_TOTP_FILE=` (empty) to enroll TOTP with a QR code on the first login instead.
 - The password must meet the policy (8-128 characters with letters and digits); otherwise migrate fails.
-- The variables only count while `admin_users` is empty. Once an admin exists, changing them does nothing: they neither add an admin nor change a password. Other admins are created in admin-web (**Admins**), or with the admin CLI below.
+- The variables only count while `admin_users` is empty. Once an admin exists, they are not even read (nor the TOTP files): they neither add an admin nor change a password, and stale or removed values never fail a deployment. Other admins are created in admin-web (**Admins**), or with the admin CLI below.
 - When migrate failed for want of them, set them and run `admin-migrate` again (the migrations already applied are skipped), or create the admin with `admin create`.
 - Any error of migrate or of the admin CLI ends the process with exit code 1.
 
@@ -71,9 +71,9 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 | Command | Flags | Notes |
 |---|---|---|
 | `admin create` | `--email` (required), `--name`, `--role`, `--password-stdin`, `--reason` | Works whether or not admins exist; an email already used is refused (use `admin reset`) |
-| `admin reset` | `--email` (required), `--password-stdin` or `--password` (from `ADMIN_PASSWORD`), `--totp`, `--activate`, `--role`, `--reason` | At least one change. The last active super admin cannot be demoted. Ends the admin's sessions: refresh tokens at once; access tokens already issued keep working until they expire (`accessTTL`, 15 minutes), since the CLI does not reach Redis |
+| `admin reset` | `--email` (required), `--password-stdin` or `--password` (from `ADMIN_PASSWORD`), `--totp`, `--activate`, `--role`, `--reason` | At least one change; a reset that changes nothing (already active, unlocked and in that role) is refused and the sessions stay. The last active super admin cannot be demoted. Ends the admin's sessions: refresh tokens at once; access tokens already issued keep working until they expire (`accessTTL`, 15 minutes), since the CLI does not reach Redis |
 
-Each change is audited like one made in admin-web (`admin.create`, `admin.update`, `admin.totp_reset`, and `admin.password_reset` for a new password), with admin ID 0, shown as `cli`, and the reason (`admin CLI` by default). On Kubernetes, run the same commands in a one-off Job of the migrate image or with `kubectl run`.
+Each change is audited like one made in admin-web (`admin.create`, `admin.update` for a status, role or cleared lockout, `admin.totp_reset`, and `admin.password_reset` for a new password), with admin ID 0, shown as `cli`, and the reason (`admin CLI` by default). On Kubernetes, run the same commands in a one-off Job of the migrate image or with `kubectl run`.
 
 ### Roles (RBAC)
 
