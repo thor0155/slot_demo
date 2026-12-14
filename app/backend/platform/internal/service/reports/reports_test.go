@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"slotdemo/pkg/reportday"
 	"slotdemo/platform/cmd/migrate/migration"
 	"slotdemo/platform/internal/dao/reportd"
 	"slotdemo/platform/internal/model/entity"
@@ -56,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 	}
 	f := &fixture{t: t, g: g}
-	f.s = &Service{mysql: testDB{g: g}, dao: reportd.NewReportDao(), loc: taipei, closeAfter: time.Hour,
+	f.s = &Service{Calendar: reportday.Calendar{Loc: taipei}, mysql: testDB{g: g}, dao: reportd.NewReportDao(), closeAfter: time.Hour,
 		logger: zap.NewNop(), now: func() time.Time { return f.now }}
 	return f
 }
@@ -67,6 +68,9 @@ func at(day, hour, min, sec int) time.Time {
 }
 
 func date(day int) time.Time { return time.Date(2026, 12, day, 0, 0, 0, 0, time.UTC) }
+
+// span is the report days 2026-12-a to 2026-12-b.
+func span(a, b int) Range { return Range{From: date(a), To: date(b)} }
 
 func (f *fixture) entry(user uint64, typ string, amount int64, game string, t time.Time) {
 	f.seq++
@@ -140,7 +144,7 @@ func TestFigures(t *testing.T) {
 	f.rebuild(10, 11)
 	ctx := context.Background()
 
-	days, err := f.s.Summary(ctx, Range{date(10), date(11)}, GroupDay)
+	days, err := f.s.Summary(ctx, span(10, 11), GroupDay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +156,7 @@ func TestFigures(t *testing.T) {
 		t.Fatalf("by day:\n got %+v\nwant %+v %+v", days, want10, want11)
 	}
 
-	month, err := f.s.Summary(ctx, Range{date(1), date(31)}, GroupMonth)
+	month, err := f.s.Summary(ctx, span(1, 31), GroupMonth)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +166,7 @@ func TestFigures(t *testing.T) {
 		t.Fatalf("by month: %+v", month)
 	}
 
-	games, err := f.s.Games(ctx, Range{date(10), date(11)})
+	games, err := f.s.Games(ctx, span(10, 11))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,18 +175,18 @@ func TestFigures(t *testing.T) {
 		t.Fatalf("games: %+v", games)
 	}
 
-	top, err := f.s.Players(ctx, Range{date(10), date(11)}, "ggr", 10)
+	top, err := f.s.Players(ctx, span(10, 11), "ggr", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(top) != 2 || top[0].UserID != "1" || top[0].GGR != -140 || top[1].UserID != "2" || top[1].GGR != -400 {
 		t.Fatalf("players by ggr: %+v", top)
 	}
-	if top, _ := f.s.Players(ctx, Range{date(10), date(11)}, "wins", 1); len(top) != 1 || top[0].UserID != "2" {
+	if top, _ := f.s.Players(ctx, span(10, 11), "wins", 1); len(top) != 1 || top[0].UserID != "2" {
 		t.Fatalf("players by wins: %+v", top)
 	}
 
-	deps, err := f.s.Deposits(ctx, Range{date(10), date(10)}, "", 10)
+	deps, err := f.s.Deposits(ctx, span(10, 10), "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +197,7 @@ func TestFigures(t *testing.T) {
 	var seen []string
 	after := ""
 	for {
-		p, err := f.s.Deposits(ctx, Range{date(10), date(11)}, after, 1)
+		p, err := f.s.Deposits(ctx, span(10, 11), after, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +209,7 @@ func TestFigures(t *testing.T) {
 		}
 		after = p.NextAfter
 	}
-	all, err := f.s.Deposits(ctx, Range{date(10), date(11)}, "", MaxDeposits)
+	all, err := f.s.Deposits(ctx, span(10, 11), "", MaxDeposits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +220,7 @@ func TestFigures(t *testing.T) {
 		after string
 		limit int
 	}{{"x", 10}, {"", 0}, {"", MaxDeposits + 1}} {
-		if _, err := f.s.Deposits(ctx, Range{date(10), date(10)}, bad.after, bad.limit); err == nil {
+		if _, err := f.s.Deposits(ctx, span(10, 10), bad.after, bad.limit); err == nil {
 			t.Fatalf("deposits %+v: no error", bad)
 		}
 	}
@@ -256,11 +260,11 @@ func TestRebuildIsRepeatableAndClosedDaysStay(t *testing.T) {
 	if r, _ := f.s.Rebuild(context.Background(), date(10), false); !r.Skipped || r.Bets != 250 {
 		t.Fatalf("a closed day changed: %+v", r)
 	}
-	got, err := f.s.RebuildRange(context.Background(), Range{date(10), date(10)})
+	got, err := f.s.RebuildRange(context.Background(), span(10, 10))
 	if err != nil || len(got) != 1 || got[0].Bets != 1250 || got[0].Status != entity.ReportClosed || got[0].Players != 3 {
 		t.Fatalf("rebuild of a closed day: %+v %v", got, err)
 	}
-	if _, err := f.s.RebuildRange(context.Background(), Range{date(10), date(12)}); err == nil {
+	if _, err := f.s.RebuildRange(context.Background(), span(10, 12)); err == nil {
 		t.Fatal("a day after today was rebuilt")
 	}
 }
@@ -293,7 +297,7 @@ func TestRunCatchesUpAfterAStop(t *testing.T) {
 	if status != "05:closed 06:closed 07:closed 08:closed 09:open " {
 		t.Fatalf("days: %s", status)
 	}
-	sum, _ := f.s.Summary(context.Background(), Range{date(5), date(7)}, GroupDay)
+	sum, _ := f.s.Summary(context.Background(), span(5, 7), GroupDay)
 	if sum[0].Deposits != 300 || sum[2].Bets != 300 || sum[2].Players != 1 {
 		t.Fatalf("summary: %+v", sum)
 	}
@@ -311,25 +315,5 @@ func TestFirstRun(t *testing.T) {
 	due, _ = f.s.Due(context.Background())
 	if fmt.Sprint(due) != fmt.Sprint([]time.Time{date(7), date(8), date(9)}) {
 		t.Fatalf("from the first entry: %v", due)
-	}
-}
-
-func TestParseRange(t *testing.T) {
-	for _, c := range []struct {
-		from, to, group string
-		ok              bool
-	}{
-		{"2026-01-01", "2027-02-04", GroupDay, true},
-		{"2026-01-01", "2027-02-05", GroupDay, false}, // 401 days
-		{"2024-01-01", "2026-12-31", GroupMonth, true},
-		{"2024-01-01", "2027-01-01", GroupMonth, false},
-		{"2017-01-01", "2026-12-31", GroupYear, true},
-		{"2016-12-31", "2026-01-01", GroupYear, false},
-		{"2026-12-02", "2026-12-01", GroupDay, false},
-		{"2026-12-1", "2026-12-01", GroupDay, false},
-	} {
-		if _, err := ParseRange(c.from, c.to, c.group); (err == nil) != c.ok {
-			t.Errorf("%s..%s by %s: %v", c.from, c.to, c.group, err)
-		}
 	}
 }

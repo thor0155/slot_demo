@@ -16,13 +16,6 @@ import (
 
 var ProvideSet = wire.NewSet(NewReportDao)
 
-// Period formats of DATE_FORMAT: a report period's key.
-const (
-	PeriodDay   = "%Y-%m-%d"
-	PeriodMonth = "%Y-%m"
-	PeriodYear  = "%Y"
-)
-
 // PeriodPlay is the play of a period (or a game, or a player).
 type PeriodPlay struct {
 	Key       string

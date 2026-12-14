@@ -5,9 +5,9 @@ package reports
 
 import (
 	"context"
-	"slices"
 	"time"
 
+	"slotdemo/pkg/reportday"
 	"slotdemo/platform/internal/config"
 	"slotdemo/platform/internal/dao/reportd"
 	"slotdemo/platform/internal/model/entity"
@@ -23,33 +23,20 @@ var ProvideSet = wire.NewSet(NewService, NewWorker)
 
 // Service rebuilds report days and reads the reports.
 type Service struct {
+	reportday.Calendar
 	mysql      db.MysqlDB
 	dao        reportd.ReportDao
-	loc        *time.Location
 	closeAfter time.Duration
 	logger     *zap.Logger
 	now        func() time.Time
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, dao reportd.ReportDao, logger *zap.Logger) *Service {
-	return &Service{mysql: mysql, dao: dao, loc: cfg.Location(), closeAfter: cfg.ReportCloseAfter,
+	return &Service{Calendar: reportday.Calendar{Loc: cfg.Location()}, mysql: mysql, dao: dao, closeAfter: cfg.ReportCloseAfter,
 		logger: logger.Named("reports"), now: time.Now}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
-
-// DayOf is the report day of t: its date in the report timezone, kept as
-// midnight UTC (how a DATE column reads back).
-func (s *Service) DayOf(t time.Time) time.Time {
-	t = t.In(s.loc)
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-// Bounds is when day starts and ends, as instants.
-func (s *Service) Bounds(day time.Time) (start, end time.Time) {
-	start = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, s.loc)
-	return start.UTC(), start.AddDate(0, 0, 1).UTC()
-}
 
 // Rebuilt is what a rebuild made of a day.
 type Rebuilt struct {
@@ -103,7 +90,7 @@ func (s *Service) Rebuild(ctx context.Context, day time.Time, force bool) (*Rebu
 		now := s.now()
 		d.RebuiltAt = now
 		d.Status = entity.ReportOpen
-		if !now.Before(end.Add(s.closeAfter)) {
+		if reportday.Closes(end, now, s.closeAfter) {
 			d.Status = entity.ReportClosed
 		}
 		if err := s.dao.Replace(tx, d, players, wallets); err != nil {
@@ -140,56 +127,23 @@ func activePlayers(rows []*entity.ReportPlayerDaily) int64 {
 // it starts at the day of the first ledger entry, or today.
 func (s *Service) Due(ctx context.Context) ([]time.Time, error) {
 	today := s.DayOf(s.now())
-	yesterday := today.AddDate(0, 0, -1)
-	set := map[time.Time]bool{today: true}
-	open, err := s.dao.OpenDaysBefore(s.db(ctx), yesterday)
+	open, err := s.dao.OpenDaysBefore(s.db(ctx), today.AddDate(0, 0, -1))
 	if err != nil {
 		return nil, err
-	}
-	for _, d := range open {
-		set[midnight(d)] = true
 	}
 	last, err := s.dao.LastDay(s.db(ctx))
+	if err != nil || last != nil {
+		return reportday.Due(today, open, last, nil), err
+	}
+	first, err := s.dao.FirstEntryAt(s.db(ctx))
 	if err != nil {
 		return nil, err
 	}
-	var from time.Time
-	if last != nil {
-		from = midnight(*last).AddDate(0, 0, 1)
-	} else {
-		first, err := s.dao.FirstEntryAt(s.db(ctx))
-		if err != nil {
-			return nil, err
-		}
-		from = today
-		if first != nil {
-			from = s.DayOf(*first)
-		}
+	if first != nil {
+		d := s.DayOf(*first)
+		first = &d
 	}
-	if last != nil || from.Before(today) {
-		set[yesterday] = true
-	}
-	for d := from; d.Before(today); d = d.AddDate(0, 0, 1) {
-		set[d] = true
-	}
-	out := make([]time.Time, 0, len(set))
-	for d := range set {
-		if !d.After(today) {
-			out = append(out, d)
-		}
-	}
-	sortDays(out)
-	return out, nil
-}
-
-// midnight is a DATE read back from MySQL as midnight UTC of its date.
-func midnight(t time.Time) time.Time {
-	t = t.UTC()
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-func sortDays(days []time.Time) {
-	slices.SortFunc(days, func(a, b time.Time) int { return a.Compare(b) })
+	return reportday.Due(today, open, nil, first), nil
 }
 
 // Run rebuilds the due days, oldest first; a day that fails is logged and
