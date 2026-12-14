@@ -71,6 +71,7 @@ func (ctrl *internalController) wallet(c *gin.Context) error {
 }
 
 type adjustReq struct {
+	Kind           string `json:"kind" binding:"required,oneof=bonus correction"`
 	Amount         int64  `json:"amount" binding:"required"` // cents, signed
 	Reason         string `json:"reason" binding:"required,max=255"`
 	IdempotencyKey string `json:"idempotency_key" binding:"required,min=8,max=64"`
@@ -87,7 +88,7 @@ func (ctrl *internalController) adjust(c *gin.Context) error {
 		return err
 	}
 	e, err := ctrl.wallets.Adjust(c.Request.Context(), wallets.AdjustInput{
-		UserID: uid, Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey, Operator: req.Operator})
+		UserID: uid, Kind: req.Kind, Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey, Operator: req.Operator})
 	if err != nil {
 		return err
 	}

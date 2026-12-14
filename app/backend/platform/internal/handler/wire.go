@@ -9,9 +9,11 @@ var ProvideSet = wire.NewSet(
 	NewPlayerController,
 	NewInternalController,
 	NewProviderController,
+	NewReportsController,
 	ProvideHttpRouters,
 )
 
-func ProvideHttpRouters(p *playerController, i *internalController, pv *providerController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{p, i, pv}
+func ProvideHttpRouters(p *playerController, i *internalController, pv *providerController,
+	r *reportsController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{p, i, pv, r}
 }

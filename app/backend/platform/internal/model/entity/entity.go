@@ -23,7 +23,8 @@ const (
 	LedgerPayout      = "payout"
 	LedgerBetRollback = "bet_rollback"
 	LedgerDeposit     = "deposit"
-	LedgerAdminAdjust = "admin_adjust"
+	LedgerAdminAdjust = "admin_adjust" // a correction
+	LedgerBonus       = "bonus"        // credits the operator gives away
 )
 
 // Ledger reference types.
@@ -42,6 +43,7 @@ type LedgerEntry struct {
 	BalanceAfter   int64
 	RefType        string
 	RefID          string // round: "{game_code}:{round_id}"; payment: order ID; admin: idempotency key
+	GameCode       string // a round's entry: its game; "" for the others
 	IdempotencyKey string
 	Operator       string
 	Remark         string
@@ -235,3 +237,47 @@ type Announcement struct {
 }
 
 func (*Announcement) TableName() string { return "announcements" }
+
+// Report day statuses: open days are rebuilt, closed ones only on request.
+const (
+	ReportOpen   = "open"
+	ReportClosed = "closed"
+)
+
+// ReportDay is one report day (docs/12-accounting.md). Day is the calendar
+// date at midnight UTC; the day itself runs in the report timezone.
+type ReportDay struct {
+	Day        time.Time `gorm:"type:date;primaryKey"`
+	Status     string
+	Bets       int64 // net of rollbacks
+	Wins       int64
+	Rounds     int64
+	Players    int64
+	NewWallets int64
+	RebuiltAt  time.Time
+}
+
+func (*ReportDay) TableName() string { return "report_days" }
+
+// ReportPlayerDaily is one player's play of one game on one day.
+type ReportPlayerDaily struct {
+	Day       time.Time `gorm:"type:date;primaryKey"`
+	UserID    uint64    `gorm:"primaryKey;autoIncrement:false"`
+	GameCode  string    `gorm:"primaryKey"`
+	Bets      int64     // bet entries, before rollbacks
+	Wins      int64
+	Rollbacks int64
+	Rounds    int64 // rounds started that day
+}
+
+func (*ReportPlayerDaily) TableName() string { return "report_player_daily" }
+
+// ReportWalletDaily is one ledger entry type on one day.
+type ReportWalletDaily struct {
+	Day     time.Time `gorm:"type:date;primaryKey"`
+	Type    string    `gorm:"primaryKey"`
+	Entries int64
+	Amount  int64
+}
+
+func (*ReportWalletDaily) TableName() string { return "report_wallet_daily" }

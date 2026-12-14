@@ -92,7 +92,7 @@ func setCallbackURL(t *testing.T, p e2ekit.Provider, url string) e2ekit.Resp {
 
 func adjust(t *testing.T, p e2ekit.Player, amount int64) {
 	t.Helper()
-	body := map[string]any{"amount": amount, "reason": "e2e", "operator": "e2e-admin",
+	body := map[string]any{"kind": "correction", "amount": amount, "reason": "e2e", "operator": "e2e-admin",
 		"idempotency_key": "e2e-cb-" + strconv.FormatInt(time.Now().UnixNano(), 10)}
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID+"/adjust", body,
 		e2ekit.Internal(t)), 200, "")

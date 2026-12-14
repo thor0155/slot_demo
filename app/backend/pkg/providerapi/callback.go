@@ -18,7 +18,7 @@ type BalanceChanged struct {
 	Event        string    `json:"event"` // EventBalanceChanged
 	LedgerID     string    `json:"ledger_id"`
 	UserID       string    `json:"user_id"`
-	Type         string    `json:"type"`   // deposit, admin_adjust
+	Type         string    `json:"type"`   // deposit, admin_adjust, bonus
 	Amount       int64     `json:"amount"` // signed, cents
 	BalanceAfter int64     `json:"balance_after"`
 	RefType      string    `json:"ref_type"` // payment, admin
