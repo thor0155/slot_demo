@@ -146,6 +146,9 @@ func CLIReset(db *gorm.DB, in CLIResetInput) (*entity.AdminUser, error) {
 			}
 			a.TotpEnabled, a.TotpSecretEnc = false, nil
 		}
+		// supers counts the active super admins before this reset: whether
+		// this one is among them is its status before --activate
+		wasActiveSuper := a.Role == rbac.RoleSuperAdmin && a.Status == entity.StatusActive
 		before, after, values := adminState{}, adminState{}, map[string]any{}
 		if in.Activate {
 			if a.FailedLoginCount > 0 || a.LockedUntil != nil {
@@ -159,7 +162,7 @@ func CLIReset(db *gorm.DB, in CLIResetInput) (*entity.AdminUser, error) {
 			}
 		}
 		if in.Role != "" && in.Role != a.Role {
-			if a.Role == rbac.RoleSuperAdmin && a.Status == entity.StatusActive && supers <= 1 {
+			if wasActiveSuper && supers <= 1 {
 				return errors.New("the last active super admin cannot be demoted")
 			}
 			before.Role, after.Role, values["role"] = a.Role, in.Role, in.Role

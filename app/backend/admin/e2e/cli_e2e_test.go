@@ -101,6 +101,14 @@ func TestCLIFirstAdmin(t *testing.T) {
 
 	out, code = migrateRun(t, db, "", "admin", "reset", "--email", "boss@example.test", "--role", "viewer")
 	expectRun(t, out, code, 1, "the last active super admin cannot be demoted")
+	// a disabled super admin enabled and demoted at once: boss stays the
+	// active super admin, so it is allowed
+	out, code = migrateRun(t, db, "Other1234pass\n", "admin", "create", "--email", "other@example.test", "--password-stdin")
+	expectRun(t, out, code, 0, "created other@example.test")
+	rootSQL(t, "UPDATE "+dbName+".admin_users SET status = 'disabled' WHERE email = 'other@example.test'")
+	out, code = migrateRun(t, db, "", "admin", "reset", "--email", "other@example.test", "--activate", "--role", "viewer")
+	expectRun(t, out, code, 0, ", viewer, active); their sessions are ended")
+
 	out, code = migrateRun(t, db, "", "admin", "reset", "--email", "nobody@example.test", "--totp")
 	expectRun(t, out, code, 1, "no admin with email")
 	out, code = migrateRun(t, db, "", "admin", "reset", "--email", "boss@example.test")
