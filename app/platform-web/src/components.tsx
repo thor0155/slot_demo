@@ -1,5 +1,5 @@
 // Shared pieces on Ant Design: labelled fields, notices, the form that runs
-// an async submit, the pager and the frame of the sign-in pages.
+// an async submit and the frame of the sign-in pages.
 import { Alert, Button, Card, Flex, Form, Input, Typography } from 'antd';
 import { useId, useState, type ReactNode } from 'react';
 import { errorText, useI18n } from './i18n';

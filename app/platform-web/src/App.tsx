@@ -104,6 +104,7 @@ function Shell({ children }: { children: ReactNode }) {
     }
     const selected = at === '/' || at.startsWith('/play') ? 'lobby' : at === '/member/topup' ? 'topup' : at.startsWith('/member') ? 'member' : '';
     const name = user?.nickname || user?.email || '';
+    const paths: Record<string, string> = { lobby: '/', member: '/member/profile', topup: '/member/topup' };
     return (
         <Layout className="shell">
             <Layout.Header className="header">
@@ -116,10 +117,15 @@ function Shell({ children }: { children: ReactNode }) {
                     mode="horizontal"
                     selectedKeys={[selected]}
                     className="nav"
+                    // the whole item leads to its page; a click on the link itself is left to the link,
+                    // so ctrl-click still opens a new tab and history gets one entry
+                    onClick={(e) => {
+                        if (!(e.domEvent.target as Element).closest('a')) navigate(paths[e.key]);
+                    }}
                     items={[
-                        { key: 'lobby', icon: <AppstoreOutlined aria-hidden />, label: <Link to="/">{t('nav.lobby')}</Link> },
-                        { key: 'member', icon: <UserOutlined aria-hidden />, label: <Link to="/member/profile">{t('nav.member')}</Link> },
-                        { key: 'topup', icon: <CreditCardOutlined aria-hidden />, label: <Link to="/member/topup">{t('nav.topup')}</Link> },
+                        { key: 'lobby', icon: <AppstoreOutlined aria-hidden />, label: <Link to={paths.lobby}>{t('nav.lobby')}</Link> },
+                        { key: 'member', icon: <UserOutlined aria-hidden />, label: <Link to={paths.member}>{t('nav.member')}</Link> },
+                        { key: 'topup', icon: <CreditCardOutlined aria-hidden />, label: <Link to={paths.topup}>{t('nav.topup')}</Link> },
                     ]}
                 />
                 <Flex align="center" gap={8} className="header-right">
