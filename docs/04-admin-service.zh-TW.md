@@ -54,14 +54,14 @@ sequenceDiagram
 | 踢出遊戲（`members.kick`） | ✓ | | ✓ | |
 | 錢包贈點或更正（單筆 ≤ 100,000 點，`wallet.adjust`） | ✓ | | ✓ | |
 | 錢包贈點或更正（不限額，`wallet.adjust.unlimited`） | ✓ | | | |
-| 贈點（單筆 ≤ 100,000 點） | ✓ | ✓ | | |
-| 贈點（不限額） | ✓ | | | |
-| 營收與金流報表、對帳、CSV 匯出 | ✓ | ✓ | | |
+| 只能贈點（單筆 ≤ 100,000 點，`wallet.bonus`） | ✓ | ✓ | | |
+| 營收與金流報表、CSV 匯出（`reports.view`） | ✓ | ✓ | | |
+| 對帳：檢視、啟動、處理差異（`recon.manage`） | ✓ | ✓ | | |
 | 遊戲設定（下注選項、維護模式） | ✓ | | | |
 | 遊戲目錄與公告（`catalog.manage`） | ✓ | | ✓ | |
 | 管理員帳號管理、檢視稽核紀錄 | ✓ | | | |
 
-**finance** 角色、贈點與報表於 5 階段加入（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#角色)）。
+**finance** 角色隨 5.5 階段的財務頁面加入（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#角色)）。它的贈點上限即調整上限，更大的贈點需要超級管理員。
 
 ## 功能與資料來源
 
@@ -77,7 +77,7 @@ sequenceDiagram
 | 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
-所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。admin 自己資料的異動與紀錄寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`），之後的階段再加入各自的動作。
+所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。admin 自己資料的異動與紀錄寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`），之後的階段再加入各自的動作。5.5 階段加入報表匯出（`report.export`）、啟動對帳（`recon.start`）與處理差異（`recon.resolve`）。
 
 由其他服務執行的異動（auth 的封鎖、platform 的調整）無法與 admin 的資料庫共用交易。這類紀錄在該服務完成異動後才寫入；重試的調整只記錄一次：platform 對重試回應第一次的帳變，admin 若已有該帳變 ID 的紀錄就不再寫入。封鎖或解封若沒有造成變更，會與該會員最後記錄的狀態比對（沒有紀錄的會員視為 active）。兩者不同代表先前的嘗試已完成變更但沒記錄成功，此時補寫該筆紀錄。
 

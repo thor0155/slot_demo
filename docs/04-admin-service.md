@@ -54,14 +54,14 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 | Kick from the game (`members.kick`) | ✓ | | ✓ | |
 | Wallet bonus or correction (≤ 100,000 credits per entry, `wallet.adjust`) | ✓ | | ✓ | |
 | Wallet bonus or correction (no limit, `wallet.adjust.unlimited`) | ✓ | | | |
-| Bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
-| Bonus (no limit) | ✓ | | | |
-| Revenue and payment reports, reconciliation, CSV export | ✓ | ✓ | | |
+| Bonus only (≤ 100,000 credits per entry, `wallet.bonus`) | ✓ | ✓ | | |
+| Revenue and payment reports, CSV export (`reports.view`) | ✓ | ✓ | | |
+| Reconciliation: view, start a run, resolve an issue (`recon.manage`) | ✓ | ✓ | | |
 | Game settings (bet options, maintenance mode) | ✓ | | | |
 | Game catalog and announcements (`catalog.manage`) | ✓ | | ✓ | |
 | Manage admin accounts, view audit logs | ✓ | | | |
 
-The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md](12-accounting.md#roles)).
+The **finance** role came with the finance pages in phase 5.5 ([12-accounting.md](12-accounting.md#roles)). Its bonus limit is the adjust limit; bigger bonuses need a super admin.
 
 ## Features and data sources
 
@@ -77,7 +77,7 @@ The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md
 | Revenue and payment reports, reconciliation | platform and payment `/internal/v1/reports/*`, payment `/internal/v1/reconciliations*` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
-Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs.
+Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs. Phase 5.5 adds report exports (`report.export`), reconciliation runs started (`recon.start`) and issues resolved (`recon.resolve`).
 
 A change another service makes (a ban in auth, an adjustment in platform) cannot share a transaction with admin's database. Its entry is written once that service has applied the change, and a retried adjustment is recorded once: platform answers a retry with its first ledger entry, and admin skips an entry whose ledger ID it already holds. A ban or unban that changes nothing is compared with the last status recorded for the member (a member without entries was active). A difference means an earlier attempt applied the change but failed to record it, so the entry is written then.
 
