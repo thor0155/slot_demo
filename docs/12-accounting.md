@@ -2,7 +2,7 @@
 
 English | [繁體中文](12-accounting.zh-TW.md)
 
-> **Phase 5.** platform's gaming reports (5.3) are built. payment's cash reports and reconciliation (5.4) and admin's finance pages (5.5) are planned. Top-ups stay simulated: the only provider is `mock`, so anyone can top up and play without paying real money ([03-payment.md](03-payment.md)).
+> **Phase 5.** platform's gaming reports (5.3) and payment's cash reports and reconciliation (5.4) are built; admin's finance pages (5.5) are planned. Top-ups stay simulated: the only provider is `mock`, so anyone can top up and play without paying real money ([03-payment.md](03-payment.md)).
 
 The books answer three questions:
 
@@ -94,7 +94,7 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
 | GET | `/internal/v1/reports/games?from&to` | One row per game (per provider after 4.6.4) with the same gaming measures |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
-| GET | `/internal/v1/reports/deposits?from&to&after&limit` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty. Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
+| GET | `/internal/v1/reports/deposits?from&to&after&limit` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty. Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
 | POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
 
 `group` defaults to `day`, `sort` to `ggr` and `limit` to 20. A range is limited to 400 days by day, 36 months by month and 10 years by year.
@@ -103,11 +103,12 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 
 ### Cash report
 
-Rebuilt the same way, from `payment_orders`, every `PAYMENT_REPORT_INTERVAL` (5 minutes) for today and yesterday, in the same reporting timezone. payment keeps its own `report_days`, and closes and catches up days the same way.
+Rebuilt the same way, from `payment_orders`: at start and every `PAYMENT_REPORT_INTERVAL` (5 minutes), in the same reporting timezone. payment keeps its own `report_days`, and closes days, catches up missed ones and starts at its first order's day the same way (the day logic is shared, `pkg/reportday`). Orders expire within their TTL (30 minutes), so every order created on a day has its outcome by the time the day closes.
 
 | Table | Grain and columns |
 |---|---|
-| `report_payment_daily` | `day`, `provider`, `pack_code`: `created`, `paid`, `paid_amount`, `credited`, `credited_credits`, `failed`, `expired`. Counts of created orders go to the day they were created; paid figures to the day they were paid |
+| `report_days` | `day` (PK), `status` (`open` / `closed`), `rebuilt_at`, totals of the day (`created`, `paid`, `paid_amount`, `credited`, `credited_credits`) |
+| `report_payment_daily` | `day`, `provider`, `pack_code`: `created`, `paid`, `paid_amount`, `credited`, `credited_credits`, `failed`, `expired`. Created, failed and expired orders go to the day they were created; paid figures to the day they were paid; credited figures to the day they were credited |
 
 ### Reconciliation
 
@@ -115,44 +116,49 @@ Money is checked across both boundaries it crosses:
 
 | Run | Compares | Key | Issues found |
 |---|---|---|---|
-| `provider` | The provider's daily statement against our orders | `provider_trade_no` | Charged by the provider but not `paid` here (callback lost or rejected); `paid` here but not on the statement; amounts that differ |
-| `platform` | Our `credited` orders against platform's deposits of the day | `order_id` | Credited here but no deposit; a deposit with no credited order; credits that differ; an order still `paid` (not credited) one hour after it was paid |
+| `provider` | The provider's paid trades against our paid orders | trade number | `not_paid_here`: charged by the provider, no paid order here (callback lost, or a wrong amount); `not_on_statement`: paid here, not on the statement; `amount_differs` |
+| `platform` | Our `credited` orders against platform's deposits | order ID | `no_deposit`: credited here, no deposit; `no_credited_order`: a deposit with no credited order; `credits_differ`; `not_credited`: an order still `paid` an hour after it was paid |
 
 - **Matching across midnight.** A payment crosses midnight easily: platform writes the deposit at 23:59:59.95 and payment marks the order credited at 00:00:00.1. Each side's records are therefore matched by key, not by day:
   - A run for day D takes the records of D on each side and looks each key up on the other side over D−1 to D+1.
   - A record found on an adjacent day is a match, not an issue. Each pair is checked once, in the run for the earlier of its two days.
-  - At 01:30, D+1 holds only its first minutes, which is enough for the seconds a payment takes.
-  - The provider's `charged_at` and our `paid_at` are matched the same way.
-- **Provider statement.** The `Provider` interface gets `Statement(ctx, day) ([]StatementLine, error)`; a run fetches the statements of D−1, D and D+1. Each line holds the trade number, the order ID, the amount, the status and the time.
+  - The provider's charge time and our `paid_at` are matched the same way; so are our `credited_at` and the deposit's time.
+- **Provider statement.** The `Provider` interface has `Statement(ctx, from, to) ([]StatementLine, error)`: the trades of a span, each with the trade number, the order ID, the amount, the status and the time. A run asks for D−1 to D+1 and compares the paid ones.
   - Real providers publish a settlement file each day.
-  - The mock provider builds its statement from its own records: a `mock_charges` table written when its checkout page charges, not from our orders. This keeps the two sides independent.
-- **Making mismatches on purpose.** So reconciliation has something to find, the mock checkout page gets two more buttons:
-  - **Pay, lose the callback**: charged, but no callback arrives. The order expires.
-  - **Pay a wrong amount**: the callback carries another amount and is rejected.
-  - Both show up as "charged by the provider, not paid here".
-- **When it runs.** Each day at `PAYMENT_RECON_AT` (default 01:30 in the reporting timezone) for the day before. A day missed while payment was down gets its scheduled runs when payment is back. An admin can also start a run for any day, as often as needed.
-- **Issues outlive runs.** An issue is one row per day, kind, issue type and key (`trade_no` or `order_id`), unique on those four, and a run updates the rows it finds instead of adding new ones:
+  - The mock provider answers from its own records, `mock_trades`, written when its checkout page charges; not from our orders. This keeps the two sides independent. Its statement endpoint is signed like its order query.
+- **Platform deposits.** A run reads platform's deposits of D−1 to D+1 a page at a time (`/internal/v1/reports/deposits`). They are complete for D, which platform has closed by the time the run starts.
+- **Making mismatches on purpose.** So reconciliation has something to find, the mock checkout page has two more buttons ([03-payment.md](03-payment.md#confirming-with-the-provider)):
+  - **Pay, lose the callback**: charged, but no callback arrives. The order stays pending until expiry asks the provider, after its TTL (30 minutes), and then is paid and credited. A run in between reports `not_paid_here`; the next run clears it.
+  - **Pay a wrong amount**: charged 1 more than the price. The callback is rejected and the order expires. Runs report `not_paid_here` until an admin resolves it.
+- **When it runs.** Each day at `PAYMENT_RECON_AT` (default 01:30 in the reporting timezone), both kinds for the day before. It must not come before both services closed that day (`PAYMENT_REPORT_CLOSE_AFTER`, `PLATFORM_REPORT_CLOSE_AFTER`, 1 hour); payment checks this at start. Days missed while payment was down run when it is back, from the day after the last scheduled run that finished. A new deployment starts with the latest due day, not its whole past. A failed scheduled run is tried again after 10 minutes. An admin can also start a run for any day up to today, as often as needed.
+- **One run at a time.** A run of a day and kind holds a unique `running_key` until it finishes, so a second one is `409`. A run left running by a stopped process is failed by the next start, once it is older than twice `PAYMENT_RECON_TIMEOUT` (5 minutes).
+- **Issues outlive runs.** An issue is one row per day, kind, issue type and key (trade number or order ID), unique on those four, and a run updates the rows it finds instead of adding new ones:
   - found again while open: it stays open, with the latest values and run.
   - found again after being resolved: it stays resolved. The fix usually leaves the mismatch in place (a manual credit does not make an expired order paid), so finance never has to resolve it twice, nor credit twice.
-  - no longer found while open: the run closes it as `cleared`, for example when a late callback finally credited the order.
-- **Resolving.** An issue stays open until an admin resolves it with a note. The fix itself goes through existing tools, for example a manual credit in platform for a charge that never reached the wallet. Refunds and chargebacks are out of scope.
+  - no longer found while open: the run closes it as `cleared`, for example when a late callback finally credited the order. Found again later, it opens again.
+  - A failed run changes no issue.
+- **Resolving.** An issue stays open until an admin resolves it with a note; a resolved or cleared one cannot be resolved. The fix itself goes through existing tools, for example a manual credit in platform for a charge that never reached the wallet. Refunds and chargebacks are out of scope.
 
 | Table (payment_db) | Columns |
 |---|---|
-| `recon_runs` | `id`, `day`, `kind` (`provider` / `platform`), `status` (`running` / `done` / `failed`), `matched`, `issues`, `started_by` (`schedule` or admin), `started_at`, `finished_at` |
-| `recon_items` | `id`, `day`, `kind`, `issue`, `key`, `order_id`, `trade_no`, `ours` (JSON), `theirs` (JSON), `status` (`open` / `resolved` / `cleared`), `first_run_id`, `last_run_id`, `resolved_by`, `resolved_at`, `note`. Unique on `day`, `kind`, `issue`, `key` |
-| `mock_charges` | The mock provider's own records: `trade_no`, `order_id`, `amount`, `status`, `charged_at` |
+| `recon_runs` | `id`, `day`, `kind` (`provider` / `platform`), `status` (`running` / `done` / `failed`), `matched`, `issues`, `cleared`, `started_by` (`schedule` or the admin), `running_key` (unique, only while running), `error`, `started_at`, `finished_at` |
+| `recon_items` | `id`, `day`, `kind`, `issue`, `item_key`, `order_id`, `trade_no`, `ours` (JSON), `theirs` (JSON), `status` (`open` / `resolved` / `cleared`), `first_run_id`, `last_run_id`, `resolved_by`, `resolved_at`, `note`. Unique on `day`, `kind`, `issue`, `item_key` |
+| `mock_trades` | The mock provider's own records: `order_id`, `trade_no`, `amount`, `status`, `created_at` (the charge time) |
 
 ### Internal API
 
+For admin only (`X-Internal-Token`). Days are reporting days (`YYYY-MM-DD`).
+
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/internal/v1/reports/payments?from&to&group=day\|month\|year` | Per period: orders created, paid, credited, failed, expired, `paid_amount`, `credited_credits`. Also by pack with `by=pack` |
-| GET | `/internal/v1/orders` | Every order, filtered by `user_id`, `status`, `from`, `to` (the admin order list, already planned) |
-| GET | `/internal/v1/reconciliations?from&to&kind` | Runs, newest first |
-| POST | `/internal/v1/reconciliations` | `{day, kind, operator}`: start a run; `409` while one for that day and kind is running |
-| GET | `/internal/v1/reconciliations/:id/items?status` | The issues the run found or cleared |
-| POST | `/internal/v1/reconciliations/items/:id/resolve` | `{note, operator}`: resolve an issue |
+| GET | `/internal/v1/reports/payments?from&to&group=day\|month\|year&by=pack` | Per period (every period listed): orders `created`, `paid`, `credited`, `failed`, `expired`, `paid_amount` (TWD), `credited_credits` (cents), `closed`. With `by=pack`, one row per period and pack sold in it. Ranges as in platform's report API |
+| POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too |
+| GET | `/internal/v1/orders` | Every order, filtered by `user_id`, `status`, `from`, `to` (the admin order list) |
+| GET | `/internal/v1/reconciliations?from&to&kind&page&size` | Runs, newest first |
+| POST | `/internal/v1/reconciliations` | `{day, kind, operator}`: start a run. Answers the run, `running`; it goes on in the background. `409` while one for that day and kind is running |
+| GET | `/internal/v1/reconciliations/:id` | One run, to follow it until `done` or `failed` |
+| GET | `/internal/v1/reconciliations/:id/items?status` | The issues of the run's day and kind as they stand, each with `ours` and `theirs` (each side's record, or null) |
+| POST | `/internal/v1/reconciliations/items/:id/resolve` | `{note, operator}`: resolve an open issue; `409` if it is not open |
 
 ## admin: finance pages
 
@@ -192,7 +198,7 @@ Starting a run, resolving an issue, giving a bonus and every CSV export are writ
 
 1. Sign up on the platform site, top up a few packs through the mock checkout, and play.
 2. Open admin's Revenue page: the bets, wins and GGR of today appear within 5 minutes, and the deposits match the packs bought.
-3. Pay one order with **Pay, lose the callback**, then start a provider reconciliation for today: it lists the charge that never reached the wallet. Credit it as a correction and resolve the issue with a note.
+3. Pay one order with **Pay, lose the callback** and one with **Pay a wrong amount**, then start a provider reconciliation for today: it lists both charges that never reached the wallet. Half an hour later expiry has credited the first, and the next run clears its issue. Refund or credit the second (a correction) and resolve its issue with a note.
 
 ## Tests
 
@@ -202,10 +208,13 @@ Starting a run, resolving an issue, giving a bonus and every CSV export are writ
   - Closed days are left alone by the worker and changed by a rebuild of the range.
   - After the worker was stopped for more than a day, the next pass rebuilds and closes the days in between.
   - A player whose only entry of a day is the win of a round opened the day before is not active that day.
-- **payment:** reconciliation against a made-up statement and made-up platform deposits, with one case for each issue, a payment over midnight that is no issue, and a resolved issue that stays resolved in the next run; the mock statement built from `mock_charges`.
+- **payment:** unit tests against MySQL:
+  - the cash report by day, month and pack, with orders paid and credited across midnight; closed days kept; catching up after a stop.
+  - reconciliation against a made-up statement and made-up platform deposits: one case for each issue, a payment over midnight that is a match counted once, a resolved issue that stays resolved, an issue that clears and opens again, a failed run that changes nothing, one run of a day and kind at a time, stale runs, and the schedule's due days.
+  - the shared day logic (`pkg/reportday`): days in the timezone, closing, due days, ranges.
 - **e2e:**
   - Play rounds and pay orders on the stack, rebuild today, and check the summary against the ledger and the orders.
-  - The two mock checkout buttons produce the expected reconciliation issues.
+  - The two mock checkout buttons produce the expected reconciliation issues; one resolved stays resolved; a credited order matches its deposit.
 - **admin:** finance pages and role checks (a viewer gets `403` on every report).
 
 ## Not in this phase

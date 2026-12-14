@@ -84,12 +84,17 @@ A valid signature only proves the callback was signed with our key. Before a pen
 | Callback confirmed | The provider's status, amount and trade number must equal the callback's. Then the order is settled as paid or failed |
 | Callback not confirmed | Logged as a warning ("callback not confirmed by the provider") and answered `0|InvalidRequest` with 400; the order stays pending |
 | Provider unreachable | `0|ProviderUnavailable` with 503 (bounded by `queryTimeout`). The provider retries its callback, and expiry asks again later |
-| Expiry | Before expiring an order, `payment-expiry-worker` asks the provider. Paid or failed charges are settled as if their callback had arrived (a lost callback still credits the player); only orders the provider has no charge for expire. If the provider cannot be asked, the order waits for the next run |
+| Expiry | Before expiring an order, `payment-expiry-worker` asks the provider. Paid or failed charges are settled as if their callback had arrived (a lost callback still credits the player). Orders the provider has no charge for expire, and so do orders it charged another amount for: such a charge never settles the order, so it is left to provider reconciliation. If the provider cannot be asked, the order waits for the next run |
 | Late payment | A callback for an `expired` order is queried too. If the provider confirms it was paid (the player paid just as the order expired), the order is paid and credited all the same and a warning is logged: the money was taken. A failed or unconfirmed one leaves it expired |
 | Settled orders | Callbacks for orders that are paid, credited or failed are acknowledged without a query |
-| Payment window | The provider must not take payment for an order after `orderTTL`, or a charge could land after expiry has been told "none". The mock provider's window is `orderTTL`: its page hides the buttons and refuses a stale page's Pay once the order is no longer pending or the window has passed. Should a late charge's callback be lost as well, provider reconciliation (phase 5) finds it |
+| Payment window | The provider must not take payment for an order after `orderTTL`, or a charge could land after expiry has been told "none". The mock provider's window is `orderTTL`: its page hides the buttons and refuses a stale page's Pay once the order is no longer pending or the window has passed. Should a late charge's callback be lost as well, provider reconciliation finds it |
 
-The mock provider plays the provider's side inside payment: the checkout page's [Pay] / [Fail] records a charge in `mock_trades` (the first decision stands), then sends the signed callback. Its query endpoint answers from that table.
+The mock provider plays the provider's side inside payment: the checkout page's [Pay] / [Fail] records a charge in `mock_trades` (the first decision stands), then sends the signed callback. Its query and statement endpoints answer from that table. Two more buttons make mismatches on purpose, for reconciliation to find:
+
+- **Pay, lose the callback** charges and sends nothing. The order stays `pending` until expiry asks the provider, then is paid and credited. A provider reconciliation run in between reports the charge, and the next run clears the issue.
+- **Pay a wrong amount** charges 1 more than the price; the callback is rejected (amount mismatch) and the order expires. Reconciliation reports the charge until an admin resolves it.
+
+After a decision the page shows the provider's side (status and amount) instead of the buttons.
 
 ## Crediting and retries
 
@@ -143,6 +148,9 @@ type Provider interface {
     AckBody() string
     // Query asks the provider about an order: paid, failed or none.
     Query(ctx context.Context, order *entity.PaymentOrder) (*Trade, error)
+    // Statement is the provider's record of the trades made in [from, to),
+    // for reconciliation. Real providers publish a daily settlement file.
+    Statement(ctx context.Context, from, to time.Time) ([]StatementLine, error)
 }
 ```
 
@@ -156,16 +164,18 @@ type Provider interface {
 | GET | `/orders` | My top-up history, newest first, paged |
 | GET | `/limits` | My deposit limits per window: platform limit, own limit, effective limit, used, remaining, pending change, and the delay in seconds |
 | PATCH | `/limits` | Change my own limits: `{daily, weekly, monthly}`, each a limit or null for none; a window left out is unchanged. An empty body or another key is 400 |
-| GET | `/mock/checkout/:id?t=…` | Mock payment page (HTML) with [Pay] / [Fail] |
+| GET | `/mock/checkout/:id?t=…` | Mock payment page (HTML) with [Pay] / [Fail], and [Pay, lose the callback] / [Pay a wrong amount] |
 | POST | `/mock/checkout/:id` | The page's buttons: the mock provider signs a callback and delivers it through the same verification as `/mock/notify`, then redirects back to the page |
 | POST | `/mock/notify` | Mock callback (simulates the provider's server calling us). Form fields order_id, amount, status (success/fail), trade_no, sig |
 | POST | `/mock/query` | The mock provider's order query (what payment calls back). Signed form order_id, nonce, sig; 403 when unsigned. Answers a signed form with order_id, nonce, status (paid/failed/none), amount, trade_no. Not rate limited |
+| POST | `/mock/statement` | The mock provider's statement. Signed form from, to (RFC 3339, at most 4 days apart), nonce, sig; 403 when unsigned. Answers the trades of `[from, to)` as JSON (`trade_no`, `order_id`, `amount`, `status`, `charged_at`), signed over the nonce and the body in `X-Mock-Signature`. Not rate limited |
 
 ### Internal API (prefix `/internal/v1`, `X-Internal-Token`)
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/orders` | Every player's orders for admin, newest first, paged. Filters `id`, `user_id`, `status`, and `from` / `to` (RFC 3339, `[from, to)` on the creation time). Each order adds `user_id`, `provider_trade_no`, `credit_attempts`, `next_credit_at`, `credit_error` and `updated_at` |
+| GET/POST | `/reports/*`, `/reconciliations*` | Cash report and reconciliation ([12-accounting.md](12-accounting.md#internal-api)) |
 
 Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, `pay_url` (only when created), `paid_at`, `credited_at` and `created_at`. Pack and order credits are in cents, like every amount; `price` / `amount` are in (simulated) TWD. Creating orders is limited to 10 per player per minute, and the mock pages to 60 per IP per minute.
 
@@ -183,6 +193,11 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 | `queryTimeout` | `PAYMENT_QUERY_TIMEOUT` | `5s` |
 | `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000` (TWD) |
 | `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
+| `reportTimezone` | `REPORT_TIMEZONE` | `Asia/Taipei` (a report day runs midnight to midnight here; platform's too) |
+| `reportInterval` | `PAYMENT_REPORT_INTERVAL` | `5m` (how often open report days are rebuilt) |
+| `reportCloseAfter` | `PAYMENT_REPORT_CLOSE_AFTER` | `1h` (a report day closes this long after it ends) |
+| `reconAt` | `PAYMENT_RECON_AT` | `01:30` (each day, reconcile the day before; not before both sides closed it) |
+| `reconTimeout` | `PAYMENT_RECON_TIMEOUT` | `5m` (one run) |
 | `internalTokenFile` | `INTERNAL_TOKEN_FILE` | `/secrets/internal.token` (sent to platform, and checked on admin's calls) |
 
 ## Tables (payment_db)
@@ -190,19 +205,20 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 - `payment_orders`: id, user_id, pack_code, amount (price), credits (in cents), status (pending/paid/credited/failed/expired), provider, provider_trade_no, paid_at, credited_at, credit_attempts, next_credit_at, credit_error, created_at, updated_at.
 - `deposit_limits` (migration `202612200000`): user_id, daily, weekly, monthly (own limits, 0 is none), pending_daily, pending_weekly, pending_monthly (pending raises, NULL is none, 0 removes), pending_daily_at, pending_weekly_at, pending_monthly_at (when each applies), updated_at.
 - `mock_trades` (same migration): the mock provider's own charges, order_id, trade_no, amount, status (paid/failed), created_at. A real provider keeps these on its side.
+- `report_days`, `report_payment_daily`, `recon_runs`, `recon_items` (migration `202612220000`, which also indexes `paid_at`, `credited_at`, `provider_trade_no` and `mock_trades.created_at`): the cash report and reconciliation ([12-accounting.md](12-accounting.md#payment-cash-reports-and-reconciliation)).
 
 Before phase 3.5 game sold packs itself. Those orders were not migrated: game's migration `202612100000` drops its `payment_orders`. Their deposits are in game's former wallet ledger, archived in phase 4.5.2 as `wallet_ledger_legacy_202612` (balances were not carried over to platform).
 
-## Reports and reconciliation (phase 5)
+## Reports and reconciliation (phase 5.4)
 
-Phase 5 adds a daily cash report (orders and cash-in by pack and provider) and two reconciliation runs:
+A daily cash report (orders and cash-in by pack and provider) is rebuilt every `PAYMENT_REPORT_INTERVAL` (5 minutes), and two reconciliation runs check each day at `PAYMENT_RECON_AT` (01:30):
 
-- **provider:** the provider's daily statement against our orders. The mock provider keeps its own charges for this, and its checkout page gets buttons that lose the callback or pay a wrong amount, so there is something to find.
-- **platform:** our credited orders against platform's deposits.
+- **provider:** the provider's statement against our paid orders, by trade number. The mock provider's `mock_trades` are its statement, and the two odd checkout buttons give it something to find.
+- **platform:** our credited orders against platform's deposits, by order ID, and orders still waiting for their credit an hour after they were paid.
 
-Admin shows both. See [12-accounting.md](12-accounting.md#payment-cash-reports-and-reconciliation).
+Admin shows both (phase 5.5). See [12-accounting.md](12-accounting.md#payment-cash-reports-and-reconciliation).
 
 ## Tests
 
-- Unit: the platform client (token, path, body, error handling), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first, late payments, deposit limits (refusal, own limits and their delay, each window's raise kept apart, validation, five parallel orders of which exactly the allowed ones pass).
-- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments (a stale page's Pay records nothing), deposit limits, order privacy.
+- Unit: the platform client (token, path, body, error handling, paging the deposits), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first (and expiring an order charged another amount), late payments, deposit limits (refusal, own limits and their delay, each window's raise kept apart, validation, five parallel orders of which exactly the allowed ones pass).
+- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments (a stale page's Pay records nothing), deposit limits, order privacy, the cash report, the signed statement, and reconciliation of today with both odd buttons (found, resolved, kept resolved).
