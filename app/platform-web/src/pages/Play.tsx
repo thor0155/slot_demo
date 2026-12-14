@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Button, Flex, Skeleton, Typography } from 'antd';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Notice } from '../components';
 import { useApp } from '../context';
@@ -62,20 +64,22 @@ export default function Play() {
     }, [url, close]);
 
     return (
-        <section className="play">
-            <div className="play-bar">
-                <h1>{name}</h1>
-                <button type="button" className="link" onClick={close}>
+        <Flex vertical gap={16} className="play">
+            <Flex justify="space-between" align="center" gap={12}>
+                <Typography.Title level={3} style={{ margin: 0 }}>
+                    {name}
+                </Typography.Title>
+                <Button icon={<ArrowLeftOutlined aria-hidden />} onClick={close}>
                     {t('play.back')}
-                </button>
-            </div>
+                </Button>
+            </Flex>
             {error !== null && (
                 <>
                     <Notice kind="error">{errorText(t, error)}</Notice>
                     <Link to="/">{t('play.back')}</Link>
                 </>
             )}
-            {error === null && !url && <p className="muted">{t('form.busy')}</p>}
+            {error === null && !url && <Skeleton.Node active className="game-frame" style={{ width: '100%', height: 'auto' }} />}
             {url && (
                 <iframe
                     ref={frame}
@@ -88,6 +92,6 @@ export default function Play() {
                     allow="fullscreen; autoplay"
                 />
             )}
-        </section>
+        </Flex>
     );
 }

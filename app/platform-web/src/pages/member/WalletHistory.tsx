@@ -1,12 +1,23 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Flex, Select, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { ledgerTypes, type LedgerType } from '../../api/platform';
-import { Notice, Pager } from '../../components';
+import { ledgerTypes, type LedgerEntry, type LedgerType } from '../../api/platform';
+import { Notice } from '../../components';
 import { useApp } from '../../context';
 import { credits, dateTime, signedCredits } from '../../format';
 import { errorText, useI18n } from '../../i18n';
 
 const size = 10;
+
+const typeColor: Record<LedgerType, string> = {
+    signup_bonus: 'purple',
+    bet: 'default',
+    payout: 'green',
+    bet_rollback: 'orange',
+    deposit: 'blue',
+    bonus: 'cyan',
+    admin_adjust: 'magenta',
+};
 
 export default function WalletHistory() {
     const { t, lang } = useI18n();
@@ -19,42 +30,40 @@ export default function WalletHistory() {
         placeholderData: keepPreviousData,
     });
 
+    const columns = [
+        { title: t('table.time'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v, lang)}</span> },
+        { title: t('table.type'), dataIndex: 'type', render: (v: LedgerType) => <Tag color={typeColor[v]}>{t(`ledger.type.${v}`)}</Tag> },
+        {
+            title: t('table.amount'),
+            dataIndex: 'amount',
+            align: 'right' as const,
+            render: (v: number) => <span className={`num ${v < 0 ? 'neg' : 'pos'}`}>{signedCredits(v)}</span>,
+        },
+        { title: t('table.balance'), dataIndex: 'balance_after', align: 'right' as const, render: (v: number) => <span className="num">{credits(v)}</span> },
+    ];
+
     return (
-        <>
-            <label className="field inline">
-                <span>{t('table.type')}</span>
-                <select value={type} onChange={(e) => (setType(e.target.value as LedgerType | ''), setPage(1))}>
-                    <option value="">{t('table.allTypes')}</option>
-                    {ledgerTypes.map((x) => (
-                        <option key={x} value={x}>
-                            {t(`ledger.type.${x}`)}
-                        </option>
-                    ))}
-                </select>
-            </label>
+        <Flex vertical gap={16}>
+            <Flex align="center" gap={8}>
+                <Typography.Text type="secondary">{t('table.type')}</Typography.Text>
+                <Select<LedgerType | ''>
+                    value={type}
+                    style={{ width: 200 }}
+                    onChange={(v) => (setType(v), setPage(1))}
+                    options={[{ value: '', label: t('table.allTypes') }, ...ledgerTypes.map((x) => ({ value: x, label: t(`ledger.type.${x}`) }))]}
+                    aria-label={t('table.type')}
+                />
+            </Flex>
             {list.isError && <Notice kind="error">{errorText(t, list.error)}</Notice>}
-            <table>
-                <thead>
-                    <tr>
-                        <th>{t('table.time')}</th>
-                        <th>{t('table.type')}</th>
-                        <th className="num">{t('table.amount')}</th>
-                        <th className="num">{t('table.balance')}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {list.data?.items.map((e) => (
-                        <tr key={e.id}>
-                            <td>{dateTime(e.created_at, lang)}</td>
-                            <td>{t(`ledger.type.${e.type}`)}</td>
-                            <td className={`num ${e.amount < 0 ? 'neg' : 'pos'}`}>{signedCredits(e.amount)}</td>
-                            <td className="num">{credits(e.balance_after)}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            {list.data?.items.length === 0 && <p className="muted">{t('table.empty')}</p>}
-            {list.data && <Pager page={page} size={size} total={list.data.page.total} onPage={setPage} />}
-        </>
+            <Table<LedgerEntry>
+                rowKey="id"
+                columns={columns}
+                dataSource={list.data?.items}
+                loading={list.isLoading}
+                locale={{ emptyText: t('table.empty') }}
+                scroll={{ x: 560 }}
+                pagination={{ current: page, pageSize: size, total: list.data?.page.total, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}
+            />
+        </Flex>
     );
 }

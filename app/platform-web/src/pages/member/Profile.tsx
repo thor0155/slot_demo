@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Descriptions, Divider, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
 import { AsyncForm, Field, Notice } from '../../components';
 import { useApp } from '../../context';
@@ -14,7 +15,7 @@ export default function Profile() {
     const [saved, setSaved] = useState(false);
 
     if (me.isError) return <Notice kind="error">{errorText(t, me.error)}</Notice>;
-    if (!me.data) return <p className="muted">{t('form.busy')}</p>;
+    if (!me.data) return <Skeleton active />;
     const u = me.data;
 
     async function save() {
@@ -26,22 +27,24 @@ export default function Profile() {
 
     return (
         <>
-            <dl className="facts">
-                <dt>{t('profile.email')}</dt>
-                <dd>{u.email}</dd>
-                <dt>{t('profile.status')}</dt>
-                <dd>{u.status}</dd>
-                <dt>{t('profile.twoStep')}</dt>
-                <dd>{u.totp_enabled ? t('profile.on') : t('profile.off')}</dd>
-                <dt>{t('profile.since')}</dt>
-                <dd>{dateTime(u.created_at, lang)}</dd>
-                <dt>{t('profile.lastLogin')}</dt>
-                <dd>{dateTime(u.last_login_at, lang)}</dd>
-            </dl>
-            <AsyncForm submit={save} label={t('form.save')}>
-                <Field label={t('form.nickname')} value={nickname ?? u.nickname} onChange={(v) => (setNickname(v), setSaved(false))} />
-                {saved && <Notice kind="success">{t('profile.saved')}</Notice>}
-            </AsyncForm>
+            <Descriptions column={{ xs: 1, md: 2 }} bordered size="middle">
+                <Descriptions.Item label={t('profile.email')}>{u.email}</Descriptions.Item>
+                <Descriptions.Item label={t('profile.status')}>
+                    <Tag color={u.status === 'active' ? 'green' : 'default'}>{u.status}</Tag>
+                </Descriptions.Item>
+                <Descriptions.Item label={t('profile.twoStep')}>
+                    <Tag color={u.totp_enabled ? 'green' : 'default'}>{u.totp_enabled ? t('profile.on') : t('profile.off')}</Tag>
+                </Descriptions.Item>
+                <Descriptions.Item label={t('profile.since')}>{dateTime(u.created_at, lang)}</Descriptions.Item>
+                <Descriptions.Item label={t('profile.lastLogin')}>{dateTime(u.last_login_at, lang)}</Descriptions.Item>
+            </Descriptions>
+            <Divider />
+            <div style={{ maxWidth: 420 }}>
+                <AsyncForm submit={save} label={t('form.save')}>
+                    <Field label={t('form.nickname')} value={nickname ?? u.nickname} onChange={(v) => (setNickname(v), setSaved(false))} />
+                    {saved && <Notice kind="success">{t('profile.saved')}</Notice>}
+                </AsyncForm>
+            </div>
         </>
     );
 }

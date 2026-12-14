@@ -28,7 +28,7 @@ flowchart LR
 
 ## 平台網站（4.6.1）
 
-`app/platform-web` 是 Vite + React + TypeScript 應用程式，使用 React Router 與 TanStack Query。文字提供英文與繁體中文，預設跟隨瀏覽器，也可在頁首切換。CSS 為精簡的純 CSS。
+`app/platform-web` 是 Vite + React + TypeScript 應用程式，使用 React Router 與 TanStack Query。文字提供英文與繁體中文，預設跟隨瀏覽器，也可在頁首切換。介面使用 Ant Design 6，風格與 admin-web 一致：主題（紫色主色、深色頁首）集中在 `src/theme.ts`，antd 的語系跟著所選語言切換，另以少量 `styles.css` 處理版面、大廳遊戲卡片與手機版頁首。
 
 | 路由 | 頁面 |
 |---|---|
@@ -99,7 +99,7 @@ sequenceDiagram
 | 階段 | 範圍 |
 |---|---|
 | **4.5.3** 平台遊戲目錄（已完成） | platform 新增 `games`（code、name、status、sort）與 `announcements` 資料表；`GET /api/platform/v1/lobby`（遊戲、公告、餘額）；供 admin（階段 5）編輯的內部 API。game 的 `/lobby` 保留到 4.6.3 |
-| **4.6.1** platform-web（已完成） | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
+| **4.6.1** platform-web（已完成） | `app/platform-web`：Vite + React + TypeScript、React Router、TanStack Query、i18n（en / zh-TW）、純 CSS（維持精簡的畫面；之後改用 Ant Design）。含 TOTP 的登入、註冊與 Email 驗證、重設密碼、大廳、會員中心（個人資料、安全設定、帳變紀錄、來自 platform 局紀錄的下注紀錄）、透過 payment 儲值。nginx 映像在啟動時產生 `config.js`，compose 服務使用 port 5175。這個階段的 **開始遊戲** 仍照舊開啟 Cocos 客戶端 |
 | **4.6.2** 遊戲啟動（已完成） | `games.launch_url`，以及 platform 的啟動 API 與 Redis token；game 的 `POST /sessions`、自己的 session 金鑰，以及以遊戲 token 進行的 WS 握手；game-client 改從 `?launch=` 啟動 |
 | **4.6.3** 只剩遊戲（已完成） | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。game 只接受遊戲 session token，並移除 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
 | **4.6.4a** 遊戲商（已完成） | `providers` 與 `games.provider_code`；簽名的遊戲商 API（兌換、錢包、扣款、派彩、撤銷、結算、自己的遊戲），只限遊戲商自己的遊戲與它被送來的玩家；game 以遊戲商 `slotdemo` 呼叫；遊戲 session 綁定遊戲，客戶端依 session 開啟對應遊戲。見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md) |
