@@ -1,0 +1,293 @@
+// Package catalog is the game catalog and the announcements, which platform
+// keeps and the platform site's lobby shows (docs/10-platform.md). As for
+// members, each change is a call to platform, then an audit entry.
+package catalog
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"slotdemo/admin/internal/service/admins"
+	"slotdemo/admin/internal/service/audit"
+	"slotdemo/admin/internal/service/upstream"
+
+	"github.com/google/wire"
+	"github.com/thor0155/go-framework/errorx"
+)
+
+var ProvideSet = wire.NewSet(NewService)
+
+// Game is a catalog entry. IconURL is admin's own path to the icon.
+type Game struct {
+	Code      string    `json:"code"`
+	Provider  string    `json:"provider"`
+	Name      string    `json:"name"`
+	Status    string    `json:"status"`
+	Sort      int       `json:"sort"`
+	LaunchURL string    `json:"launch_url"`
+	IconURL   *string   `json:"icon_url"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// GameInput replaces a game's fields; a game never changes provider.
+type GameInput struct {
+	Provider  string `json:"provider"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Sort      int    `json:"sort"`
+	LaunchURL string `json:"launch_url"`
+}
+
+// Provider is a game provider, as the catalog's provider choice shows it.
+type Provider struct {
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// Announcement is a line the lobby shows between its start and end.
+type Announcement struct {
+	ID        string     `json:"id"`
+	Text      string     `json:"text"`
+	Sort      int        `json:"sort"`
+	StartsAt  *time.Time `json:"starts_at"`
+	EndsAt    *time.Time `json:"ends_at"`
+	Operator  string     `json:"operator"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// AnnouncementInput is every field of an announcement.
+type AnnouncementInput struct {
+	Text     string     `json:"text"`
+	Sort     int        `json:"sort"`
+	StartsAt *time.Time `json:"starts_at"`
+	EndsAt   *time.Time `json:"ends_at"`
+}
+
+type Actor = admins.Actor
+
+type Service struct {
+	up    *upstream.Services
+	audit *audit.Service
+}
+
+func NewService(up *upstream.Services, au *audit.Service) *Service {
+	return &Service{up: up, audit: au}
+}
+
+// platformIcon is the start of platform's public icon path; IconPrefix
+// replaces it in what admin hands on, as the admin web reaches admin only.
+const platformIcon = "/api/platform/v1/games/"
+
+// IconPath is admin's path to a game's icon (served by handler.catalog).
+func IconPath(code string) string { return "/api/admin/v1/games/" + url.PathEscape(code) + "/icon" }
+
+func (g *Game) adminIcon() {
+	if g.IconURL == nil {
+		return
+	}
+	v := ""
+	if i := strings.Index(*g.IconURL, "?"); i >= 0 {
+		v = (*g.IconURL)[i:]
+	}
+	p := IconPath(g.Code) + v
+	g.IconURL = &p
+}
+
+func gamePath(code string) string { return "/internal/v1/games/" + url.PathEscape(code) }
+
+func operator(by Actor) string { return "admin:" + strconv.FormatUint(by.Admin.ID, 10) }
+
+// Games lists every game, hidden ones included.
+func (s *Service) Games(ctx context.Context) ([]Game, error) {
+	var list []Game
+	if _, err := s.up.Platform.Get(ctx, "/internal/v1/games", nil, &list); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].adminIcon()
+	}
+	if list == nil {
+		list = []Game{}
+	}
+	return list, nil
+}
+
+func (s *Service) game(ctx context.Context, code string) (*Game, error) {
+	list, err := s.Games(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Code == code {
+			return &list[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// Providers lists the providers a game can belong to.
+func (s *Service) Providers(ctx context.Context) ([]Provider, error) {
+	var list []Provider
+	if _, err := s.up.Platform.Get(ctx, "/internal/v1/providers", nil, &list); err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []Provider{}
+	}
+	return list, nil
+}
+
+// gameFields are the fields an entry records.
+func gameFields(g *Game) map[string]any {
+	if g == nil {
+		return nil
+	}
+	return map[string]any{"provider": g.Provider, "name": g.Name, "status": g.Status, "sort": g.Sort, "launch_url": g.LaunchURL}
+}
+
+// PutGame adds a game or replaces its fields.
+func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInput, reason string) (*Game, error) {
+	before, err := s.game(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	var after Game
+	if _, err := s.up.Platform.Do(ctx, http.MethodPut, gamePath(code), in, &after); err != nil {
+		return nil, err
+	}
+	after.adminIcon()
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGamePut, TargetType: audit.TargetGame,
+		TargetID: code, Before: gameFields(before), After: gameFields(&after), Reason: strings.TrimSpace(reason), IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return &after, nil
+}
+
+// PutIcon replaces a game's icon; platform checks the image.
+func (s *Service) PutIcon(ctx context.Context, by Actor, code, contentType string, data []byte) (*Game, error) {
+	var after Game
+	if _, err := s.up.Platform.Send(ctx, http.MethodPut, gamePath(code)+"/icon", contentType, data, &after); err != nil {
+		return nil, err
+	}
+	after.adminIcon()
+	err := s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGameIcon, TargetType: audit.TargetGame,
+		TargetID: code, After: map[string]any{"icon_url": after.IconURL, "bytes": len(data)}, IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return &after, nil
+}
+
+// Icon reads a game's icon from platform, as the lobby does.
+func (s *Service) Icon(ctx context.Context, code, query string, header http.Header) (*upstream.Raw, error) {
+	p := platformIcon + url.PathEscape(code) + "/icon"
+	if query != "" {
+		p += "?" + query
+	}
+	return s.up.Platform.GetRaw(ctx, p, header)
+}
+
+// DeleteGame removes a game and its icon.
+func (s *Service) DeleteGame(ctx context.Context, by Actor, code, reason string) error {
+	before, err := s.game(ctx, code)
+	if err != nil {
+		return err
+	}
+	if before == nil {
+		return errorx.Errorf(errorx.ErrorCodeNotFound, "game not found")
+	}
+	if _, err := s.up.Platform.Do(ctx, http.MethodDelete, gamePath(code), nil, nil); err != nil {
+		return err
+	}
+	return s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGameDelete, TargetType: audit.TargetGame,
+		TargetID: code, Before: gameFields(before), Reason: strings.TrimSpace(reason), IP: by.IP})
+}
+
+// Announcements lists every announcement, past and future ones included.
+func (s *Service) Announcements(ctx context.Context) ([]Announcement, error) {
+	var list []Announcement
+	if _, err := s.up.Platform.Get(ctx, "/internal/v1/announcements", nil, &list); err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []Announcement{}
+	}
+	return list, nil
+}
+
+func (s *Service) announcement(ctx context.Context, id uint64) (*Announcement, error) {
+	list, err := s.Announcements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	want := strconv.FormatUint(id, 10)
+	for i := range list {
+		if list[i].ID == want {
+			return &list[i], nil
+		}
+	}
+	return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "announcement not found")
+}
+
+func noticeFields(a *Announcement) map[string]any {
+	return map[string]any{"text": a.Text, "sort": a.Sort, "starts_at": a.StartsAt, "ends_at": a.EndsAt}
+}
+
+type noticeReq struct {
+	AnnouncementInput
+	Operator string `json:"operator"`
+}
+
+func noticePath(id uint64) string { return "/internal/v1/announcements/" + strconv.FormatUint(id, 10) }
+
+func (s *Service) CreateAnnouncement(ctx context.Context, by Actor, in AnnouncementInput) (*Announcement, error) {
+	var a Announcement
+	req := noticeReq{AnnouncementInput: in, Operator: operator(by)}
+	if _, err := s.up.Platform.Do(ctx, http.MethodPost, "/internal/v1/announcements", req, &a); err != nil {
+		return nil, err
+	}
+	err := s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeCreate,
+		TargetType: audit.TargetNotice, TargetID: a.ID, After: noticeFields(&a), IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+func (s *Service) UpdateAnnouncement(ctx context.Context, by Actor, id uint64, in AnnouncementInput) (*Announcement, error) {
+	before, err := s.announcement(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var a Announcement
+	req := noticeReq{AnnouncementInput: in, Operator: operator(by)}
+	if _, err := s.up.Platform.Do(ctx, http.MethodPut, noticePath(id), req, &a); err != nil {
+		return nil, err
+	}
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeUpdate,
+		TargetType: audit.TargetNotice, TargetID: a.ID, Before: noticeFields(before), After: noticeFields(&a), IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+func (s *Service) DeleteAnnouncement(ctx context.Context, by Actor, id uint64) error {
+	before, err := s.announcement(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.up.Platform.Do(ctx, http.MethodDelete, noticePath(id), nil, nil); err != nil {
+		return err
+	}
+	return s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeDelete,
+		TargetType: audit.TargetNotice, TargetID: before.ID, Before: noticeFields(before), IP: by.IP})
+}

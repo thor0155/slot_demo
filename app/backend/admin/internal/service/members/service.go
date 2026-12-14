@@ -6,11 +6,13 @@
 package members
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +25,7 @@ import (
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
+	"go.uber.org/zap"
 )
 
 var ProvideSet = wire.NewSet(NewService, NewRecords)
@@ -92,13 +95,14 @@ type LedgerEntry struct {
 type Actor = admins.Actor
 
 type Service struct {
-	cfg   *config.Config
-	up    *upstream.Services
-	audit *audit.Service
+	cfg    *config.Config
+	up     *upstream.Services
+	audit  *audit.Service
+	logger *zap.Logger
 }
 
-func NewService(cfg *config.Config, up *upstream.Services, au *audit.Service) *Service {
-	return &Service{cfg: cfg, up: up, audit: au}
+func NewService(cfg *config.Config, up *upstream.Services, au *audit.Service, logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, up: up, audit: au, logger: logger.Named("members")}
 }
 
 func memberPath(id uint64) string { return "/internal/v1/users/" + strconv.FormatUint(id, 10) }
@@ -189,7 +193,100 @@ func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, re
 	if err != nil {
 		return nil, err
 	}
+	if after.Status == StatusBanned {
+		// auth has ended the member's tokens, and game refuses the next
+		// message of a session; this closes the sessions now. A failure
+		// leaves them to that refusal, so it does not fail the ban.
+		if _, err := s.kick(ctx, id, kickBanned); err != nil {
+			s.logger.Warn("kick a banned member", zap.Uint64("member", id), zap.Error(err))
+		}
+	}
 	return &after, nil
+}
+
+// Kick reasons game tells the player.
+const (
+	kickBanned = "banned"
+	kickAdmin  = "admin"
+)
+
+func (s *Service) kick(ctx context.Context, id uint64, reason string) (int, error) {
+	var out struct {
+		Sessions int `json:"sessions"`
+	}
+	_, err := s.up.Game.Do(ctx, http.MethodPost, "/internal/v1/players/"+strconv.FormatUint(id, 10)+"/kick",
+		map[string]string{"reason": reason}, &out)
+	return out.Sessions, err
+}
+
+// Kick closes every game session of a member (the player can sign in again
+// at once; a ban keeps them out). The entry records how many were closed.
+func (s *Service) Kick(ctx context.Context, by Actor, id uint64, reason string) (int, error) {
+	reason, err := needReason(reason)
+	if err != nil {
+		return 0, err
+	}
+	m, err := s.member(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.kick(ctx, id, kickAdmin)
+	if err != nil {
+		return 0, err
+	}
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionMemberKick,
+		TargetType: audit.TargetMember, TargetID: m.ID, After: map[string]int{"sessions": n}, Reason: reason, IP: by.IP})
+	return n, err
+}
+
+// OnlineView is a page of the players connected to game now.
+type OnlineView struct {
+	Count   int      `json:"count"`
+	Members []Member `json:"items"`
+}
+
+// Online pages through the connected players, newest accounts first, with
+// their member records (a player whose record is gone is left out).
+func (s *Service) Online(ctx context.Context, page, size int) (*OnlineView, error) {
+	var on struct {
+		Count   int      `json:"count"`
+		UserIDs []string `json:"user_ids"`
+	}
+	if _, err := s.up.Game.Get(ctx, "/internal/v1/players/online", nil, &on); err != nil {
+		return nil, err
+	}
+	ids := make([]uint64, 0, len(on.UserIDs))
+	for _, v := range on.UserIDs {
+		if id, err := strconv.ParseUint(v, 10, 64); err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b uint64) int { return cmp.Compare(b, a) })
+	out := &OnlineView{Count: len(ids), Members: []Member{}}
+	from := (page - 1) * size
+	if from >= len(ids) {
+		return out, nil
+	}
+	ids = ids[from:min(from+size, len(ids))]
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatUint(id, 10)
+	}
+	q := url.Values{"ids": {strings.Join(parts, ",")}, "size": {strconv.Itoa(len(ids))}}
+	var list []Member
+	if _, err := s.up.Auth.Get(ctx, "/internal/v1/users", q, &list); err != nil {
+		return nil, err
+	}
+	byID := make(map[string]Member, len(list))
+	for _, m := range list {
+		byID[m.ID] = m
+	}
+	for _, id := range parts {
+		if m, ok := byID[id]; ok {
+			out.Members = append(out.Members, m)
+		}
+	}
+	return out, nil
 }
 
 // AdjustInput credits (a positive amount) or debits (negative) a wallet.

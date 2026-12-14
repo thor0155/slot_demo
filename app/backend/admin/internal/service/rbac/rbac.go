@@ -41,12 +41,17 @@ const (
 	PermWalletAdjust Permission = "wallet.adjust"
 	// PermWalletAdjustUnlimited: the same with no limit.
 	PermWalletAdjustUnlimited Permission = "wallet.adjust.unlimited"
+	// PermMembersKick: disconnect a member's game sessions.
+	PermMembersKick Permission = "members.kick"
+	// PermCatalogManage: see and change the game catalog and the
+	// announcements.
+	PermCatalogManage Permission = "catalog.manage"
 )
 
 var grants = map[string][]Permission{
 	RoleSuperAdmin: {PermAdminsManage, PermAuditView, PermMembersView, PermMembersStatus, PermWalletAdjust,
-		PermWalletAdjustUnlimited},
-	RoleOperator: {PermMembersView, PermMembersStatus, PermWalletAdjust},
+		PermWalletAdjustUnlimited, PermMembersKick, PermCatalogManage},
+	RoleOperator: {PermMembersView, PermMembersStatus, PermWalletAdjust, PermMembersKick, PermCatalogManage},
 	RoleViewer:   {PermMembersView},
 }
 

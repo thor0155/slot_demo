@@ -32,6 +32,8 @@ func (ctrl *membersController) Register(rg *gin.RouterGroup) {
 	g.GET("/members", view, httpx.Handle(ctrl.list))
 	g.GET("/members/:id", view, httpx.Handle(ctrl.get))
 	g.PUT("/members/:id/status", rbac.Require(rbac.PermMembersStatus), httpx.Handle(ctrl.setStatus))
+	g.POST("/members/:id/kick", rbac.Require(rbac.PermMembersKick), httpx.Handle(ctrl.kick))
+	g.GET("/players/online", view, httpx.Handle(ctrl.online))
 	g.GET("/members/:id/wallet", view, httpx.Handle(ctrl.wallet))
 	g.POST("/members/:id/wallet/adjust", rbac.Require(rbac.PermWalletAdjust),
 		ctrl.limiter.BySubject("adjust", limitAdjust), httpx.Handle(ctrl.adjust))
@@ -65,7 +67,7 @@ func (ctrl *membersController) list(c *gin.Context) error {
 }
 
 func (ctrl *membersController) get(c *gin.Context) error {
-	id, err := memberID(c)
+	id, err := idParam(c)
 	if err != nil {
 		return err
 	}
@@ -78,7 +80,7 @@ func (ctrl *membersController) get(c *gin.Context) error {
 }
 
 func (ctrl *membersController) wallet(c *gin.Context) error {
-	id, err := memberID(c)
+	id, err := idParam(c)
 	if err != nil {
 		return err
 	}
@@ -96,7 +98,7 @@ type statusReq struct {
 }
 
 func (ctrl *membersController) setStatus(c *gin.Context) error {
-	id, err := memberID(c)
+	id, err := idParam(c)
 	if err != nil {
 		return err
 	}
@@ -112,6 +114,43 @@ func (ctrl *membersController) setStatus(c *gin.Context) error {
 	return nil
 }
 
+type kickReq struct {
+	Reason string `json:"reason" binding:"required,max=255"`
+}
+
+func (ctrl *membersController) kick(c *gin.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	var req kickReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	n, err := ctrl.members.Kick(c.Request.Context(), actor(c), id, req.Reason)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, gin.H{"sessions": n})
+	return nil
+}
+
+// online pages through the connected players; the page total is how many
+// are connected.
+func (ctrl *membersController) online(c *gin.Context) error {
+	var q httpx.PageQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	q.Normalize()
+	v, err := ctrl.members.Online(c.Request.Context(), q.Page, q.Size)
+	if err != nil {
+		return err
+	}
+	httpx.List(c, v.Members, httpx.Page{Page: q.Page, Size: q.Size, Total: int64(v.Count)})
+	return nil
+}
+
 type adjustReq struct {
 	Amount         int64  `json:"amount" binding:"required"` // cents, signed
 	Reason         string `json:"reason" binding:"required,max=255"`
@@ -119,7 +158,7 @@ type adjustReq struct {
 }
 
 func (ctrl *membersController) adjust(c *gin.Context) error {
-	id, err := memberID(c)
+	id, err := idParam(c)
 	if err != nil {
 		return err
 	}
@@ -215,8 +254,8 @@ func (ctrl *membersController) payments(c *gin.Context) error {
 	return nil
 }
 
-// memberID reads the member id of the path; ids start at 1.
-func memberID(c *gin.Context) (uint64, error) {
+// idParam reads the id of the path (a member, an announcement); ids start at 1.
+func idParam(c *gin.Context) (uint64, error) {
 	id, err := httpx.PathUint64(c, "id")
 	if err == nil && id == 0 {
 		err = errorx.Errorf(errorx.ErrorCodeInvalidRequest, "invalid id")

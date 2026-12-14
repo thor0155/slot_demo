@@ -29,12 +29,21 @@ const (
 	ActionAdminTOTPReset = "admin.totp_reset"
 	ActionMemberStatus   = "member.status"
 	ActionWalletAdjust   = "wallet.adjust"
+	ActionMemberKick     = "member.kick"
+	ActionGamePut        = "game.put"
+	ActionGameIcon       = "game.icon"
+	ActionGameDelete     = "game.delete"
+	ActionNoticeCreate   = "announcement.create"
+	ActionNoticeUpdate   = "announcement.update"
+	ActionNoticeDelete   = "announcement.delete"
 )
 
 // Target types.
 const (
-	TargetAdmin  = "admin"  // the admin account actions
-	TargetMember = "member" // the member and wallet actions
+	TargetAdmin  = "admin"        // the admin account actions
+	TargetMember = "member"       // the member and wallet actions
+	TargetGame   = "game"         // a game of the catalog, by code
+	TargetNotice = "announcement" // an announcement, by ID
 )
 
 // Entry is one write. Before and After are marshalled to JSON (nil: none).
