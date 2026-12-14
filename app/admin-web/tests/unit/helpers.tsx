@@ -5,6 +5,8 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import type { Admin, Session } from '../../src/api/admin';
 import { createServices, ServicesProvider } from '../../src/context';
+import type { SocketFactory, SocketLike } from '../../src/live/client';
+import { decodeFrame, encodeFrame } from '../../src/live/protocol';
 import { SessionManager, type LockFn } from '../../src/session';
 
 export interface Call {
@@ -59,10 +61,58 @@ export function session(n: number, a: Admin = admin()): Session {
 export const ok = (data: unknown) => ({ status: 200, body: { data } });
 export const fail = (status: number, code: string) => ({ status, body: { error: { code, message: code } } });
 
-/** Renders ui with the app's providers around a fake API. */
-export function renderWith(ui: ReactNode, handler: Handler, path = '/') {
+/** A WebSocket the test drives: it records what the page sends and plays the server. */
+export class FakeSocket implements SocketLike {
+    binaryType: BinaryType = 'blob';
+    onopen: ((e: Event) => void) | null = null;
+    onmessage: ((e: MessageEvent) => void) | null = null;
+    onclose: ((e: CloseEvent) => void) | null = null;
+    sent: { type: number; payload: unknown }[] = [];
+    closed = false;
+
+    constructor(readonly url: string) {}
+
+    send(data: Uint8Array<ArrayBuffer>): void {
+        const f = decodeFrame(data.slice().buffer);
+        if (f) this.sent.push(f);
+    }
+
+    close(): void {
+        this.closed = true;
+    }
+
+    /** The server accepts the connection. */
+    open(): void {
+        this.onopen?.(new Event('open'));
+    }
+
+    /** The server sends a message. */
+    push(type: number, payload?: unknown): void {
+        this.onmessage?.(new MessageEvent('message', { data: encodeFrame(type, payload).buffer }));
+    }
+
+    /** The connection ends. */
+    drop(): void {
+        this.closed = true;
+        this.onclose?.(new CloseEvent('close'));
+    }
+}
+
+/** A socket factory that keeps every socket it opened. */
+export function fakeSockets() {
+    const sockets: FakeSocket[] = [];
+    const open: SocketFactory = (url) => {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        return s;
+    };
+    return { open, sockets };
+}
+
+/** Renders ui with the app's providers around a fake API (and fake WebSockets). */
+export function renderWith(ui: ReactNode, handler: Handler, path = '/', socket: SocketFactory = fakeSockets().open) {
     const f = fakeFetch(handler);
-    const services = createServices(f.fn, new SessionManager(noLock, null));
+    const services = createServices(f.fn, new SessionManager(noLock, null), socket);
     const view = render(
         <AntApp>
             <ServicesProvider services={services}>

@@ -1,4 +1,5 @@
 // The admin API (docs/04-admin-service.md).
+import type { Dashboard, Feed } from '../live/protocol';
 import { CSRF_HEADER, HttpClient, type ListResult } from './http';
 
 export type Role = 'super_admin' | 'operator' | 'viewer';
@@ -329,6 +330,16 @@ export class AdminApi {
     /** Ends the member's game sessions; the answer is how many there were. */
     kickMember(id: string, reason: string): Promise<{ sessions: number }> {
         return this.http.post(`/members/${encodeURIComponent(id)}/kick`, { reason });
+    }
+
+    /** The live dashboard's figures now; the WebSocket keeps them current. */
+    dashboard(): Promise<Dashboard> {
+        return this.http.get('/dashboard/summary');
+    }
+
+    /** The latest rounds and big wins, newest first. */
+    dashboardFeed(): Promise<Feed> {
+        return this.http.get('/dashboard/feed');
     }
 
     /** Members with a game session open, newest member first; page.total counts them all. */
