@@ -162,6 +162,27 @@ describe('Member detail', () => {
     });
 });
 
+describe('Kick', () => {
+    it('is offered with members.kick, asks for a reason, and says how many sessions ended', async () => {
+        const v = open([...operator, 'members.kick'], (c) => (c.method === 'POST' && c.url.endsWith('/members/7/kick') ? ok({ sessions: 2 }) : empty));
+        fireEvent.click(await screen.findByRole('button', { name: /Kick/ }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Kick' }));
+        expect(await within(dialog).findByText('Give a reason: it goes to the audit log')).toBeTruthy();
+        fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: ' Abuse ' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Kick' }));
+        await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')?.body).toEqual({ reason: 'Abuse' }));
+        expect(await screen.findByText('player@example.test disconnected (2 sessions)')).toBeTruthy();
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('is not offered without members.kick', async () => {
+        open(operator);
+        await screen.findByText('player@example.test');
+        expect(screen.queryByRole('button', { name: /Kick/ })).toBeNull();
+    });
+});
+
 describe('compactJson', () => {
     it('keeps arrays of numbers on one line', async () => {
         const { compactJson } = await import('../../src/pages/records');

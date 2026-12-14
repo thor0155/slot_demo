@@ -13,9 +13,24 @@ export async function passwordStep(page: Page, mail: string, pw: string) {
     await page.getByRole('button', { name: 'Continue' }).click();
 }
 
-/** Enters codes for this step and the next: another run may have used one. */
+/** Per secret, the time steps whose code this worker has sent: the server takes each once. */
+const sent = new Map<string, Set<number>>();
+
+/**
+ * Enters a code the server should still take: the first step not sent yet,
+ * from now on. It takes the current step and the next, so a later one is
+ * waited for. Specs signing in one after another would otherwise replay a
+ * code; a rejected one (another run used it) moves on to the next step.
+ */
 export async function code(page: Page, key: string, button: string) {
-    for (const s of [step(), step() + 1]) {
+    const used = sent.get(key) ?? new Set<number>();
+    sent.set(key, used);
+    for (let attempt = 0; attempt < 3; attempt++) {
+        let s = step();
+        while (used.has(s)) s++;
+        const wait = (s - 1) * 30_000 - Date.now(); // until step() is s - 1
+        if (wait > 0) await page.waitForTimeout(wait + 500);
+        used.add(s);
         await page.getByLabel('Authentication code').fill(totp(key, s));
         await page.getByRole('button', { name: button }).click();
         const done = await Promise.race([

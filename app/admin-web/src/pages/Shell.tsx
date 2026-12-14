@@ -1,4 +1,5 @@
 import {
+    AppstoreOutlined,
     AuditOutlined,
     CreditCardOutlined,
     DashboardOutlined,
@@ -6,10 +7,12 @@ import {
     LogoutOutlined,
     MenuFoldOutlined,
     MenuUnfoldOutlined,
+    NotificationOutlined,
     TeamOutlined,
     ThunderboltOutlined,
     TransactionOutlined,
     UserOutlined,
+    WifiOutlined,
 } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Flex, Layout, Menu, Tag, Typography, type MenuProps } from 'antd';
 import { useState } from 'react';
@@ -32,6 +35,9 @@ export const pages: Page[] = [
     { path: '/ledger', label: 'Ledger', icon: <TransactionOutlined />, perm: 'members.view' },
     { path: '/bets', label: 'Bets', icon: <ThunderboltOutlined />, perm: 'members.view' },
     { path: '/payments', label: 'Top-up orders', icon: <CreditCardOutlined />, perm: 'members.view' },
+    { path: '/online', label: 'Online players', icon: <WifiOutlined />, perm: 'members.view' },
+    { path: '/games', label: 'Games', icon: <AppstoreOutlined />, perm: 'catalog.manage' },
+    { path: '/announcements', label: 'Announcements', icon: <NotificationOutlined />, perm: 'catalog.manage' },
     { path: '/admins', label: 'Admins', icon: <TeamOutlined />, perm: 'admins.manage' },
     { path: '/audit-logs', label: 'Audit log', icon: <AuditOutlined />, perm: 'audit.view' },
 ];

@@ -56,6 +56,10 @@ export class HttpClient {
         return this.send<T>('PUT', path, body).then((r) => r.data);
     }
 
+    delete<T>(path: string, body?: unknown): Promise<T> {
+        return this.send<T>('DELETE', path, body).then((r) => r.data);
+    }
+
     private async send<T>(method: string, path: string, body?: unknown, query?: Query): Promise<{ data: T; page?: PageInfo }> {
         try {
             return await this.raw<T>(method, path, { body, query, bearer: true });
@@ -67,21 +71,26 @@ export class HttpClient {
         }
     }
 
-    /** One request, no retry. headers are added; bearer sends the access token. */
+    /**
+     * One request, no retry. headers are added; bearer sends the access token.
+     * body goes as JSON, or a Blob (a file) as it is, with its own type.
+     */
     async raw<T>(
         method: string,
         path: string,
         opts: { body?: unknown; query?: Query; bearer?: boolean; headers?: Record<string, string> } = {},
     ): Promise<{ data: T; page?: PageInfo }> {
         const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers };
-        if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+        const blob = opts.body instanceof Blob ? opts.body : null;
+        if (blob) headers['Content-Type'] = blob.type || 'application/octet-stream';
+        else if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
         if (opts.bearer && this.tokens?.accessToken) headers.Authorization = `Bearer ${this.tokens.accessToken}`;
         let res: Response;
         try {
             res = await this.fetchFn(this.baseUrl + path + queryString(opts.query), {
                 method,
                 headers,
-                body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+                body: blob ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
                 credentials: 'same-origin',
             });
         } catch (err) {

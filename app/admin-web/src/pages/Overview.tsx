@@ -4,7 +4,7 @@ import { useSession } from '../context';
 import { dateTime, roleColor, roleLabel } from '../format';
 
 const coming = [
-    { phase: '5.2b', title: 'Operations', text: 'Game catalog and announcements, online players, live dashboard' },
+    { phase: '5.2c', title: 'Live dashboard', text: 'Players online, bets and wins as they happen' },
     { phase: '5.3', title: 'Gaming reports', text: 'Daily bets, wins, GGR, bonuses and NGR' },
     { phase: '5.4', title: 'Payment reports', text: 'Cash reports and reconciliation' },
     { phase: '5.5', title: 'Finance pages', text: 'Revenue, top players, payments, reconciliation, the finance role' },
