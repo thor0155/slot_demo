@@ -155,7 +155,8 @@ func gameFields(g *Game) map[string]any {
 }
 
 // PutGame adds a game or replaces its fields. create says the admin means a
-// new game: one with the code already is a conflict, not replaced unseen.
+// new game: one with the code already is a conflict, not replaced unseen,
+// unless it is this add's own earlier attempt (lostCreate).
 // (platform refuses a game of another provider anyway.)
 func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInput, reason string, create bool) (*Game, error) {
 	before, err := s.game(ctx, code)
@@ -163,7 +164,7 @@ func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInp
 		return nil, err
 	}
 	if create && before != nil {
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "a game with this code exists")
+		return s.lostCreate(ctx, by, before, in, reason)
 	}
 	var after Game
 	if _, err := s.up.Platform.Do(ctx, http.MethodPut, gamePath(code), in, &after); err != nil {
@@ -176,6 +177,33 @@ func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInp
 		return nil, err
 	}
 	return &after, nil
+}
+
+// lostCreate answers an add of a game that exists. If it holds the very
+// fields asked for and has no entry since it last left the catalog (none,
+// or a delete last), an earlier attempt (this one's first try, most likely)
+// made it but failed to record that: the entry is written now, marked
+// recorded_late, and the game returned. Otherwise the code is taken.
+func (s *Service) lostCreate(ctx context.Context, by Actor, g *Game, in GameInput, reason string) (*Game, error) {
+	taken := errorx.Errorf(errorx.ErrorCodeConflict, "a game with this code exists")
+	if g.Provider != in.Provider || g.Name != in.Name || g.Status != in.Status || g.Sort != in.Sort || g.LaunchURL != in.LaunchURL {
+		return nil, taken
+	}
+	last, err := s.audit.Latest(ctx, audit.TargetGame, g.Code, audit.ActionGamePut, audit.ActionGameIcon, audit.ActionGameDelete)
+	if err != nil {
+		return nil, err
+	}
+	if last != nil && last.Action != audit.ActionGameDelete {
+		return nil, taken
+	}
+	after := gameFields(g)
+	after["recorded_late"] = true
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGamePut, TargetType: audit.TargetGame,
+		TargetID: g.Code, After: after, Reason: strings.TrimSpace(reason), IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
 }
 
 // PutIcon replaces a game's icon; platform checks the image.

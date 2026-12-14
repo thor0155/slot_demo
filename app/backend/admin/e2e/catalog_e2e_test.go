@@ -182,6 +182,34 @@ func TestCatalogGames(t *testing.T) {
 	}
 }
 
+// An add whose entry was lost (platform made the game, the audit insert
+// failed): the same add again records it, instead of a Conflict.
+func TestCatalogAddRetryRecordsALostEntry(t *testing.T) {
+	p := e2ekit.NewProvider(t)
+	operator := signedIn(t, "operator")
+	code := "e2e-late" + itoa(time.Now().UnixNano()%1e9)
+	path := "/games/" + code
+	in := map[string]any{"provider": p.Code, "name": "Late", "status": "hidden", "sort": 3, "launch_url": "http://localhost:5173/"}
+	// the first attempt's effect, without its entry
+	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/games/"+code, in, e2ekit.Internal(t)), 200, "")
+
+	// other fields: the code is taken
+	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Other", "status": "hidden", "sort": 3,
+		"launch_url": "http://localhost:5173/", "create": true}, operator), 409, "Conflict")
+	add := map[string]any{"create": true, "reason": "retry"}
+	for k, v := range in {
+		add[k] = v
+	}
+	e2ekit.Expect(t, call(t, "PUT", path, add, operator), 200, "")
+	logs := auditsOf(t, "game.put", "game", code)
+	if len(logs) != 1 || logs[0].Reason != "retry" || string(logs[0].Before) != "null" ||
+		!strings.Contains(string(logs[0].After), `"recorded_late":true`) || !strings.Contains(string(logs[0].After), `"name":"Late"`) {
+		t.Fatalf("late game.put: %+v", logs)
+	}
+	// recorded once: another add is a conflict now
+	e2ekit.Expect(t, call(t, "PUT", path, add, operator), 409, "Conflict")
+}
+
 // A delete whose entry was lost (platform removed the game, the audit
 // insert failed): the retry finds the game gone and records it then.
 func TestCatalogDeleteRetryRecordsALostEntry(t *testing.T) {
