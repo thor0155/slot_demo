@@ -249,8 +249,10 @@ type DepositPage struct {
 
 // Deposits is the deposit entries of r's days after the entry after ("" or
 // "0" from the first), at most limit, in ledger order. Pages by ID rather
-// than offset, so an entry written while a caller pages is never skipped
-// or seen twice.
+// than offset, so no entry is seen twice. On days that have ended no entry
+// is skipped either. Today's may be: IDs are given out at insert, not at
+// commit, so an entry can commit after a page that ends past its ID was
+// read. Reconciliation therefore reads only days that have ended.
 func (s *Service) Deposits(ctx context.Context, r Range, after string, limit int) (*DepositPage, error) {
 	var afterID uint64
 	if after != "" {
