@@ -1,8 +1,8 @@
-# 12 帳務與報表（5 階段規劃）
+# 12 帳務與報表（5 階段）
 
 [English](12-accounting.md) | 繁體中文
 
-> **規劃於 5 階段，尚未實作。** 儲值維持模擬：唯一的金流商是 `mock`，因此任何人都能儲值遊玩而不必真的付錢（[03-payment.zh-TW.md](03-payment.zh-TW.md)）。
+> **5 階段。** platform 的遊戲報表（5.3）已實作；payment 的金流報表與對帳（5.4）、admin 的財務頁面（5.5）仍在規劃。儲值維持模擬：唯一的金流商是 `mock`，因此任何人都能儲值遊玩而不必真的付錢（[03-payment.zh-TW.md](03-payment.zh-TW.md)）。
 
 帳務要回答三個問題：
 
@@ -52,9 +52,9 @@ flowchart LR
 | 入金 | 已付款訂單的金額，以付款當日計 | payment 訂單 |
 | 訂單 | 建立、已付款、已入帳、失敗與逾期 | payment 訂單 |
 
-- **贈點與更正。** 目前所有人工加點都是 `admin_adjust`。5 階段把兩者分開：
+- **贈點與更正。** 5.3 之前所有人工加點都是 `admin_adjust`，現在兩者分開：
   - admin 的調整表單會詢問這筆是贈點還是更正。
-  - platform 的調整 API 新增 `kind: bonus | correction`。贈點只能為正數，寫入 `bonus` 帳變；更正照舊寫入 `admin_adjust`。
+  - platform 的調整 API 必須帶 `kind: bonus | correction`。贈點只能為正數，寫入 `bonus` 帳變；更正寫入 `admin_adjust`，可加可扣。
   - 只有贈點會減少 NGR。
 - **以帳變時間計。** 金額歸入帳變寫入的那一天，而不是局開始的那一天。跨午夜的局，下注與派彩會分在兩天，這是以錢包為準的帳務的一般做法。
 - **報表日。** 一天是 `REPORT_TIMEZONE`（預設 `Asia/Taipei`）的午夜到午夜。時間戳記仍存 UTC。
@@ -67,12 +67,13 @@ flowchart LR
 
 帳變只會新增，每筆都帶著類型、金額與所屬的局。因此報表的列由帳變重算，而不是從事件累加：
 
-- **重算一天。** worker 從帳變重新計算某一天，並在同一個 transaction 中取代那天的報表列。跑兩次結果相同，所以重試或多個副本同時運作都沒有問題。MySQL 的具名鎖（`GET_LOCK('report:{day}')`）避免兩個副本同時重算同一天。
-- **執行時機。** 每 `PLATFORM_REPORT_INTERVAL`（預設 5 分鐘）重算今天與昨天，讓午夜前後寫入的帳變歸到正確的日子。因此報表中今天的數字最多延遲 5 分鐘。即時的畫面是儀表板（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#即時監控)），但它是從事件計算，數字可能略有出入。
-- **關帳日。** 一天結束一小時後，下一次重算會在 `report_days` 把它標為 `closed`。worker 不再重算已關帳的日子，因此過去的帳不會再變。
+- **重算一天。** worker 從帳變重新計算某一天，並在同一個 transaction 中取代那天的報表列。跑兩次結果相同，所以重試或多個副本同時運作都沒有問題。transaction 一開始先鎖住 `report_days` 中那天的列（`SELECT ... FOR UPDATE`，不存在時先以 `open` 新增），因此兩個副本不會同時重算同一天。和具名鎖不同，列鎖隨 transaction 釋放，也不需要獨占一條連線。
+- **執行時機。** 啟動時一次，之後每 `PLATFORM_REPORT_INTERVAL`（預設 5 分鐘）重算今天與昨天，讓午夜前後寫入的帳變歸到正確的日子。因此報表中今天的數字最多延遲 5 分鐘。即時的畫面是儀表板（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#即時監控)），但它是從事件計算，數字可能略有出入。
+- **關帳日。** 一天結束一小時後（`PLATFORM_REPORT_CLOSE_AFTER`），下一次重算會在 `report_days` 把它標為 `closed`。worker 不再重算已關帳的日子，因此過去的帳不會再變。
 - **補算。** 整套服務可能停好幾天，本機 demo 很常這樣。因此每次執行也會重算並關帳所有比昨天早、仍是 `open` 的日子，以及 `report_days` 最後一天到昨天之間缺少的日子。一天一定在它結束之後重算過，才會關帳。
-- **重算一段期間。** `platform report rebuild --from --to` 連已關帳的日子也會重算，用於修正錯誤或還原資料之後。它會在日誌寫下新舊總額。
-- **帳變帶遊戲代碼。** 帳變新增 `game_code` 欄位（沒有所屬局的帳變為空）與 `created_at` 索引。migration 從 `ref_id`（`{game}:{round_id}`）填入，因此重算不需要 join `rounds`。
+- **第一次執行。** `report_days` 還沒有資料時，worker 從最早一筆帳變的那天開始（帳變為空則從今天），逐日建立。
+- **重算一段期間。** `POST /internal/v1/reports/rebuild {from, to}` 連已關帳的日子也會重算，用於修正錯誤或還原資料之後，或不想等下一輪就要看今天的數字。晚於今天的日子會被拒絕。重算已關帳的日子會在日誌寫下新舊總額。
+- **帳變帶遊戲代碼。** 帳變有 `game_code` 欄位（沒有所屬局的帳變為空），每筆局的帳變都會寫入。較早的帳變由 migration 從 `ref_id`（`{game}:{round_id}`）補上，因此計算金額不需要 join `rounds`。局數從 `rounds` 依 `created_at`（有索引）計算。
 
 4.6.4 階段會在遊戲目錄加入遊戲商。報表列保留 `game_code`，報表 API 也能依遊戲商分組：平台與各遊戲商的營收分成，就是依各遊戲商的 GGR 計算。
 
@@ -80,7 +81,7 @@ flowchart LR
 
 | 資料表 | 粒度與欄位 |
 |---|---|
-| `report_days` | `day`（PK）、`status`（`open` / `closed`）、`rebuilt_at`、當日總額（供快速核對） |
+| `report_days` | `day`（PK）、`status`（`open` / `closed`）、`rebuilt_at`、`new_wallets`、當日總額（`bets`、`wins`、`rounds`、`players`，供快速核對） |
 | `report_player_daily` | `day`、`user_id`、`game_code`：`bets`、`wins`、`rollbacks`（以帳變時間計）、`rounds`（當天開局）。三個鍵唯一；玩家當天有帳變或有局時才有這一列。遊戲總額與活躍玩家都由此表算出 |
 | `report_wallet_daily` | `day`、`type`（每種帳變類型）：`entries`、`amount`。贈點、調整與入帳由此表算出 |
 
@@ -94,8 +95,9 @@ flowchart LR
 | GET | `/internal/v1/reports/games?from&to` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標 |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
 | GET | `/internal/v1/reports/deposits?from&to` | 那些日子的每筆 `deposit` 帳變：`order_id`、`user_id`、`amount`、`ledger_id`、`created_at`。供對帳使用 |
+| POST | `/internal/v1/reports/rebuild` | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |
 
-期間上限：按日 400 天、按月 36 個月、按年 10 年。
+`group` 預設 `day`，`sort` 預設 `ggr`，`limit` 預設 20。期間上限：按日 400 天、按月 36 個月、按年 10 年。
 
 ## payment：金流報表與對帳
 
@@ -197,7 +199,7 @@ admin 呼叫這兩組報表 API，除了稽核日誌之外什麼都不存。它�
 - **platform：** 以手工建立的帳變對指標做單元測試：
   - 退回、免費遊戲、跨午夜的局、贈點與更正、報表時區。
   - 重算兩次得到相同的列。
-  - worker 不動已關帳的日子，`report rebuild` 會改。
+  - worker 不動已關帳的日子，重算一段期間會改。
   - worker 停止超過一天後，下一次執行會重算並關帳中間的日子。
   - 某天唯一的帳變是前一天開局的派彩的玩家，那天不算活躍。
 - **payment：** 用自訂的對帳單與自訂的 platform 入帳測試對帳，每種差異一個案例，加上跨午夜但不算差異的付款，以及已處理的差異在下一次批次仍維持已處理；以及從 `mock_charges` 產生的 mock 對帳單。

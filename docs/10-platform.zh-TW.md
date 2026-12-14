@@ -38,7 +38,8 @@ flowchart LR
 | `payout` | 結算 | `round:{game}:{round_id}:win` | `round`、`{game}:{round_id}` |
 | `bet`、`payout`、`bet_rollback` | 扣款、派彩、撤銷 | `roundtx:{game}:{tx_id}` | `round`、`{game}:{round_id}` |
 | `deposit` | payment，已付款訂單 | `payment:{order_id}` | `payment`、`{order_id}` |
-| `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
+| `bonus` | admin，贈點（只能加） | `admin:{idempotency_key}` | `admin` |
+| `admin_adjust` | admin，更正（可加可扣） | `admin:{idempotency_key}` | `admin` |
 
 > 冪等鍵必須在整個系統中唯一，而不只是在呼叫端自己的資料庫中唯一。用單一資料庫序號（例如訂單的自增 ID）組成的鍵，只要該資料庫被重置而帳變沒有，就會撞鍵。呼叫端應傳入始終唯一的 ID，例如局的 UUID。
 
@@ -128,9 +129,9 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 - 每款遊戲都有一張由遊戲商上傳的圖示，由 platform 保存並自己提供（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)）；沒有圖示的遊戲顯示名稱的第一個字。
 - 每款遊戲都屬於一家遊戲商（4.6.4 階段）。遊戲目錄一開始是空的：遊戲透過遊戲商上架流程加入（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）；本機環境會上架遊戲商 `slotdemo` 的 `cosmic-cascade`。歡迎公告由 migration 加入，就是 game 大廳原本顯示的那則。game 自己的 `/lobby` 已在 4.6.3 階段移除。
 
-## 報表（5 階段）
+## 報表（5.3 階段）
 
-5 階段新增遊戲帳。worker 由帳變重算每日報表（下注、派彩、GGR、贈點、NGR，按遊戲與按玩家），內部報表 API 提供給 admin。人工加點分成 `bonus`（贈點）與 `admin_adjust`（更正），帳變也新增 `game_code` 欄位。見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md#platform遊戲報表)。
+worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重算每日報表（下注、派彩、GGR、贈點、NGR，按遊戲與按玩家），在一天結束 `PLATFORM_REPORT_CLOSE_AFTER`（1 小時）後關帳，並補上服務停機期間漏掉的日子。日期以 `REPORT_TIMEZONE`（`Asia/Taipei`）為準。內部報表 API 提供報表給 admin，也可指定期間立即重算。人工變動分成 `bonus`（贈點，會減少 NGR）與 `admin_adjust`（更正），每筆局的帳變都帶 `game_code`。見 [12-accounting.zh-TW.md](12-accounting.zh-TW.md#platform遊戲報表)。
 
 ## API
 
@@ -152,8 +153,9 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 |---|---|---|
 | GET | `/internal/v1/wallets/:uid` | 玩家餘額 |
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`：為已付款的儲值訂單入帳 |
-| POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`：帶正負號的人工調整 |
+| POST | `/internal/v1/wallets/:uid/adjust` | `{kind, amount, reason, idempotency_key, operator}`：人工變動。`kind` 為 `bonus`（正數，寫入 `bonus`）或 `correction`（帶正負號，寫入 `admin_adjust`） |
 | GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
+| GET/POST | `/internal/v1/reports/*` | 遊戲報表與重算（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部報表-api)） |
 | GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`409`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
 | PUT | `/internal/v1/games/:code/icon` | 請求內容為圖片：代遊戲商設定遊戲圖示（規則見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)） |
@@ -181,7 +183,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | 資料表 | 內容 |
 |---|---|
 | `wallets` | `user_id`（PK）、`balance`、時間戳記 |
-| `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
+| `wallet_ledger` | `user_id`、`type`、`amount`、`balance_after`、`ref_type`、`ref_id`、`game_code`（僅局的帳變）、`operator`、`remark`、`idempotency_key`（唯一）、`created_at` |
 | `rounds` | 每局一列：`game_code` + `round_id`（唯一）、`user_id`、`status`（`open` / `closed`）、`mode`（`settle` / `tx`）、扣除撤銷後的 `bet`、`win`、`balance_after` |
 | `round_transactions` | 每個呼叫一列：`game_code` + `tx_id`（唯一）、`round_id`、`user_id`、`type`（`debit` / `credit` / `rollback`）、`amount`、`ref_tx_id`（同一款遊戲內唯一）、`final`、帳變 ID、`balance_after` |
 | `games` | `code`（PK）、`provider_code`、`name`、`status`（`active` / `maintenance` / `hidden`）、`sort`、`launch_url`、`icon_hash`（圖示的 SHA-256；沒有圖示時為空）、時間戳記 |
@@ -191,6 +193,7 @@ platform 列出它提供的遊戲與玩家看到的公告（4.5.3 階段）；ad
 | `test_players` | `user_id`（PK）、`operator`、`note`、`created_at`：測試啟動唯一會發給的玩家 |
 | `provider_callbacks` | 送給一家遊戲商的一筆餘額回呼：`provider_code` + `ledger_id`（唯一）、`payload`、`status`（`pending` / `delivered` / `failed`）、`attempts`、`next_attempt_at`、`expires_at`、`last_error`、`delivered_at`。已送達的保留 7 天後刪除 |
 | `announcements` | `text`、`sort`、`starts_at`、`ends_at`（皆可為空）、`operator`、`idempotency_key`（唯一，可為空）、時間戳記 |
+| `report_days`、`report_player_daily`、`report_wallet_daily` | 每日報表列，由帳變重算（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#資料表platform_db)） |
 | `outbox` | 等待發佈的事件 |
 
 ## 執行與測試

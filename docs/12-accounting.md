@@ -1,8 +1,8 @@
-# 12 Accounting and reports (phase 5 plan)
+# 12 Accounting and reports (phase 5)
 
 English | [繁體中文](12-accounting.zh-TW.md)
 
-> **Planned for phase 5.** Nothing here is built yet. Top-ups stay simulated: the only provider is `mock`, so anyone can top up and play without paying real money ([03-payment.md](03-payment.md)).
+> **Phase 5.** platform's gaming reports (5.3) are built. payment's cash reports and reconciliation (5.4) and admin's finance pages (5.5) are planned. Top-ups stay simulated: the only provider is `mock`, so anyone can top up and play without paying real money ([03-payment.md](03-payment.md)).
 
 The books answer three questions:
 
@@ -52,9 +52,9 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
 | Cash-in | Amount of orders paid, by the day they were paid | payment orders |
 | Orders | Created, paid, credited, failed and expired | payment orders |
 
-- **Bonus or correction.** Today every manual credit is `admin_adjust`. Phase 5 splits them:
-  - Admin's adjust form asks whether a credit is a bonus or a correction.
-  - Platform's adjust call gets `kind: bonus | correction`. A bonus is positive only and writes a `bonus` entry; a correction writes `admin_adjust` as now.
+- **Bonus or correction.** Until 5.3 every manual credit was `admin_adjust`. Now they are split:
+  - Admin's adjust form asks whether a change is a bonus or a correction.
+  - Platform's adjust call takes `kind: bonus | correction` (required). A bonus is positive only and writes a `bonus` entry; a correction writes `admin_adjust`, credit or debit.
   - Only bonuses lower NGR.
 - **By entry time.** A figure belongs to the day its ledger entry was written, not the day its round started. A round over midnight splits its bet and win across two days, the way wallet-based books work.
 - **Reporting day.** A day runs from midnight to midnight in `REPORT_TIMEZONE` (default `Asia/Taipei`). Timestamps stay in UTC.
@@ -67,12 +67,13 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
 
 The ledger is append-only and every entry carries its type, amount and round. Report rows are therefore rebuilt from it, not counted from events:
 
-- **Rebuild a day.** A worker recomputes a day from the ledger and replaces that day's report rows in one transaction. Running it twice gives the same rows, so retries and several replicas are harmless. A MySQL named lock (`GET_LOCK('report:{day}')`) keeps two replicas from rebuilding the same day at once.
-- **When it runs.** Every `PLATFORM_REPORT_INTERVAL` (default 5 minutes), for today and yesterday, so entries written around midnight land in the right day. Today's figures in the reports can therefore be up to 5 minutes old. The live dashboard is the real-time view ([04-admin-service.md](04-admin-service.md#live-monitoring)), but it counts from events, so its figures can differ slightly.
-- **Closed days.** One hour after a day ends, the next rebuild marks it `closed` in `report_days`. Closed days are not rebuilt by the worker, so the books for a past day stop changing.
+- **Rebuild a day.** A worker recomputes a day from the ledger and replaces that day's report rows in one transaction. Running it twice gives the same rows, so retries and several replicas are harmless. The transaction first locks the day's row in `report_days` (`SELECT ... FOR UPDATE`, inserted as `open` if missing), so two replicas never rebuild the same day at once. Unlike a named lock, the row lock is released with the transaction and needs no connection of its own.
+- **When it runs.** At start and then every `PLATFORM_REPORT_INTERVAL` (default 5 minutes), for today and yesterday, so entries written around midnight land in the right day. Today's figures in the reports can therefore be up to 5 minutes old. The live dashboard is the real-time view ([04-admin-service.md](04-admin-service.md#live-monitoring)), but it counts from events, so its figures can differ slightly.
+- **Closed days.** One hour after a day ends (`PLATFORM_REPORT_CLOSE_AFTER`), the next rebuild marks it `closed` in `report_days`. Closed days are not rebuilt by the worker, so the books for a past day stop changing.
 - **Catching up.** The stack can be down for days, as a local demo often is. Each pass therefore also rebuilds and closes every day before yesterday that is still `open`, and every missing day from the last one in `report_days` up to yesterday. A day is never closed without a rebuild after its end.
-- **Rebuild a range.** `platform report rebuild --from --to` rebuilds closed days too, after a fix or a restore. It writes a line to the log with the old and new totals.
-- **Game on the entry.** The ledger gets a `game_code` column (empty for entries without a round) and an index on `created_at`. The migration fills it from `ref_id` (`{game}:{round_id}`), so the rebuild needs no join with `rounds`.
+- **First run.** With no `report_days` yet, the worker starts at the day of the earliest ledger entry (today on an empty ledger) and builds every day from there.
+- **Rebuild a range.** `POST /internal/v1/reports/rebuild {from, to}` rebuilds closed days too, after a fix or a restore, or to see today's figures without waiting for the next pass. A day after today is refused. Rebuilding a closed day writes a line to the log with the old and new totals.
+- **Game on the entry.** The ledger has a `game_code` column (empty for entries without a round), written by every round entry. The migration filled it for older entries from `ref_id` (`{game}:{round_id}`), so the rebuild needs no join with `rounds` for the amounts. Rounds are counted from `rounds`, by `created_at` (indexed).
 
 Phase 4.6.4 adds providers to the catalog. The report rows keep `game_code`, and the report API also groups by provider: per-provider GGR is what a platform's revenue share with each provider is billed on.
 
@@ -80,7 +81,7 @@ Phase 4.6.4 adds providers to the catalog. The report rows keep `game_code`, and
 
 | Table | Grain and columns |
 |---|---|
-| `report_days` | `day` (PK), `status` (`open` / `closed`), `rebuilt_at`, totals of the day for a quick check |
+| `report_days` | `day` (PK), `status` (`open` / `closed`), `rebuilt_at`, `new_wallets`, totals of the day for a quick check (`bets`, `wins`, `rounds`, `players`) |
 | `report_player_daily` | `day`, `user_id`, `game_code`: `bets`, `wins`, `rollbacks` (by entry time), `rounds` (opened that day). Unique on the three keys; a row exists when the player had an entry or a round that day. Game totals and active players come from this table |
 | `report_wallet_daily` | `day`, `type` (every ledger entry type): `entries`, `amount`. Bonuses, adjustments and deposits come from here |
 
@@ -94,8 +95,9 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 | GET | `/internal/v1/reports/games?from&to` | One row per game (per provider after 4.6.4) with the same gaming measures |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
 | GET | `/internal/v1/reports/deposits?from&to` | Every `deposit` entry of those days: `order_id`, `user_id`, `amount`, `ledger_id`, `created_at`. Used by reconciliation |
+| POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
 
-A range is limited to 400 days by day, 36 months by month and 10 years by year.
+`group` defaults to `day`, `sort` to `ggr` and `limit` to 20. A range is limited to 400 days by day, 36 months by month and 10 years by year.
 
 ## payment: cash reports and reconciliation
 
@@ -197,7 +199,7 @@ Starting a run, resolving an issue, giving a bonus and every CSV export are writ
 - **platform:** unit tests of the measures on a hand-built ledger:
   - rollbacks, free spins, a round over midnight, bonus against correction, the reporting timezone.
   - A rebuild run twice gives the same rows.
-  - Closed days are left alone by the worker and changed by `report rebuild`.
+  - Closed days are left alone by the worker and changed by a rebuild of the range.
   - After the worker was stopped for more than a day, the next pass rebuilds and closes the days in between.
   - A player whose only entry of a day is the win of a round opened the day before is not active that day.
 - **payment:** reconciliation against a made-up statement and made-up platform deposits, with one case for each issue, a payment over midnight that is no issue, and a resolved issue that stays resolved in the next run; the mock statement built from `mock_charges`.

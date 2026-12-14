@@ -52,8 +52,8 @@ sequenceDiagram
 | 查看儀表板、會員、下注、帳變、訂單（`members.view`） | ✓ | ✓ | ✓ | ✓ |
 | 封鎖/解封（`members.status`） | ✓ | | ✓ | |
 | 踢出遊戲（`members.kick`） | ✓ | | ✓ | |
-| 錢包更正（單筆 ≤ 100,000 點，`wallet.adjust`） | ✓ | | ✓ | |
-| 錢包更正（不限額，`wallet.adjust.unlimited`） | ✓ | | | |
+| 錢包贈點或更正（單筆 ≤ 100,000 點，`wallet.adjust`） | ✓ | | ✓ | |
+| 錢包贈點或更正（不限額，`wallet.adjust.unlimited`） | ✓ | | | |
 | 贈點（單筆 ≤ 100,000 點） | ✓ | ✓ | | |
 | 贈點（不限額） | ✓ | | | |
 | 營收與金流報表、對帳、CSV 匯出 | ✓ | ✓ | | |
@@ -91,10 +91,10 @@ admin 以 `X-Internal-Token`（`INTERNAL_TOKEN_FILE`）呼叫 `AUTH_INTERNAL_URL
 
 - **會員：** 列表可搜尋 Email 與暱稱，並依狀態（pending、active、banned）篩選。會員詳情另含登入狀態、最近 20 筆登入紀錄與錢包。未驗證的會員還沒有錢包：platform 在第一次讀取時開立錢包並發放註冊贈點，所以 Email 驗證前 admin 不讀取錢包。
 - **封鎖與解封：** 需填原因。封鎖會立即結束會員的所有登入：auth 撤銷全部 token，接著 admin 請 game 關閉該會員的遊戲連線（原因 `banned`）。否則 game 要等會員送出下一則訊息才會發現；踢線失敗只記 log、不會撤回封鎖，因為 token 已撤銷，會員本來就進不來。未驗證的會員不能封鎖（409）。設定成會員目前的狀態不會有任何變更，也不記錄。
-- **調整：** 金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。
+- **調整：** 類型、金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。類型為 `bonus`（贈點，報表會從 NGR 扣除，只能加款）或 `correction`（更正錯誤，可加可扣）；platform 分別寫入 `bonus` 與 `admin_adjust` 帳變。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。
 - **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。這些查詢轉給 platform、game 與 payment，只帶各服務認得的篩選，由該服務驗證；時間為 RFC 3339，`[from, to)`。
 
-稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{balance, amount, ledger_id}`），目標類型為 `member`。
+稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{kind, balance, amount, ledger_id}`），目標類型為 `member`。
 
 ### 營運（5.2b 階段）
 
@@ -148,7 +148,7 @@ flowchart LR
 | | POST | `/members/:id/kick`（`{reason}`；回應 `{sessions}`） |
 | | GET | `/players/online`（`page`、`size`；目前在玩的會員） |
 | 錢包 | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust`（`{amount, reason, idempotency_key}`） |
+| | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`） |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
 | 目錄 | GET | `/games`、`/providers` |
 | | PUT/DELETE | `/games/:code`（`{provider, name, status, sort, launch_url, reason, create}`；DELETE 可帶選填的 `{reason}`） |

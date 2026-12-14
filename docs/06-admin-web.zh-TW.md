@@ -67,7 +67,7 @@ app/admin-web/src/
 ## 安全
 
 - Access Token 存在記憶體；Refresh Token 由 admin 服務以 **HttpOnly、Secure、SameSite=Strict** Cookie 設定（後台與 API 同網域，可以安全地使用 Cookie）。重新載入頁面時以 refresh 還原 session。每次 refresh 都會輪替 Cookie，所以各分頁的 refresh 依序執行（Web Lock）；登出會通知所有分頁（BroadcastChannel）。
-- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整在送出前先檢視：變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。送出後到回應之前不能關閉對話框；成功訊息與重新讀取即使離開頁面也會執行。提早關閉會讓已完成的變更看不到，使用者可能以新的冪等鍵重試。表單已依管理員的單筆上限檢查（session 的 `adjust_limit`，即後端的 `ADMIN_ADJUST_LIMIT`），扣款不能超過餘額。
+- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整分為贈點（只能加款，預設）與更正（可加可扣），送出前先檢視：類型、變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。送出後到回應之前不能關閉對話框；成功訊息與重新讀取即使離開頁面也會執行。提早關閉會讓已完成的變更看不到，使用者可能以新的冪等鍵重試。表單已依管理員的單筆上限檢查（session 的 `adjust_limit`，即後端的 `ADMIN_ADJUST_LIMIT`），扣款不能超過餘額。
 - 前端隱藏無權限的按鈕僅為使用體驗，**權限一律由後端檢查**。
 - **HTTP 與 HTTPS：** compose 環境以純 HTTP 提供（`ADMIN_COOKIE_SECURE=false`），網路上的其他機器也能連；Kubernetes 由 ingress 終止 TLS，cookie 為 Secure（預設）。因此管理後台不使用只在 secure context（HTTPS 或 localhost）才有的瀏覽器 API：冪等鍵用 `crypto.getRandomValues` 而非 `crypto.randomUUID`，跨分頁的換發鎖在沒有 Web Locks 時退回直接執行。
 

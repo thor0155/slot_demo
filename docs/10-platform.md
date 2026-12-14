@@ -38,7 +38,8 @@ flowchart LR
 | `payout` | settle | `round:{game}:{round_id}:win` | `round`, `{game}:{round_id}` |
 | `bet`, `payout`, `bet_rollback` | debit, credit, rollback | `roundtx:{game}:{tx_id}` | `round`, `{game}:{round_id}` |
 | `deposit` | payment, for a paid order | `payment:{order_id}` | `payment`, `{order_id}` |
-| `admin_adjust` | admin | `admin:{idempotency_key}` | `admin` |
+| `bonus` | admin, a bonus (credit only) | `admin:{idempotency_key}` | `admin` |
+| `admin_adjust` | admin, a correction (credit or debit) | `admin:{idempotency_key}` | `admin` |
 
 > Keys must be unique across the whole system, not only within the caller's database. A key built from a per-database sequence (an order's auto-increment ID) collides as soon as that database is reset while the ledger is not. Callers send IDs that stay unique, such as round UUIDs.
 
@@ -128,9 +129,9 @@ Platform lists the games it offers and the announcements players see (phase 4.5.
 - Each game has an icon its provider uploaded, which platform keeps and serves itself ([13-provider-integration.md](13-provider-integration.md#game-icons)); a game without one shows its initial.
 - Every game belongs to a provider (phase 4.6.4). The catalog starts empty: games come by onboarding their provider ([13-provider-integration.md](13-provider-integration.md#onboarding)); the local stack onboards `cosmic-cascade` of provider `slotdemo`. A migration added the welcome announcement game's lobby had shown. game's own `/lobby` was removed in phase 4.6.3.
 
-## Reports (phase 5)
+## Reports (phase 5.3)
 
-Phase 5 adds the gaming books. A worker rebuilds daily report rows from the ledger (bets, wins, GGR, bonuses, NGR, by game and by player) and an internal report API serves them to admin. Manual credits are split into `bonus` and `admin_adjust` (correction), and the ledger gets a `game_code` column. See [12-accounting.md](12-accounting.md#platform-gaming-reports).
+A worker rebuilds daily report rows from the ledger (bets, wins, GGR, bonuses, NGR, by game and by player) at start and every `PLATFORM_REPORT_INTERVAL` (5 minutes), closes a day `PLATFORM_REPORT_CLOSE_AFTER` (1 hour) after it ends, and catches up the days it missed while the stack was down. Days are in `REPORT_TIMEZONE` (`Asia/Taipei`). An internal report API serves the reports to admin and rebuilds a range on demand. Manual changes are split into `bonus` (a gift, which lowers NGR) and `admin_adjust` (a correction), and every round entry carries its `game_code`. See [12-accounting.md](12-accounting.md#platform-gaming-reports).
 
 ## API
 
@@ -152,8 +153,9 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 |---|---|---|
 | GET | `/internal/v1/wallets/:uid` | A player's balance |
 | POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`: credit a paid top-up order |
-| POST | `/internal/v1/wallets/:uid/adjust` | `{amount, reason, idempotency_key, operator}`: signed manual adjustment |
+| POST | `/internal/v1/wallets/:uid/adjust` | `{kind, amount, reason, idempotency_key, operator}`: manual change. `kind` is `bonus` (a positive amount, written as `bonus`) or `correction` (signed, written as `admin_adjust`) |
 | GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
+| GET/POST | `/internal/v1/reports/*` | Gaming reports and their rebuild ([12-accounting.md](12-accounting.md#internal-report-api)) |
 | GET | `/internal/v1/games` | Every game, hidden ones included |
 | PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`409`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
 | PUT | `/internal/v1/games/:code/icon` | The image as the body: set the game's icon for its provider (rules in [13-provider-integration.md](13-provider-integration.md#game-icons)) |
@@ -181,7 +183,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | Table | Content |
 |---|---|
 | `wallets` | `user_id` (PK), `balance`, timestamps |
-| `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `operator`, `remark`, `idempotency_key` (unique), `created_at` |
+| `wallet_ledger` | `user_id`, `type`, `amount`, `balance_after`, `ref_type`, `ref_id`, `game_code` (round entries only), `operator`, `remark`, `idempotency_key` (unique), `created_at` |
 | `rounds` | One row per round: `game_code` + `round_id` (unique), `user_id`, `status` (`open` / `closed`), `mode` (`settle` / `tx`), net `bet`, `win`, `balance_after` |
 | `round_transactions` | One row per call: `game_code` + `tx_id` (unique), `round_id`, `user_id`, `type` (`debit` / `credit` / `rollback`), `amount`, `ref_tx_id` (unique per game), `final`, ledger entry ID, `balance_after` |
 | `games` | `code` (PK), `provider_code`, `name`, `status` (`active` / `maintenance` / `hidden`), `sort`, `launch_url`, `icon_hash` (SHA-256 of the icon; empty without one), timestamps |
@@ -191,6 +193,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 | `test_players` | `user_id` (PK), `operator`, `note`, `created_at`: the only players test launches are issued for |
 | `provider_callbacks` | One balance callback to one provider: `provider_code` + `ledger_id` (unique), `payload`, `status` (`pending` / `delivered` / `failed`), `attempts`, `next_attempt_at`, `expires_at`, `last_error`, `delivered_at`. Delivered ones are deleted after 7 days |
 | `announcements` | `text`, `sort`, `starts_at`, `ends_at` (both optional), `operator`, `idempotency_key` (unique, optional), timestamps |
+| `report_days`, `report_player_daily`, `report_wallet_daily` | Daily report rows, rebuilt from the ledger ([12-accounting.md](12-accounting.md#tables-platform_db)) |
 | `outbox` | Events waiting to be published |
 
 ## Running and testing
