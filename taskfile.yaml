@@ -9,8 +9,10 @@ vars:
   DOCKER_COMPOSE_DIR: "{{.APP_DIR}}"
   BUILD_VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo "v0.0.0"
-  BUILD_DATE:
-    sh: date +%Y%m%d%H%M
+  # Task's own clock, not the date command: on Windows, date.exe is only on
+  # Git Bash's PATH, and editors (the VS Code Task extension) list the tasks
+  # without it. Layout 200601021504 is Go's for %Y%m%d%H%M.
+  BUILD_DATE: '{{now | date "200601021504"}}'
   BUILD_COMMIT:
     sh: git rev-parse --short HEAD 2>/dev/null || echo "unknown"
   BUILD_BRANCH:
