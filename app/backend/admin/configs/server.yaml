@@ -58,6 +58,31 @@ servers:
     # proxies allowed to set X-Forwarded-For (comma separated IPs/CIDRs); empty = none
     trustedProxies: ${HTTP_TRUSTED_PROXIES:}
 
+  # the live dashboard's WebSocket (docs/07-protocol.md#admin-web-opcodes);
+  # its own port, which admin-web's nginx proxies as /ws
+  realtime:
+    transport: websocket
+    node-id: ${POD_NAME:}
+    websocket:
+      host: ${REALTIME_WEBSOCKET_HOST}
+      port: ${REALTIME_WEBSOCKET_PORT:8081}
+      path: ${REALTIME_WEBSOCKET_PATH:/ws}
+      allowed-origins: ${REALTIME_WEBSOCKET_ALLOWED_ORIGINS:*}
+      max-message-size: ${REALTIME_WEBSOCKET_MAX_MESSAGE_SIZE:16384} # bytes
+    session:
+      send-queue-size: ${REALTIME_SESSION_SEND_QUEUE_SIZE:64}
+      max-streams: 1
+      handshake-timeout: ${REALTIME_SESSION_HANDSHAKE_TIMEOUT:10s}
+      close-timeout: ${REALTIME_SESSION_CLOSE_TIMEOUT:3s}
+    broker:
+      driver: ${REALTIME_BROKER_DRIVER:nats} # shares components.mq.nats
+      prefix: ${REALTIME_BROKER_PREFIX:slot-admin}
+    presence:
+      driver: ${REALTIME_PRESENCE_DRIVER:redis} # shares components.db.redis
+      prefix: ${REALTIME_PRESENCE_PREFIX:admin:rt}
+      ttl: ${REALTIME_PRESENCE_TTL:30s}
+      heartbeat: ${REALTIME_PRESENCE_HEARTBEAT:10s}
+
 admin:
   accessTTL: ${ADMIN_ACCESS_TTL:15m}
   refreshTTL: ${ADMIN_REFRESH_TTL:12h}
@@ -77,6 +102,10 @@ admin:
   paymentInternalURL: ${PAYMENT_INTERNAL_URL:http://payment:8080}
   upstreamTimeout: ${ADMIN_UPSTREAM_TIMEOUT:5s}
   adjustLimit: ${ADMIN_ADJUST_LIMIT:100000} # credits per wallet adjustment, unless unlimited
+  # the live dashboard
+  reportTimezone: ${REPORT_TIMEZONE:Asia/Taipei} # where a day starts, as in the reports
+  bigWinMultiple: ${ADMIN_BIG_WIN_MULTIPLE:50} # a win of at least bet x this is a big win
+  dashboardInterval: ${ADMIN_DASHBOARD_INTERVAL:1s}
 
 log:
   level: ${LOG_LEVEL:info}

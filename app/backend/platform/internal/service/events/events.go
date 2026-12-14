@@ -22,9 +22,26 @@ import (
 
 var ProvideSet = wire.NewSet(ProvideStore, NewWriter, ProvideWorker)
 
-// WalletChanged is published once per ledger entry. Game forwards top-ups
-// and admin adjustments to the player's WebSocket as BalanceUpdate.
-const WalletChanged = "platform.wallet.changed"
+// Subjects.
+const (
+	// WalletChanged is published once per ledger entry.
+	WalletChanged = "platform.wallet.changed"
+	// RoundClosed is published once per round when it closes: a settle, or
+	// a final credit. admin's live dashboard counts it.
+	RoundClosed = "platform.round.closed"
+)
+
+// RoundClosedEvent is a closed round: its net bet (debits minus rolled back
+// debits) and total win. Delivery is at least once: consumers deduplicate
+// by (GameCode, RoundID).
+type RoundClosedEvent struct {
+	GameCode string    `json:"game_code"`
+	RoundID  string    `json:"round_id"`
+	UserID   string    `json:"user_id"`
+	Bet      int64     `json:"bet"`
+	Win      int64     `json:"win"`
+	ClosedAt time.Time `json:"closed_at"`
+}
 
 // WalletChangedEvent is one ledger entry. Delivery is at least once:
 // consumers deduplicate by LedgerID.
@@ -73,4 +90,10 @@ func (w *Writer) LedgerEntry(tx *gorm.DB, e *entity.LedgerEntry) error {
 		LedgerID: strconv.FormatUint(e.ID, 10), UserID: strconv.FormatUint(e.UserID, 10), Type: e.Type,
 		Amount: e.Amount, BalanceAfter: e.BalanceAfter, RefType: e.RefType, RefID: e.RefID, CreatedAt: e.CreatedAt,
 	})
+}
+
+// RoundClosed adds the round.closed event of r.
+func (w *Writer) RoundClosed(tx *gorm.DB, r *entity.Round) error {
+	return w.Add(tx, RoundClosed, RoundClosedEvent{GameCode: r.GameCode, RoundID: r.RoundID,
+		UserID: strconv.FormatUint(r.UserID, 10), Bet: r.Bet, Win: r.Win, ClosedAt: r.UpdatedAt})
 }
