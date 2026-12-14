@@ -94,7 +94,7 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
 | GET | `/internal/v1/reports/games?from&to` | One row per game (per provider after 4.6.4) with the same gaming measures |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
-| GET | `/internal/v1/reports/deposits?from&to` | Every `deposit` entry of those days: `order_id`, `user_id`, `amount`, `ledger_id`, `created_at`. Used by reconciliation |
+| GET | `/internal/v1/reports/deposits?from&to&after&limit` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty. Paged by ledger ID, not offset, so no entry is skipped or seen twice. Used by reconciliation |
 | POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
 
 `group` defaults to `day`, `sort` to `ggr` and `limit` to 20. A range is limited to 400 days by day, 36 months by month and 10 years by year.

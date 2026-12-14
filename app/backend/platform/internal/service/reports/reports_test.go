@@ -182,12 +182,43 @@ func TestFigures(t *testing.T) {
 		t.Fatalf("players by wins: %+v", top)
 	}
 
-	deps, err := f.s.Deposits(ctx, Range{date(10), date(10)})
+	deps, err := f.s.Deposits(ctx, Range{date(10), date(10)}, "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(deps) != 1 || deps[0].Amount != 5000 || deps[0].UserID != "1" {
+	if len(deps.Deposits) != 1 || deps.Deposits[0].Amount != 5000 || deps.Deposits[0].UserID != "1" || deps.NextAfter != "" {
 		t.Fatalf("deposits: %+v", deps)
+	}
+	// page by page, each entry once
+	var seen []string
+	after := ""
+	for {
+		p, err := f.s.Deposits(ctx, Range{date(10), date(11)}, after, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range p.Deposits {
+			seen = append(seen, d.LedgerID)
+		}
+		if p.NextAfter == "" {
+			break
+		}
+		after = p.NextAfter
+	}
+	all, err := f.s.Deposits(ctx, Range{date(10), date(11)}, "", MaxDeposits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) < 2 || len(seen) != len(all.Deposits) || seen[len(seen)-1] != all.Deposits[len(all.Deposits)-1].LedgerID {
+		t.Fatalf("pages %v, all %+v", seen, all)
+	}
+	for _, bad := range []struct {
+		after string
+		limit int
+	}{{"x", 10}, {"", 0}, {"", MaxDeposits + 1}} {
+		if _, err := f.s.Deposits(ctx, Range{date(10), date(10)}, bad.after, bad.limit); err == nil {
+			t.Fatalf("deposits %+v: no error", bad)
+		}
 	}
 }
 

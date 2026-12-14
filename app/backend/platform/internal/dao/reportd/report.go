@@ -75,7 +75,7 @@ type ReportDao interface {
 	Games(db *gorm.DB, from, to time.Time) ([]GamePlay, error)
 	// Players ranks players by orderBy (an expression of bets, wins, rollbacks).
 	Players(db *gorm.DB, from, to time.Time, orderBy string, limit int) ([]PeriodPlay, error)
-	Deposits(db *gorm.DB, start, end time.Time) ([]*entity.LedgerEntry, error)
+	Deposits(db *gorm.DB, start, end time.Time, afterID uint64, limit int) ([]*entity.LedgerEntry, error)
 }
 
 type reportDao struct{}
@@ -244,10 +244,12 @@ func (*reportDao) Players(db *gorm.DB, from, to time.Time, orderBy string, limit
 	return out, errors.WithStack(err)
 }
 
-func (*reportDao) Deposits(db *gorm.DB, start, end time.Time) ([]*entity.LedgerEntry, error) {
+// Deposits is up to limit deposit entries of [start, end) after the entry
+// afterID, by ID.
+func (*reportDao) Deposits(db *gorm.DB, start, end time.Time, afterID uint64, limit int) ([]*entity.LedgerEntry, error) {
 	var out []*entity.LedgerEntry
-	err := db.Where("type = ? AND created_at >= ? AND created_at < ?", entity.LedgerDeposit, start, end).
-		Order("id").Find(&out).Error
+	err := db.Where("type = ? AND created_at >= ? AND created_at < ? AND id > ?", entity.LedgerDeposit, start, end, afterID).
+		Order("id").Limit(limit).Find(&out).Error
 	return out, errors.WithStack(err)
 }
 

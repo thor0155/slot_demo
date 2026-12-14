@@ -123,8 +123,20 @@ func TestReports(t *testing.T) {
 		"/games?from=2020-01-01&to=2026-12-31",
 		"/players?from=" + day + "&to=" + day + "&sort=rtp",
 		"/players?from=" + day + "&to=" + day + "&limit=101",
+		"/deposits?from=" + day + "&to=" + day + "&limit=1001",
+		"/deposits?from=" + day + "&to=" + day + "&after=x",
 	} {
 		e2ekit.Expect(t, e2ekit.Call(t, "GET", base+bad, nil, h), 400, "InvalidRequest")
+	}
+	r = e2ekit.Call(t, "GET", base+"/deposits?from="+day+"&to="+day+"&limit=1", nil, h)
+	e2ekit.Expect(t, r, 200, "")
+	var deps struct {
+		Deposits  []map[string]any `json:"deposits"`
+		NextAfter string           `json:"next_after"`
+	}
+	r.Into(t, &deps)
+	if len(deps.Deposits) > 1 || (deps.NextAfter != "" && deps.NextAfter != deps.Deposits[0]["ledger_id"]) {
+		t.Fatalf("deposits: %s", r.Raw)
 	}
 	e2ekit.Expect(t, internalCall(t, "POST", "/reports/rebuild",
 		map[string]any{"from": day, "to": "2999-01-01"}), 400, "InvalidRequest")

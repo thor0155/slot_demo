@@ -237,20 +237,48 @@ type Deposit struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Deposits is every deposit entry of r's days, oldest first.
-func (s *Service) Deposits(ctx context.Context, r Range) ([]Deposit, error) {
+// MaxDeposits is the most deposits one page holds.
+const MaxDeposits = 1000
+
+// DepositPage is a page of deposits. NextAfter is the after of the next
+// page, "" on the last one.
+type DepositPage struct {
+	Deposits  []Deposit `json:"deposits"`
+	NextAfter string    `json:"next_after"`
+}
+
+// Deposits is the deposit entries of r's days after the entry after ("" or
+// "0" from the first), at most limit, in ledger order. Pages by ID rather
+// than offset, so an entry written while a caller pages is never skipped
+// or seen twice.
+func (s *Service) Deposits(ctx context.Context, r Range, after string, limit int) (*DepositPage, error) {
+	var afterID uint64
+	if after != "" {
+		id, err := strconv.ParseUint(after, 10, 64)
+		if err != nil {
+			return nil, invalid("after: a ledger ID")
+		}
+		afterID = id
+	}
+	if limit < 1 || limit > MaxDeposits {
+		return nil, invalid("limit: 1 to " + strconv.Itoa(MaxDeposits))
+	}
 	start, _ := s.Bounds(r.From)
 	_, end := s.Bounds(r.To)
-	list, err := s.dao.Deposits(s.db(ctx), start, end)
+	list, err := s.dao.Deposits(s.db(ctx), start, end, afterID, limit+1)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Deposit, len(list))
+	page := &DepositPage{Deposits: make([]Deposit, 0, min(len(list), limit))}
 	for i, e := range list {
-		out[i] = Deposit{OrderID: e.RefID, UserID: strconv.FormatUint(e.UserID, 10), Amount: e.Amount,
-			LedgerID: strconv.FormatUint(e.ID, 10), CreatedAt: e.CreatedAt}
+		if i == limit {
+			page.NextAfter = page.Deposits[limit-1].LedgerID
+			break
+		}
+		page.Deposits = append(page.Deposits, Deposit{OrderID: e.RefID, UserID: strconv.FormatUint(e.UserID, 10),
+			Amount: e.Amount, LedgerID: strconv.FormatUint(e.ID, 10), CreatedAt: e.CreatedAt})
 	}
-	return out, nil
+	return page, nil
 }
 
 // RebuildRange rebuilds every day of r, closed days too: after a fix to the

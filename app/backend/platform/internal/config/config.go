@@ -64,5 +64,11 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	if _, err := time.LoadLocation(cfg.ReportTimezone); err != nil {
 		return nil, errors.Wrapf(err, "platform.reportTimezone %q", cfg.ReportTimezone)
 	}
+	if cfg.ReportInterval <= 0 {
+		return nil, errors.Errorf("platform.reportInterval must be positive, got %s", cfg.ReportInterval)
+	}
+	if cfg.ReportCloseAfter < 0 {
+		return nil, errors.Errorf("platform.reportCloseAfter must not be negative, got %s", cfg.ReportCloseAfter)
+	}
 	return &cfg, nil
 }

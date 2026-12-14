@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/ticker"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -214,44 +215,28 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Worker runs the rebuild once at start, then every reportInterval. It is
-// a lifecycle server.
+// Worker runs the rebuild once at start, so days missed while the stack
+// was down are caught up at once, then every reportInterval. It is a
+// lifecycle server.
 type Worker struct {
-	svc      *Service
-	interval time.Duration
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
+	*ticker.Loop
+	svc    *Service
+	ctx    context.Context // of the first run, cancelled by Close
+	cancel context.CancelFunc
 }
 
 func NewWorker(cfg *config.Config, s *Service) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Worker{svc: s, interval: cfg.ReportInterval, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	return &Worker{Loop: ticker.New("report-worker", cfg.ReportInterval, s.Run), svc: s, ctx: ctx, cancel: cancel}
 }
 
-func (w *Worker) Name() string { return "report-worker" }
-
 func (w *Worker) Start() {
-	defer close(w.done)
-	t := time.NewTicker(w.interval)
-	defer t.Stop()
-	for {
-		w.svc.Run(w.ctx)
-		select {
-		case <-w.ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
+	w.svc.Run(w.ctx)
+	w.Loop.Start()
 }
 
 // Close stops the worker and waits for a running rebuild to finish.
 func (w *Worker) Close(ctx context.Context) error {
 	w.cancel()
-	select {
-	case <-w.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return w.Loop.Close(ctx)
 }

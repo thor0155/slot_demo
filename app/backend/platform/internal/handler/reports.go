@@ -105,13 +105,22 @@ func (ctrl *reportsController) players(c *gin.Context) error {
 	return nil
 }
 
+type depositsQuery struct {
+	dayRangeQuery
+	After string `form:"after"`
+	Limit int    `form:"limit"`
+}
+
 func (ctrl *reportsController) deposits(c *gin.Context) error {
-	var q dayRangeQuery
-	r, err := bindRange(c, &q, &q, "")
+	var q depositsQuery
+	r, err := bindRange(c, &q, &q.dayRangeQuery, "")
 	if err != nil {
 		return err
 	}
-	list, err := ctrl.reports.Deposits(c.Request.Context(), r)
+	if q.Limit == 0 {
+		q.Limit = 500
+	}
+	list, err := ctrl.reports.Deposits(c.Request.Context(), r, q.After, q.Limit)
 	if err != nil {
 		return err
 	}
