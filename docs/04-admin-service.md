@@ -50,14 +50,15 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 | Permission | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
 | View dashboard, members, bets, ledger, orders (`members.view`) | ✓ | ✓ | ✓ | ✓ |
-| Ban/unban (`members.status`), kick | ✓ | | ✓ | |
+| Ban/unban (`members.status`) | ✓ | | ✓ | |
+| Kick from the game (`members.kick`) | ✓ | | ✓ | |
 | Wallet correction (≤ 100,000 credits per entry, `wallet.adjust`) | ✓ | | ✓ | |
 | Wallet correction (no limit, `wallet.adjust.unlimited`) | ✓ | | | |
 | Bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
 | Bonus (no limit) | ✓ | | | |
 | Revenue and payment reports, reconciliation, CSV export | ✓ | ✓ | | |
 | Game settings (bet options, maintenance mode) | ✓ | | | |
-| Game catalog and announcements | ✓ | | ✓ | |
+| Game catalog and announcements (`catalog.manage`) | ✓ | | ✓ | |
 | Manage admin accounts, view audit logs | ✓ | | | |
 
 The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md](12-accounting.md#roles)).
@@ -85,11 +86,20 @@ A change another service makes (a ban in auth, an adjustment in platform) cannot
 admin calls the internal APIs with `X-Internal-Token` (`INTERNAL_TOKEN_FILE`) at `AUTH_INTERNAL_URL`, `GAME_INTERNAL_URL`, `PLATFORM_INTERNAL_URL` and `PAYMENT_INTERNAL_URL` (`http://<service>:8080` by default; `ADMIN_UPSTREAM_TIMEOUT`, 5s, bounds each call). A refusal with 400, 404, 409 or 429 reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
 
 - **Members:** the list searches the email and nickname and filters by status (pending, active, banned). A member's details add the sign-in state, the latest 20 sign-ins and the wallet. A pending member has no wallet yet: platform opens a wallet, with the signup bonus, on its first read, so admin does not read one before the email is verified.
-- **Ban and unban:** need a reason. A ban ends the member's sessions at once (auth revokes every token). A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.
+- **Ban and unban:** need a reason. A ban ends the member's sessions at once: auth revokes every token, and admin then asks game to close the member's game sessions (reason `banned`). game would otherwise notice only at the member's next message; a failed kick is logged and does not undo the ban, since the revoked tokens already keep the member out. A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.
 - **Adjustments:** an amount in cents (positive credits, negative debits), a reason and an idempotency key (8–64 characters; the admin web sends one per confirmed adjustment). A role without `wallet.adjust.unlimited` is held to `ADMIN_ADJUST_LIMIT` credits (100,000) per entry either way (403). The member must exist and be verified, which stops a wallet being opened for an unknown ID. A debit below zero is `InsufficientBalance` (409). platform records the admin as the entry's operator (`admin:<id>`). Each admin may make 30 adjustments a minute.
 - **Records:** `/ledger` (filters `user_id`, `type`, `from`, `to`), `/rounds` (`user_id`, `game_code`, `min_win` in cents, `from`, `to`), `/rounds/:id` (with the game's result) and `/payments` (`id`, `user_id`, `status`, `from`, `to`). They are handed on to platform, game and payment with only the filters each knows, and the service validates them; times are RFC 3339, `[from, to)`.
 
 Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (before `{balance}`, after `{balance, amount, ledger_id}`), target type `member`.
+
+### Operations (phase 5.2b)
+
+- **Online players:** game lists the players connected to any node (realtime presence); admin sorts them newest member first, takes the page and looks the members up in auth (`/internal/v1/users?ids=`). `page.total` counts every player online.
+- **Kick:** needs a reason (`members.kick`). game sends the member's sessions the kick notice (reason `admin`) and closes them; the answer says how many there were (0 when the member was not playing, still recorded). Unlike a ban it only disconnects: the member may launch the game again.
+- **Game catalog:** list, add or replace a game (`provider`, `name`, `status` active, maintenance or hidden, `sort`, `launch_url`; a game never changes provider), remove one, and upload its icon (a square PNG, JPEG or WebP, 256 to 1024 pixels a side, at most 1 MiB; platform checks it). The provider choice comes from `/providers`. platform serves icons publicly; admin serves the same icon at `/api/admin/v1/games/:code/icon` (public too, since an `<img>` cannot send a token) and rewrites `icon_url` to it, so the admin web needs no route to platform. ETags pass through, so a browser revalidates instead of downloading again.
+- **Announcements:** the lines the lobby shows, each with a `sort` and an optional start and end (RFC 3339; none means at once and for good). platform records the admin as the operator (`admin:<id>`).
+
+A reason is optional for catalog changes. Audit actions: `member.kick` (after `{sessions}`, target `member`); `game.put` (before/after the game's fields, before null for a new game), `game.icon` (after `{icon_url, bytes}`) and `game.delete` (before), target `game`; `announcement.create`, `announcement.update` (before/after) and `announcement.delete` (before), target `announcement`.
 
 ## Live monitoring
 
@@ -121,10 +131,17 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | Dashboard | GET | `/dashboard/summary`, `/dashboard/timeseries` |
 | Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |
 | | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) |
-| | POST | `/members/:id/kick` (phase 5.2b) |
+| | POST | `/members/:id/kick` (`{reason}`; answers `{sessions}`) |
+| | GET | `/players/online` (`page`, `size`; members playing now) |
 | Wallet | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust` (`{amount, reason, idempotency_key}`) |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
+| Catalog | GET | `/games`, `/providers` |
+| | PUT/DELETE | `/games/:code` (`{provider, name, status, sort, launch_url, reason}`; DELETE takes an optional `{reason}`) |
+| | PUT | `/games/:code/icon` (the image as the body, its type as `Content-Type`) |
+| | GET | `/games/:code/icon` (public: the icon, from platform) |
+| | GET/POST | `/announcements` (`{text, sort, starts_at, ends_at}`) |
+| | PUT/DELETE | `/announcements/:id` |
 | Reports | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` |
 | Reconciliation | GET/POST | `/reconciliations`, `/reconciliations/:id/items`, `/reconciliations/items/:id/resolve` |
 | Settings | GET/PUT | `/settings` |

@@ -43,7 +43,7 @@ Internal (prefix `/internal/v1`, for admin only):
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/users` | Member list (keyword, status, paging) |
+| GET | `/users` | Member list (keyword, status, paging; `ids`: up to 100 comma-separated IDs, for admin's online players) |
 | GET | `/users/:id` | Member details (including recent logins) |
 | PUT | `/users/:id/status` | Ban/unban. Banning increments `token_version` and revokes all refresh tokens |
 

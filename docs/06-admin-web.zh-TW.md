@@ -4,7 +4,7 @@
 
 管理人員使用的網頁後台，呼叫 admin 服務的 API，並透過 WebSocket 接收即時監控資料。
 
-5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、總覽、管理員、稽核紀錄與帳號頁。5.2a 階段加入會員、會員詳情（封鎖與解封、餘額調整），以及帳變、下注與儲值訂單查詢。其他頁面隨各自的階段加入。
+5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、總覽、管理員、稽核紀錄與帳號頁。5.2a 階段加入會員、會員詳情（封鎖與解封、餘額調整），以及帳變、下注與儲值訂單查詢。5.2b 階段加入線上玩家、踢線、遊戲目錄與公告。其他頁面隨各自的階段加入。
 
 ## 技術
 
@@ -26,7 +26,8 @@
 | 登入 | Email + 密碼 → TOTP；首次登入引導綁定 TOTP（顯示 QR Code） | — |
 | 儀表板 | 線上人數、今日下注/派彩/GGR/RTP、每分鐘趨勢圖、即時下注與大獎動態 | viewer |
 | 會員列表 | 搜尋（Email 或暱稱）、狀態篩選、分頁 | viewer |
-| 會員詳情 | 基本資料與登入狀態、最近的登入紀錄、錢包餘額，以及分頁籤顯示該會員的帳變、下注與儲值；操作：封鎖/解封、加減款、踢線（5.2b） | viewer（操作需 operator） |
+| 會員詳情 | 基本資料與登入狀態、最近的登入紀錄、錢包餘額，以及分頁籤顯示該會員的帳變、下注與儲值；操作：封鎖/解封、加減款、踢線 | viewer（操作需 operator） |
+| 線上玩家 | 目前連在遊戲上的會員與人數；每 15 秒自動更新；踢線 | viewer（踢線需 operator） |
 | 下注查詢 | 依會員、遊戲、最低派彩、日期查詢；點開看單局結果 | viewer |
 | 帳變查詢 | 依會員、類型、日期查詢 | viewer |
 | 儲值訂單 | 依會員、訂單、狀態、日期查詢；點開看金流商交易編號與入帳狀況 | viewer |
@@ -34,6 +35,8 @@
 | 玩家排行 | 期間內依 GGR、下注或派彩排序 | finance |
 | 金流 | 依期間與方案的入金與訂單；CSV 匯出 | finance |
 | 對帳 | 對金流商與 platform 的對帳批次、並排顯示差異、啟動對帳、處理差異 | finance |
+| 遊戲目錄 | 含圖示的遊戲目錄：新增或編輯遊戲（狀態、排序、啟動網址）、上傳圖示、移除 | operator |
+| 公告 | 大廳顯示的文字，標示排程中、顯示中或已結束；新增、編輯（開始、結束、排序）、刪除 | operator |
 | 遊戲設定 | 下注選項、維護模式開關 | super_admin |
 | 管理員 | 新增/停用管理員、指派角色、重設 TOTP | super_admin |
 | 稽核紀錄 | 所有寫入操作的紀錄 | super_admin |
@@ -45,8 +48,10 @@ app/admin-web/src/
 ├── api/          fetch 封裝（http.ts）、admin API（admin.ts）、錯誤
 ├── session.ts    session：記憶體中的 access token、以 Cookie refresh、跨分頁鎖與登出
 ├── context.tsx   提供元件 API 與 session；useCan(permission)
-├── pages/        Login、Shell（版面與選單）、Overview、Members、MemberDetail、
-│                 records（帳變、下注、儲值的表格與頁面）、Admins、AuditLogs、Account
+├── pages/        Login、Shell（版面與選單）、Overview、Members、MemberDetail、KickDialog、
+│                 records（帳變、下注、儲值的表格與頁面）、Online、Games、
+│                 Announcements、Admins、AuditLogs、Account
+├── dialogs.ts    變更對話框共用的部分：送出期間鎖住、原因規則
 ├── theme.ts      Ant Design 主題
 ├── format.ts     日期、點數、角色名稱、錯誤訊息
 └── main.tsx、App.tsx（路由、依權限顯示頁面）
