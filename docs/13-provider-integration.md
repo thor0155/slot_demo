@@ -130,7 +130,7 @@ Players fetch an icon at `GET /api/platform/v1/games/:code/icon?v=<version>`, wi
 
 ## Balance callbacks
 
-A player's balance also changes outside the provider's rounds: a top-up, an admin adjustment, the signup bonus when the wallet is made. The platform tells each provider the player is linked to (it redeemed a launch token for them) by POSTing a callback to the provider's `callback_url`:
+A player's balance also changes outside the provider's rounds: a top-up, an admin bonus or correction, the signup bonus when the wallet is made. The platform tells each provider the player is linked to (it redeemed a launch token for them) by POSTing a callback to the provider's `callback_url`:
 
 ```json
 {"event": "balance.changed", "ledger_id": "5797", "user_id": "2133", "type": "admin_adjust",

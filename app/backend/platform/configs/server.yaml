@@ -69,6 +69,10 @@ platform:
   callbackInterval: ${PLATFORM_CALLBACK_INTERVAL:1s}
   callbackTimeout: ${PLATFORM_CALLBACK_TIMEOUT:10s}
   callbackMaxAge: ${PLATFORM_CALLBACK_MAX_AGE:24h}
+  # gaming reports (docs/12-accounting.md)
+  reportTimezone: ${REPORT_TIMEZONE:Asia/Taipei} # a report day runs midnight to midnight here
+  reportInterval: ${PLATFORM_REPORT_INTERVAL:5m} # how often open days are rebuilt
+  reportCloseAfter: ${PLATFORM_REPORT_CLOSE_AFTER:1h} # a day closes this long after it ended
 
 log:
   level: ${LOG_LEVEL:info}

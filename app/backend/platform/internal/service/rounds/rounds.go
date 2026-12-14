@@ -158,7 +158,7 @@ func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView
 			}
 			txID := settleTxID(in.RoundID, part.name)
 			e, err := s.wallets.Apply(tx, w, wallets.Change{Type: part.ledgerType, Amount: part.amount,
-				RefType: entity.RefRound, RefID: ref, IdempotencyKey: "round:" + ref + ":" + part.name})
+				RefType: entity.RefRound, RefID: ref, GameCode: in.GameCode, IdempotencyKey: "round:" + ref + ":" + part.name})
 			if err != nil {
 				return err
 			}
@@ -293,7 +293,7 @@ func (s *Service) apply(tx *gorm.DB, w *entity.Wallet, in TxInput, ledgerType st
 	// A prefix of its own: under "round:" a tx_id could produce the same key
 	// as a settle call ("round:{game}:{round_id}:bet" with round_id "tx").
 	e, err := s.wallets.Apply(tx, w, wallets.Change{Type: ledgerType, Amount: amount, RefType: entity.RefRound,
-		RefID: ref, IdempotencyKey: "roundtx:" + in.GameCode + ":" + in.TxID})
+		RefID: ref, GameCode: in.GameCode, IdempotencyKey: "roundtx:" + in.GameCode + ":" + in.TxID})
 	if err != nil {
 		return 0, err
 	}

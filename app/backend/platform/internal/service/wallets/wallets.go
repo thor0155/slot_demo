@@ -49,6 +49,7 @@ type Change struct {
 	Amount         int64 // signed, cents
 	RefType        string
 	RefID          string
+	GameCode       string // a round's entry: its game
 	IdempotencyKey string
 	Operator       string
 	Remark         string
@@ -99,7 +100,7 @@ func (s *Service) Apply(tx *gorm.DB, w *entity.Wallet, c Change) (*entity.Ledger
 	}
 	e := &entity.LedgerEntry{
 		UserID: w.UserID, Type: c.Type, Amount: c.Amount, BalanceAfter: balance, RefType: c.RefType, RefID: c.RefID,
-		IdempotencyKey: c.IdempotencyKey, Operator: c.Operator, Remark: c.Remark, CreatedAt: time.Now(),
+		GameCode: c.GameCode, IdempotencyKey: c.IdempotencyKey, Operator: c.Operator, Remark: c.Remark, CreatedAt: time.Now(),
 	}
 	if err := s.dao.AddEntry(tx, e); err != nil {
 		return nil, err
@@ -193,30 +194,51 @@ func (s *Service) Deposit(ctx context.Context, in DepositInput) (*model.LedgerVi
 	return model.NewLedgerView(e), nil
 }
 
+// Adjustment kinds: a bonus is credits the operator gives away, which the
+// reports count against NGR; a correction puts a balance right and is
+// reported apart.
+const (
+	AdjustBonus      = "bonus"
+	AdjustCorrection = "correction"
+)
+
 // AdjustInput is an admin credit (positive) or debit (negative).
 type AdjustInput struct {
 	UserID         uint64
+	Kind           string // AdjustBonus or AdjustCorrection
 	Amount         int64
 	Reason         string
 	IdempotencyKey string
 	Operator       string
 }
 
-// Adjust credits or debits a player on behalf of an admin. Retrying with the
-// same idempotency key returns the first entry; reusing a key for a different
-// adjustment is a conflict.
+// Adjust credits or debits a player on behalf of an admin: a bonus (a
+// credit only) or a correction. Retrying with the same idempotency key
+// returns the first entry; reusing a key for a different adjustment is a
+// conflict.
 func (s *Service) Adjust(ctx context.Context, in AdjustInput) (*model.LedgerView, error) {
 	if in.Amount == 0 {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must not be zero")
 	}
+	typ := entity.LedgerAdminAdjust
+	switch in.Kind {
+	case AdjustBonus:
+		if in.Amount < 0 {
+			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a bonus is a credit")
+		}
+		typ = entity.LedgerBonus
+	case AdjustCorrection:
+	default:
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "kind: bonus or correction")
+	}
 	e, err := s.once(ctx, in.UserID, Change{
-		Type: entity.LedgerAdminAdjust, Amount: in.Amount, RefType: entity.RefAdmin, RefID: in.IdempotencyKey,
+		Type: typ, Amount: in.Amount, RefType: entity.RefAdmin, RefID: in.IdempotencyKey,
 		IdempotencyKey: "admin:" + in.IdempotencyKey, Operator: in.Operator, Remark: in.Reason,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if e.UserID != in.UserID || e.Amount != in.Amount {
+	if e.UserID != in.UserID || e.Amount != in.Amount || e.Type != typ {
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "idempotency key already used for another adjustment")
 	}
 	return model.NewLedgerView(e), nil

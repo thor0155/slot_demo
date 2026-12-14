@@ -37,5 +37,5 @@ type rangeQuery struct {
 type ledgerQuery struct {
 	httpx.PageQuery
 	rangeQuery
-	Type string `form:"type" binding:"omitempty,oneof=signup_bonus bet payout bet_rollback deposit admin_adjust"`
+	Type string `form:"type" binding:"omitempty,oneof=signup_bonus bet payout bet_rollback deposit admin_adjust bonus"`
 }

@@ -179,7 +179,7 @@ slot_demo/
      - **5.2a** 會員與金流：會員、封鎖/解封、錢包與調整、帳變、下注與儲值訂單查詢 ✅
      - **5.2b** 遊戲目錄與公告、線上玩家與踢線 ✅
      - **5.2c** 即時儀表板：platform 的 round.closed 事件計入 Redis，透過 admin 的 WebSocket 推送 ✅
-   - **5.3** platform 遊戲報表：每日下注、派彩、GGR、贈點與 NGR，內部報表 API，贈點與更正分開
+   - **5.3** platform 遊戲報表：每日下注、派彩、GGR、贈點與 NGR，內部報表 API，贈點與更正分開 ✅
    - **5.4** payment 金流報表與對帳：對 mock 金流商的對帳單、對 platform 的入帳
    - **5.5** admin 財務頁面：營收、玩家排行、金流、對帳，以及 finance 角色
 6. Kubernetes + GitHub Actions

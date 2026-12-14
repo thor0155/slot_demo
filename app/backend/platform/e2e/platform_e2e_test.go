@@ -378,7 +378,7 @@ func TestAdjust(t *testing.T) {
 	h := e2ekit.Internal(t)
 	url := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/adjust"
 	key := fmt.Sprintf("e2e-adj-%d", time.Now().UnixNano())
-	body := map[string]any{"amount": -300 * credit, "reason": "goodwill reversal", "idempotency_key": key, "operator": "e2e"}
+	body := map[string]any{"kind": "correction", "amount": -300 * credit, "reason": "goodwill reversal", "idempotency_key": key, "operator": "e2e"}
 	r := e2ekit.Call(t, "POST", url, body, h)
 	e2ekit.Expect(t, r, 200, "")
 	var e entry
@@ -389,7 +389,7 @@ func TestAdjust(t *testing.T) {
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 200, "") // retry
 	body["amount"] = -200 * credit
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 409, "Conflict")
-	big := map[string]any{"amount": -signupBonus, "reason": "too much", "idempotency_key": key + "-big", "operator": "e2e"}
+	big := map[string]any{"kind": "correction", "amount": -signupBonus, "reason": "too much", "idempotency_key": key + "-big", "operator": "e2e"}
 	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, big, h), 409, "InsufficientBalance")
 	if b := e2ekit.Balance(t, p); b != signupBonus-300*credit {
 		t.Fatalf("balance %d", b)
@@ -403,6 +403,23 @@ func TestAdjust(t *testing.T) {
 	if r.Page.Total != 1 || list[0].ID != e.ID {
 		t.Fatalf("internal ledger %d %+v", r.Page.Total, list)
 	}
+
+	// a bonus is a credit of its own type; a kind is required
+	gift := map[string]any{"kind": "bonus", "amount": 50 * credit, "reason": "welcome back", "idempotency_key": key + "-bonus", "operator": "e2e"}
+	r = e2ekit.Call(t, "POST", url, gift, h)
+	e2ekit.Expect(t, r, 200, "")
+	r.Into(t, &e)
+	if e.Type != "bonus" || e.Amount != 50*credit || e.BalanceAfter != signupBonus-250*credit {
+		t.Fatalf("bonus %+v", e)
+	}
+	gift["amount"], gift["idempotency_key"] = -50*credit, key+"-bonusd"
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, gift, h), 400, "InvalidRequest")
+	delete(gift, "kind")
+	gift["amount"] = 50 * credit
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, gift, h), 400, "InvalidRequest")
+	// the key of a correction cannot be reused for a bonus
+	body["kind"], body["amount"] = "bonus", 300*credit
+	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 409, "Conflict")
 }
 
 // TestWalletEvents needs NATS, which the stack does not expose:

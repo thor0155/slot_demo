@@ -130,7 +130,7 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 
 ## 餘額回呼
 
-玩家的餘額也會在遊戲商的局以外變動：儲值、後台調整，以及錢包建立時的註冊禮金。平台會通知每一家與該玩家有關聯（曾為玩家兌換啟動 token）的遊戲商，對遊戲商的 `callback_url` 送出 POST 回呼：
+玩家的餘額也會在遊戲商的局以外變動：儲值、後台贈點或更正，以及錢包建立時的註冊禮金。平台會通知每一家與該玩家有關聯（曾為玩家兌換啟動 token）的遊戲商，對遊戲商的 `callback_url` 送出 POST 回呼：
 
 ```json
 {"event": "balance.changed", "ledger_id": "5797", "user_id": "2133", "type": "admin_adjust",

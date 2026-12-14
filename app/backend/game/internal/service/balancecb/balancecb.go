@@ -54,7 +54,7 @@ func (s *Service) Take(ctx context.Context, e *providerapi.BalanceChanged) error
 	switch e.Type {
 	case protocol.ReasonDeposit:
 		refID = e.RefID // the payment order
-	case protocol.ReasonAdminAdjust:
+	case protocol.ReasonAdminAdjust, protocol.ReasonBonus:
 	default:
 		return nil // nothing to tell the player
 	}

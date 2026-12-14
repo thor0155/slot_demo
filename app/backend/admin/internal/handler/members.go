@@ -152,6 +152,7 @@ func (ctrl *membersController) online(c *gin.Context) error {
 }
 
 type adjustReq struct {
+	Kind           string `json:"kind" binding:"required,oneof=bonus correction"`
 	Amount         int64  `json:"amount" binding:"required"` // cents, signed
 	Reason         string `json:"reason" binding:"required,max=255"`
 	IdempotencyKey string `json:"idempotency_key" binding:"required,min=8,max=64"`
@@ -167,7 +168,7 @@ func (ctrl *membersController) adjust(c *gin.Context) error {
 		return err
 	}
 	e, err := ctrl.members.Adjust(c.Request.Context(), actor(c), id,
-		members.AdjustInput{Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey})
+		members.AdjustInput{Kind: req.Kind, Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey})
 	if err != nil {
 		return err
 	}

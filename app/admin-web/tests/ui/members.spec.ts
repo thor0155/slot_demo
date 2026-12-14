@@ -20,7 +20,7 @@ test('a super admin adjusts a balance and bans a member', async ({ page, request
     await expect(balance).toBeVisible();
     const before = Number((await balance.locator('.ant-statistic-content-value').textContent())!.replace(/,/g, ''));
 
-    // credit 12.50 through the review step
+    // a bonus of 12.50 through the review step
     await page.getByRole('button', { name: 'Adjust balance' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Credits').fill('12.5');
@@ -33,7 +33,7 @@ test('a super admin adjusts a balance and bans a member', async ({ page, request
 
     // the ledger tab has it
     await page.getByRole('tab', { name: 'Ledger' }).click();
-    await expect(page.getByTestId('ledger-table').getByRole('row').filter({ hasText: 'Adjustment' }).first()).toContainText('+12.50');
+    await expect(page.getByTestId('ledger-table').getByRole('row').filter({ hasText: 'Bonus' }).first()).toContainText('+12.50');
 
     // ban, then unban
     await page.getByRole('button', { name: 'Ban' }).click();

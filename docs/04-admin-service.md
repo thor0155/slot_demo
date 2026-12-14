@@ -52,8 +52,8 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 | View dashboard, members, bets, ledger, orders (`members.view`) | ✓ | ✓ | ✓ | ✓ |
 | Ban/unban (`members.status`) | ✓ | | ✓ | |
 | Kick from the game (`members.kick`) | ✓ | | ✓ | |
-| Wallet correction (≤ 100,000 credits per entry, `wallet.adjust`) | ✓ | | ✓ | |
-| Wallet correction (no limit, `wallet.adjust.unlimited`) | ✓ | | | |
+| Wallet bonus or correction (≤ 100,000 credits per entry, `wallet.adjust`) | ✓ | | ✓ | |
+| Wallet bonus or correction (no limit, `wallet.adjust.unlimited`) | ✓ | | | |
 | Bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
 | Bonus (no limit) | ✓ | | | |
 | Revenue and payment reports, reconciliation, CSV export | ✓ | ✓ | | |
@@ -91,10 +91,10 @@ admin calls the internal APIs with `X-Internal-Token` (`INTERNAL_TOKEN_FILE`) at
 
 - **Members:** the list searches the email and nickname and filters by status (pending, active, banned). A member's details add the sign-in state, the latest 20 sign-ins and the wallet. A pending member has no wallet yet: platform opens a wallet, with the signup bonus, on its first read, so admin does not read one before the email is verified.
 - **Ban and unban:** need a reason. A ban ends the member's sessions at once: auth revokes every token, and admin then asks game to close the member's game sessions (reason `banned`). game would otherwise notice only at the member's next message; a failed kick is logged and does not undo the ban, since the revoked tokens already keep the member out. A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.
-- **Adjustments:** an amount in cents (positive credits, negative debits), a reason and an idempotency key (8–64 characters; the admin web sends one per confirmed adjustment). A role without `wallet.adjust.unlimited` is held to `ADMIN_ADJUST_LIMIT` credits (100,000) per entry either way (403). The member must exist and be verified, which stops a wallet being opened for an unknown ID. A debit below zero is `InsufficientBalance` (409). platform records the admin as the entry's operator (`admin:<id>`). Each admin may make 30 adjustments a minute.
+- **Adjustments:** a kind, an amount in cents (positive credits, negative debits), a reason and an idempotency key (8–64 characters; the admin web sends one per confirmed adjustment). A role without `wallet.adjust.unlimited` is held to `ADMIN_ADJUST_LIMIT` credits (100,000) per entry either way (403). The member must exist and be verified, which stops a wallet being opened for an unknown ID. A debit below zero is `InsufficientBalance` (409). The kind is `bonus`, a gift that the reports count against NGR (a credit only), or `correction`, which fixes a mistake either way; platform writes them as `bonus` and `admin_adjust` entries. platform records the admin as the entry's operator (`admin:<id>`). Each admin may make 30 adjustments a minute.
 - **Records:** `/ledger` (filters `user_id`, `type`, `from`, `to`), `/rounds` (`user_id`, `game_code`, `min_win` in cents, `from`, `to`), `/rounds/:id` (with the game's result) and `/payments` (`id`, `user_id`, `status`, `from`, `to`). They are handed on to platform, game and payment with only the filters each knows, and the service validates them; times are RFC 3339, `[from, to)`.
 
-Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (before `{balance}`, after `{balance, amount, ledger_id}`), target type `member`.
+Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (before `{balance}`, after `{kind, balance, amount, ledger_id}`), target type `member`.
 
 ### Operations (phase 5.2b)
 
@@ -148,7 +148,7 @@ The dashboard shows:
 | | POST | `/members/:id/kick` (`{reason}`; answers `{sessions}`) |
 | | GET | `/players/online` (`page`, `size`; members playing now) |
 | Wallet | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust` (`{amount, reason, idempotency_key}`) |
+| | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`) |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
 | Catalog | GET | `/games`, `/providers` |
 | | PUT/DELETE | `/games/:code` (`{provider, name, status, sort, launch_url, reason, create}`; DELETE takes an optional `{reason}`) |

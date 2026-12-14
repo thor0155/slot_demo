@@ -17,7 +17,8 @@ export const ledgerTypes: Record<LedgerType, { label: string; color: string }> =
     payout: { label: 'Payout', color: 'green' },
     bet_rollback: { label: 'Bet refund', color: 'orange' },
     deposit: { label: 'Top-up', color: 'blue' },
-    admin_adjust: { label: 'Adjustment', color: 'magenta' },
+    bonus: { label: 'Bonus', color: 'cyan' },
+    admin_adjust: { label: 'Correction', color: 'magenta' },
 };
 
 export const orderStatuses: Record<OrderStatus, { label: string; color: string }> = {

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Col, Descriptions, Flex, Form, Input, InputNumber, Modal, Radio, Result, Row, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import type { LoginRecord, MemberDetail as Detail } from '../api/admin';
+import type { AdjustKind, LoginRecord, MemberDetail as Detail } from '../api/admin';
 import { useCan, useServices, useSession } from '../context';
 import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { credits, dateTime, errorText, signedCredits } from '../format';
@@ -182,13 +182,20 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
 }
 
 interface AdjustForm {
+    kind: AdjustKind;
     direction: 'credit' | 'debit';
     amount: number;
     reason: string;
 }
 
+interface AdjustReview {
+    kind: AdjustKind;
+    cents: number;
+    reason: string;
+}
+
 /**
- * Credit or debit a wallet in two steps: the form, then a confirmation of
+ * Give a bonus, or credit or debit a wallet as a correction, in two steps: the form, then a confirmation of
  * the change and the balance it leaves. One key per dialog: a retry after
  * an unknown outcome (a timeout) is applied once.
  */
@@ -200,11 +207,11 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
     const limit = useSession((s) => s.admin?.adjust_limit ?? null);
     const [key] = useState(newKey);
     const [form] = Form.useForm<AdjustForm>();
-    const [review, setReview] = useState<{ cents: number; reason: string } | null>(null);
+    const [review, setReview] = useState<AdjustReview | null>(null);
     // as in StatusDialog: the message and the refresh run whatever happens
     // to the dialog, though it cannot be closed while the call is out
     const adjust = useMutation({
-        mutationFn: (r: { cents: number; reason: string }) => api.adjustWallet(member.id, { amount: r.cents, reason: r.reason, idempotency_key: key }),
+        mutationFn: (r: AdjustReview) => api.adjustWallet(member.id, { kind: r.kind, amount: r.cents, reason: r.reason, idempotency_key: key }),
         onSuccess: (e) => {
             message.success(`${signedCredits(e.amount)} credits: balance ${credits(e.balance_after)}`);
             refresh();
@@ -231,6 +238,7 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
                         <Descriptions.Item label="Member">
                             {member.email} (#{member.id})
                         </Descriptions.Item>
+                        <Descriptions.Item label="Kind">{review.kind === 'bonus' ? 'Bonus' : 'Correction'}</Descriptions.Item>
                         <Descriptions.Item label="Change">
                             <Typography.Text strong type={review.cents > 0 ? 'success' : 'danger'}>
                                 {signedCredits(review.cents)} credits
@@ -248,27 +256,48 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
                     form={form}
                     layout="vertical"
                     requiredMark={false}
-                    initialValues={{ direction: 'credit' }}
+                    initialValues={{ kind: 'bonus', direction: 'credit' }}
                     onFinish={(v) => {
-                        const cents = Math.round(v.amount * 100) * (v.direction === 'debit' ? -1 : 1);
+                        const debit = v.kind === 'correction' && v.direction === 'debit';
+                        const cents = Math.round(v.amount * 100) * (debit ? -1 : 1);
                         adjust.reset();
-                        setReview({ cents, reason: v.reason.trim() });
+                        setReview({ kind: v.kind, cents, reason: v.reason.trim() });
                     }}
                 >
-                    <Form.Item name="direction" label="Direction">
+                    <Form.Item
+                        name="kind"
+                        label="Kind"
+                        extra="A bonus is a gift to the player and counts against NGR; a correction fixes a mistake."
+                    >
                         <Radio.Group
                             optionType="button"
                             buttonStyle="solid"
                             options={[
-                                { value: 'credit', label: 'Credit (add)' },
-                                { value: 'debit', label: 'Debit (deduct)' },
+                                { value: 'bonus', label: 'Bonus' },
+                                { value: 'correction', label: 'Correction' },
                             ]}
                         />
+                    </Form.Item>
+                    <Form.Item noStyle dependencies={['kind']}>
+                        {({ getFieldValue }) =>
+                            getFieldValue('kind') === 'correction' && (
+                                <Form.Item name="direction" label="Direction">
+                                    <Radio.Group
+                                        optionType="button"
+                                        buttonStyle="solid"
+                                        options={[
+                                            { value: 'credit', label: 'Credit (add)' },
+                                            { value: 'debit', label: 'Debit (deduct)' },
+                                        ]}
+                                    />
+                                </Form.Item>
+                            )
+                        }
                     </Form.Item>
                     <Form.Item
                         name="amount"
                         label="Credits"
-                        dependencies={['direction']}
+                        dependencies={['kind', 'direction']}
                         extra={limit === null ? undefined : `Up to ${limit.toLocaleString('en-US')} credits per adjustment.`}
                         rules={[
                             { required: true, message: 'Enter an amount' },
@@ -276,7 +305,7 @@ function AdjustDialog({ member, onClose }: { member: Detail; onClose: () => void
                             ...(limit === null ? [] : [{ type: 'number' as const, max: limit, message: `At most ${limit.toLocaleString('en-US')} credits` }]),
                             ({ getFieldValue }) => ({
                                 validator: (_, v: number) =>
-                                    getFieldValue('direction') === 'debit' && v * 100 > balance
+                                    getFieldValue('kind') === 'correction' && getFieldValue('direction') === 'debit' && v * 100 > balance
                                         ? Promise.reject(new Error(`The balance is ${credits(balance)}`))
                                         : Promise.resolve(),
                             }),

@@ -8,6 +8,7 @@ import (
 	"slotdemo/platform/internal/service/infra"
 	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/providers"
+	"slotdemo/platform/internal/service/reports"
 	"slotdemo/platform/internal/service/rounds"
 	"slotdemo/platform/internal/service/wallets"
 
@@ -25,6 +26,7 @@ var ProvideSet = wire.NewSet(
 	launch.ProvideSet,
 	providers.ProvideSet,
 	callbacks.ProvideSet,
+	reports.ProvideSet,
 	ProvideServiceObjects,
 )
 
@@ -32,6 +34,6 @@ type Objects obj.Objects
 
 // ProvideServiceObjects lists the background workers the lifecycle starts
 // and stops. A worker nothing depends on is only built if it is listed here.
-func ProvideServiceObjects(ob *outbox.Worker, cb *callbacks.Worker) Objects {
-	return Objects{ob, cb}
+func ProvideServiceObjects(ob *outbox.Worker, cb *callbacks.Worker, rw *reports.Worker) Objects {
+	return Objects{ob, cb, rw}
 }

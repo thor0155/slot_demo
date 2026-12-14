@@ -139,7 +139,7 @@ sequenceDiagram
 - **補償 worker**：每 `recoveryInterval`（5 秒）找出超過 `recoveryAge`（30 秒）仍為 `pending` 或 `debited` 的局（當機、逾時或回滾失敗留下的），`pending` 的回滾、`debited` 的完成派彩；兩者都冪等，可多個副本同時執行。
 - 已回滾的局再重送會收到 `SpinCancelled`；局仍在 pending 時重送會收到「spin 進行中」的 Conflict，可稍後再試。
 - 扣款成功後這次 spin 就已經生效，因此派彩失敗時仍會回傳結果：付費局帶著派彩後應有的餘額，Free Spin 則標記 `balance_pending`（此時還不知道餘額）。補償 worker 派彩後會向 platform 讀取玩家目前的餘額，再以 `BalanceUpdate{payout}` 推送（不用 credit 的回應：重送的 credit 回的是第一次入帳當下的餘額）。
-- 餘額推播：platform 把局以外的每筆餘額變動，以簽名的餘額回呼送給 game（遊戲商 `slotdemo`，`POST /callbacks/v1/balance`，見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#餘額回呼)）。game 檢查簽名後重新讀取餘額（重送的回呼可能遲到），在 Redis 以 `ledger_id` 去重，再對入帳與管理員加減款推送 `BalanceUpdate`。下注與派彩由 `SpinResult` 帶回；退回的下注（rollback）與 recovery 補發的派彩由 game 自己推送。
+- 餘額推播：platform 把局以外的每筆餘額變動，以簽名的餘額回呼送給 game（遊戲商 `slotdemo`，`POST /callbacks/v1/balance`，見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#餘額回呼)）。game 檢查簽名後重新讀取餘額（重送的回呼可能遲到），在 Redis 以 `ledger_id` 去重，再對入帳、管理員贈點與更正推送 `BalanceUpdate`。下注與派彩由 `SpinResult` 帶回；退回的下注（rollback）與 recovery 補發的派彩由 game 自己推送。
 - 同一個 `req_id` 重送：直接回傳既有的局結果，不會再動到金額（冪等）。`req_id` 依玩家區隔（`rounds.req_id` 存的是 `{user_id}:{req_id}`）。
 - Free Spin 期間忽略請求中的 bet：不扣款，沿用觸發時的注額。
 - WebSocket 連線會比 15 分鐘的 Access Token 活得久，因此每次 spin 前都會比對連線的 token version 與 auth 目前的版本（Redis `auth:tv:{uid}`）：被封鎖或改過密碼的玩家會收到 `InvalidToken` 並被斷線。

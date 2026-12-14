@@ -3,7 +3,9 @@ package config
 
 import (
 	"time"
+	_ "time/tzdata" // the report timezone, in images without a zone database
 
+	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/config"
 )
 
@@ -28,6 +30,20 @@ type Config struct {
 	CallbackInterval time.Duration `mapstructure:"callbackInterval"`
 	CallbackTimeout  time.Duration `mapstructure:"callbackTimeout"`
 	CallbackMaxAge   time.Duration `mapstructure:"callbackMaxAge"`
+
+	// The gaming reports (docs/12-accounting.md): days run midnight to
+	// midnight in ReportTimezone; open days are rebuilt every
+	// ReportInterval, and a day closes once ReportCloseAfter has passed
+	// since it ended.
+	ReportTimezone   string        `mapstructure:"reportTimezone"`
+	ReportInterval   time.Duration `mapstructure:"reportInterval"`
+	ReportCloseAfter time.Duration `mapstructure:"reportCloseAfter"`
+}
+
+// Location is the report timezone.
+func (c *Config) Location() *time.Location {
+	loc, _ := time.LoadLocation(c.ReportTimezone) // checked by NewConfig
+	return loc
 }
 
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
@@ -38,9 +54,21 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		CallbackInterval: time.Second,
 		CallbackTimeout:  10 * time.Second,
 		CallbackMaxAge:   24 * time.Hour,
+		ReportTimezone:   "Asia/Taipei",
+		ReportInterval:   5 * time.Minute,
+		ReportCloseAfter: time.Hour,
 	}
 	if err := helper.UnmarshalKey("platform", &cfg); err != nil {
 		return nil, err
+	}
+	if _, err := time.LoadLocation(cfg.ReportTimezone); err != nil {
+		return nil, errors.Wrapf(err, "platform.reportTimezone %q", cfg.ReportTimezone)
+	}
+	if cfg.ReportInterval <= 0 {
+		return nil, errors.Errorf("platform.reportInterval must be positive, got %s", cfg.ReportInterval)
+	}
+	if cfg.ReportCloseAfter < 0 {
+		return nil, errors.Errorf("platform.reportCloseAfter must not be negative, got %s", cfg.ReportCloseAfter)
 	}
 	return &cfg, nil
 }

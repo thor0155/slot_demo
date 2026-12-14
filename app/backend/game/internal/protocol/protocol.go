@@ -35,6 +35,7 @@ const (
 const (
 	ReasonDeposit     = "deposit"
 	ReasonAdminAdjust = "admin_adjust"
+	ReasonBonus       = "bonus"        // credits the operator gave
 	ReasonRefund      = "bet_rollback" // a cancelled spin's bet was refunded
 	ReasonPayout      = "payout"       // a win paid late, by the recovery worker
 )

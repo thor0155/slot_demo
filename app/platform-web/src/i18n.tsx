@@ -106,6 +106,7 @@ const en = {
     'ledger.type.payout': 'Payout',
     'ledger.type.bet_rollback': 'Refund',
     'ledger.type.deposit': 'Top-up',
+    'ledger.type.bonus': 'Bonus',
     'ledger.type.admin_adjust': 'Adjustment',
 
     'topup.choose': 'Choose a pack',
@@ -265,6 +266,7 @@ const zh: Record<MessageKey, string> = {
     'ledger.type.payout': '派彩',
     'ledger.type.bet_rollback': '退款',
     'ledger.type.deposit': '儲值',
+    'ledger.type.bonus': '贈點',
     'ledger.type.admin_adjust': '人工調整',
 
     'topup.choose': '選擇儲值方案',

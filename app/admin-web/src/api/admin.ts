@@ -129,7 +129,7 @@ export interface MemberQuery {
     status?: MemberStatus;
 }
 
-export type LedgerType = 'signup_bonus' | 'bet' | 'payout' | 'bet_rollback' | 'deposit' | 'admin_adjust';
+export type LedgerType = 'signup_bonus' | 'bet' | 'payout' | 'bet_rollback' | 'deposit' | 'bonus' | 'admin_adjust';
 
 export interface LedgerEntry {
     id: string;
@@ -189,7 +189,14 @@ export interface RecordQuery {
     status?: OrderStatus;
 }
 
+/**
+ * A bonus is a gift (a credit, counted against NGR in the reports); a
+ * correction fixes a mistake either way.
+ */
+export type AdjustKind = 'bonus' | 'correction';
+
 export interface Adjustment {
+    kind: AdjustKind;
     /** Cents: positive credits the wallet, negative debits it. */
     amount: number;
     reason: string;
