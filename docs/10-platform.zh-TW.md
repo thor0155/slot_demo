@@ -20,7 +20,7 @@ flowchart LR
     payment -- "入帳" --> platform
     admin -- "調整" --> platform
     platform --> db
-    platform -- "platform.wallet.changed" --> nats
+    platform -- "platform.wallet.changed<br/>platform.round.closed" --> nats
     platform -- "餘額回呼（簽名）" --> game
 ```
 
@@ -110,13 +110,14 @@ game 在自己的資料庫記錄每一局的狀態（`pending`、`debited`、`se
 
 ## 事件
 
-每筆帳變都在同一個交易中寫入一筆 outbox。背景工作每 `PLATFORM_OUTBOX_INTERVAL`（預設 500 ms）把它們發佈到 JetStream stream `PLATFORM`（`platform.>`，保留 7 天；見 [08](08-infrastructure.zh-TW.md#jetstream-stream)），stream 確認存下後才標記為已發佈，因此事件不會遺失，且至少發佈一次。訊息 ID `platform-<outbox id>` 讓 stream 丟棄 2 分鐘內重發的同一筆資料列。payload 是以位元組（MEDIUMBLOB）儲存的 JSON，已發佈的資料列保留 7 天後刪除。
+每筆帳變與每一局結束，都在同一個交易中寫入一筆 outbox。背景工作每 `PLATFORM_OUTBOX_INTERVAL`（預設 500 ms）把它們發佈到 JetStream stream `PLATFORM`（`platform.>`，保留 7 天；見 [08](08-infrastructure.zh-TW.md#jetstream-stream)），stream 確認存下後才標記為已發佈，因此事件不會遺失，且至少發佈一次。訊息 ID `platform-<outbox id>` 讓 stream 丟棄 2 分鐘內重發的同一筆資料列。payload 是以位元組（MEDIUMBLOB）儲存的 JSON，已發佈的資料列保留 7 天後刪除。
 
 | Subject | 內容 |
 |---|---|
 | `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
+| `platform.round.closed` | `{game_code, round_id, user_id, bet, win, closed_at}`：一次 settle，或以呼叫進行的局的最後一筆 credit；bet 是扣掉已 rollback 的 debit 後的淨額。消費者以 `(game_code, round_id)` 去重 |
 
-目前沒有服務訂閱它，它保留給 platform 自己的消費者（帳務、監控）。遊戲商（包括 game）改由**餘額回呼**得知餘額變動（4.6.4b 階段）：每筆局以外的帳變，會在同一個交易中，為每家與玩家有關聯、狀態為 active 且有 `callback_url` 的遊戲商寫入一筆 `provider_callbacks`。背景工作每 `PLATFORM_CALLBACK_INTERVAL`（預設 1 秒）以簽名 POST 送出，失敗則以遞增的間隔重試，持續 `PLATFORM_CALLBACK_MAX_AGE`（預設 24 小時）。回呼不走 outbox：outbox 的 worker 依序處理資料列，一家遊戲商掛掉就會擋住其他家。詳見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#餘額回呼)。
+admin 的即時儀表板計算 `platform.round.closed`（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#即時監控)）。目前沒有服務訂閱 `platform.wallet.changed`，它保留給 platform 自己的消費者（帳務）。遊戲商（包括 game）改由**餘額回呼**得知餘額變動（4.6.4b 階段）：每筆局以外的帳變，會在同一個交易中，為每家與玩家有關聯、狀態為 active 且有 `callback_url` 的遊戲商寫入一筆 `provider_callbacks`。背景工作每 `PLATFORM_CALLBACK_INTERVAL`（預設 1 秒）以簽名 POST 送出，失敗則以遞增的間隔重試，持續 `PLATFORM_CALLBACK_MAX_AGE`（預設 24 小時）。回呼不走 outbox：outbox 的 worker 依序處理資料列，一家遊戲商掛掉就會擋住其他家。詳見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#餘額回呼)。
 
 ## 大廳（遊戲目錄與公告）
 

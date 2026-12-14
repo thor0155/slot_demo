@@ -20,7 +20,7 @@ flowchart LR
     payment -- "deposit" --> platform
     admin -- "adjust" --> platform
     platform --> db
-    platform -- "platform.wallet.changed" --> nats
+    platform -- "platform.wallet.changed<br/>platform.round.closed" --> nats
     platform -- "balance callbacks (signed)" --> game
 ```
 
@@ -110,13 +110,14 @@ Each call is stored in `round_transactions` with its answer. A settled round kee
 
 ## Events
 
-Each ledger entry writes an outbox row in the same transaction. A worker publishes the rows to the JetStream stream `PLATFORM` (`platform.>`, kept 7 days; see [08](08-infrastructure.md#jetstream-streams)) every `PLATFORM_OUTBOX_INTERVAL` (default 500 ms), and marks a row published once the stream has stored it, so an event is never lost and is published at least once. Message IDs `platform-<outbox id>` let the stream drop a row published again within 2 minutes. Payloads are JSON stored as bytes (MEDIUMBLOB), and published rows are deleted after 7 days.
+Each ledger entry, and each round that closes, writes an outbox row in the same transaction. A worker publishes the rows to the JetStream stream `PLATFORM` (`platform.>`, kept 7 days; see [08](08-infrastructure.md#jetstream-streams)) every `PLATFORM_OUTBOX_INTERVAL` (default 500 ms), and marks a row published once the stream has stored it, so an event is never lost and is published at least once. Message IDs `platform-<outbox id>` let the stream drop a row published again within 2 minutes. Payloads are JSON stored as bytes (MEDIUMBLOB), and published rows are deleted after 7 days.
 
 | Subject | Payload |
 |---|---|
 | `platform.wallet.changed` | `{ledger_id, user_id, type, amount, balance_after, ref_type, ref_id, created_at}` |
+| `platform.round.closed` | `{game_code, round_id, user_id, bet, win, closed_at}`: a settle, or the final credit of a round of calls; bet is net of rolled back debits. Consumers deduplicate by `(game_code, round_id)` |
 
-No service subscribes to it yet; it is there for platform's own consumers (accounting, monitoring). Providers, game included, hear of balance changes through **balance callbacks** instead (phase 4.6.4b): each ledger entry outside a round writes, in the same transaction, one row in `provider_callbacks` per active provider with a `callback_url` that the player is linked to. A worker POSTs them, signed, every `PLATFORM_CALLBACK_INTERVAL` (default 1 s), and retries with a growing delay for `PLATFORM_CALLBACK_MAX_AGE` (default 24 h). They are not sent through the outbox: its worker hands rows over in order, so one provider that is down would hold back the others. See [13-provider-integration.md](13-provider-integration.md#balance-callbacks).
+admin's live dashboard counts `platform.round.closed` ([04-admin-service.md](04-admin-service.md#live-monitoring)). No service subscribes to `platform.wallet.changed` yet; it is there for platform's own consumers (accounting). Providers, game included, hear of balance changes through **balance callbacks** instead (phase 4.6.4b): each ledger entry outside a round writes, in the same transaction, one row in `provider_callbacks` per active provider with a `callback_url` that the player is linked to. A worker POSTs them, signed, every `PLATFORM_CALLBACK_INTERVAL` (default 1 s), and retries with a growing delay for `PLATFORM_CALLBACK_MAX_AGE` (default 24 h). They are not sent through the outbox: its worker hands rows over in order, so one provider that is down would hold back the others. See [13-provider-integration.md](13-provider-integration.md#balance-callbacks).
 
 ## Lobby (game catalog and announcements)
 

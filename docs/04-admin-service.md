@@ -73,7 +73,7 @@ The **finance** role, bonuses and the reports come in phase 5 ([12-accounting.md
 | Game catalog, announcements | platform `/internal/v1/games*`, `/internal/v1/announcements*` |
 | Top-up orders | payment `/internal/v1/orders` |
 | Online players, kick | game `/internal/v1/players*` |
-| Live monitoring | NATS `game.round.settled`, `platform.wallet.changed` |
+| Live monitoring | NATS `platform.round.closed`; players online from game `/internal/v1/players/online` |
 | Revenue and payment reports, reconciliation | platform and payment `/internal/v1/reports/*`, payment `/internal/v1/reconciliations*` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
@@ -107,23 +107,33 @@ A reason is optional for catalog changes. Audit actions: `member.kick` (after `{
 
 ## Live monitoring
 
+Phase 5.2c. The dashboard counts the rounds platform closes, so a round of any provider counts, ours or a third party's.
+
 ```mermaid
 flowchart LR
-    game["game"] -- outbox --> nats[["NATS<br/>game.round.settled"]]
-    nats --> mon["admin<br/>monitor subscriber"]
-    mon -- "per-minute statistics" --> redis[("Redis<br/>admin:stat:{yyyymmddHHMM} → bet/win/rounds<br/>admin:stat:players:{yyyymmdd} → HyperLogLog")]
-    mon -- "big wins (win ≥ total bet × 50) to the live feed" --> hub["admin realtime hub"]
-    hub -- WS --> dash["React dashboard"]
+    platform["platform"] -- "outbox, in the round's transaction" --> nats[["NATS PLATFORM stream<br/>platform.round.closed"]]
+    nats -- "durable consumer admin-dashboard<br/>(one node per event)" --> mon["admin<br/>dashboard consumer"]
+    mon -- "one script: count once" --> redis[("Redis admin:{dash}:*<br/>day and minute totals, players (HyperLogLog), feeds")]
+    mon -- "RoundFeed, BigWin" --> hub["admin realtime hub<br/>(broker: every node)"]
+    tick["dashboard pusher<br/>(each node, every second)"] -- reads --> redis
+    tick -- "DashboardTick to its own dashboards" --> dash["admin-web dashboard"]
+    hub -- WS --> dash
 ```
 
 The dashboard shows:
 
-- Online players
-- Today's total bets, total wins, GGR (bets − wins), actual RTP, rounds, active players
-- Per-minute bets/wins over the last 60 minutes
-- Live bet feed and big win feed
+- Players online (game's count, reused for 5 seconds; `—` when game does not answer)
+- Today's bets, wins, GGR (bets − wins), RTP (wins ÷ bets), rounds and active players (estimated)
+- Bets, wins and rounds per minute over the last 60 minutes
+- The latest 50 rounds and the latest 20 big wins
 
-admin can run with multiple replicas: each replica subscribes to NATS and writes the same Redis statistics (deduplicated by round_id), and pushes reach every node through the realtime framework's broker.
+**Counting.** platform writes `platform.round.closed` when a round closes: a settle call, or the final credit of a round played with debit, credit and rollback calls. It carries the net bet (rolled back debits taken out) and the total win. A round left open is not counted. Every admin node reads the events through one durable consumer, `admin-dashboard`, so each event goes to one node. The first time the consumer is made it starts at the beginning of today; after that it picks up where it stopped, so events published while admin was down are counted when it is back. One Redis script counts a round: it marks `{game_code}:{round_id}` seen (8 days, longer than the stream keeps events), then adds to the day's and the minute's totals, the day's players and the feeds. A redelivered event is a no-op. An event Redis did not take is redelivered after 2 seconds. The keys share the hash tag `{dash}`, so the script also runs on a Redis cluster. Days and minutes are in `REPORT_TIMEZONE` (default `Asia/Taipei`), as in the reports ([12-accounting.md](12-accounting.md)). These figures come from events, so the reports may differ slightly.
+
+**Big wins.** A round with a bet whose win is at least `ADMIN_BIG_WIN_MULTIPLE` (50) times the bet. Free rounds (no bet) are never big wins.
+
+**Pushing.** The node that counts a round sends it to every open dashboard as `RoundFeed`, and a big win also as `BigWin`, through the realtime broker. Every `ADMIN_DASHBOARD_INTERVAL` (1 second) each node sends `DashboardTick` to the dashboards open on that node. Pushes are best effort. A dashboard that opens, or that missed a push, reads `GET /dashboard/summary` and `GET /dashboard/feed`.
+
+**Who may watch.** The WebSocket is admin's realtime port (8081, proxied as `/ws` by admin-web's nginx). Its `Hello` carries the admin's access token, checked as the HTTP API checks it, and the role needs `members.view`. An open dashboard outlives its access token. Every 15 seconds the token version and the admin's status are checked again. A dashboard whose sessions ended, or whose admin is disabled, gets `Error{InvalidToken}` and is closed. admin-web then refreshes its token and connects again, or signs out.
 
 ## API (prefix `/api/admin/v1`)
 
@@ -132,7 +142,7 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
 | Self | GET | `/me` (with the role's permissions, and `adjust_limit`: the credits one adjustment may move, null when unlimited or not allowed; the sign-in and refresh answers carry the same view) |
 | | PUT | `/me/password` |
-| Dashboard | GET | `/dashboard/summary`, `/dashboard/timeseries` |
+| Dashboard | GET | `/dashboard/summary` (players online, today's totals, the last 60 minutes), `/dashboard/feed` (the latest rounds and big wins) |
 | Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |
 | | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) |
 | | POST | `/members/:id/kick` (`{reason}`; answers `{sessions}`) |
@@ -154,7 +164,7 @@ admin can run with multiple replicas: each replica subscribes to NATS and writes
 | | GET | `/roles` |
 | Audit | GET | `/audit-logs` (filters `admin_id`, `action`, `target_type`, `target_id`, `from`, `to`; newest first) |
 
-WebSocket (`/ws`): Hello carries the admin token; the server then pushes `DashboardTick` (statistics every second), `RoundFeed` (bet feed) and `BigWin`.
+WebSocket (`/ws`, the realtime port): `Hello` carries the admin's access token; the server answers `Welcome` and then pushes `DashboardTick` (the summary, every second), `RoundFeed` (each closed round) and `BigWin` ([07-protocol.md](07-protocol.md#admin-web-opcodes)).
 
 ## Tables (admin_db)
 
