@@ -12,6 +12,7 @@ const actions: Record<string, { label: string; color: string }> = {
     'admin.create': { label: 'Admin created', color: 'green' },
     'admin.update': { label: 'Admin changed', color: 'gold' },
     'admin.totp_reset': { label: '2FA reset', color: 'red' },
+    'admin.password_reset': { label: 'Password reset (CLI)', color: 'red' },
     'member.status': { label: 'Member ban/unban', color: 'volcano' },
     'wallet.adjust': { label: 'Wallet adjustment', color: 'magenta' },
     'member.kick': { label: 'Member kicked', color: 'orange' },

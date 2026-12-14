@@ -43,19 +43,37 @@ sequenceDiagram
 
 超級管理員以 Email、名稱、角色與初始密碼建立管理員（初始密碼需安全地交給對方），新管理員首次登入時綁定 TOTP。超級管理員可以修改名稱、變更角色、停用或啟用，以及重設 TOTP（手機遺失時）。變更角色或狀態、重設 TOTP 都會立即結束該管理員的 session。管理員不能變更自己的角色或狀態，也不能重設自己的 TOTP；最後一位啟用中的超級管理員不能被降級或停用（在鎖定超級管理員資料列的情況下檢查，兩位超級管理員同時互相降級時不會兩者都成功）。
 
-**首位超級管理員。** `admin-migrate` 執行完 migration 後，若 `admin_users` 是空的且設定了 `ADMIN_BOOTSTRAP_EMAIL`（與 `ADMIN_BOOTSTRAP_PASSWORD`），就建立一位；否則什麼都不做。正式環境不設定 `ADMIN_BOOTSTRAP_TOTP_FILE`，該管理員首次登入時綁定 TOTP。compose 環境把它設為 `.secrets/admin-bootstrap.totp`（由 `task keys:generate` 產生），首位超級管理員（`admin@slotdemo.local` / `admin_dev_pw1`）一開始就以測試知道的金鑰完成綁定；要手動登入時，把這個金鑰加入驗證器 App 即可。
+**首位超級管理員。** `admin-migrate` 執行完 migration 後，若 `admin_users` 是空的且設定了 `ADMIN_BOOTSTRAP_EMAIL`（與 `ADMIN_BOOTSTRAP_PASSWORD`），就建立一位。若 `admin_users` 是空的又沒有設定 Email，migrate 會**失敗**（結束代碼 1）並說明該怎麼做：沒人能登入的後台在部署時就會被發現，而不是等到第一次登入。此時 compose 不會啟動 admin，Kubernetes 上 migrate Job 失敗會擋住發佈。正式環境不設定 `ADMIN_BOOTSTRAP_TOTP_FILE`，該管理員首次登入時綁定 TOTP。compose 環境把它設為 `.secrets/admin-bootstrap.totp`（由 `task keys:generate` 產生），首位超級管理員（`admin@slotdemo.local` / `admin_dev_pw1`）一開始就以測試知道的金鑰完成綁定；要手動登入時，把這個金鑰加入驗證器 App 即可。
 
-沒有給環境變數時：
-
-| `admin-migrate` 執行的地方 | 未提供 `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` | 首位超級管理員 |
+| `admin-migrate` 執行的地方 | 未提供 `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` | 結果 |
 |---|---|---|
 | Docker Compose（`app/docker-compose.yaml`） | compose 自動帶入 `admin@slotdemo.local` / `admin_dev_pw1` 與 TOTP 檔 `/secrets/admin-bootstrap.totp` | 以這組值建立，TOTP 已綁定 |
-| 其他（`go run ./cmd/migrate`、Kubernetes） | `configs/migrate*.yaml` 的 Email 預設為空 | **不建立**：migrate 記錄 `no ADMIN_BOOTSTRAP_EMAIL`，沒有人能登入 |
+| 其他（`go run ./cmd/migrate`、Kubernetes） | `configs/migrate*.yaml` 的 Email 預設為空 | 尚無管理員：**migrate 失敗**；已有管理員：不做任何事 |
 
 - 程式本身沒有預設帳號，只有 compose 檔為開發環境提供一組。可在 `.env` 覆寫（`ADMIN_BOOTSTRAP_EMAIL`、`ADMIN_BOOTSTRAP_PASSWORD`）；設定 `ADMIN_BOOTSTRAP_TOTP_FILE=`（留空）則改為首次登入時掃 QR code 綁定 TOTP。
 - 密碼必須符合規則（8–128 字元，含英文字母與數字），否則 migrate 會失敗。
-- 這些變數只在 `admin_users` 為空時有作用。已有管理員後再改它們不會有任何效果：不會新增管理員，也不會改密碼。其他管理員請在 admin-web 的 **Admins** 頁建立。
-- 尚無管理員時，設定變數後重跑 `admin-migrate` 即可；已套用的 migration 會略過。
+- 這些變數只在 `admin_users` 為空時有作用。已有管理員後再改它們不會有任何效果：不會新增管理員，也不會改密碼。其他管理員請在 admin-web 的 **Admins** 頁建立，或用下面的管理指令。
+- 因為缺少這些變數而失敗時，設定後重跑 `admin-migrate` 即可（已套用的 migration 會略過），或用 `admin create` 建立管理員。
+- migrate 或管理指令有任何錯誤時，程式都以結束代碼 1 結束。
+
+**管理指令。** migrate 映像也提供兩個只操作資料庫的指令，給能執行這個映像的人使用：沒有設定 bootstrap 變數時建立首位管理員，以及沒有超級管理員能登入時的救援管道（忘記密碼、手機遺失、帳號被停用或降級）。密碼從 stdin（`--password-stdin`）或 `ADMIN_PASSWORD` 讀取，不接受放在參數上，以免留在 shell 歷史與行程列表中。
+
+```bash
+# 新增管理員（預設 --role super_admin、--name "Super Admin"）；首次登入時綁定 TOTP
+echo 'S3curePass' | docker compose -f app/docker-compose.yaml run --rm -T admin-migrate \
+  admin create --email boss@example.com --password-stdin
+
+# 讓管理員重新登入：新密碼、清除 TOTP、重新啟用（並解除登入鎖定）、變更角色，可任意組合
+docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass99' admin-migrate \
+  admin reset --email boss@example.com --password --totp --activate
+```
+
+| 指令 | 參數 | 說明 |
+|---|---|---|
+| `admin create` | `--email`（必填）、`--name`、`--role`、`--password-stdin`、`--reason` | 不論是否已有管理員都可使用；Email 已存在時拒絕（請用 `admin reset`） |
+| `admin reset` | `--email`（必填）、`--password-stdin` 或 `--password`（讀 `ADMIN_PASSWORD`）、`--totp`、`--activate`、`--role`、`--reason` | 至少要有一項變更。最後一位啟用中的超級管理員不能被降級。會結束該管理員的 session：refresh token 立即失效；已發出的 access token 在到期前（`accessTTL`，15 分鐘）仍可使用，因為指令不連 Redis |
+
+每項變更都與在 admin-web 操作一樣寫入稽核紀錄（`admin.create`、`admin.update`、`admin.totp_reset`，新密碼則為 `admin.password_reset`），操作者 ID 為 0、顯示為 `cli`，並記下原因（預設 `admin CLI`）。在 Kubernetes 上，以 migrate 映像的一次性 Job 或 `kubectl run` 執行相同指令。
 
 ### 角色（RBAC）
 
@@ -89,7 +107,7 @@ sequenceDiagram
 | 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
-所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。admin 自己資料的異動與紀錄寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`），之後的階段再加入各自的動作。5.5 階段加入報表匯出（`report.export`）、啟動對帳（`recon.start`）與處理差異（`recon.resolve`）。
+所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。admin 自己資料的異動與紀錄寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`，以及管理指令的 `admin.password_reset`），之後的階段再加入各自的動作。5.5 階段加入報表匯出（`report.export`）、啟動對帳（`recon.start`）與處理差異（`recon.resolve`）。
 
 由其他服務執行的異動（auth 的封鎖、platform 的調整）無法與 admin 的資料庫共用交易。這類紀錄在該服務完成異動後才寫入；重試的調整只記錄一次：platform 對重試回應第一次的帳變，admin 若已有該帳變 ID 的紀錄就不再寫入。封鎖或解封若沒有造成變更，會與該會員最後記錄的狀態比對（沒有紀錄的會員視為 active）。兩者不同代表先前的嘗試已完成變更但沒記錄成功，此時補寫該筆紀錄。
 

@@ -28,7 +28,7 @@ func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Li
 		cmder.ProvideSet,
 		migrator.NewMigrateCmder,
 		migrator.NewGormMigrationCmder,
-		migrator.ProvideGormCmders,
+		provideCmders,
 		newBootstrapRunner,
 		provideRunners,
 		migration.GetGormMigrations,

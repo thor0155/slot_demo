@@ -29,6 +29,7 @@ const (
 	ActionAdminCreate    = "admin.create"
 	ActionAdminUpdate    = "admin.update"
 	ActionAdminTOTPReset = "admin.totp_reset"
+	ActionAdminPassword  = "admin.password_reset" // from the admin CLI only
 	ActionMemberStatus   = "member.status"
 	ActionWalletAdjust   = "wallet.adjust"
 	ActionMemberKick     = "member.kick"
@@ -42,6 +43,13 @@ const (
 	ActionReconStart     = "recon.start"
 	ActionReconResolve   = "recon.resolve"
 )
+
+// CLIAdminID is the AdminID of the entries written by the admin CLI
+// (cmd/migrate: admin create, admin reset): no admin signed in.
+const CLIAdminID = 0
+
+// CLIActor is how the audit log names that actor.
+const CLIActor = "cli"
 
 // Target types.
 const (
@@ -91,7 +99,11 @@ func jsonOf(v any) (*string, error) {
 
 // Record writes e inside tx, so the entry commits with the change it
 // describes (or not at all).
-func (s *Service) Record(tx *gorm.DB, e Entry) error {
+func (s *Service) Record(tx *gorm.DB, e Entry) error { return Write(tx, s.logs, e) }
+
+// Write writes e inside tx through logs: Record for code without a Service
+// (the admin CLI).
+func Write(tx *gorm.DB, logs auditd.AuditDao, e Entry) error {
 	before, err := jsonOf(e.Before)
 	if err != nil {
 		return err
@@ -100,7 +112,7 @@ func (s *Service) Record(tx *gorm.DB, e Entry) error {
 	if err != nil {
 		return err
 	}
-	return s.logs.Create(tx, &entity.AuditLog{AdminID: e.AdminID, Action: e.Action, TargetType: e.TargetType,
+	return logs.Create(tx, &entity.AuditLog{AdminID: e.AdminID, Action: e.Action, TargetType: e.TargetType,
 		TargetID: e.TargetID, Before: before, After: after, Reason: e.Reason, IP: e.IP})
 }
 
@@ -194,6 +206,8 @@ func (s *Service) List(ctx context.Context, f auditd.Filter, offset, limit int) 
 			After: model.Raw(l.After), Reason: l.Reason, IP: l.IP, CreatedAt: l.CreatedAt}
 		if a := admins[l.AdminID]; a != nil {
 			v.AdminEmail = a.Email
+		} else if l.AdminID == CLIAdminID {
+			v.AdminEmail = CLIActor
 		}
 		out = append(out, v)
 	}
