@@ -10,7 +10,7 @@ func TestRoles(t *testing.T) {
 	for _, r := range Roles {
 		assert.True(t, ValidRole(r), r)
 	}
-	assert.False(t, ValidRole("finance"), "finance comes with the reports")
+	assert.True(t, ValidRole(RoleFinance))
 	assert.False(t, ValidRole(""))
 
 	assert.True(t, Allowed(RoleSuperAdmin, PermAdminsManage))
@@ -29,4 +29,16 @@ func TestRoles(t *testing.T) {
 	assert.False(t, Allowed(RoleViewer, PermWalletAdjust))
 	assert.False(t, Allowed(RoleViewer, PermMembersStatus))
 	assert.False(t, Allowed("nobody", PermMembersView))
+
+	assert.Equal(t, []Permission{PermMembersView, PermReconManage, PermReportsView, PermWalletBonus},
+		Permissions(RoleFinance))
+	for _, r := range []string{RoleOperator, RoleViewer} {
+		assert.False(t, Allowed(r, PermReportsView), r)
+		assert.False(t, Allowed(r, PermReconManage), r)
+		assert.False(t, Allowed(r, PermWalletBonus), r)
+	}
+	assert.True(t, Allowed(RoleSuperAdmin, PermReportsView))
+	assert.True(t, Allowed(RoleSuperAdmin, PermReconManage))
+	assert.False(t, Allowed(RoleFinance, PermWalletAdjust))
+	assert.False(t, Allowed(RoleFinance, PermWalletAdjustUnlimited))
 }

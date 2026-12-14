@@ -14,14 +14,15 @@ var ProvideSet = wire.NewSet(
 	NewMembersController,
 	NewCatalogController,
 	NewDashboardController,
+	NewFinanceController,
 	NewWSHandler,
 	ProvideHttpRouters,
 	ProvideRealtimeHandlers,
 )
 
 func ProvideHttpRouters(a *authController, m *meController, ad *adminsController,
-	mb *membersController, ct *catalogController, d *dashboardController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{a, m, ad, mb, ct, d}
+	mb *membersController, ct *catalogController, d *dashboardController, f *financeController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{a, m, ad, mb, ct, d, f}
 }
 
 func ProvideRealtimeHandlers(ws *wsHandler) realtime.HandlerRegistrars {

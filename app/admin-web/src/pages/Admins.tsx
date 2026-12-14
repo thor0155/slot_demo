@@ -6,7 +6,7 @@ import type { Admin, AdminChange, NewAdmin, Role } from '../api/admin';
 import { useServices, useSession } from '../context';
 import { dateTime, errorText, roleColor, roleLabel } from '../format';
 
-const roles: Role[] = ['super_admin', 'operator', 'viewer'];
+const roles: Role[] = ['super_admin', 'finance', 'operator', 'viewer'];
 const roleOptions = roles.map((r) => ({ value: r, label: roleLabel[r] }));
 
 /** A password that meets the policy, for the super admin to hand over. */

@@ -13,15 +13,17 @@ import (
 	"github.com/thor0155/go-framework/httpx"
 )
 
-// Roles. finance comes with the reports (phase 5.5).
+// Roles. finance keeps the books (docs/12-accounting.md#roles): the
+// reports, reconciliation and bonuses, and views the members.
 const (
 	RoleSuperAdmin = "super_admin"
+	RoleFinance    = "finance"
 	RoleOperator   = "operator"
 	RoleViewer     = "viewer"
 )
 
 // Roles lists every role, the strongest first.
-var Roles = []string{RoleSuperAdmin, RoleOperator, RoleViewer}
+var Roles = []string{RoleSuperAdmin, RoleFinance, RoleOperator, RoleViewer}
 
 // Permission is one thing an admin may do. Later phases add theirs here.
 type Permission string
@@ -39,18 +41,29 @@ const (
 	// PermWalletAdjust: credit or debit a wallet, up to the adjust limit
 	// (config adjustLimit) per entry.
 	PermWalletAdjust Permission = "wallet.adjust"
-	// PermWalletAdjustUnlimited: the same with no limit.
+	// PermWalletBonus: give a bonus (a credit counted against NGR), up to
+	// the adjust limit per entry; not a correction.
+	PermWalletBonus Permission = "wallet.bonus"
+	// PermWalletAdjustUnlimited: a bonus or correction with no limit.
 	PermWalletAdjustUnlimited Permission = "wallet.adjust.unlimited"
 	// PermMembersKick: disconnect a member's game sessions.
 	PermMembersKick Permission = "members.kick"
 	// PermCatalogManage: see and change the game catalog and the
 	// announcements.
 	PermCatalogManage Permission = "catalog.manage"
+	// PermReportsView: the revenue, top player and payment reports, and
+	// their CSV export.
+	PermReportsView Permission = "reports.view"
+	// PermReconManage: see reconciliation runs and issues, start a run and
+	// resolve an issue.
+	PermReconManage Permission = "recon.manage"
 )
 
 var grants = map[string][]Permission{
 	RoleSuperAdmin: {PermAdminsManage, PermAuditView, PermMembersView, PermMembersStatus, PermWalletAdjust,
-		PermWalletAdjustUnlimited, PermMembersKick, PermCatalogManage},
+		PermWalletBonus, PermWalletAdjustUnlimited, PermMembersKick, PermCatalogManage, PermReportsView,
+		PermReconManage},
+	RoleFinance:  {PermMembersView, PermWalletBonus, PermReportsView, PermReconManage},
 	RoleOperator: {PermMembersView, PermMembersStatus, PermWalletAdjust, PermMembersKick, PermCatalogManage},
 	RoleViewer:   {PermMembersView},
 }
@@ -88,9 +101,13 @@ func Admin(c *gin.Context) *entity.AdminUser {
 }
 
 // Require refuses (403) a request whose admin lacks p.
-func Require(p Permission) gin.HandlerFunc {
+func Require(p Permission) gin.HandlerFunc { return RequireAny(p) }
+
+// RequireAny refuses (403) a request whose admin has none of ps.
+func RequireAny(ps ...Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if a := Admin(c); a == nil || !Allowed(a.Role, p) {
+		a := Admin(c)
+		if a == nil || !slices.ContainsFunc(ps, func(p Permission) bool { return Allowed(a.Role, p) }) {
 			httpx.Error(c, errorx.ForbiddenError)
 			return
 		}

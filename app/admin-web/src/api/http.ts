@@ -18,6 +18,12 @@ export interface ListResult<T> {
 
 export type Query = Record<string, string | number | boolean | undefined | null>;
 
+/** A file answer: its contents and the name the server gave it. */
+export interface Download {
+    blob: Blob;
+    filename: string;
+}
+
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** The tokens the client needs: the access token, and how to get a new one. */
@@ -58,6 +64,40 @@ export class HttpClient {
 
     delete<T>(path: string, body?: unknown): Promise<T> {
         return this.send<T>('DELETE', path, body).then((r) => r.data);
+    }
+
+    /** A file (a CSV export), refreshing an expired token once as send does. */
+    async download(path: string, query?: Query): Promise<Download> {
+        try {
+            return await this.file(path, query);
+        } catch (err) {
+            if (this.tokens && err instanceof ApiError && err.code === 'TokenExpired' && (await this.tokens.refresh())) {
+                return this.file(path, query);
+            }
+            throw err;
+        }
+    }
+
+    private async file(path: string, query?: Query): Promise<Download> {
+        const headers: Record<string, string> = {};
+        if (this.tokens?.accessToken) headers.Authorization = `Bearer ${this.tokens.accessToken}`;
+        let res: Response;
+        try {
+            res = await this.fetchFn(this.baseUrl + path + queryString(query), { method: 'GET', headers, credentials: 'same-origin' });
+        } catch (err) {
+            throw new ApiError(ClientCode.Network, String(err));
+        }
+        if (!res.ok) {
+            let e: { code?: string; message?: string; request_id?: string } | undefined;
+            try {
+                e = (await res.json()).error;
+            } catch {
+                // not the envelope
+            }
+            throw new ApiError(e?.code ?? ClientCode.BadResponse, e?.message ?? `HTTP ${res.status}`, res.status, e?.request_id);
+        }
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'export.csv';
+        return { blob: await res.blob(), filename: name };
     }
 
     private async send<T>(method: string, path: string, body?: unknown, query?: Query): Promise<{ data: T; page?: PageInfo }> {

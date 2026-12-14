@@ -4,7 +4,7 @@
 
 管理人員使用的網頁後台，呼叫 admin 服務的 API，並透過 WebSocket 接收即時監控資料。
 
-5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、管理員、稽核紀錄與帳號頁。5.2a 階段加入會員、會員詳情（封鎖與解封、餘額調整），以及帳變、下注與儲值訂單查詢。5.2b 階段加入線上玩家、踢線、遊戲目錄與公告。5.2c 階段加入即時儀表板，取代總覽成為首頁。其他頁面隨各自的階段加入。
+5.1 階段完成了框架：含 TOTP 的登入（首次登入時綁定）、依角色顯示選單的版面、管理員、稽核紀錄與帳號頁。5.2a 階段加入會員、會員詳情（封鎖與解封、餘額調整），以及帳變、下注與儲值訂單查詢。5.2b 階段加入線上玩家、踢線、遊戲目錄與公告。5.2c 階段加入即時儀表板，取代總覽成為首頁。5.5 階段加入財務頁面（營收、玩家排行、金流、對帳）與 finance 角色。遊戲設定尚未實作。
 
 ## 技術
 
@@ -26,7 +26,7 @@
 | 登入 | Email + 密碼 → TOTP；首次登入引導綁定 TOTP（顯示 QR Code） | — |
 | 儀表板（首頁） | 線上人數；今日下注、派彩、GGR、RTP、局數與活躍玩家；最近一小時每分鐘的下注、派彩與局數；每局結束時即時出現的最新局與大獎；Live / Reconnecting 標籤 | viewer |
 | 會員列表 | 搜尋（Email 或暱稱）、狀態篩選、分頁 | viewer |
-| 會員詳情 | 基本資料與登入狀態、最近的登入紀錄、錢包餘額，以及分頁籤顯示該會員的帳變、下注與儲值；操作：封鎖/解封、加減款、踢線 | viewer（操作需 operator） |
+| 會員詳情 | 基本資料與登入狀態、最近的登入紀錄、錢包餘額，以及分頁籤顯示該會員的帳變、下注與儲值；操作：封鎖/解封、加減款、踢線 | viewer（操作需 operator；finance 可發贈點） |
 | 線上玩家 | 目前連在遊戲上的會員與人數；每 15 秒自動更新；踢線 | viewer（踢線需 operator） |
 | 下注查詢 | 依會員、遊戲、最低派彩、日期查詢；點開看單局結果 | viewer |
 | 帳變查詢 | 依會員、類型、日期查詢 | viewer |
@@ -75,4 +75,4 @@ app/admin-web/src/
 
 - 開發：`task admin-web:dev`（Vite，`http://localhost:5174`，把 `/api/admin` 轉給 `http://localhost:8084` 或 `ADMIN_API`，儀表板的 `/ws` 轉給 `ws://localhost:8085` 或 `ADMIN_WS`）。
 - 部署：靜態檔由 nginx 容器提供，nginx 同時把 `/api/admin/` 轉給 admin 服務，讓 API 同源，並把儀表板的 `/ws` 轉給 admin 的 realtime port（`ADMIN_WS_URL`，`http://admin:8081/ws`）；並設定 `X-Frame-Options: DENY`。nginx 在每次請求時透過 resolver 查詢 admin（`NGINX_RESOLVER`，預設為 Docker 的 `127.0.0.11`；`ADMIN_API_URL` 為 `http://admin:8080`）。因此 admin 還沒起來時 nginx 也能啟動（API 在 admin 恢復前回 502），admin 重建換了位址也能跟上。在 Kubernetes 上要設定叢集的 DNS 與完整的服務名稱，因為 nginx 不使用 search domain。`task admin-web:up` 在 `http://localhost:5174` 提供（compose profile `web`）。
-- 測試：`task admin-web:test`（型別檢查與 Vitest：session、登入與綁定、依角色的選單、會員詳情的調整檢視、冪等鍵與上限、封鎖原因，以及儀表板：frame、重新連線與 token 被拒時的更新、讀到與推送來的數字和動態）與 `task admin-web:ui`（以已安裝的 Chrome 執行 Playwright：首位超級管理員以 TOTP 登入、建立 viewer、在稽核紀錄找到它；viewer 綁定 2FA、只看得到 viewer 能看的、登出。接著玩家經 auth 與 Mailpit 註冊，超級管理員找到該玩家、調整餘額、封鎖再解封，並在稽核紀錄找到這兩筆。最後由測試用 provider 替新玩家結算一筆大獎，儀表板在該局結束時於兩個動態中顯示它）。首位超級管理員的 TOTP 驗證碼由 `.secrets/admin-bootstrap.totp` 計算。
+- 測試：`task admin-web:test`（型別檢查與 Vitest：session、登入與綁定、依角色的選單、會員詳情的調整檢視、冪等鍵與上限、封鎖原因、財務頁面（finance 的選單與只有贈點的表單、營收數字卡、CSV 下載、追蹤批次與處理差異），以及儀表板：frame、重新連線與 token 被拒時的更新、讀到與推送來的數字和動態）與 `task admin-web:ui`（以已安裝的 Chrome 執行 Playwright：首位超級管理員以 TOTP 登入、建立 viewer、在稽核紀錄找到它；viewer 綁定 2FA、只看得到 viewer 能看的、登出。接著玩家經 auth 與 Mailpit 註冊，超級管理員找到該玩家、調整餘額、封鎖再解封，並在稽核紀錄找到這兩筆。接著由測試用 provider 替新玩家結算一筆大獎，儀表板在該局結束時於兩個動態中顯示它。最後是財務頁面：營收與其 CSV 檔、玩家排行、按方案的金流，以及從頁面啟動今天的金流商對帳，並填備註處理其中的錯誤扣款）。首位超級管理員的 TOTP 驗證碼由 `.secrets/admin-bootstrap.totp` 計算。

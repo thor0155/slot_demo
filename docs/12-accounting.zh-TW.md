@@ -2,7 +2,7 @@
 
 [English](12-accounting.md) | 繁體中文
 
-> **5 階段。** platform 的遊戲報表（5.3）與 payment 的金流報表與對帳（5.4）已實作；admin 的財務頁面（5.5）仍在規劃。儲值維持模擬：唯一的金流商是 `mock`，因此任何人都能儲值遊玩而不必真的付錢（[03-payment.zh-TW.md](03-payment.zh-TW.md)）。
+> **5 階段。** platform 的遊戲報表（5.3）、payment 的金流報表與對帳（5.4）以及 admin 的財務頁面（5.5）都已實作。儲值維持模擬：唯一的金流商是 `mock`，因此任何人都能儲值遊玩而不必真的付錢（[03-payment.zh-TW.md](03-payment.zh-TW.md)）。
 
 帳務要回答三個問題：
 
@@ -92,7 +92,7 @@ flowchart LR
 | 方法 | 路徑 | 回應 |
 |---|---|---|
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
-| GET | `/internal/v1/reports/games?from&to` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標 |
+| GET | `/internal/v1/reports/games?from&to&group` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標，加總整個範圍。`group`（`day`、`month` 或 `year`）是搭配的總表的分組，只決定範圍的上限 |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
 | GET | `/internal/v1/reports/deposits?from&to&after&limit` | 那些日子的 `deposit` 帳變，依帳變順序分頁：`{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`。`limit` ≤ 1000（預設 500）；把 `next_after` 當作下一頁的 `after`，直到它為空。以帳變 ID 而非 offset 分頁，不會重複。已關帳的日子（結束後超過 `PLATFORM_REPORT_CLOSE_AFTER`）也不會漏掉。尚未關帳的日子，即使剛過午夜，仍可能漏掉在較大 ID 已被讀到之後才提交的帳變：ID 在 INSERT 時配發，不是在提交時。供 payment 對帳使用，對帳在一天關帳後才檢查那一天（讀隔天的資料只是為了配對跨午夜的紀錄） |
 | POST | `/internal/v1/reports/rebuild` | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |
@@ -171,33 +171,38 @@ admin 呼叫這兩組報表 API，除了稽核日誌之外什麼都不存。它�
 | 金流 | 依期間與方案列出入金、發出的點數、已付款、失敗與逾期訂單；CSV 匯出 |
 | 對帳 | 依日期與種類列出批次及相符與差異筆數；並排顯示批次的差異（我方與對方）；啟動對帳；填寫備註處理差異 |
 
+- **數字卡。** 期間的數字是各期間數字的加總。活躍玩家無法相加（玩了兩天的玩家仍是一位），因此跨多個期間時，數字卡顯示單一期間的最大值。
+- **仍可能變動。** 有日子尚未關帳的期間會加上標示；它的數字會在下一次報表計算時更新（每 5 分鐘）。
+- **CSV。** UTF-8 並帶 BOM，試算表才會正確讀取。點數以小數表示（`1500.00`），金額為整數 TWD。以 `=`、`+`、`-` 或 `@` 開頭的文字欄位（例如暱稱）會在前面加上 `'`，試算表不會把它當公式執行。匯出會在檔案送出之前寫入稽核日誌（`report.export`，目標為報表名稱，並記錄期間與列數）。
+- **從這裡啟動的對帳** 在 payment 中執行；頁面每秒追蹤，直到完成或失敗。它以 `recon.start` 寫入稽核日誌（目標 `recon_run`）。處理差異是 `recon.resolve`（目標 `recon_item`，備註即原因）。payment 在自己的紀錄中保存啟動者與處理者（`admin:<id>`），所以即使回應在途中遺失，紀錄仍在 payment；再處理一次會得到 `409`。
+
 ### 角色
 
 在 [04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#角色rbac) 的三種角色之外新增 **finance**（該表也列出了它）。它的贈點上限與 operator 的調整上限相同，更大的贈點需要 super admin：
 
 | 權限 | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
-| 營收、玩家排行與金流報表，CSV 匯出 | ✓ | ✓ | | |
-| 對帳：檢視、啟動、處理差異 | ✓ | ✓ | | |
-| 發放贈點（單筆 ≤ 100,000 點） | ✓ | ✓ | | |
+| 營收、玩家排行與金流報表，CSV 匯出（`reports.view`） | ✓ | ✓ | | |
+| 對帳：檢視、啟動、處理差異（`recon.manage`） | ✓ | ✓ | | |
+| 發放贈點（單筆 ≤ 100,000 點，`wallet.bonus`；operator 的 `wallet.adjust` 也能發） | ✓ | ✓ | ✓ | |
 | 發放贈點（不限額） | ✓ | | | |
 | 即時儀表板（今天，來自事件） | ✓ | ✓ | ✓ | ✓ |
 | 會員、下注、錢包與訂單，與現在相同 | ✓ | ✓（檢視） | ✓ | ✓（檢視） |
 
-啟動對帳、處理差異、發放贈點以及每次 CSV 匯出都寫入 `audit_logs`。
+finance 不做更正：它的調整表單只有贈點，admin 也會拒絕它的更正（`403`）。啟動對帳、處理差異、發放贈點以及每次 CSV 匯出都寫入 `audit_logs`。
 
 ### Admin API（前綴 `/api/admin/v1`）
 
 | 方法 | 路徑 |
 |---|---|
 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments`（皆可加 `?format=csv`） |
-| GET | `/reconciliations`、`/reconciliations/:id/items` |
-| POST | `/reconciliations`、`/reconciliations/items/:id/resolve` |
+| GET | `/reconciliations?from&to&kind&page&size`、`/reconciliations/:id`、`/reconciliations/:id/items?status` |
+| POST | `/reconciliations` `{day, kind}`、`/reconciliations/items/:id/resolve` `{note}` |
 
 ## 實際玩玩看
 
 1. 在平台網站註冊，透過 mock 付款頁儲值幾個方案，然後遊玩。
-2. 打開 admin 的營收頁：今天的下注、派彩與 GGR 會在 5 分鐘內出現，入帳也與買的方案相符。
+2. 以首位超級管理員或 finance 角色的管理員登入 admin，打開營收頁：今天的下注、派彩與 GGR 會在 5 分鐘內出現，入帳也與買的方案相符。
 3. 用 **付款但遺失回呼** 與 **付款金額錯誤** 各付一筆訂單，再為今天啟動金流商對帳：它會列出兩筆沒進到錢包的扣款。半小時後逾時處理會讓第一筆入帳，下一次對帳就把它標為已消除。第二筆則退款或補點（更正），並填寫備註處理。
 
 ## 測試
@@ -215,7 +220,12 @@ admin 呼叫這兩組報表 API，除了稽核日誌之外什麼都不存。它�
 - **e2e：**
   - 在整套環境中遊玩並支付訂單，重算今天，核對總表與帳變及訂單一致。
   - mock 付款頁的兩個按鈕會產生預期的對帳差異；處理過的差異維持已處理；已入帳的訂單與入帳配對成功。
-- **admin：** 財務頁面與角色檢查（viewer 呼叫任何報表都得到 `403`）。
+- **admin：**
+  - 單元測試：角色與權限；CSV 的值（小數、看起來像公式的文字會加引號）。
+  - e2e：viewer 與 operator 呼叫任何報表與對帳都得到 `403`；finance 可在上限內發放贈點，但不能更正；按日與按月的報表、帶會員 email 的玩家排行、按方案的金流報表；CSV 檔與其稽核紀錄；從 admin 啟動對帳並追蹤到完成，`pay_wrong` 的扣款只能處理一次（第二次是 `409`），每一步都在稽核日誌中。
+- **admin web：**
+  - 單元測試：依角色顯示的選單與頁面；營收數字卡；帶 token 下載 CSV；追蹤批次到完成；填備註處理差異；已在執行的批次；finance 只有贈點的表單。
+  - UI（Playwright）：在整套環境中玩一局並產生一筆錯誤扣款；營收頁（今天仍可能變動、遊戲、CSV 檔、按月）、玩家排行、按方案的金流；從頁面啟動今天的金流商對帳，並處理那筆錯誤扣款。
 
 ## 不在這個階段
 

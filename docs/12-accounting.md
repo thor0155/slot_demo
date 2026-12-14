@@ -2,7 +2,7 @@
 
 English | [繁體中文](12-accounting.zh-TW.md)
 
-> **Phase 5.** platform's gaming reports (5.3) and payment's cash reports and reconciliation (5.4) are built; admin's finance pages (5.5) are planned. Top-ups stay simulated: the only provider is `mock`, so anyone can top up and play without paying real money ([03-payment.md](03-payment.md)).
+> **Phase 5.** platform's gaming reports (5.3), payment's cash reports and reconciliation (5.4) and admin's finance pages (5.5) are built. Top-ups stay simulated: the only provider is `mock`, so anyone can top up and play without paying real money ([03-payment.md](03-payment.md)).
 
 The books answer three questions:
 
@@ -92,7 +92,7 @@ For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-M
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
-| GET | `/internal/v1/reports/games?from&to` | One row per game (per provider after 4.6.4) with the same gaming measures |
+| GET | `/internal/v1/reports/games?from&to&group` | One row per game (per provider after 4.6.4) with the same gaming measures, over the whole range. `group` (`day`, `month` or `year`) is that of the summary it goes with and only sets the range's limit |
 | GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
 | GET | `/internal/v1/reports/deposits?from&to&after&limit` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty. Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
 | POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
@@ -171,33 +171,38 @@ admin calls the two report APIs and keeps nothing but its audit log. Its figures
 | Payments | Cash-in, credits issued, paid, failed and expired orders by period and by pack; CSV export |
 | Reconciliation | Runs by day and kind with matched and issue counts; a run's issues side by side (ours and theirs); start a run; resolve an issue with a note |
 
+- **Tiles.** The figures of the range are the periods' figures summed. Active players cannot be summed (a player of two days is one player), so over several periods the tile shows the most in one period.
+- **Still changing.** A period with a day not closed yet is tagged; its figures change at the next report run (every 5 minutes).
+- **CSV.** UTF-8 with a byte order mark, so spreadsheets read it as such. Credits are decimals (`1500.00`), cash is whole TWD. A text cell starting with `=`, `+`, `-` or `@` (a nickname, say) gets a leading `'`, so a spreadsheet never runs it as a formula. The export is written to the audit log (`report.export`, the report's name as target, the range and the row count) before the file is sent.
+- **A run started here** goes on in payment; the page follows it every second until it is done or failed. It is written to the audit log as `recon.start` (target `recon_run`). Resolving an issue is `recon.resolve` (target `recon_item`, the note as reason). payment keeps who started a run and who resolved an issue (`admin:<id>`) with its own records, so an answer lost on the way still leaves them there; resolving again is a `409`.
+
 ### Roles
 
 A **finance** role joins the three in [04-admin-service.md](04-admin-service.md#roles-rbac), which shows it too. Its bonus limit is the operator's adjustment limit; bigger bonuses need a super admin:
 
 | Permission | super_admin | finance | operator | viewer |
 |---|:-:|:-:|:-:|:-:|
-| Revenue, top players and payment reports, CSV export | ✓ | ✓ | | |
-| Reconciliation: view, start a run, resolve an issue | ✓ | ✓ | | |
-| Give a bonus (≤ 100,000 credits per entry) | ✓ | ✓ | | |
+| Revenue, top players and payment reports, CSV export (`reports.view`) | ✓ | ✓ | | |
+| Reconciliation: view, start a run, resolve an issue (`recon.manage`) | ✓ | ✓ | | |
+| Give a bonus (≤ 100,000 credits per entry, `wallet.bonus`; an operator's `wallet.adjust` gives one too) | ✓ | ✓ | ✓ | |
 | Give a bonus (no limit) | ✓ | | | |
 | The live dashboard (today, from events) | ✓ | ✓ | ✓ | ✓ |
 | Members, bets, wallets and orders, as now | ✓ | ✓ (view) | ✓ | ✓ (view) |
 
-Starting a run, resolving an issue, giving a bonus and every CSV export are written to `audit_logs`.
+finance makes no corrections: its adjust form offers a bonus only, and admin refuses a correction from it (`403`). Starting a run, resolving an issue, giving a bonus and every CSV export are written to `audit_logs`.
 
 ### Admin API (prefix `/api/admin/v1`)
 
 | Method | Path |
 |---|---|
 | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` (each also `?format=csv`) |
-| GET | `/reconciliations`, `/reconciliations/:id/items` |
-| POST | `/reconciliations`, `/reconciliations/items/:id/resolve` |
+| GET | `/reconciliations?from&to&kind&page&size`, `/reconciliations/:id`, `/reconciliations/:id/items?status` |
+| POST | `/reconciliations` `{day, kind}`, `/reconciliations/items/:id/resolve` `{note}` |
 
 ## Playing with it
 
 1. Sign up on the platform site, top up a few packs through the mock checkout, and play.
-2. Open admin's Revenue page: the bets, wins and GGR of today appear within 5 minutes, and the deposits match the packs bought.
+2. Sign in to admin as the first super admin, or as an admin with the finance role, and open the Revenue page: the bets, wins and GGR of today appear within 5 minutes, and the deposits match the packs bought.
 3. Pay one order with **Pay, lose the callback** and one with **Pay a wrong amount**, then start a provider reconciliation for today: it lists both charges that never reached the wallet. Half an hour later expiry has credited the first, and the next run clears its issue. Refund or credit the second (a correction) and resolve its issue with a note.
 
 ## Tests
@@ -215,7 +220,12 @@ Starting a run, resolving an issue, giving a bonus and every CSV export are writ
 - **e2e:**
   - Play rounds and pay orders on the stack, rebuild today, and check the summary against the ledger and the orders.
   - The two mock checkout buttons produce the expected reconciliation issues; one resolved stays resolved; a credited order matches its deposit.
-- **admin:** finance pages and role checks (a viewer gets `403` on every report).
+- **admin:**
+  - unit: the roles and permissions; CSV values (decimals, formula-looking text quoted).
+  - e2e: a viewer and an operator get `403` on every report and reconciliation call; finance gives a bonus within the limit but no correction; the reports by day and month, a top player with the member's email, the cash report by pack; CSV files and their audit entries; a run started from admin, followed until done, and a `pay_wrong` charge resolved once (a second resolve is `409`), each in the audit log.
+- **admin web:**
+  - unit: the menu and pages by role; the revenue tiles; a CSV download with the token; a run followed until done; an issue resolved with a note; a run already under way; finance's bonus-only form.
+  - UI (Playwright): a round and a wrong charge on the stack; the revenue page (today still changing, the game, the CSV file, by month), top players, payments by pack; a provider run of today started from the page, and the wrong charge resolved.
 
 ## Not in this phase
 

@@ -1,8 +1,8 @@
 // The admin API (docs/04-admin-service.md).
 import type { Dashboard, Feed } from '../live/protocol';
-import { CSRF_HEADER, HttpClient, type ListResult } from './http';
+import { CSRF_HEADER, HttpClient, type Download, type ListResult, type Query } from './http';
 
-export type Role = 'super_admin' | 'operator' | 'viewer';
+export type Role = 'super_admin' | 'finance' | 'operator' | 'viewer';
 export type Permission =
     | 'admins.manage'
     | 'audit.view'
@@ -11,7 +11,10 @@ export type Permission =
     | 'members.kick'
     | 'catalog.manage'
     | 'wallet.adjust'
-    | 'wallet.adjust.unlimited';
+    | 'wallet.bonus'
+    | 'wallet.adjust.unlimited'
+    | 'reports.view'
+    | 'recon.manage';
 
 export interface Admin {
     id: string;
@@ -261,6 +264,116 @@ export interface NewAnnouncement extends AnnouncementInput {
     idempotency_key: string;
 }
 
+/** Reporting days, YYYY-MM-DD, both included. */
+export interface DayRange {
+    from: string;
+    to: string;
+}
+
+export type ReportGroup = 'day' | 'month' | 'year';
+
+/** Gaming figures in cents; rtp is wins / bets. */
+export interface Figures {
+    bets: number;
+    wins: number;
+    ggr: number;
+    rtp: number;
+    rounds: number;
+    players: number;
+}
+
+/** One period of the revenue report; closed: its figures no longer change. */
+export interface RevenuePeriod extends Figures {
+    /** 2026-12-14, 2026-12 or 2026. */
+    period: string;
+    bonuses: number;
+    ngr: number;
+    adjustments: number;
+    deposits: number;
+    new_wallets: number;
+    closed: boolean;
+}
+
+export interface GameFigures extends Figures {
+    game_code: string;
+    /** Empty for a game no longer in the catalog. */
+    provider: string;
+}
+
+export type PlayerSort = 'ggr' | 'bets' | 'wins';
+
+export interface TopPlayer {
+    rank: number;
+    user_id: string;
+    email: string;
+    nickname: string;
+    bets: number;
+    wins: number;
+    ggr: number;
+    rounds: number;
+}
+
+/** One row of the cash report: paid_amount in (simulated) TWD, credited_credits in cents. */
+export interface PaymentPeriod {
+    period: string;
+    pack_code?: string;
+    created: number;
+    paid: number;
+    paid_amount: number;
+    credited: number;
+    credited_credits: number;
+    failed: number;
+    expired: number;
+    closed: boolean;
+}
+
+export type ReconKind = 'provider' | 'platform';
+export type RunStatus = 'running' | 'done' | 'failed';
+export type ItemStatus = 'open' | 'resolved' | 'cleared';
+
+export interface ReconRun {
+    id: string;
+    day: string;
+    kind: ReconKind;
+    status: RunStatus;
+    matched: number;
+    issues: number;
+    cleared: number;
+    /** "schedule", or "admin:<id>". */
+    started_by: string;
+    error?: string;
+    started_at: string;
+    finished_at: string | null;
+}
+
+/** An issue of a day and kind: each side's record, null when that side has none. */
+export interface ReconItem {
+    id: string;
+    day: string;
+    kind: ReconKind;
+    issue: string;
+    key: string;
+    order_id: string;
+    trade_no: string;
+    ours: Record<string, unknown> | null;
+    theirs: Record<string, unknown> | null;
+    status: ItemStatus;
+    first_run_id: string;
+    last_run_id: string;
+    resolved_by?: string;
+    resolved_at?: string | null;
+    note?: string;
+    updated_at: string;
+}
+
+export interface RunQuery {
+    page?: number;
+    size?: number;
+    kind?: ReconKind;
+    from?: string;
+    to?: string;
+}
+
 export class AdminApi {
     constructor(readonly http: HttpClient) {}
 
@@ -406,5 +519,49 @@ export class AdminApi {
 
     payments(q: RecordQuery): Promise<ListResult<PaymentOrder>> {
         return this.http.list('/payments', { ...q });
+    }
+
+    revenue(r: DayRange, group: ReportGroup): Promise<RevenuePeriod[]> {
+        return this.http.get('/reports/revenue', { ...r, group });
+    }
+
+    /** The games of the range; group is the revenue report's, which sets the range's limit. */
+    gameReport(r: DayRange, group: ReportGroup): Promise<GameFigures[]> {
+        return this.http.get('/reports/games', { ...r, group });
+    }
+
+    topPlayers(r: DayRange, sort: PlayerSort, limit: number): Promise<TopPlayer[]> {
+        return this.http.get('/reports/players', { ...r, sort, limit });
+    }
+
+    paymentReport(r: DayRange, group: ReportGroup, byPack: boolean): Promise<PaymentPeriod[]> {
+        return this.http.get('/reports/payments', { ...r, group, by: byPack ? 'pack' : undefined });
+    }
+
+    /** A report as a CSV file; the export is written to the audit log. */
+    reportCsv(report: 'revenue' | 'games' | 'players' | 'payments', query: Query): Promise<Download> {
+        return this.http.download(`/reports/${report}`, { ...query, format: 'csv' });
+    }
+
+    reconRuns(q: RunQuery): Promise<ListResult<ReconRun>> {
+        return this.http.list('/reconciliations', { ...q });
+    }
+
+    reconRun(id: string): Promise<ReconRun> {
+        return this.http.get(`/reconciliations/${encodeURIComponent(id)}`);
+    }
+
+    /** Starts a run, which goes on in the background: follow it with reconRun. */
+    startRecon(day: string, kind: ReconKind): Promise<ReconRun> {
+        return this.http.post('/reconciliations', { day, kind });
+    }
+
+    /** The issues of the run's day and kind as they stand now. */
+    reconItems(runId: string, status?: ItemStatus): Promise<ReconItem[]> {
+        return this.http.get(`/reconciliations/${encodeURIComponent(runId)}/items`, { status });
+    }
+
+    resolveItem(id: string, note: string): Promise<ReconItem> {
+        return this.http.post(`/reconciliations/items/${encodeURIComponent(id)}/resolve`, { note });
     }
 }

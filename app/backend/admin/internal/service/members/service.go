@@ -306,8 +306,9 @@ type AdjustInput struct {
 	IdempotencyKey string
 }
 
-// Adjust changes a member's balance. A role without the unlimited
-// permission is held to the adjust limit per entry. Pending members have no
+// Adjust changes a member's balance. A role with only the bonus permission
+// may not make a correction; one without the unlimited permission is held
+// to the adjust limit per entry. Pending members have no
 // wallet yet; banned ones can still be adjusted (a correction, a seizure).
 func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInput) (*LedgerEntry, error) {
 	if in.Amount == 0 {
@@ -315,6 +316,9 @@ func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInpu
 	}
 	switch in.Kind {
 	case AdjustCorrection:
+		if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjust) {
+			return nil, errorx.Errorf(errorx.ErrorCodeForbidden, "your role may give bonuses only")
+		}
 	case AdjustBonus:
 		if in.Amount < 0 {
 			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a bonus must be a credit")

@@ -35,7 +35,7 @@ func (ctrl *membersController) Register(rg *gin.RouterGroup) {
 	g.POST("/members/:id/kick", rbac.Require(rbac.PermMembersKick), httpx.Handle(ctrl.kick))
 	g.GET("/players/online", view, httpx.Handle(ctrl.online))
 	g.GET("/members/:id/wallet", view, httpx.Handle(ctrl.wallet))
-	g.POST("/members/:id/wallet/adjust", rbac.Require(rbac.PermWalletAdjust),
+	g.POST("/members/:id/wallet/adjust", rbac.RequireAny(rbac.PermWalletAdjust, rbac.PermWalletBonus),
 		ctrl.limiter.BySubject("adjust", limitAdjust), httpx.Handle(ctrl.adjust))
 	g.GET("/ledger", view, httpx.Handle(ctrl.ledger))
 	g.GET("/rounds", view, httpx.Handle(ctrl.rounds))

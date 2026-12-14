@@ -12,8 +12,12 @@ import Login from './pages/Login';
 import MemberDetail from './pages/MemberDetail';
 import Members from './pages/Members';
 import Online from './pages/Online';
+import PaymentReports from './pages/PaymentReports';
+import Reconciliation, { ReconRunPage } from './pages/Reconciliation';
+import Revenue from './pages/Revenue';
 import Shell from './pages/Shell';
 import { BetsPage, LedgerPage, PaymentsPage } from './pages/records';
+import TopPlayers from './pages/TopPlayers';
 
 /** A page the role may open; the menu hides it anyway, the backend checks it. */
 function Allowed({ perm, children }: { perm: Permission; children: React.ReactNode }) {
@@ -46,6 +50,11 @@ export default function AppRoutes() {
                 <Route path="bets" element={<Allowed perm="members.view"><BetsPage /></Allowed>} />
                 <Route path="payments" element={<Allowed perm="members.view"><PaymentsPage /></Allowed>} />
                 <Route path="online" element={<Allowed perm="members.view"><Online /></Allowed>} />
+                <Route path="revenue" element={<Allowed perm="reports.view"><Revenue /></Allowed>} />
+                <Route path="top-players" element={<Allowed perm="reports.view"><TopPlayers /></Allowed>} />
+                <Route path="payment-reports" element={<Allowed perm="reports.view"><PaymentReports /></Allowed>} />
+                <Route path="reconciliation" element={<Allowed perm="recon.manage"><Reconciliation /></Allowed>} />
+                <Route path="reconciliation/:id" element={<Allowed perm="recon.manage"><ReconRunPage /></Allowed>} />
                 <Route path="games" element={<Allowed perm="catalog.manage"><Games /></Allowed>} />
                 <Route path="announcements" element={<Allowed perm="catalog.manage"><Announcements /></Allowed>} />
                 <Route path="admins" element={<Allowed perm="admins.manage"><Admins /></Allowed>} />
