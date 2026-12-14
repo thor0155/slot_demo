@@ -82,7 +82,8 @@ type CLIResetInput struct {
 // CLIReset changes an admin found by email and ends their sessions: their
 // refresh tokens are revoked at once and the token version goes up. Access
 // tokens already issued keep working until they expire (accessTTL, 15
-// minutes by default), since the CLI does not reach Redis.
+// minutes by default), since the CLI does not reach Redis; the dashboard,
+// which checks the database's token version too, closes within 15 seconds.
 func CLIReset(db *gorm.DB, in CLIResetInput) (*entity.AdminUser, error) {
 	email, err := NormalizeEmail(in.Email)
 	if err != nil {

@@ -10,14 +10,12 @@ require (
 	github.com/nats-io/nats.go v1.56.0
 	github.com/redis/go-redis/v9 v9.22.0
 	go.uber.org/zap v1.28.0
+	golang.org/x/image v0.49.0
 	gorm.io/gorm v1.31.2
 	slotdemo/pkg v0.0.0
 )
 
-require (
-	github.com/stretchr/testify v1.11.1 // indirect
-	golang.org/x/image v0.49.0 // indirect
-)
+require github.com/stretchr/testify v1.11.1 // indirect
 
 require (
 	dario.cat/mergo v1.0.2 // indirect
@@ -111,7 +109,7 @@ require (
 	github.com/tcard/coro/v2 v2.0.0-20211220100134-c88b37c90303 // indirect
 	github.com/testcontainers/testcontainers-go v0.44.0 // indirect
 	github.com/testcontainers/testcontainers-go/modules/mongodb v0.44.0 // indirect
-	github.com/thor0155/go-framework v0.2.1
+	github.com/thor0155/go-framework v0.2.2
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect

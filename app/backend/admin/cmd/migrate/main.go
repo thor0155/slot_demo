@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-
 	"github.com/thor0155/go-framework/config"
 	"go.uber.org/zap"
 )
@@ -23,15 +21,10 @@ func main() {
 
 	lifecycle, err := GenLifecycle(log, configHelper)
 	if err != nil {
-		log.Error("gen lifecycle", zap.Error(err))
-		return
+		log.Fatal("gen lifecycle", zap.Error(err)) // exit code 1: a deployment must see it
 	}
 
 	if err := lifecycle.Run(); err != nil {
 		log.Fatal("lifecycle stopped with error", zap.Error(err))
-	}
-	if failed.Load() {
-		_ = log.Sync()
-		os.Exit(1) // a command reported an error (logged above)
 	}
 }

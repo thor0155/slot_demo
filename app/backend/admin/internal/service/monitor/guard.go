@@ -66,7 +66,9 @@ func (g *Guard) Check(ctx context.Context, v *Viewer) error {
 	if err != nil {
 		return err
 	}
-	if a == nil || a.Status != entity.StatusActive {
+	// the database's version too: the admin CLI ends sessions there alone,
+	// without Redis (docs/04-admin-service.md)
+	if a == nil || a.Status != entity.StatusActive || a.TokenVersion != v.TokenVersion {
 		return errorx.InvalidTokenError
 	}
 	if !rbac.Allowed(a.Role, rbac.PermMembersView) {

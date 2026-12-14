@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"sync/atomic"
 
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
@@ -18,28 +17,11 @@ import (
 	"slotdemo/admin/internal/service/rbac"
 )
 
-// failed is set when a command reports an error, so the process exits 1:
-// the cmder server only logs them, and a deployment must see a failed
-// migrate or admin command.
-var failed atomic.Bool
-
-// tracked marks the process failed when its command reports an error.
-type tracked struct{ cmder.Cmder }
-
-func (t tracked) Run(ctx cmder.CmderContext) {
-	t.Cmder.Run(ctx)
-	if len(ctx.GetErrors()) > 0 {
-		failed.Store(true)
-	}
-}
-
 // provideCmders: migrate (the migrations, then the bootstrap), migrate
-// gorm, and the admin CLI (docs/04-admin-service.md).
+// gorm, and the admin CLI (docs/04-admin-service.md). An error of any of
+// them, or of cobra, fails the process (go-framework cmder).
 func provideCmders(root *migrator.MigrateCmder, gorm *migrator.GormMigrationCmder, mysql db.MysqlDB) cmder.Cmders {
-	return cmder.Cmders{
-		tracked{root}, tracked{gorm},
-		tracked{&adminCreateCmder{mysql: mysql}}, tracked{&adminResetCmder{mysql: mysql}},
-	}
+	return cmder.Cmders{root, gorm, &adminCreateCmder{mysql: mysql}, &adminResetCmder{mysql: mysql}}
 }
 
 // password reads the password from stdin (one line) with --password-stdin,

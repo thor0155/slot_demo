@@ -107,17 +107,28 @@ func TestCLIFirstAdmin(t *testing.T) {
 	expectRun(t, out, code, 1, "nothing to reset")
 	out, code = migrateRun(t, db, "", "admin", "create", "--email", "x@example.test")
 	expectRun(t, out, code, 1, "no password")
+
+	// cobra's own errors fail the process too (go-framework cmder)
+	out, code = migrateRun(t, db, "", "admin", "reset", "--emial", "boss@example.test", "--totp")
+	expectRun(t, out, code, 1, "unknown flag: --emial")
+	out, code = migrateRun(t, db, "", "admin", "create", "extra")
+	expectRun(t, out, code, 1, "unknown command")
 }
 
-// On the stack's admins: admin create, then admin reset ends the sessions,
-// sets the password, clears TOTP and is audited as cli.
+// On the stack's admins: admin create, then admin reset ends the sessions
+// (the dashboard's too), sets the password, clears TOTP and is audited as
+// cli.
 func TestCLIReset(t *testing.T) {
 	sup := superAdmin(t)
 	a := &Admin{Email: e2ekit.UniqueEmail("cli"), Password: "Cli1234pass"}
 	out, code := migrateRun(t, nil, a.Password+"\n", "admin", "create", "--email", a.Email, "--name", "CLI viewer",
 		"--role", "viewer", "--password-stdin", "--reason", "e2e")
 	expectRun(t, out, code, 0, "created "+a.Email)
-	signIn(t, a) // enrolls TOTP
+	signIn(t, a)                // enrolls TOTP
+	c := dashboard(t, a.Access) // a viewer watches the dashboard
+	if typ, _ := read(t, c, 5*time.Second); typ != dWelcome {
+		t.Fatalf("want Welcome, got %d", typ)
+	}
 
 	// nothing to change: refused, and the session stays
 	out, code = migrateRun(t, nil, "", "admin", "reset", "--email", a.Email, "--role", "viewer", "--activate")
@@ -132,6 +143,7 @@ func TestCLIReset(t *testing.T) {
 	expectRun(t, out, code, 0, "reset "+a.Email)
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
 	e2ekit.Expect(t, r, 401, "")
+	expectDashboardEnded(t, c) // without Redis: the database's token version
 	e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil),
 		401, "InvalidCredentials")
 	a.Password = "Cli5678pass"

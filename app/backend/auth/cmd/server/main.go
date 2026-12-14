@@ -21,8 +21,7 @@ func main() {
 
 	lifecycle, err := GenLifecycle(log, configHelper)
 	if err != nil {
-		log.Error("gen lifecycle", zap.Error(err))
-		return
+		log.Fatal("gen lifecycle", zap.Error(err)) // exit code 1: a deployment must see it
 	}
 
 	if err := lifecycle.Run(); err != nil {

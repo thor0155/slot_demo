@@ -201,6 +201,13 @@ func TestDashboardClosesForADisabledAdmin(t *testing.T) {
 	}
 	e2ekit.Expect(t, call(t, "PUT", "/admins/"+viewer.ID, map[string]any{"status": "disabled", "reason": "e2e"},
 		superAdmin(t)), 200, "")
+	expectDashboardEnded(t, c)
+}
+
+// expectDashboardEnded waits for the dashboard to send InvalidToken and
+// close: the admin is checked again every 15 seconds.
+func expectDashboardEnded(t *testing.T, c *websocket.Conn) {
+	t.Helper()
 	deadline := time.Now().Add(25 * time.Second)
 	for time.Now().Before(deadline) {
 		typ, payload := read(t, c, 5*time.Second)
