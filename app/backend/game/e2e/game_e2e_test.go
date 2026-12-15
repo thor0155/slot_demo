@@ -107,7 +107,7 @@ func TestSpinOverWebSocket(t *testing.T) {
 	require.EqualValues(t, tSpinResult, m.Type, "spin: %+v", decode[wsError](t, m))
 	res := decode[spinResult](t, m)
 	require.EqualValues(t, id, res.ReqID, "result")
-	require.NotEmpty(t, res.RoundID, "result")
+	require.NotEmpty(t, res.RoundID, "result: %+v", res)
 	require.EqualValues(t, credit, res.Bet, "result")
 	require.Len(t, res.Grid, 30, "result")
 	var cascadeWin int64

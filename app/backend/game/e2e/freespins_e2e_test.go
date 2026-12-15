@@ -53,6 +53,6 @@ func TestFreeSpinsFeature(t *testing.T) {
 	}
 	// back to paid spins
 	res = decode[spinResult](t, w.spin(fmt.Sprintf("freespin-%s-after", p.ID), bet))
-	require.False(t, res.IsFreeSpin, "after the feature")
+	require.False(t, res.IsFreeSpin, "after the feature: %+v", res)
 	require.EqualValues(t, balance-bet+res.TotalWin, res.Balance, "after the feature")
 }

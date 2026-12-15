@@ -71,7 +71,7 @@ func TestLaunch(t *testing.T) {
 	u, token := launchToken(t, p, s.game, map[string]any{"lang": "zh-TW"})
 	require.Equal(t, "localhost:5173", u.Host, "launch url")
 	require.Equal(t, "zh-TW", u.Query().Get("lang"), "launch url")
-	require.True(t, len(token) >= 40, "launch url")
+	require.True(t, len(token) >= 40, "launch url %s", u)
 
 	r := s.redeem(t, token)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
@@ -126,7 +126,7 @@ func TestLaunchRefusals(t *testing.T) {
 	u, _ := launchToken(t, p, code, nil)
 	require.Equal(t, "games.example", u.Host, "launch url keeps its own query")
 	require.Equal(t, "dark", u.Query().Get("skin"), "launch url keeps its own query")
-	require.NotEmpty(t, u.Query().Get("launch"), "launch url keeps its own query")
+	require.NotEmpty(t, u.Query().Get("launch"), "launch url keeps its own query: %s", u)
 	put("maintenance", "https://games.example/e2e")
 	resp = launchGame(t, p, code, nil)
 	require.Equal(t, 503, resp.Status, "%s", resp.Raw)

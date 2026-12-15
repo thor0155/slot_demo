@@ -172,8 +172,8 @@ func finish(t *testing.T, a *Admin, s step) {
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var sess session
 	r.Into(t, &sess)
-	require.NotNil(t, cookie, "refresh cookie")
-	require.True(t, cookie.HttpOnly, "refresh cookie")
+	require.NotNil(t, cookie, "refresh cookie: %+v", cookie)
+	require.True(t, cookie.HttpOnly, "refresh cookie: %+v", cookie)
 	require.EqualValues(t, http.SameSiteStrictMode, cookie.SameSite, "refresh cookie")
 	require.Equal(t, "/api/admin/v1/auth", cookie.Path, "refresh cookie")
 	require.NotContains(t, string(r.Raw), cookie.Value, "the refresh token is in the body too")
@@ -197,7 +197,7 @@ func superAdmin(t *testing.T) *Admin {
 	superOnce.Do(func() {
 		a := &Admin{Email: bootstrapEmail, Password: bootstrapPass, Secret: e2ekit.Secret(t, "admin-bootstrap.totp")}
 		s := login(t, a.Email, a.Password)
-		require.True(t, s.MfaRequired, "the first super admin should be enrolled")
+		require.True(t, s.MfaRequired, "the first super admin should be enrolled: %+v", s)
 		// another run may have used this step's code: try the next steps
 		for i := 0; ; i++ {
 			r, cookie := raw(t, "POST", "/auth/login/mfa", map[string]any{"mfa_token": s.MfaToken,

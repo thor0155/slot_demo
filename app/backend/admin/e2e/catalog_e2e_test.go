@@ -131,12 +131,12 @@ func TestCatalogGames(t *testing.T) {
 	require.Equal(t, "Conflict", resp.Error.Code)
 	delete(in, "create")
 	g := findGame(t, operator, code)
-	require.NotNil(t, g, "game after put")
+	require.NotNil(t, g, "game after put: %+v", g)
 	require.Equal(t, "Admin E2E", g.Name, "game after put")
 	require.Equal(t, "hidden", g.Status, "game after put")
 	require.EqualValues(t, 7, g.Sort, "game after put")
 	require.EqualValues(t, p.Code, g.Provider, "game after put")
-	require.Nil(t, g.IconURL, "game after put")
+	require.Nil(t, g.IconURL, "game after put: %+v", g)
 	// a game never changes provider (platform refuses it)
 	other := e2ekit.NewProvider(t)
 	resp = call(t, "PUT", path, map[string]any{"provider": other.Code, "name": "Moved", "status": "active"}, operator)
@@ -149,8 +149,8 @@ func TestCatalogGames(t *testing.T) {
 	require.Len(t, logs, 2, "game.put audit")
 	require.EqualValues(t, operator.ID, logs[0].AdminID, "game.put audit")
 	require.Equal(t, "launch", logs[0].Reason, "game.put audit")
-	require.Contains(t, string(logs[0].Before), `"status":"hidden"`, "game.put audit")
-	require.Contains(t, string(logs[0].After), `"status":"active"`, "game.put audit")
+	require.Contains(t, string(logs[0].Before), `"status":"hidden"`, "game.put audit: %+v", logs)
+	require.Contains(t, string(logs[0].After), `"status":"active"`, "game.put audit: %+v", logs)
 	require.Equal(t, "null", string(logs[1].Before), "game.put audit")
 
 	// the icon: an upload, then admin's public copy of platform's
@@ -162,9 +162,9 @@ func TestCatalogGames(t *testing.T) {
 	resp = e2ekit.Call(t, "PUT", adminURL+path+"/icon", icon, h)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	g = findGame(t, operator, code)
-	require.NotNil(t, g, "icon url")
-	require.NotNil(t, g.IconURL, "icon url")
-	require.True(t, strings.HasPrefix(*g.IconURL, "/api/admin/v1/games/"+code+"/icon?v="), "icon url")
+	require.NotNil(t, g, "icon url: %+v", g)
+	require.NotNil(t, g.IconURL, "icon url: %+v", g)
+	require.True(t, strings.HasPrefix(*g.IconURL, "/api/admin/v1/games/"+code+"/icon?v="), "icon url: %+v", g)
 	res, body := getIcon(t, *g.IconURL, "")
 	require.EqualValues(t, 200, res.StatusCode, "icon")
 	require.Equal(t, "image/png", res.Header.Get("Content-Type"), "icon")
@@ -177,7 +177,7 @@ func TestCatalogGames(t *testing.T) {
 	require.EqualValues(t, 404, res.StatusCode, "missing icon")
 	logs = auditsOf(t, "game.icon", "game", code)
 	require.Len(t, logs, 1, "game.icon audit: %+v", logs)
-	require.Contains(t, string(logs[0].After), `"bytes":`, "game.icon audit")
+	require.Contains(t, string(logs[0].After), `"bytes":`, "game.icon audit: %+v", logs)
 
 	resp = call(t, "DELETE", path, nil, viewer)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
@@ -190,7 +190,7 @@ func TestCatalogGames(t *testing.T) {
 	logs = auditsOf(t, "game.delete", "game", code)
 	require.Len(t, logs, 1, "game.delete audit")
 	require.Equal(t, "retired", logs[0].Reason, "game.delete audit")
-	require.Contains(t, string(logs[0].Before), `"name":"Admin E2E"`, "game.delete audit")
+	require.Contains(t, string(logs[0].Before), `"name":"Admin E2E"`, "game.delete audit: %+v", logs)
 }
 
 // An add whose entry was lost (platform made the game, the audit insert
@@ -220,8 +220,8 @@ func TestCatalogAddRetryRecordsALostEntry(t *testing.T) {
 	require.Len(t, logs, 1, "late game.put")
 	require.Equal(t, "retry", logs[0].Reason, "late game.put")
 	require.Equal(t, "null", string(logs[0].Before), "late game.put")
-	require.Contains(t, string(logs[0].After), `"recorded_late":true`, "late game.put")
-	require.Contains(t, string(logs[0].After), `"name":"Late"`, "late game.put")
+	require.Contains(t, string(logs[0].After), `"recorded_late":true`, "late game.put: %+v", logs)
+	require.Contains(t, string(logs[0].After), `"name":"Late"`, "late game.put: %+v", logs)
 	// recorded once: another add is a conflict now
 	resp = call(t, "PUT", path, add, operator)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
@@ -247,7 +247,7 @@ func TestCatalogDeleteRetryRecordsALostEntry(t *testing.T) {
 	require.Len(t, logs, 1, "game.delete audit")
 	require.Equal(t, "retry", logs[0].Reason, "game.delete audit")
 	require.Equal(t, `{"recorded_late":true}`, string(logs[0].After), "game.delete audit")
-	require.Contains(t, string(logs[0].Before), `"name":"Lost"`, "game.delete audit")
+	require.Contains(t, string(logs[0].Before), `"name":"Lost"`, "game.delete audit: %+v", logs)
 	// recorded once; a code never seen is simply not found
 	resp = call(t, "DELETE", path, nil, operator)
 	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
@@ -343,5 +343,5 @@ func TestAnnouncements(t *testing.T) {
 	logs := auditsOf(t, "announcement.delete", "announcement", lost.ID)
 	require.Len(t, logs, 1, "late announcement.delete")
 	require.Equal(t, `{"recorded_late":true}`, string(logs[0].After), "late announcement.delete")
-	require.Contains(t, string(logs[0].Before), "lost", "late announcement.delete")
+	require.Contains(t, string(logs[0].Before), "lost", "late announcement.delete: %+v", logs)
 }

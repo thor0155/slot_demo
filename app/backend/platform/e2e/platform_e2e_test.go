@@ -110,8 +110,8 @@ func TestSettle(t *testing.T) {
 	r.Into(t, &got)
 	want := int64(signupBonus - 5*credit + 12*credit)
 	require.EqualValues(t, want, got.Balance, "settle")
-	require.NotEmpty(t, got.BetEntry, "settle")
-	require.NotEmpty(t, got.WinEntry, "settle")
+	require.NotEmpty(t, got.BetEntry, "settle %+v, want balance %d", got, want)
+	require.NotEmpty(t, got.WinEntry, "settle %+v, want balance %d", got, want)
 	require.EqualValues(t, want, e2ekit.Balance(t, p), "balance")
 
 	// newest first: payout, bet, signup bonus
@@ -140,8 +140,8 @@ func TestSettle(t *testing.T) {
 	var lose settled
 	r.Into(t, &lose)
 	require.EqualValues(t, want-2*credit, lose.Balance, "losing round")
-	require.NotEmpty(t, lose.BetEntry, "losing round")
-	require.Empty(t, lose.WinEntry, "losing round")
+	require.NotEmpty(t, lose.BetEntry, "losing round %+v", lose)
+	require.Empty(t, lose.WinEntry, "losing round %+v", lose)
 }
 
 // A retry answers the first settlement, even after the balance moved on.
@@ -247,8 +247,8 @@ func TestSettleFreeSpin(t *testing.T) {
 	var got settled
 	r.Into(t, &got)
 	require.EqualValues(t, signupBonus+6*credit, got.Balance, "free spin")
-	require.Empty(t, got.BetEntry, "free spin")
-	require.NotEmpty(t, got.WinEntry, "free spin")
+	require.Empty(t, got.BetEntry, "free spin %+v", got)
+	require.NotEmpty(t, got.WinEntry, "free spin %+v", got)
 	var again settled
 	r = s.settle(t, body)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
@@ -264,8 +264,8 @@ func TestSettleFreeSpin(t *testing.T) {
 	var none settled
 	r.Into(t, &none)
 	require.EqualValues(t, signupBonus+6*credit, none.Balance, "empty round")
-	require.Empty(t, none.BetEntry, "empty round")
-	require.Empty(t, none.WinEntry, "empty round")
+	require.Empty(t, none.BetEntry, "empty round %+v", none)
+	require.Empty(t, none.WinEntry, "empty round %+v", none)
 	_, total := ledger(t, p, "")
 	require.EqualValues(t, 2, total, "ledger total")
 }
@@ -475,9 +475,9 @@ func TestWalletEvents(t *testing.T) {
 				continue
 			}
 			a, ok := want[ev.Type]
-			require.True(t, ok, "event")
+			require.True(t, ok, "event %s", m.Data)
 			require.EqualValues(t, ev.Amount, a, "event")
-			require.NotEmpty(t, ev.LedgerID, "event")
+			require.NotEmpty(t, ev.LedgerID, "event %s", m.Data)
 			if ev.Type != "signup_bonus" {
 				require.Equal(t, s.game+":"+round, ev.RefID, "event ref %s", m.Data)
 			}

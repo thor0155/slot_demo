@@ -66,7 +66,7 @@ func TestLaunchedSession(t *testing.T) {
 	require.Equal(t, "zh-TW", s.Lang, "session")
 	require.Equal(t, "Bearer", s.TokenType, "session")
 	require.EqualValues(t, 7200, s.ExpiresIn, "session")
-	require.NotEmpty(t, s.Token, "session")
+	require.NotEmpty(t, s.Token, "session %+v", s)
 	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(s.Token))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token))

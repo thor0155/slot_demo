@@ -153,7 +153,8 @@ func TestCLIReset(t *testing.T) {
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 	a.Password = "Cli5678pass"
-	require.True(t, login(t, a.Email, a.Password).EnrollRequired, "TOTP should be enrolled again")
+	s := login(t, a.Email, a.Password)
+	require.True(t, s.EnrollRequired, "TOTP should be enrolled again: %+v", s)
 
 	// audited as cli, newest first
 	r = call(t, "GET", "/audit-logs?target_type=admin&target_id="+a.ID, nil, sup)

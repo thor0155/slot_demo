@@ -242,7 +242,7 @@ func TestRebuildIsRepeatableAndClosedDaysStay(t *testing.T) {
 	f.round(3, "g1", at(10, 20, 0, 0))
 	f.s.Run(context.Background())
 	r, _ = f.s.Rebuild(context.Background(), date(10), false)
-	assert.True(t, r.Skipped, "a closed day changed")
+	assert.True(t, r.Skipped, "a closed day changed: %+v", r)
 	assert.EqualValues(t, 250, r.Bets)
 	got, err := f.s.RebuildRange(context.Background(), span(10, 10))
 	require.NoError(t, err)

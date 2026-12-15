@@ -75,18 +75,18 @@ func TestGameIcon(t *testing.T) {
 	p := e2ekit.NewProvider(t)
 	game := p.AddGame(t, "https://example.test/play")
 	pl := e2ekit.NewPlayer(t, "icon")
-	require.Nil(t, lobbyIcon(t, pl, game), "icon_url")
+	require.Nil(t, lobbyIcon(t, pl, game), "icon_url before any upload")
 
 	icon := pngIcon(t, 256, 256, 1)
 	r := putIcon(t, p, game, icon)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var v iconGame
 	r.Into(t, &v)
-	require.NotNil(t, v.IconURL, "icon_url")
+	require.NotNil(t, v.IconURL, "icon_url: %s", r.Raw)
 	require.Contains(t, *v.IconURL, "/games/"+game+"/icon?v=", "icon_url")
 	path := *v.IconURL
 	got := lobbyIcon(t, pl, game)
-	require.NotNil(t, got, "lobby icon_url")
+	require.NotNil(t, got, "lobby icon_url %v, want %s", got, path)
 	require.EqualValues(t, path, *got, "lobby icon_url")
 
 	res, body := getIcon(t, path, nil) // no access token: an <img> sends none
@@ -110,7 +110,7 @@ func TestGameIcon(t *testing.T) {
 	resp := putIcon(t, p, game, pngIcon(t, 256, 256, 2))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	got = lobbyIcon(t, pl, game)
-	require.NotNil(t, got, "icon_url")
+	require.NotNil(t, got, "lobby icon_url after a new icon")
 	require.NotEqual(t, path, *got, "icon_url")
 }
 

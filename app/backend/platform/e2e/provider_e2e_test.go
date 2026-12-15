@@ -187,7 +187,7 @@ func TestProviderSuspended(t *testing.T) {
 	require.Equal(t, 503, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Maintenance", resp.Error.Code)
 	st, ok := getLobby(t, p).game(s.game)
-	require.True(t, ok, "suspended provider's game: listed")
+	require.True(t, ok, "suspended provider's game: listed %v, status %q", ok, st)
 	require.Equal(t, "active", st, "suspended provider's game: listed")
 	put("active")
 	resp = s.settle(t, s.settleBody(p, roundID(), credit, 0))

@@ -100,8 +100,8 @@ func TestReconciliation(t *testing.T) {
 	require.Equal(t, "pending", getOrder(t, p, lost.ID).Status, "pay_lost: provider")
 	// the checkout page shows the provider's side
 	_, page := get(t, lost.PayURL)
-	require.Contains(t, page, "paid, TWD 100", "checkout page after pay_lost")
-	require.NotContains(t, page, `value="pay"`, "checkout page after pay_lost")
+	require.Contains(t, page, "paid, TWD 100", "checkout page after pay_lost: %s", page)
+	require.NotContains(t, page, `value="pay"`, "checkout page after pay_lost: %s", page)
 
 	wrong := createOrder(t, p, "pack_500")
 	checkout(t, wrong, "pay_wrong")
@@ -112,14 +112,14 @@ func TestReconciliation(t *testing.T) {
 	run := reconcile(t, h, day, "provider")
 	open := items(t, h, run.ID, "open")
 	_, ok := open["not_paid_here "+paidTrade]
-	require.False(t, ok, "the paid order is an issue")
+	require.False(t, ok, "the paid order is an issue: %+v", open)
 	it, ok := open["not_paid_here "+lostTrade]
-	require.True(t, ok, "pay_lost issue")
+	require.True(t, ok, "pay_lost issue %+v", it)
 	require.EqualValues(t, lost.ID, it.OrderID, "pay_lost issue")
-	require.Contains(t, string(it.Ours), `"status":"pending"`, "pay_lost issue")
+	require.Contains(t, string(it.Ours), `"status":"pending"`, "pay_lost issue %+v", it)
 	w, ok := open["not_paid_here "+wrongTrade]
-	require.True(t, ok, "pay_wrong issue")
-	require.Contains(t, string(w.Theirs), `"amount":501`, "pay_wrong issue")
+	require.True(t, ok, "pay_wrong issue %+v", w)
+	require.Contains(t, string(w.Theirs), `"amount":501`, "pay_wrong issue %+v", w)
 
 	// resolve one with a note; it stays resolved in the next run
 	r := e2ekit.Call(t, "POST", paymentURL+"/internal/v1/reconciliations/items/"+w.ID+"/resolve",
@@ -145,7 +145,7 @@ func TestReconciliation(t *testing.T) {
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var runs []reconRun
 	r.Into(t, &runs)
-	require.True(t, len(runs) >= 2, "runs")
+	require.True(t, len(runs) >= 2, "runs %+v", runs)
 	require.Equal(t, "provider", runs[0].Kind, "runs")
 	id0, _ := strconv.ParseUint(runs[0].ID, 10, 64)
 	id1, _ := strconv.ParseUint(runs[1].ID, 10, 64)
@@ -176,7 +176,7 @@ func TestStatementIsSigned(t *testing.T) {
 	v = url.Values{"from": {now.Add(-time.Hour).Format(time.RFC3339)}, "to": {now.Format(time.RFC3339)}, "nonce": {"e2e"}}
 	code, body := post(t, "/api/payment/v1/mock/statement", v, "")
 	require.EqualValues(t, 200, code, "signed statement")
-	require.True(t, strings.HasPrefix(body, "["), "signed statement")
+	require.True(t, strings.HasPrefix(body, "["), "signed statement: %d %s", code, body)
 }
 
 // The cash report, rebuilt on demand, counts today's orders.

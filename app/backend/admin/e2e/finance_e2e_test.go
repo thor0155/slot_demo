@@ -189,7 +189,7 @@ func TestFinanceReports(t *testing.T) {
 	require.True(t, strings.HasPrefix(lines[1], day+","), "csv: %q", res.Body)
 	require.EqualValues(t, before+1, financeAudit(t, "report.export", "report", "revenue"), "the export is not in the audit log")
 	res = download(t, fin, "/reports/payments?format=csv&by=pack&from="+day+"&to="+day)
-	require.True(t, strings.HasPrefix(res.Body, "\xEF\xBB\xBFperiod,pack_code,created,paid,paid_amount_twd"), "payments csv")
+	require.True(t, strings.HasPrefix(res.Body, "\xEF\xBB\xBFperiod,pack_code,created,paid,paid_amount_twd"), "payments csv: %q", res.Body)
 }
 
 func financeAudit(t *testing.T, action, targetType, target string) int64 {

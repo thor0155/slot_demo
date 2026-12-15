@@ -40,7 +40,7 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 	require.Equal(t, "pending", o.Status, "order")
 	require.EqualValues(t, 100, o.Amount, "order")
 	require.EqualValues(t, 1000*credit, o.Credits, "order")
-	require.Contains(t, o.PayURL, "/api/payment/v1/mock/checkout/"+o.ID+"?t=", "order")
+	require.Contains(t, o.PayURL, "/api/payment/v1/mock/checkout/"+o.ID+"?t=", "order: %+v", o)
 	resp := e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "nope"}, e2ekit.Bearer(p.Access))
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
@@ -59,8 +59,8 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 	u, _ := url.Parse(o.PayURL)
 	require.EqualValues(t, http.StatusSeeOther, postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {"pay"}}).StatusCode, "pay")
 	o = waitStatus(t, p, o.ID, "credited", 5*time.Second)
-	require.NotNil(t, o.PaidAt, "credited order without times")
-	require.NotNil(t, o.CreditedAt, "credited order without times")
+	require.NotNil(t, o.PaidAt, "credited order without times: %+v", o)
+	require.NotNil(t, o.CreditedAt, "credited order without times: %+v", o)
 	require.EqualValues(t, before+1000*credit, e2ekit.Balance(t, p), "balance")
 	entries := depositEntries(t, h, p)
 	require.Len(t, entries, 1, "deposit ledger")
@@ -69,8 +69,8 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 
 	// the checkout page now shows the final status and no buttons
 	_, body := get(t, u.String())
-	require.Contains(t, body, "credited", "checkout page after pay")
-	require.NotContains(t, body, `value="pay"`, "checkout page after pay")
+	require.Contains(t, body, "credited", "checkout page after pay: %s", body)
+	require.NotContains(t, body, `value="pay"`, "checkout page after pay: %s", body)
 }
 
 // A callback moves an order only once the provider's own records confirm
@@ -104,7 +104,7 @@ func TestNotify(t *testing.T) {
 	// the provider retries its callback: acknowledged, credited only once
 	status, tradeNo := providerTrade(t, o.ID)
 	require.Equal(t, "paid", status, "provider trade")
-	require.NotEmpty(t, tradeNo, "provider trade")
+	require.NotEmpty(t, tradeNo, "provider trade: %s %s", status, tradeNo)
 	for i := 0; i < 3; i++ {
 		code, body := notify(t, o.ID, o.Amount, "success", "", tradeNo)
 		require.Equal(t, 200, code, "repeated notify %d: %s", i, body)
@@ -128,7 +128,7 @@ func TestFailedPayment(t *testing.T) {
 	checkout(t, o, "fail")
 	got := getOrder(t, p, o.ID)
 	require.Equal(t, "failed", got.Status, "after fail")
-	require.Nil(t, got.PaidAt, "after fail")
+	require.Nil(t, got.PaidAt, "after fail: %+v", got)
 	// a stale page's Pay button records no payment at the provider
 	checkout(t, o, "pay")
 	status, _ := providerTrade(t, o.ID)
@@ -176,15 +176,15 @@ func TestDepositLimits(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "pay")
 	l := limits(t, e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/limits", nil, e2ekit.Bearer(p.Access)))
 	d := l["daily"]
-	require.True(t, d.PlatformLimit > 0, "daily limit of a new player")
-	require.Nil(t, d.OwnLimit, "daily limit of a new player")
+	require.True(t, d.PlatformLimit > 0, "daily limit of a new player: %+v", d)
+	require.Nil(t, d.OwnLimit, "daily limit of a new player: %+v", d)
 	require.EqualValues(t, d.PlatformLimit, d.Limit, "daily limit of a new player")
 	require.EqualValues(t, 0, d.Used, "daily limit of a new player")
 
 	l = limits(t, setLimits(t, p, map[string]any{"daily": 600}))
 	d = l["daily"]
 	require.EqualValues(t, 600, d.Limit, "stricter limit")
-	require.Nil(t, d.Pending, "stricter limit")
+	require.Nil(t, d.Pending, "stricter limit: %+v", d)
 	createOrder(t, p, "pack_500")
 	resp := e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "pack_500"},
 		e2ekit.Bearer(p.Access))
@@ -196,15 +196,15 @@ func TestDepositLimits(t *testing.T) {
 	require.EqualValues(t, 600, d.Limit, "looser limit waits a day")
 	require.EqualValues(t, 500, d.Used, "looser limit waits a day")
 	require.EqualValues(t, 100, d.Remaining, "looser limit waits a day")
-	require.NotNil(t, d.Pending, "looser limit waits a day")
+	require.NotNil(t, d.Pending, "looser limit waits a day: %+v", d)
 	require.EqualValues(t, 5000, *d.Pending.OwnLimit, "looser limit waits a day")
-	require.True(t, time.Until(d.Pending.EffectiveAt) >= 23*time.Hour, "looser limit waits a day")
+	require.True(t, time.Until(d.Pending.EffectiveAt) >= 23*time.Hour, "looser limit waits a day: %+v", d)
 	l = limits(t, setLimits(t, p, map[string]any{"weekly": 2000}))
 	require.EqualValues(t, 2000, l["weekly"].Limit, "another period's change dropped or moved the daily raise")
-	require.NotNil(t, l["daily"].Pending, "another period's change dropped or moved the daily raise")
+	require.NotNil(t, l["daily"].Pending, "another period's change dropped or moved the daily raise: %+v", l)
 	require.WithinDuration(t, d.Pending.EffectiveAt, l["daily"].Pending.EffectiveAt, 0, "another period's change dropped or moved the daily raise")
 	l = limits(t, setLimits(t, p, map[string]any{"daily": 600}))
-	require.Nil(t, l["daily"].Pending, "setting the current limit again keeps the pending one")
+	require.Nil(t, l["daily"].Pending, "setting the current limit again keeps the pending one: %+v", l["daily"])
 
 	for _, bad := range []map[string]any{{"daily": 0}, {"daily": l["daily"].PlatformLimit + 1}, {}, {"yearly": 1}} {
 		resp := setLimits(t, p, bad)

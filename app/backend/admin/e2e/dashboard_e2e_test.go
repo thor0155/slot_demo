@@ -120,8 +120,8 @@ func TestDashboardLive(t *testing.T) {
 			require.EqualValues(t, 100, r.Bet, "round pushed")
 			require.EqualValues(t, 6000, r.Win, "round pushed")
 			require.EqualValues(t, 60, r.Multiple, "round pushed")
-			require.True(t, r.Big, "round pushed")
-			require.NotEmpty(t, r.Nickname, "round pushed")
+			require.True(t, r.Big, "round pushed: %+v", r)
+			require.NotEmpty(t, r.Nickname, "round pushed: %+v", r)
 			if typ == dRoundFeed {
 				fed = true
 			} else {
@@ -129,8 +129,8 @@ func TestDashboardLive(t *testing.T) {
 			}
 		}
 	}
-	require.True(t, fed, "pushed: round")
-	require.True(t, big, "pushed: round")
+	require.True(t, fed, "pushed: round %v, big win %v, ticks %d", fed, big, ticks)
+	require.True(t, big, "pushed: round %v, big win %v, ticks %d", fed, big, ticks)
 	require.NotEqual(t, 0, ticks, "pushed: round")
 
 	// what the dashboard reads when it opens
@@ -163,13 +163,13 @@ func TestDashboardLive(t *testing.T) {
 		Minutes []struct{ Rounds int64 } `json:"minutes"`
 	}
 	r.Into(t, &d)
-	require.True(t, d.Today.Bet >= 100, "summary")
-	require.True(t, d.Today.Win >= 6000, "summary")
-	require.True(t, d.Today.Rounds >= 1, "summary")
-	require.True(t, d.Today.Players >= 1, "summary")
+	require.True(t, d.Today.Bet >= 100, "summary: %+v", d)
+	require.True(t, d.Today.Win >= 6000, "summary: %+v", d)
+	require.True(t, d.Today.Rounds >= 1, "summary: %+v", d)
+	require.True(t, d.Today.Players >= 1, "summary: %+v", d)
 	require.Len(t, d.Minutes, 60, "summary")
-	require.True(t, d.Minutes[59].Rounds+d.Minutes[58].Rounds >= 1, "summary")
-	require.True(t, d.Online >= 0, "summary")
+	require.True(t, d.Minutes[59].Rounds+d.Minutes[58].Rounds >= 1, "summary: %+v", d)
+	require.True(t, d.Online >= 0, "summary: %+v", d)
 }
 
 func TestDashboardRefusesABadToken(t *testing.T) {
@@ -276,5 +276,5 @@ func TestDashboardCountsARoundOfCalls(t *testing.T) {
 	assert.EqualValues(t, 100, x.Bet, "round counted")
 	assert.EqualValues(t, 50, x.Win, "round counted")
 	assert.EqualValues(t, 0.5, x.Multiple, "round counted")
-	assert.False(t, x.Big, "round counted")
+	assert.False(t, x.Big, "round counted: %+v", x)
 }

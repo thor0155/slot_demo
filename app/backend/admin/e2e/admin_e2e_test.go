@@ -41,18 +41,18 @@ func TestSuperAdminSignsIn(t *testing.T) {
 func TestFirstLoginEnrollsTOTP(t *testing.T) {
 	a := newAdmin(t, "viewer")
 	s := login(t, a.Email, a.Password)
-	require.True(t, s.EnrollRequired, "first login")
-	require.NotEmpty(t, s.EnrollToken, "first login")
-	require.NotEmpty(t, s.Secret, "first login")
-	require.Empty(t, s.MfaToken, "first login")
+	require.True(t, s.EnrollRequired, "first login: %+v", s)
+	require.NotEmpty(t, s.EnrollToken, "first login: %+v", s)
+	require.NotEmpty(t, s.Secret, "first login: %+v", s)
+	require.Empty(t, s.MfaToken, "first login: %+v", s)
 	r, _ := raw(t, "POST", "/auth/totp/enable", map[string]any{"enroll_token": s.EnrollToken, "code": "000000"}, nil, nil)
 	require.Equal(t, 400, r.Status, "%s", r.Raw)
 	require.Equal(t, "InvalidOTP", r.Error.Code)
 	finish(t, a, s)
 
 	s = login(t, a.Email, a.Password)
-	require.True(t, s.MfaRequired, "second login")
-	require.False(t, s.EnrollRequired, "second login")
+	require.True(t, s.MfaRequired, "second login: %+v", s)
+	require.False(t, s.EnrollRequired, "second login: %+v", s)
 	finish(t, a, s)
 	resp := call(t, "GET", "/me", nil, a)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
@@ -79,7 +79,7 @@ func TestRefreshRotation(t *testing.T) {
 
 	r, next := raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	require.NotNil(t, next, "no rotated cookie")
+	require.NotNil(t, next, "no rotated cookie: %+v", next)
 	require.NotEqual(t, a.Refresh.Value, next.Value, "no rotated cookie")
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh) // reused
 	require.Equal(t, 401, r.Status, "%s", r.Raw)
@@ -91,8 +91,8 @@ func TestRefreshRotation(t *testing.T) {
 	signIn(t, a)
 	r, cleared := raw(t, "POST", "/auth/logout", nil, csrf, a.Refresh)
 	require.EqualValues(t, http.StatusNoContent, r.Status, "logout")
-	require.NotNil(t, cleared, "logout")
-	require.True(t, cleared.MaxAge < 0, "logout")
+	require.NotNil(t, cleared, "logout: %d %+v", r.Status, cleared)
+	require.True(t, cleared.MaxAge < 0, "logout: %d %+v", r.Status, cleared)
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
 	require.Equal(t, 401, r.Status, "%s", r.Raw)
 	require.Equal(t, "InvalidToken", r.Error.Code)
@@ -170,7 +170,7 @@ func TestResetTOTP(t *testing.T) {
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 
 	s := login(t, a.Email, a.Password)
-	require.True(t, s.EnrollRequired, "login after a reset")
+	require.True(t, s.EnrollRequired, "login after a reset: %+v", s)
 	require.NotEqual(t, old, s.Secret, "login after a reset")
 	finish(t, a, s)
 	resp = call(t, "GET", "/me", nil, a)
@@ -204,7 +204,8 @@ func TestChangePassword(t *testing.T) {
 	resp = call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil)
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidCredentials", resp.Error.Code)
-	require.True(t, login(t, a.Email, "N3wPassword").MfaRequired, "login with the new password")
+	s := login(t, a.Email, "N3wPassword")
+	require.True(t, s.MfaRequired, "login with the new password: %+v", s)
 }
 
 // Wrong passwords lock the account for a while: then even the right one fails.

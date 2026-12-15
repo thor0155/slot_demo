@@ -87,9 +87,9 @@ func TestMemberListAndDetail(t *testing.T) {
 	require.EqualValues(t, 1, total(t, r), "members: %s", r.Raw)
 
 	m := getMember(t, viewer, p.ID)
-	require.NotNil(t, m.Wallet, "member")
+	require.NotNil(t, m.Wallet, "member: %+v", m)
 	require.EqualValues(t, e2ekit.Balance(t, p), m.Wallet.Balance, "member")
-	require.NotEmpty(t, m.RecentLogins, "member")
+	require.NotEmpty(t, m.RecentLogins, "member: %+v", m)
 	resp := call(t, "GET", "/members/999999999999", nil, viewer)
 	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "NotFound", resp.Error.Code)
@@ -118,7 +118,7 @@ func TestPendingMemberHasNoWallet(t *testing.T) {
 	require.Len(t, list, 1, "pending member: %s", r.Raw)
 	m := getMember(t, super, list[0].ID)
 	require.Equal(t, "pending", m.Status, "pending member")
-	require.Nil(t, m.Wallet, "pending member")
+	require.Nil(t, m.Wallet, "pending member: %s", r.Raw)
 	resp = call(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
 		"kind": "correction", "amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)

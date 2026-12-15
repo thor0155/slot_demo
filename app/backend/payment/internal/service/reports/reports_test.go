@@ -126,7 +126,7 @@ func TestPayments(t *testing.T) {
 	// a closed day stays as it was, unless rebuilt by hand
 	f.order("pack_100", 100, entity.OrderFailed, at(10, 13, 0, 0), nil, nil)
 	r, _ := f.s.Rebuild(ctx, date(10), false)
-	assert.True(t, r.Skipped, "closed day")
+	assert.True(t, r.Skipped, "closed day %+v", r)
 	assert.EqualValues(t, 6, r.Created)
 	got, err := f.s.RebuildRange(ctx, span(10, 10))
 	require.NoError(t, err)
