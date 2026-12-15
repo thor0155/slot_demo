@@ -73,6 +73,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          check-latest: true # the runner caches an older patch
           cache-dependency-path: app/backend/${{ matrix.module }}/go.sum
 
       - name: go.mod and go.sum are tidy
@@ -145,6 +146,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          check-latest: true # the runner caches an older patch
           cache-dependency-path: app/backend/*/go.sum
       - uses: go-task/setup-task@v1
         with:
