@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 var paymentURL = e2ekit.Env("PAYMENT_URL", "http://localhost:8086")

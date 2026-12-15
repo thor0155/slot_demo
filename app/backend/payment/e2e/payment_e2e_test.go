@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestPacks(t *testing.T) {
@@ -53,11 +54,11 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 	require.EqualValues(t, 200, code, "checkout page")
 	code, _ = get(t, base+"?t=forged")
 	require.EqualValues(t, 403, code, "forged checkout token")
-	require.EqualValues(t, 403, postForm(t, base, url.Values{"t": {"forged"}, "action": {"pay"}}).StatusCode, "forged checkout action")
+	require.EqualValues(t, 403, postForm(t, base, url.Values{"t": {"forged"}, "action": {"pay"}}), "forged checkout action")
 
 	// pay: the order is credited to the platform wallet synchronously
 	u, _ := url.Parse(o.PayURL)
-	require.EqualValues(t, http.StatusSeeOther, postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {"pay"}}).StatusCode, "pay")
+	require.EqualValues(t, http.StatusSeeOther, postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {"pay"}}), "pay")
 	o = waitStatus(t, p, o.ID, "credited", 5*time.Second)
 	require.NotNil(t, o.PaidAt, "credited order without times: %+v", o)
 	require.NotNil(t, o.CreditedAt, "credited order without times: %+v", o)

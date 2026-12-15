@@ -167,10 +167,10 @@ func (f *fakePlatform) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch f.mode[op] {
 	case refuse:
-		answer(http.StatusConflict, string(apierr.CodeInsufficientBalance))
+		answer(http.StatusConflict, apierr.CodeInsufficientBalance)
 		return
 	case rolledBack:
-		answer(http.StatusConflict, string(apierr.CodeTransactionRolledBack))
+		answer(http.StatusConflict, apierr.CodeTransactionRolledBack)
 		return
 	case fail:
 		answer(http.StatusInternalServerError, "Failure")

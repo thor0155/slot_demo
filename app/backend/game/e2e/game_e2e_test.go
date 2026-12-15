@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 const credit = 100 // cents

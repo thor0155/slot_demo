@@ -23,8 +23,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 var paymentURL = e2ekit.Env("PAYMENT_URL", "http://localhost:8086")
@@ -122,7 +123,7 @@ func checkout(t *testing.T, o order, action string) {
 	t.Helper()
 	u, _ := url.Parse(o.PayURL)
 	base := strings.Split(o.PayURL, "?")[0]
-	require.EqualValues(t, http.StatusSeeOther, postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {action}}).StatusCode)
+	require.EqualValues(t, http.StatusSeeOther, postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {action}}))
 }
 
 // providerTrade asks the mock provider, as payment does, what it recorded
@@ -144,12 +145,12 @@ func get(t *testing.T, u string) (int, string) {
 	return res.StatusCode, string(b)
 }
 
-func postForm(t *testing.T, u string, v url.Values) *http.Response {
+func postForm(t *testing.T, u string, v url.Values) int {
 	t.Helper()
 	res, err := e2ekit.HTTP.PostForm(u, v)
 	require.NoError(t, err)
 	res.Body.Close()
-	return res
+	return res.StatusCode
 }
 
 // depositEntries returns the player's deposit ledger entries in platform.

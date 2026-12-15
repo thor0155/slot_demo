@@ -86,7 +86,7 @@ func dial(t *testing.T) *wsConn {
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, wsURL, nil)
 	require.NoError(t, err, "dial %s", wsURL)
-	t.Cleanup(func() { c.CloseNow() })
+	t.Cleanup(func() { _ = c.CloseNow() })
 	return &wsConn{t: t, c: c}
 }
 
