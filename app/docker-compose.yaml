@@ -259,6 +259,9 @@ services:
       DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
     volumes: [*secrets-volume]
     ports: ["8087:8080"]
+    # The platform e2e suite receives callbacks on the host. Docker Desktop
+    # provides host.docker.internal; Linux Docker needs this line.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       platform-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
