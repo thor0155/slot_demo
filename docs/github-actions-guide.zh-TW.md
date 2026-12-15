@@ -658,7 +658,7 @@ publish:
   needs: ci
 ```
 
-`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>` 與 `:latest`。只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
+`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>`，不是 pre-release（`v0.6.0-rc.1`）時也推送 `:latest`。只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
 
 Secrets 在 repository 的 Settings → Secrets and variables → Actions 設定。workflow 以 `${{ secrets.NAME }}` 讀取，GitHub 會在 log 中遮蔽它們的值。
 

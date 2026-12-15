@@ -199,9 +199,11 @@ Gateway（Envoy Gateway，HTTPRoute）：
 
 本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。
 
-推送 `v*` tag 時，[`release.yml`](../.github/workflows/release.yml) 發布該版本：先對該 commit 執行 `ci.yml`，其 e2e job 以該版本建置後端映像，所有測試通過後保存這些映像；接著把這些測試過的映像，連同平台網站與後台的映像，推送到 Docker Hub，名稱為 `thorlin/slot-demo-<name>:<tag>` 與 `:latest`。repository 需要設定 secrets `DOCKERHUB_USERNAME` 與 `DOCKERHUB_TOKEN`（具讀寫權限的 access token）。
+推送 `v*` tag 時，[`release.yml`](../.github/workflows/release.yml) 發布該版本：先對該 commit 執行 `ci.yml`，其 e2e job 以該版本建置後端映像，所有測試通過後保存這些映像；接著把這些測試過的映像，連同平台網站與後台的映像，推送到 Docker Hub，名稱為 `thorlin/slot-demo-<name>:<tag>`；不是 pre-release（如 `v0.6.0-rc.1`）時也推送 `:latest`。repository 需要設定 secrets `DOCKERHUB_USERNAME` 與 `DOCKERHUB_TOKEN`（具讀寫權限的 access token）。
 
 Cocos build 需要 GUI，CI 不建置遊戲客戶端映像。在該 tag 的 checkout 上執行 `task client:release`，以 Cocos CLI 建置並以相同 tag 推送 `thorlin/slot-demo-game-client`（先 `docker login`）。團隊開發時會改在登記為 CI runner 的專用建置機上執行這一步。
+
+Tag 採用 SemVer：`vMAJOR.MINOR.PATCH`，demo 階段維持 `0.x`。MINOR 對應 roadmap 的階段（`v0.6.x` 為階段六），PATCH 計算該階段內的修正與小步驟。Pre-release（`v0.6.0-rc.1`）用來試跑流程，不會更新 `:latest`。
 
 發布流程：
 

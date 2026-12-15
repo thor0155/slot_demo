@@ -5,7 +5,8 @@
 #   saves them: what is pushed below is what was tested.
 # - publish: pushes those backend images, and the platform site and back
 #   office images built here (their checks ran in ci), to Docker Hub as
-#   <namespace>/slot-demo-<name>:<tag> and :latest.
+#   <namespace>/slot-demo-<name>:<tag>, and :latest unless the tag is a
+#   pre-release (v1.2.3-rc.1).
 #
 # The game client image is not built here: the Cocos build needs a GUI.
 # `task client:release` builds and pushes it from a developer machine with
@@ -66,11 +67,13 @@ jobs:
       # slot-auth-server:latest -> thorlin/slot-demo-auth-server:v1.2.3 and :latest
       - name: Push
         run: |
+          tags="$VERSION"
+          [[ "$VERSION" == *-* ]] || tags="$tags latest" # a pre-release leaves latest alone
           images=$(docker compose -f app/docker-compose.yaml --profile app --profile web config --images | grep '^slot-')
           for image in $images; do
             repo="$NAMESPACE/slot-demo-${image#slot-}"
             repo="${repo%%:*}"
-            for tag in "$VERSION" latest; do
+            for tag in $tags; do
               docker tag "$image" "$repo:$tag"
               docker push --quiet "$repo:$tag"
             done

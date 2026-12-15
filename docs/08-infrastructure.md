@@ -199,9 +199,11 @@ Gateway (Envoy Gateway, HTTPRoute):
 
 Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint and govulncheck versions (golangci-lint v2: a v1 binary cannot read the config).
 
-[`release.yml`](../.github/workflows/release.yml) publishes a release when a `v*` tag is pushed: it runs `ci.yml` on the tagged commit, whose e2e job builds the backend images as that version and saves them once every suite passed, then pushes those tested images, with the platform site and back office images, to Docker Hub as `thorlin/slot-demo-<name>:<tag>` and `:latest`. The repository needs the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token with read and write access).
+[`release.yml`](../.github/workflows/release.yml) publishes a release when a `v*` tag is pushed: it runs `ci.yml` on the tagged commit, whose e2e job builds the backend images as that version and saves them once every suite passed, then pushes those tested images, with the platform site and back office images, to Docker Hub as `thorlin/slot-demo-<name>:<tag>`, and `:latest` unless the tag is a pre-release such as `v0.6.0-rc.1`. The repository needs the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token with read and write access).
 
 The Cocos build needs a GUI, so CI does not build the game client image. On the tag's checkout, `task client:release` builds it with the Cocos CLI and pushes `thorlin/slot-demo-game-client` with the same tag (`docker login` first). A team would run that build on a dedicated build machine registered as a CI runner instead.
+
+Tags follow SemVer, `vMAJOR.MINOR.PATCH`, at `0.x` while this is a demo: MINOR is the roadmap phase (`v0.6.x` is phase 6), PATCH counts fixes and steps within it. A pre-release, `v0.6.0-rc.1`, tries the pipeline without moving `:latest`.
 
 Releasing:
 

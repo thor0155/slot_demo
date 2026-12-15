@@ -67,9 +67,14 @@ tasks:
       # The Cocos build needs a GUI, so CI cannot build this image;
       # release.yml pushes every other image for the same tag.
       - task: build
-      - docker build -t "{{.REPO}}:{{.VERSION}}" -t "{{.REPO}}:latest" {{.CLIENT_DIR}}
+      - docker build -t "{{.REPO}}:{{.VERSION}}" {{.CLIENT_DIR}}
       - docker push "{{.REPO}}:{{.VERSION}}"
-      - docker push "{{.REPO}}:latest"
+      # latest only for a release, not a pre-release (v1.2.3-rc.1), like release.yml
+      - >-
+        case "{{.VERSION}}" in
+        *-*) echo "pre-release, latest left alone" ;;
+        *) docker tag "{{.REPO}}:{{.VERSION}}" "{{.REPO}}:latest" && docker push "{{.REPO}}:latest" ;;
+        esac
 
   up:
     desc: Serve the built client with nginx at http://localhost:5173

@@ -658,7 +658,7 @@ publish:
   needs: ci
 ```
 
-`publish` runs only when every job of `ci.yml` passed. It loads the saved images with `download-artifact` and `docker load`, builds the platform site and back office images, signs in with `docker/login-action` from the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and pushes each image as `thorlin/slot-demo-<name>:<tag>` and `:latest`. Building once and pushing the images the suites ran on, rather than building again for the push, means the release is exactly what was tested.
+`publish` runs only when every job of `ci.yml` passed. It loads the saved images with `download-artifact` and `docker load`, builds the platform site and back office images, signs in with `docker/login-action` from the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and pushes each image as `thorlin/slot-demo-<name>:<tag>`, and `:latest` unless the tag is a pre-release (`v0.6.0-rc.1`). Building once and pushing the images the suites ran on, rather than building again for the push, means the release is exactly what was tested.
 
 Secrets are set under the repository's Settings → Secrets and variables → Actions. A workflow reads them as `${{ secrets.NAME }}`; GitHub masks their values in the logs.
 
