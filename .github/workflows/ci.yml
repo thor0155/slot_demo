@@ -229,5 +229,5 @@ jobs:
         with:
           name: backend-images
           path: ${{ runner.temp }}/backend-images.tar.gz
-          retention-days: 1
+          retention-days: 7 # a failed publish can be re-run on its own
           compression-level: 0 # already gzipped
