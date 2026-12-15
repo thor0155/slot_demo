@@ -43,7 +43,37 @@ sequenceDiagram
 
 A super admin creates admins with an email, a name, a role and an initial password to hand over; the new admin enrolls TOTP on the first login. A super admin can rename an admin, change their role, disable or enable them, and reset their TOTP (a lost phone). A new role or status, and a TOTP reset, end the admin's sessions at once. Admins cannot change their own role or status, nor reset their own TOTP, and the last active super admin cannot be demoted or disabled (checked under a lock of the super admins, so two super admins demoting each other at once cannot both succeed).
 
-**First super admin.** After its migrations, `admin-migrate` creates one when `admin_users` is empty and `ADMIN_BOOTSTRAP_EMAIL` is set (with `ADMIN_BOOTSTRAP_PASSWORD`); otherwise it does nothing. Production leaves `ADMIN_BOOTSTRAP_TOTP_FILE` unset, so that admin enrolls TOTP on the first login. The compose stack sets it to `.secrets/admin-bootstrap.totp` (from `task keys:generate`), so the first super admin (`admin@slotdemo.local` / `admin_dev_pw1`) starts enrolled with a secret the tests know; add that secret to an authenticator app to sign in by hand.
+**First super admin.** After its migrations, `admin-migrate` creates one when `admin_users` is empty and `ADMIN_BOOTSTRAP_EMAIL` is set (with `ADMIN_BOOTSTRAP_PASSWORD`). When `admin_users` is empty and no email is set, it **fails** (exit code 1) with what to do: a back office nobody can sign in to is caught at deployment, not at the first sign-in. Compose does not start admin then, and on Kubernetes the migrate Job fails the rollout. Production leaves `ADMIN_BOOTSTRAP_TOTP_FILE` unset, so that admin enrolls TOTP on the first login. The compose stack sets it to `.secrets/admin-bootstrap.totp` (from `task keys:generate`), so the first super admin (`admin@slotdemo.local` / `admin_dev_pw1`) starts enrolled with a secret the tests know; add that secret to an authenticator app to sign in by hand.
+
+| Where `admin-migrate` runs | `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` not given | Result |
+|---|---|---|
+| Docker Compose (`app/docker-compose.yaml`) | Compose fills in `admin@slotdemo.local` / `admin_dev_pw1` and the TOTP file `/secrets/admin-bootstrap.totp` | Created with those values, TOTP already enrolled |
+| Elsewhere (`go run ./cmd/migrate`, Kubernetes) | `configs/migrate*.yaml` defaults the email to empty | With no admin yet: **migrate fails**. With admins: nothing to do |
+
+- There is no built-in default account: only the compose file supplies one, for development. Override it in `.env` (`ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`); set `ADMIN_BOOTSTRAP_TOTP_FILE=` (empty) to enroll TOTP with a QR code on the first login instead.
+- The password must meet the policy (8-128 characters with letters and digits); otherwise migrate fails.
+- The variables only count while `admin_users` is empty. Once an admin exists, they are not even read (nor the TOTP files): they neither add an admin nor change a password, and stale or removed values never fail a deployment. Other admins are created in admin-web (**Admins**), or with the admin CLI below.
+- When migrate failed for want of them, set them and run `admin-migrate` again (the migrations already applied are skipped), or create the admin with `admin create`.
+- Any error of migrate or of the admin CLI ends the process with exit code 1.
+
+**Admin CLI.** The migrate image also carries two commands that work on the database alone, for whoever can run that image: a first admin without the bootstrap variables, and the way back in when no super admin can sign in (a forgotten password, a lost phone, a disabled or demoted account). The password comes from stdin (`--password-stdin`) or `ADMIN_PASSWORD`, never from a flag, which would land in the shell history and the process list.
+
+```bash
+# a new admin (default --role super_admin, --name "Super Admin"); TOTP is enrolled on the first login
+echo 'S3curePass' | docker compose -f app/docker-compose.yaml run --rm -T admin-migrate \
+  admin create --email boss@example.com --password-stdin
+
+# get an admin back in: any of a new password, TOTP cleared, enabled again (and the login lockout cleared), a new role
+docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass99' admin-migrate \
+  admin reset --email boss@example.com --password --totp --activate
+```
+
+| Command | Flags | Notes |
+|---|---|---|
+| `admin create` | `--email` (required), `--name`, `--role`, `--password-stdin`, `--reason` | Works whether or not admins exist; an email already used is refused (use `admin reset`) |
+| `admin reset` | `--email` (required), `--password-stdin` or `--password` (from `ADMIN_PASSWORD`), `--totp`, `--activate`, `--role`, `--reason` | At least one change; a reset that changes nothing (already active, unlocked and in that role) is refused and the sessions stay. The last active super admin cannot be demoted. Ends the admin's sessions: refresh tokens at once; access tokens already issued keep working until they expire (`accessTTL`, 15 minutes), since the CLI does not reach Redis; an open dashboard closes within 15 seconds, as it checks the token version in the database too |
+
+Each change is audited like one made in admin-web (`admin.create`, `admin.update` for a status, role or cleared lockout, `admin.totp_reset`, and `admin.password_reset` for a new password), with admin ID 0, shown as `cli`, and the reason (`admin CLI` by default). On Kubernetes, run the same commands in a one-off Job of the migrate image or with `kubectl run`.
 
 ### Roles (RBAC)
 
@@ -77,7 +107,7 @@ The **finance** role came with the finance pages in phase 5.5 ([12-accounting.md
 | Revenue and payment reports, reconciliation | platform and payment `/internal/v1/reports/*`, payment `/internal/v1/reconciliations*` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
-Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`); later phases add theirs. Phase 5.5 adds report exports (`report.export`), reconciliation runs started (`recon.start`) and issues resolved (`recon.resolve`).
+Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`, and `admin.password_reset` from the admin CLI); later phases add theirs. Phase 5.5 adds report exports (`report.export`), reconciliation runs started (`recon.start`) and issues resolved (`recon.resolve`).
 
 A change another service makes (a ban in auth, an adjustment in platform) cannot share a transaction with admin's database. Its entry is written once that service has applied the change, and a retried adjustment is recorded once: platform answers a retry with its first ledger entry, and admin skips an entry whose ledger ID it already holds. A ban or unban that changes nothing is compared with the last status recorded for the member (a member without entries was active). A difference means an earlier attempt applied the change but failed to record it, so the entry is written then.
 

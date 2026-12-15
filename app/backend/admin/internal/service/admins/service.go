@@ -177,6 +177,7 @@ type adminState struct {
 	Role        string `json:"role,omitempty"`
 	Status      string `json:"status,omitempty"`
 	TotpEnabled *bool  `json:"totp_enabled,omitempty"`
+	Locked      *bool  `json:"locked,omitempty"` // failed sign-ins counted or a lockout (admin CLI)
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (*model.AdminView, error) {

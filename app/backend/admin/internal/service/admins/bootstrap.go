@@ -23,6 +23,14 @@ type BootstrapInput struct {
 // a new back office can be signed into. It reports whether it created one;
 // with admins already there it does nothing, every time it runs.
 func Bootstrap(db *gorm.DB, in BootstrapInput) (bool, error) {
+	// with admins there, in is not looked at: stale settings never fail
+	var n int64
+	if err := db.Model(&entity.AdminUser{}).Count(&n).Error; err != nil {
+		return false, errors.WithStack(err)
+	}
+	if n > 0 {
+		return false, nil
+	}
 	email, err := NormalizeEmail(in.Email)
 	if err != nil {
 		return false, err
