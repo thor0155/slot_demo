@@ -3,7 +3,7 @@
 // replace lets changes to a go-framework checkout next to slot_demo take
 // effect without a release. `task backend:work` drops the replace when there
 // is no checkout.
-go 1.26.0
+go 1.27.5
 
 use (
 	./admin

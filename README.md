@@ -39,7 +39,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 
 ## Prerequisites
 
-- Go 1.26+, [Task](https://taskfile.dev/) 3.x, Docker with Compose
+- Go 1.27.5+, [Task](https://taskfile.dev/) 3.x, Docker with Compose
 - Node.js 22 LTS (game client tests, platform site, admin web) and Google Chrome (UI tests)
 - Cocos Creator 3.8.4 via Cocos Dashboard (game client build)
 

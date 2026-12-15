@@ -534,12 +534,12 @@ PR 有新的 push 時，取消舊 commit 還在跑的執行。main 上的執行�
 
 ```yaml
 env:
-  GO_VERSION: "1.26.x"
+  GO_VERSION: "1.27.x"
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0
 ```
 
-`1.26.x` 取 Go 最新的 patch 版：`go.mod` 寫的是 `go 1.26.0`，缺少標準函式庫的安全修補，govulncheck 會回報。lint 與弱點檢查的版本與 `task backend:lint`、`task backend:vuln` 相同，本機跑的結果與 CI 一致。
+`1.27.x` 取 Go 最新的 patch 版，不低於 `go.mod` 要求的 `go 1.27.5`：新的 patch 帶有標準函式庫最新的安全修補，否則 govulncheck 會回報。lint 與弱點檢查的版本與 `task backend:lint`、`task backend:vuln` 相同，本機跑的結果與 CI 一致。
 
 **`go`：對模組展開 matrix**
 
@@ -679,7 +679,7 @@ permissions:                       # 也可以寫在 workflow 最外層，套用
   contents: read
 
 env:                               # workflow 層級環境變數
-  GO_VERSION: "1.26"
+  GO_VERSION: "1.27"
 
 jobs:
   build:

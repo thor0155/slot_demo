@@ -534,12 +534,12 @@ A new push to a PR cancels the run still going for the old commit. Runs on main 
 
 ```yaml
 env:
-  GO_VERSION: "1.26.x"
+  GO_VERSION: "1.27.x"
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0
 ```
 
-`1.26.x` takes the latest Go patch release: `go.mod` says `go 1.26.0`, which lacks standard library security fixes that govulncheck would report. The lint and vulnerability versions match `task backend:lint` and `task backend:vuln`, so a local run gives the same answer.
+`1.27.x` takes the latest Go patch release, at least the `go 1.27.5` that `go.mod` asks for: a newer patch carries the standard library's latest security fixes, which govulncheck would otherwise report. The lint and vulnerability versions match `task backend:lint` and `task backend:vuln`, so a local run gives the same answer.
 
 **`go`: a matrix over the modules**
 
@@ -679,7 +679,7 @@ permissions:                       # can also go at the top level to apply to ev
   contents: read
 
 env:                               # workflow-level environment variables
-  GO_VERSION: "1.26"
+  GO_VERSION: "1.27"
 
 jobs:
   build:
