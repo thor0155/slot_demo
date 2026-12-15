@@ -187,14 +187,18 @@ Gateway（Envoy Gateway，HTTPRoute）：
 
 `/internal` 不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，並可加上 NetworkPolicy 限制 auth/game 的內部 API 只給呼叫端存取（admin，以及呼叫 game 入帳 API 的 payment）。
 
-## CI（GitHub Actions，後續階段）
+## CI（GitHub Actions）
 
-| Workflow | 內容 |
+[`ci.yml`](../.github/workflows/ci.yml) 檢查每個 pull request 與每次推送到 main：
+
+| Job | 內容 |
 |---|---|
-| `backend.yml` | 各服務 `go vet`、`go test`（含 RTP 模擬）、wire 檢查、建置映像 |
-| `admin-web.yml` | lint、type check、build |
-| `release.yml` | tag 時建置並推送映像 |
+| `go`（每個模組一個） | `go.mod` 是否 tidy、wire、build、golangci-lint（`app/backend/.golangci.yml`）、govulncheck、帶 `-race` 的單元測試。測試以 testcontainers 在 runner 的 Docker 上啟動 MySQL、Redis、NATS；有測試被 skip 就讓 job 失敗，測試不會因為沒跑而通過。 |
+| `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）與單元測試；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。 |
+| `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。只改到 backend、compose、task 以外檔案的 pull request 會跳過。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
 
-不包含映像簽章（cosign/sigstore）。
+本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。
+
+`release.yml`（下一步）在這些檢查通過後，於 tag 時建置並推送映像。不包含映像簽章（cosign/sigstore）。
 
 已建立：`claude.yml`（在 issue 或 PR 留言 `@claude`）與 `claude-code-review.yml`（PR 自動 review），說明見 [github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md)。

@@ -1,0 +1,202 @@
+# Checks every pull request and every push to main; release.yml calls it too.
+#
+# - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
+#   the unit tests with -race. The tests start MySQL, Redis and NATS with
+#   testcontainers (go-framework testenv); the runner's Docker serves them.
+#   testenv skips when Docker is missing, so a skipped test fails the job:
+#   in CI they must run.
+# - web: the platform site and the back office build (type check included)
+#   and run their unit tests; the game client runs its unit tests (its type
+#   check needs the Cocos editor's temp/).
+# - e2e: the compose stack, built from this commit, and every service's
+#   end-to-end suite. Skipped on pull requests that touch no backend,
+#   compose or task file.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.26.x" # the latest patch: go.mod's 1.26.0 lacks security fixes
+  NODE_VERSION: "22"
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+  WIRE_VERSION: v0.7.0
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - "app/backend/**"
+              - "app/infra/**"
+              - "app/docker-compose.yaml"
+              - "resources/taskfiles/**"
+              - "taskfile.yaml"
+              - ".github/workflows/ci.yml"
+
+  go:
+    name: go (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [pkg, auth, admin, game, payment, platform]
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/backend/${{ matrix.module }}
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: app/backend/${{ matrix.module }}/go.sum
+
+      - name: go.mod and go.sum are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+
+      - name: Generate wire code
+        if: hashFiles(format('app/backend/{0}/cmd/*/wire.go', matrix.module)) != ''
+        run: go run github.com/google/wire/cmd/wire@${WIRE_VERSION} ./cmd/...
+
+      - name: Build
+        run: go build ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          working-directory: app/backend/${{ matrix.module }}
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
+
+      - name: Docker is there for testcontainers
+        run: docker version
+
+      - name: Unit tests
+        run: |
+          go test -race -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+          if grep -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+            echo "::error::tests were skipped; testcontainers needs Docker in CI"
+            exit 1
+          fi
+
+  web:
+    name: web (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [platform-web, admin-web, game-client]
+    defaults:
+      run:
+        working-directory: app/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/${{ matrix.app }}/package-lock.json
+      - run: npm ci
+      - name: Build (type check included)
+        if: matrix.app != 'game-client'
+        run: npm run build
+      - name: Unit tests
+        run: npm test
+
+  e2e:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: app/backend/*/go.sum
+      - uses: go-task/setup-task@v1
+        with:
+          version: 3.x
+
+      - name: Build the images
+        run: task docker:build
+
+      - name: Start the stack
+        id: stack
+        run: |
+          task docker:up
+          # The Cocos build needs a GUI, so CI has no game client image. The
+          # conformance checks only need its launch URL to answer: an nginx
+          # stands in on the client's port.
+          docker run -d --name game-client-standin -p 5173:80 nginx:1.29-alpine
+          for port in 8081 8082 8084 8086 8087; do
+            curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "http://localhost:$port/readyz" > /dev/null
+          done
+          docker compose -f app/docker-compose.yaml --profile app wait platform-onboard
+
+      # Each suite runs even when an earlier one failed, so one run shows
+      # every failure.
+      - name: auth
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task auth:e2e
+      - name: platform
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task platform:e2e
+      - name: game
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task game:e2e
+      - name: payment
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task payment:e2e
+      - name: admin
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: task admin:e2e
+
+      - name: Collect the services' logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          cd app
+          docker compose --profile app ps -a > "$RUNNER_TEMP/logs/ps.txt"
+          for s in $(docker compose --profile app config --services); do
+            docker compose --profile app logs --no-color "$s" > "$RUNNER_TEMP/logs/$s.log" 2>&1
+          done
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-compose-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 7

@@ -2,10 +2,11 @@
 
 English | [繁體中文](github-actions-guide.zh-TW.md)
 
-This document explains what GitHub Actions is and how to write a workflow file, then walks through the two workflows in this project:
+This document explains what GitHub Actions is and how to write a workflow file, then walks through the workflows in this project:
 
 - [`.github/workflows/claude-code-review.yml`](../.github/workflows/claude-code-review.yml): runs an automatic code review when a PR is opened or updated.
 - [`.github/workflows/claude.yml`](../.github/workflows/claude.yml): lets Claude answer or change code when someone mentions `@claude` in an issue or PR.
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): checks every PR and every push to main: lint, vulnerabilities, unit tests, the front ends and the end-to-end suites.
 
 ---
 
@@ -504,6 +505,111 @@ claude_args: |
 **Who can trigger it?** Only users with write access to the repo. If a stranger comments `@claude` on your public repo, the action refuses to run.
 
 ---
+
+### 7.3 `ci.yml`: code quality and tests
+
+**Triggers**
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+```
+
+Every PR, every push to main, and `workflow_call`, which lets another workflow (the release workflow) run the same checks as a step of its own.
+
+**Cancel superseded runs**
+
+```yaml
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+A new push to a PR cancels the run still going for the old commit. Runs on main are never cancelled, so every commit there is checked.
+
+**Tool versions in one place**
+
+```yaml
+env:
+  GO_VERSION: "1.26.x"
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+```
+
+`1.26.x` takes the latest Go patch release: `go.mod` says `go 1.26.0`, which lacks standard library security fixes that govulncheck would report. The lint and vulnerability versions match `task backend:lint` and `task backend:vuln`, so a local run gives the same answer.
+
+**`go`: a matrix over the modules**
+
+```yaml
+strategy:
+  fail-fast: false
+  matrix:
+    module: [pkg, auth, admin, game, payment, platform]
+defaults:
+  run:
+    working-directory: app/backend/${{ matrix.module }}
+```
+
+The matrix makes six jobs that run in parallel, one per Go module; `fail-fast: false` lets the others finish when one fails, so a run shows every broken module. Each job checks, in order:
+
+1. `go mod tidy` changes nothing (`git diff --exit-code`).
+2. wire generates `wire_gen.go` (it is not committed), only in modules that have a `cmd/*/wire.go` (`if: hashFiles(...) != ''`).
+3. `go build ./...`.
+4. golangci-lint, through `golangci/golangci-lint-action`, with `app/backend/.golangci.yml`: the standard linters, `bodyclose`, `misspell`, `unconvert`, and gofmt and gci for formatting and import order.
+5. govulncheck: known vulnerabilities in the code paths the module actually calls.
+6. The unit tests with `-race`. They start MySQL, Redis and NATS with testcontainers on the runner's Docker (GitHub's Ubuntu runners have Docker). testenv skips a test when Docker is missing, which would let the job pass without testing anything, so the step fails when the log contains `--- SKIP`:
+
+```yaml
+run: |
+  go test -race -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+  if grep -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+    echo "::error::tests were skipped; testcontainers needs Docker in CI"
+    exit 1
+  fi
+```
+
+`::error::` is a workflow command: GitHub shows the line as an error on the run's summary page.
+
+**`web`: the front ends**
+
+A matrix over `platform-web`, `admin-web` and `game-client`: `npm ci`, then `npm run build` (which type-checks) and `npm test`. `setup-node` caches the npm downloads by `package-lock.json`. The game client skips the build: its type check needs the `temp/` folder the Cocos editor generates.
+
+**`e2e`: the whole stack**
+
+```yaml
+e2e:
+  needs: changes
+  if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+```
+
+The `changes` job uses `dorny/paths-filter` to tell whether the PR touches the backend, the infrastructure, compose, the task files or `ci.yml`. A PR that changes only docs or a front end skips the end-to-end suites. Pushes to main and calls from another workflow always run them.
+
+The job builds the images from the commit (`task docker:build`), starts the stack (`task docker:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
+
+```yaml
+- name: platform
+  if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+  run: task platform:e2e
+```
+
+A step normally runs only if every step before it succeeded. This condition runs each suite after an earlier one failed too, as long as the stack came up, so one run shows the failures of every suite.
+
+**Logs as an artifact on failure**
+
+```yaml
+- name: Upload the logs
+  if: failure()
+  uses: actions/upload-artifact@v4
+  with:
+    name: e2e-compose-logs
+    path: ${{ runner.temp }}/logs
+    retention-days: 7
+```
+
+When a suite fails, the step before this one writes `docker compose ps -a` and each service's `docker compose logs` to files, and this step attaches them to the run. Download `e2e-compose-logs` at the bottom of the run's summary page to see what the services logged; the runner and its containers are gone once the job ends. GitHub deletes the files after 7 days.
 
 ## 8. Viewing results and debugging
 
