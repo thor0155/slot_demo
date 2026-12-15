@@ -658,11 +658,11 @@ publish:
   needs: ci
 ```
 
-`publish` runs only when every job of `ci.yml` passed. It loads the saved images with `download-artifact` and `docker load`, builds the platform site and back office images, signs in with `docker/login-action` from the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and pushes each image as `thorlin/slot-demo-<name>:<tag>`, and `:latest` unless the tag is a pre-release (`v0.6.0-rc.1`). Building once and pushing the images the suites ran on, rather than building again for the push, means the release is exactly what was tested.
+`publish` runs only when every job of `ci.yml` passed. It loads the saved images with `download-artifact` and `docker load`, builds the platform site and back office images, signs in with `docker/login-action` from the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and pushes each image as `thorlin/slot-demo-<name>:<tag>`, and `:latest` when the tag is the newest release: `fetch-depth: 0` checks out every tag to compare with, and a job-level `concurrency` group lets one publish run at a time, so two tags pushed together cannot race for `:latest`. Building once and pushing the images the suites ran on, rather than building again for the push, means the release is exactly what was tested.
 
 Secrets are set under the repository's Settings → Secrets and variables → Actions. A workflow reads them as `${{ secrets.NAME }}`; GitHub masks their values in the logs.
 
-The game client is missing on purpose: the Cocos CLI build needs a GUI and the editor has no Linux version, so `task client:release` builds and pushes it from a developer machine with the same tag.
+The game client is missing on purpose: the Cocos CLI build needs a GUI and the editor has no Linux version, so `task client:release` builds and pushes it from a developer machine with the same tag, once this workflow succeeded.
 
 ## 8. Viewing results and debugging
 

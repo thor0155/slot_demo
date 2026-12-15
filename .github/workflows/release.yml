@@ -5,12 +5,13 @@
 #   saves them: what is pushed below is what was tested.
 # - publish: pushes those backend images, and the platform site and back
 #   office images built here (their checks ran in ci), to Docker Hub as
-#   <namespace>/slot-demo-<name>:<tag>, and :latest unless the tag is a
-#   pre-release (v1.2.3-rc.1).
+#   <namespace>/slot-demo-<name>:<tag>, and :latest when the tag is the
+#   newest release: not a pre-release (v1.2.3-rc.1), not a fix of an
+#   older line (v0.5.1 after v0.6.0).
 #
 # The game client image is not built here: the Cocos build needs a GUI.
-# `task client:release` builds and pushes it from a developer machine with
-# the same tag.
+# Once this workflow succeeded, `task client:release` builds and pushes it
+# from a developer machine with the same tag.
 #
 # Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a
 # Docker Hub access token with read and write access).
@@ -38,6 +39,11 @@ jobs:
 
   publish:
     needs: ci
+    # One publish at a time, whatever the tag: two releases pushed together
+    # do not race for latest.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -48,6 +54,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every tag, to tell whether this one is the newest release
 
       - name: Load the tested backend images
         uses: actions/download-artifact@v4
@@ -64,11 +72,17 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # slot-auth-server:latest -> thorlin/slot-demo-auth-server:v1.2.3 and :latest
+      # slot-auth-server:latest -> thorlin/slot-demo-auth-server:v1.2.3 (and :latest)
       - name: Push
         run: |
+          # latest follows the newest release: the highest tag that is not a
+          # pre-release (same rule as task client:release)
+          newest=""
+          for t in $(git tag -l 'v*' --sort=-v:refname); do
+            case "$t" in *-*) ;; *) newest="$t"; break ;; esac
+          done
           tags="$VERSION"
-          [[ "$VERSION" == *-* ]] || tags="$tags latest" # a pre-release leaves latest alone
+          if [ "$VERSION" = "$newest" ]; then tags="$tags latest"; else echo "latest stays: newest release is ${newest:-none}"; fi
           images=$(docker compose -f app/docker-compose.yaml --profile app --profile web config --images | grep '^slot-')
           for image in $images; do
             repo="$NAMESPACE/slot-demo-${image#slot-}"

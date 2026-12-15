@@ -658,11 +658,11 @@ publish:
   needs: ci
 ```
 
-`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>`，不是 pre-release（`v0.6.0-rc.1`）時也推送 `:latest`。只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
+`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>`；該 tag 是最新的正式版本時也推送 `:latest`：`fetch-depth: 0` 取回所有 tag 以便比較，job 層級的 `concurrency` group 讓同時只有一個 publish 執行，同時推送的兩個 tag 不會搶著更新 `:latest`。只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
 
 Secrets 在 repository 的 Settings → Secrets and variables → Actions 設定。workflow 以 `${{ secrets.NAME }}` 讀取，GitHub 會在 log 中遮蔽它們的值。
 
-遊戲客戶端是刻意不在這裡：Cocos CLI build 需要 GUI，編輯器也沒有 Linux 版，所以由 `task client:release` 在開發者電腦上以相同 tag 建置並推送。
+遊戲客戶端是刻意不在這裡：Cocos CLI build 需要 GUI，編輯器也沒有 Linux 版，所以在這個 workflow 成功後，由 `task client:release` 在開發者電腦上以相同 tag 建置並推送。
 
 ## 8. 查看執行結果與除錯
 
