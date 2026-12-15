@@ -2,7 +2,7 @@
 
 Demonstrating the gameplay of a slot machine.
 
-A slot game platform demo, built on the engineering skeleton of `k8s_training`:
+This also encompasses applications offering more comprehensive services, such as:
 
 - **Platform site**: React web app (sign-in, lobby, member center, top-ups); opens games in an iframe
 - **Game client**: Cocos Creator web game (one cascade slot), launched from the platform site
