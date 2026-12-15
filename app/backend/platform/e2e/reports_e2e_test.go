@@ -86,7 +86,7 @@ func TestReports(t *testing.T) {
 	}
 	want := reportFigures{Bets: 9010 * credit, Wins: 25 * credit, GGR: 8985 * credit,
 		RTP: 25.0 / 9010, Rounds: 2, Players: 1}
-	require.NotNil(t, g, "game row of: %s", r.Raw)
+	require.NotNil(t, g, "game row of %s: %s", s.game, r.Raw)
 	require.EqualValues(t, want, g.reportFigures, "game row of: %s", r.Raw)
 	require.EqualValues(t, s.prov.Code, g.Provider, "game row of: %s", r.Raw)
 
@@ -115,7 +115,7 @@ func TestReports(t *testing.T) {
 			found = pl.Bets == want.Bets && pl.Wins == want.Wins && pl.GGR == want.GGR && pl.Rounds == 2
 		}
 	}
-	require.True(t, found, "player: %s", r.Raw)
+	require.True(t, found, "player %s: %s", p.ID, r.Raw)
 
 	for _, bad := range []string{
 		"/summary?from=" + day,

@@ -107,8 +107,8 @@ func TestNotify(t *testing.T) {
 	require.NotEmpty(t, tradeNo, "provider trade")
 	for i := 0; i < 3; i++ {
 		code, body := notify(t, o.ID, o.Amount, "success", "", tradeNo)
-		require.EqualValues(t, 200, code, "repeated notify")
-		require.Equal(t, "1|OK", body, "repeated notify")
+		require.Equal(t, 200, code, "repeated notify %d: %s", i, body)
+		require.Equal(t, "1|OK", body, "repeated notify %d", i)
 	}
 	require.EqualValues(t, want, e2ekit.Balance(t, p), "repeated callback credited again")
 	require.Len(t, depositEntries(t, h, p), 1, "want one deposit entry")

@@ -28,7 +28,7 @@ func TestFreeSpinsFeature(t *testing.T) {
 	triggered := false
 	for i := 0; i < 5000 && !triggered; i++ {
 		m := w.spin(fmt.Sprintf("freespin-%s-%d", p.ID, i), bet)
-		require.EqualValues(t, tSpinResult, m.Type, "spin")
+		require.EqualValues(t, tSpinResult, m.Type, "spin %d: %+v", i, decode[wsError](t, m))
 		res = decode[spinResult](t, m)
 		triggered = res.FreeSpin != nil && res.FreeSpin.Left > 0
 	}
@@ -44,11 +44,11 @@ func TestFreeSpinsFeature(t *testing.T) {
 	for n := 0; res.FreeSpin != nil && res.FreeSpin.Left > 0; n++ {
 		// the requested bet is ignored during free spins
 		m := w.spin(fmt.Sprintf("freespin-%s-free-%d", p.ID, n), 100*credit)
-		require.EqualValues(t, tSpinResult, m.Type, "free spin")
+		require.EqualValues(t, tSpinResult, m.Type, "free spin %d: %+v", n, decode[wsError](t, m))
 		res = decode[spinResult](t, m)
-		require.True(t, res.IsFreeSpin, "free spin")
-		require.EqualValues(t, bet, res.Bet, "free spin")
-		require.EqualValues(t, balance+res.TotalWin, res.Balance, "free spin")
+		require.True(t, res.IsFreeSpin, "free spin %d", n)
+		require.EqualValues(t, bet, res.Bet, "free spin %d", n)
+		require.EqualValues(t, balance+res.TotalWin, res.Balance, "free spin %d charged", n)
 		balance = res.Balance
 	}
 	// back to paid spins

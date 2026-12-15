@@ -54,7 +54,7 @@ func reconcile(t *testing.T, h map[string]string, day, kind string) reconRun {
 	r.Into(t, &run)
 	deadline := time.Now().Add(30 * time.Second)
 	for run.Status == "running" {
-		require.False(t, time.Now().After(deadline), "run")
+		require.False(t, time.Now().After(deadline), "run %s still running", run.ID)
 		time.Sleep(200 * time.Millisecond)
 		r = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations/"+run.ID, nil, h)
 		require.Equal(t, 200, r.Status, "%s", r.Raw)
@@ -138,7 +138,7 @@ func TestReconciliation(t *testing.T) {
 	for k := range all {
 		require.False(t, strings.HasSuffix(k, " "+paid.ID), "the credited order is an issue: %s", k)
 	}
-	require.True(t, run.Matched >= 1, "platform run")
+	require.True(t, run.Matched >= 1, "platform run %+v", run)
 
 	// the run list has them, newest first
 	r = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations?from="+day+"&to="+day+"&kind=provider&size=5", nil, h)
@@ -149,7 +149,7 @@ func TestReconciliation(t *testing.T) {
 	require.Equal(t, "provider", runs[0].Kind, "runs")
 	id0, _ := strconv.ParseUint(runs[0].ID, 10, 64)
 	id1, _ := strconv.ParseUint(runs[1].ID, 10, 64)
-	require.True(t, id0 > id1, "not newest first")
+	require.True(t, id0 > id1, "not newest first: %+v", runs)
 
 	for _, bad := range []map[string]any{
 		{"day": day, "kind": "bank", "operator": "admin:e2e"},

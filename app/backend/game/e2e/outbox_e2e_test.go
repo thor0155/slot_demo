@@ -49,9 +49,9 @@ func TestOutboxPublishesEvents(t *testing.T) {
 			}
 			_ = json.Unmarshal(m.Data, &ev)
 			if ev.RoundID == res.RoundID {
-				require.EqualValues(t, p.ID, ev.UserID, "round event")
-				require.EqualValues(t, credit, ev.Bet, "round event")
-				require.EqualValues(t, res.TotalWin, ev.Win, "round event")
+				require.EqualValues(t, p.ID, ev.UserID, "round event: %s", m.Data)
+				require.EqualValues(t, credit, ev.Bet, "round event: %s", m.Data)
+				require.EqualValues(t, res.TotalWin, ev.Win, "round event: %s", m.Data)
 				gotRound = true
 			}
 		case <-deadline:

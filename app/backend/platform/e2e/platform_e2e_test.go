@@ -323,9 +323,9 @@ func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
 			winners++
 			want += 2 * credit
 		}
-		require.EqualValues(t, want, e2ekit.Balance(t, p), "player")
+		require.EqualValues(t, want, e2ekit.Balance(t, p), "player %d (status %d)", i, status[i])
 	}
-	require.EqualValues(t, 1, winners)
+	require.Equal(t, 1, winners, "players settling the round: %v", status)
 }
 
 func TestSettleValidation(t *testing.T) {

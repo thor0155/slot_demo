@@ -191,7 +191,7 @@ func findMail(query, subject string) (string, bool) {
 func MailCode(t *testing.T, to, subject string) string {
 	t.Helper()
 	code := CodeRe.FindString(WaitMail(t, to, subject))
-	require.NotEmpty(t, code, "no code in")
+	require.NotEmpty(t, code, "no code in %q mail for %s", subject, to)
 	return code
 }
 

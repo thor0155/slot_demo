@@ -200,7 +200,7 @@ func TestWalletAdjust(t *testing.T) {
 	}{{operator, float64(100000)}, {super, nil}, {viewer, nil}} {
 		r := call(t, "GET", "/me", nil, tc.a)
 		require.Equal(t, 200, r.Status, "%s", r.Raw)
-		require.EqualValues(t, tc.want, r.Map(t)["adjust_limit"], "adjust_limit of")
+		require.EqualValues(t, tc.want, r.Map(t)["adjust_limit"], "adjust_limit of %s", tc.a.Email)
 	}
 	key := "e2e-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 

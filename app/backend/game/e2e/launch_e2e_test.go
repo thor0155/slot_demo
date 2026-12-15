@@ -75,7 +75,8 @@ func TestLaunchedSession(t *testing.T) {
 	w, wel := loginWith(t, s.Token)
 	require.EqualValues(t, p.ID, wel.UserID, "welcome")
 	require.EqualValues(t, 10000*credit, wel.Balance, "welcome")
-	require.EqualValues(t, tSpinResult, w.spin(reqID(), credit).Type, "spin: type")
+	m := w.spin(reqID(), credit)
+	require.EqualValues(t, tSpinResult, m.Type, "spin: %+v", decode[wsError](t, m))
 
 	// the game session token is game's own: platform does not take it
 	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, e2ekit.Bearer(s.Token))

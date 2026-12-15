@@ -153,7 +153,8 @@ func TestFinanceReports(t *testing.T) {
 	resp = call(t, "GET", "/reports/games?"+years, nil, fin)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	require.True(t, strings.HasPrefix(download(t, fin, "/reports/games?format=csv&group=year&"+years).Body, "\xEF\xBB\xBFgame_code,"), "games csv")
+	games := download(t, fin, "/reports/games?format=csv&group=year&"+years).Body
+	require.True(t, strings.HasPrefix(games, "\xEF\xBB\xBFgame_code,"), "games csv: %q", games)
 
 	r = call(t, "GET", "/reports/players?sort=bets&limit=100&from="+day+"&to="+day, nil, fin)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
@@ -183,9 +184,9 @@ func TestFinanceReports(t *testing.T) {
 	require.Equal(t, "text/csv; charset=utf-8", res.Header.Get("Content-Type"), "csv headers")
 	require.Equal(t, `attachment; filename="revenue_`+day+`_`+day+`.csv"`, res.Header.Get("Content-Disposition"), "csv headers")
 	lines := strings.Split(strings.TrimSpace(res.Body), "\n")
-	require.True(t, strings.HasPrefix(lines[0], "\xEF\xBB\xBFperiod,bets,wins,ggr,rtp,bonuses,ngr"), "csv")
-	require.Len(t, lines, 2, "csv")
-	require.True(t, strings.HasPrefix(lines[1], day+","), "csv")
+	require.True(t, strings.HasPrefix(lines[0], "\xEF\xBB\xBFperiod,bets,wins,ggr,rtp,bonuses,ngr"), "csv: %q", res.Body)
+	require.Len(t, lines, 2, "csv: %q", res.Body)
+	require.True(t, strings.HasPrefix(lines[1], day+","), "csv: %q", res.Body)
 	require.EqualValues(t, before+1, financeAudit(t, "report.export", "report", "revenue"), "the export is not in the audit log")
 	res = download(t, fin, "/reports/payments?format=csv&by=pack&from="+day+"&to="+day)
 	require.True(t, strings.HasPrefix(res.Body, "\xEF\xBB\xBFperiod,pack_code,created,paid,paid_amount_twd"), "payments csv")
@@ -215,7 +216,7 @@ func download(t *testing.T, a *Admin, path string) csvFile {
 	require.NoError(t, err)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
-	require.EqualValues(t, 200, res.StatusCode)
+	require.Equal(t, 200, res.StatusCode, "%s: %s", path, b)
 	return csvFile{Header: res.Header, Body: string(b)}
 }
 
@@ -273,7 +274,7 @@ func TestFinanceReconciliation(t *testing.T) {
 	require.EqualValues(t, 1, financeAudit(t, "recon.start", "recon_run", run.ID), "the run is not in the audit log")
 	deadline := time.Now().Add(30 * time.Second)
 	for run.Status == "running" {
-		require.False(t, time.Now().After(deadline), "run")
+		require.False(t, time.Now().After(deadline), "run %s still running", run.ID)
 		time.Sleep(200 * time.Millisecond)
 		r = call(t, "GET", "/reconciliations/"+run.ID, nil, fin)
 		require.Equal(t, 200, r.Status, "%s", r.Raw)
@@ -294,7 +295,7 @@ func TestFinanceReconciliation(t *testing.T) {
 			it = &list[i]
 		}
 	}
-	require.NotNil(t, it, "no issue for order: %s", r.Raw)
+	require.NotNil(t, it, "no issue for order %s: %s", o.ID, r.Raw)
 	resp = call(t, "POST", "/reconciliations/items/"+it.ID+"/resolve", map[string]any{"note": "  "}, fin)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)

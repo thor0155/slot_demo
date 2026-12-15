@@ -81,7 +81,7 @@ func TestLobby(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
 	l := getLobby(t, p)
 	st, ok := l.game(game)
-	require.True(t, ok, "lobby games")
+	require.True(t, ok, "lobby games %+v", l.Games)
 	require.Equal(t, "active", st, "lobby games")
 	require.EqualValues(t, signupBonus, l.Balance, "balance")
 	require.NotEmpty(t, l.Announcements, "no announcements")
@@ -109,7 +109,7 @@ func TestLobbyGameStatus(t *testing.T) {
 	for _, g := range all {
 		found = found || g.Code == code && g.Status == "hidden" && g.Provider != ""
 	}
-	require.True(t, found, "admin list")
+	require.True(t, found, "admin list %+v", all)
 
 	resp := internalCall(t, "DELETE", "/games/"+code, nil)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
@@ -162,7 +162,7 @@ func TestAnnouncementWindow(t *testing.T) {
 
 	l := getLobby(t, p)
 	for id, want := range map[string]bool{always: true, current: true, future: false, past: false} {
-		require.EqualValues(t, want, l.announced(id), "announcement")
+		require.Equal(t, want, l.announced(id), "announcement %s: %+v", id, l.Announcements)
 	}
 
 	// moving the window shows it

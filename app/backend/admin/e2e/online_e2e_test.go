@@ -47,7 +47,7 @@ func playing(t *testing.T, p e2ekit.Player) *websocket.Conn {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, wsURL, nil)
-	require.NoError(t, err, "dial")
+	require.NoError(t, err, "dial %s", wsURL)
 	t.Cleanup(func() { c.CloseNow() })
 	hello, _ := msgpack.Marshal(map[string]any{"token": s.Token, "client_version": "e2e"})
 	require.NoError(t, c.Write(ctx, websocket.MessageBinary, transport.EncodeFrame(transport.Message{Type: tHello, Payload: hello})))
@@ -118,7 +118,7 @@ func TestOnlineAndKick(t *testing.T) {
 	viewer, operator := signedIn(t, "viewer"), signedIn(t, "operator")
 	c := playing(t, p)
 
-	require.Contains(t, onlineIDs(t, viewer), p.ID)
+	require.Contains(t, onlineIDs(t, viewer), p.ID, "not listed online")
 	r := call(t, "GET", "/players/online?size=100", nil, viewer)
 	var list []onlineMember
 	r.Into(t, &list)

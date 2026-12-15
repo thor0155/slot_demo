@@ -176,7 +176,7 @@ func TestCatalogGames(t *testing.T) {
 	res, _ = getIcon(t, "/api/admin/v1/games/no-such-game/icon", "")
 	require.EqualValues(t, 404, res.StatusCode, "missing icon")
 	logs = auditsOf(t, "game.icon", "game", code)
-	require.Len(t, logs, 1, "game.icon audit")
+	require.Len(t, logs, 1, "game.icon audit: %+v", logs)
 	require.Contains(t, string(logs[0].After), `"bytes":`, "game.icon audit")
 
 	resp = call(t, "DELETE", path, nil, viewer)

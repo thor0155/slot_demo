@@ -90,8 +90,8 @@ func TestGameIcon(t *testing.T) {
 	require.EqualValues(t, path, *got, "lobby icon_url")
 
 	res, body := getIcon(t, path, nil) // no access token: an <img> sends none
-	require.EqualValues(t, 200, res.StatusCode, "GET")
-	require.Equal(t, icon, body, "GET")
+	require.Equal(t, 200, res.StatusCode, "GET %s", path)
+	require.Equal(t, icon, body, "GET %s", path)
 	for k, want := range map[string]string{
 		"Content-Type":           "image/png",
 		"Cache-Control":          "public, max-age=31536000, immutable",

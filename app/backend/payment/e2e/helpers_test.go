@@ -73,7 +73,7 @@ func waitStatus(t *testing.T, p e2ekit.Player, id, want string, within time.Dura
 		if o.Status == want {
 			return o
 		}
-		require.False(t, time.Now().After(deadline), "order")
+		require.False(t, time.Now().After(deadline), "order %s: status %q, want %q", id, o.Status, want)
 		time.Sleep(100 * time.Millisecond)
 	}
 }
@@ -130,7 +130,7 @@ func checkout(t *testing.T, o order, action string) {
 func providerTrade(t *testing.T, orderID string) (string, string) {
 	t.Helper()
 	code, body := post(t, "/api/payment/v1/mock/query", url.Values{"order_id": {orderID}, "nonce": {"e2e"}}, "")
-	require.EqualValues(t, 200, code, "query")
+	require.Equal(t, 200, code, "query: %s", body)
 	v, _ := url.ParseQuery(body)
 	return v.Get("status"), v.Get("trade_no")
 }

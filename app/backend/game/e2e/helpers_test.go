@@ -85,7 +85,7 @@ func dial(t *testing.T) *wsConn {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, wsURL, nil)
-	require.NoError(t, err, "dial")
+	require.NoError(t, err, "dial %s", wsURL)
 	t.Cleanup(func() { c.CloseNow() })
 	return &wsConn{t: t, c: c}
 }
@@ -136,7 +136,7 @@ func (w *wsConn) expectNoMsg(d time.Duration) {
 	if timedOut {
 		return
 	}
-	require.False(w.t, m.Closed, "want no message, connection closed")
+	require.False(w.t, m.Closed, "want no message, connection closed: %s", m.CloseReason)
 	w.t.Fatalf("want no message, got type %d", m.Type)
 }
 
@@ -146,7 +146,7 @@ func (w *wsConn) expectMsg(typ byte, v any) {
 	w.t.Helper()
 	for {
 		m := w.read()
-		require.False(w.t, m.Closed, "want message")
+		require.False(w.t, m.Closed, "want message %d, connection closed: %s", typ, m.CloseReason)
 		if m.Type == tBalanceUpdate && typ != tBalanceUpdate {
 			continue
 		}
@@ -156,7 +156,7 @@ func (w *wsConn) expectMsg(typ byte, v any) {
 			w.t.Fatalf("want message %d, got %d %+v", typ, m.Type, e)
 		}
 		if v != nil {
-			require.NoError(w.t, msgpack.Unmarshal(m.Payload, v), "decode")
+			require.NoError(w.t, msgpack.Unmarshal(m.Payload, v), "decode %d", typ)
 		}
 		return
 	}

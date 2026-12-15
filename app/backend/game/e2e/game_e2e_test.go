@@ -46,8 +46,8 @@ func TestPlayerTokenRefused(t *testing.T) {
 	w := dial(t)
 	w.send(tHello, map[string]any{"token": p.Access, "client_version": "e2e"})
 	m := w.read()
-	require.EqualValues(t, tError, m.Type, "want InvalidToken")
-	require.Equal(t, "InvalidToken", decode[wsError](t, m).Code, "want InvalidToken")
+	require.EqualValues(t, tError, m.Type, "want InvalidToken, connection closed: %s", m.CloseReason)
+	require.Equal(t, "InvalidToken", decode[wsError](t, m).Code)
 }
 
 // A game session plays the game it was launched for (phase 4.6.4): its
@@ -104,7 +104,7 @@ func TestSpinOverWebSocket(t *testing.T) {
 
 	id := reqID()
 	m := w.spin(id, credit)
-	require.EqualValues(t, tSpinResult, m.Type, "spin: type")
+	require.EqualValues(t, tSpinResult, m.Type, "spin: %+v", decode[wsError](t, m))
 	res := decode[spinResult](t, m)
 	require.EqualValues(t, id, res.ReqID, "result")
 	require.NotEmpty(t, res.RoundID, "result")
