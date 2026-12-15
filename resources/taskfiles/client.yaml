@@ -76,7 +76,7 @@ tasks:
       - docker push "{{.REPO}}:{{.VERSION}}"
       # latest follows the newest release: the highest tag that is not a
       # pre-release (same rule as release.yml)
-      - git fetch --tags --quiet
+      - git fetch --tags --force --quiet
       - >-
         newest="";
         for t in $(git tag -l 'v*' --sort=-v:refname); do
