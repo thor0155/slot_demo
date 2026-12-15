@@ -658,7 +658,7 @@ publish:
   needs: ci
 ```
 
-`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>`；該 tag 是最新的正式版本時也推送 `:latest`：`fetch-depth: 0` 取回所有 tag 以便比較，job 層級的 `concurrency` group 讓同時只有一個 publish 執行，同時推送的兩個 tag 不會搶著更新 `:latest`。只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
+`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>`；該 tag 是最新的正式版本時也推送 `:latest`：`fetch-depth: 0` 取回所有 tag 以便比較。多個 release 會平行發布，所以這一步先推送版本 tag，推送 `:latest` 前再取一次 tag：期間若有更新的 tag 推上來，較舊的 release 就不會更新 `:latest`。（job 層級的 `concurrency` group 可以讓它們依序執行，但 GitHub 每個 group 只保留一個等待中的 job，其餘會被取消。）只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
 
 Secrets 在 repository 的 Settings → Secrets and variables → Actions 設定。workflow 以 `${{ secrets.NAME }}` 讀取，GitHub 會在 log 中遮蔽它們的值。
 

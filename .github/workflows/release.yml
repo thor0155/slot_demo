@@ -39,11 +39,6 @@ jobs:
 
   publish:
     needs: ci
-    # One publish at a time, whatever the tag: two releases pushed together
-    # do not race for latest.
-    concurrency:
-      group: release-publish
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -75,21 +70,28 @@ jobs:
       # slot-auth-server:latest -> thorlin/slot-demo-auth-server:v1.2.3 (and :latest)
       - name: Push
         run: |
+          images=$(docker compose -f app/docker-compose.yaml --profile app --profile web config --images | grep '^slot-')
+          for image in $images; do
+            repo="$NAMESPACE/slot-demo-${image#slot-}"
+            docker tag "$image" "${repo%%:*}:$VERSION"
+            docker push --quiet "${repo%%:*}:$VERSION"
+          done
+
           # latest follows the newest release: the highest tag that is not a
-          # pre-release (same rule as task client:release)
+          # pre-release (same rule as task client:release). Releases publish
+          # in parallel, so the tags are fetched again right before: a newer
+          # tag pushed meanwhile keeps this one off latest.
+          git fetch --tags --force --quiet
           newest=""
           for t in $(git tag -l 'v*' --sort=-v:refname); do
             case "$t" in *-*) ;; *) newest="$t"; break ;; esac
           done
-          tags="$VERSION"
-          if [ "$VERSION" = "$newest" ]; then tags="$tags latest"; else echo "latest stays: newest release is ${newest:-none}"; fi
-          images=$(docker compose -f app/docker-compose.yaml --profile app --profile web config --images | grep '^slot-')
+          if [ "$VERSION" != "$newest" ]; then
+            echo "latest stays: the newest release is ${newest:-none}"
+            exit 0
+          fi
           for image in $images; do
             repo="$NAMESPACE/slot-demo-${image#slot-}"
-            repo="${repo%%:*}"
-            for tag in $tags; do
-              docker tag "$image" "$repo:$tag"
-              docker push --quiet "$repo:$tag"
-            done
-            echo "pushed $repo:$VERSION"
+            docker tag "$image" "${repo%%:*}:latest"
+            docker push --quiet "${repo%%:*}:latest"
           done

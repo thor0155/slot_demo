@@ -203,7 +203,7 @@ Gateway（Envoy Gateway，HTTPRoute）：
 
 Cocos build 需要 GUI，CI 不建置遊戲客戶端映像。Release workflow 對該 tag 成功後，在該 tag 的 checkout 上執行 `task client:release`，以 Cocos CLI 建置並以相同 tag 推送 `thorlin/slot-demo-game-client`（先 `docker login`）；workflow 尚未成功時它會拒絕執行，客戶端不會在沒有對應後端的情況下發布。團隊開發時會改在登記為 CI runner 的專用建置機上執行這一步。
 
-Tag 採用 SemVer：`vMAJOR.MINOR.PATCH`，demo 階段維持 `0.x`。MINOR 對應 roadmap 的階段（`v0.6.x` 為階段六），PATCH 計算該階段內的修正與小步驟。Pre-release（`v0.6.0-rc.1`）用來試跑流程，不會更新 `:latest`；舊版線的修正也不會。一次只會有一個 release 在發布。
+Tag 採用 SemVer：`vMAJOR.MINOR.PATCH`，demo 階段維持 `0.x`。MINOR 對應 roadmap 的階段（`v0.6.x` 為階段六），PATCH 計算該階段內的修正與小步驟。Pre-release（`v0.6.0-rc.1`）用來試跑流程，不會更新 `:latest`；舊版線的修正也不會。
 
 發布流程：
 

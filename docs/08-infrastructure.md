@@ -203,7 +203,7 @@ Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint 
 
 The Cocos build needs a GUI, so CI does not build the game client image. Once the Release workflow succeeded for the tag, `task client:release`, on the tag's checkout, builds it with the Cocos CLI and pushes `thorlin/slot-demo-game-client` with the same tag (`docker login` first); it refuses while the workflow has not succeeded, so a client never ships without its backend. A team would run that build on a dedicated build machine registered as a CI runner instead.
 
-Tags follow SemVer, `vMAJOR.MINOR.PATCH`, at `0.x` while this is a demo: MINOR is the roadmap phase (`v0.6.x` is phase 6), PATCH counts fixes and steps within it. A pre-release, `v0.6.0-rc.1`, tries the pipeline without moving `:latest`; so does a fix of an older line. Releases publish one at a time.
+Tags follow SemVer, `vMAJOR.MINOR.PATCH`, at `0.x` while this is a demo: MINOR is the roadmap phase (`v0.6.x` is phase 6), PATCH counts fixes and steps within it. A pre-release, `v0.6.0-rc.1`, tries the pipeline without moving `:latest`; so does a fix of an older line.
 
 Releasing:
 
