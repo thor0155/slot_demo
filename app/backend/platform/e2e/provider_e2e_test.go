@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 	"slotdemo/pkg/providerapi"
 )
@@ -31,7 +33,8 @@ func headers(code, secret, method, path string, at time.Time) map[string]string 
 // other call gets the same 401.
 func TestProviderSignature(t *testing.T) {
 	p := e2ekit.NewProvider(t)
-	e2ekit.Expect(t, p.Call(t, "GET", "/games", nil), 200, "")
+	resp := p.Call(t, "GET", "/games", nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	now := time.Now()
 	for name, h := range map[string]map[string]string{
@@ -42,26 +45,33 @@ func TestProviderSignature(t *testing.T) {
 		"other path":      headers(p.Code, p.Secret, "GET", "/games?x=1", now),
 		"the slot secret": headers(p.Code, e2ekit.SlotDemo(t).Secret, "GET", "/games", now),
 	} {
-		if r := signedCall(t, "GET", "/games", nil, h); r.Status != 401 || r.Error.Code != "Unauthorized" {
-			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
-		}
+		r := signedCall(t, "GET", "/games", nil, h)
+		assert.Equal(t, 401, r.Status, "%s: %s", name, r.Raw)
+		assert.Equal(t, "Unauthorized", r.Error.Code, "%s: %s", name, r.Raw)
 	}
 	// a body other than the signed one
 	h := headers(p.Code, p.Secret, "PUT", "/games/e2e-x", now)
-	e2ekit.Expect(t, signedCall(t, "PUT", "/games/e2e-x", map[string]any{"name": "x", "launch_url": launchURL}, h), 401, "Unauthorized")
+	resp = signedCall(t, "PUT", "/games/e2e-x", map[string]any{"name": "x", "launch_url": launchURL}, h)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
 
 	// a new secret replaces the old one at once
 	r := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code+"/secret", nil, e2ekit.Internal(t))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var fresh struct{ Secret string }
 	r.Into(t, &fresh)
-	e2ekit.Expect(t, p.Call(t, "GET", "/games", nil), 401, "Unauthorized")
+	resp = p.Call(t, "GET", "/games", nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
 	p.Secret = fresh.Secret
-	e2ekit.Expect(t, p.Call(t, "GET", "/games", nil), 200, "")
+	resp = p.Call(t, "GET", "/games", nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	// an imported secret must be long enough
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code+"/secret",
-		map[string]any{"secret": "short"}, e2ekit.Internal(t)), 400, "InvalidRequest")
+	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code+"/secret",
+		map[string]any{"secret": "short"}, e2ekit.Internal(t))
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 }
 
 // A provider reaches its own games only, and only players who opened one.
@@ -73,26 +83,39 @@ func TestProviderScope(t *testing.T) {
 	// b cannot play on a's game, even for a player b was sent
 	b.prov.Launch(t, p, b.game)
 	body := a.settleBody(p, roundID(), credit, 0)
-	e2ekit.Expect(t, b.settle(t, body), 404, "NotFound")
-	e2ekit.Expect(t, b.roundCall(t, "debit", a.debitBody(p, roundID(), txID("d"), credit)), 404, "NotFound")
-	e2ekit.Expect(t, a.settle(t, body), 200, "")
+	resp := b.settle(t, body)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
+	resp = b.roundCall(t, "debit", a.debitBody(p, roundID(), txID("d"), credit))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
+	resp = a.settle(t, body)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	// a cannot reach a player who never opened its games
-	e2ekit.Expect(t, a.settle(t, a.settleBody(q, roundID(), credit, 0)), 404, "NotFound")
-	e2ekit.Expect(t, a.prov.Call(t, "GET", "/wallets/"+q.ID, nil), 404, "NotFound")
+	resp = a.settle(t, a.settleBody(q, roundID(), credit, 0))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
+	resp = a.prov.Call(t, "GET", "/wallets/"+q.ID, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 	r := a.prov.Call(t, "GET", "/wallets/"+p.ID, nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var w wallet
 	r.Into(t, &w)
-	if w.Balance != signupBonus-credit {
-		t.Fatalf("wallet %+v", w)
-	}
+	require.EqualValues(t, signupBonus-credit, w.Balance, "wallet")
 
 	// a launch token of a's game is refused to b, and used up
 	_, token := launchToken(t, q, a.game, nil)
-	e2ekit.Expect(t, b.redeem(t, token), 401, "InvalidToken")
-	e2ekit.Expect(t, a.redeem(t, token), 401, "InvalidToken")
-	e2ekit.Expect(t, b.prov.Call(t, "GET", "/wallets/"+q.ID, nil), 404, "NotFound")
+	resp = b.redeem(t, token)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = a.redeem(t, token)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = b.prov.Call(t, "GET", "/wallets/"+q.ID, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 }
 
 // A provider registers its own games; the platform decides when they are
@@ -101,44 +124,50 @@ func TestProviderGames(t *testing.T) {
 	a, b := e2ekit.NewProvider(t), e2ekit.NewProvider(t)
 	code := "e2e-reg" + strconv.FormatInt(time.Now().UnixNano()%1e9, 10)
 	r := a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg", "launch_url": "https://a.example/play"})
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var g struct{ Code, Name, Status string }
 	r.Into(t, &g)
-	if g.Status != "hidden" {
-		t.Fatalf("a new game is hidden until listed: %+v", g)
-	}
+	require.Equal(t, "hidden", g.Status, "a new game is hidden until listed")
 	pl := e2ekit.NewPlayer(t, "platform")
-	if _, ok := getLobby(t, pl).game(code); ok {
-		t.Fatalf("hidden game listed")
-	}
+	_, ok := getLobby(t, pl).game(code)
+	require.False(t, ok, "hidden game listed")
 
 	// listing is the platform's; the provider's update keeps the status
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": a.Code, "name": "Reg",
-		"status": "active", "launch_url": "https://a.example/play"}), 200, "")
-	e2ekit.Expect(t, a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg 2", "launch_url": "https://a.example/v2"}), 200, "")
+	resp := internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": a.Code, "name": "Reg",
+		"status": "active", "launch_url": "https://a.example/play"})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg 2", "launch_url": "https://a.example/v2"})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	r = a.Call(t, "GET", "/games", nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var mine []struct {
 		Code, Name, Status string
 		LaunchURL          string `json:"launch_url"`
 	}
 	r.Into(t, &mine)
-	if len(mine) != 1 || mine[0].Name != "Reg 2" || mine[0].Status != "active" || mine[0].LaunchURL != "https://a.example/v2" {
-		t.Fatalf("a's games %+v", mine)
-	}
+	require.Len(t, mine, 1, "a's games")
+	require.Equal(t, "Reg 2", mine[0].Name, "a's games")
+	require.Equal(t, "active", mine[0].Status, "a's games")
+	require.Equal(t, "https://a.example/v2", mine[0].LaunchURL, "a's games")
 
 	// another provider cannot take the code, nor see a's games
-	e2ekit.Expect(t, b.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Mine", "launch_url": "https://b.example"}), 409, "Conflict")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": b.Code, "name": "Mine", "status": "active"}), 409, "Conflict")
+	resp = b.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Mine", "launch_url": "https://b.example"})
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": b.Code, "name": "Mine", "status": "active"})
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 	r = b.Call(t, "GET", "/games", nil)
-	e2ekit.Expect(t, r, 200, "")
-	if string(r.Data) != "[]" {
-		t.Fatalf("b sees %s", r.Data)
-	}
-	e2ekit.Expect(t, a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg", "launch_url": "ftp://x"}), 400, "InvalidRequest")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Equal(t, "[]", string(r.Data), "b sees")
+	resp = a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg", "launch_url": "ftp://x"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	// a provider with games cannot be removed
-	e2ekit.Expect(t, internalCall(t, "DELETE", "/providers/"+a.Code, nil), 409, "Conflict")
+	resp = internalCall(t, "DELETE", "/providers/"+a.Code, nil)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 }
 
 // A suspended provider's calls are refused and its games cannot be opened;
@@ -147,19 +176,25 @@ func TestProviderSuspended(t *testing.T) {
 	s := newStage(t)
 	p := s.player(t)
 	put := func(status string) {
-		e2ekit.Expect(t, internalCall(t, "PUT", "/providers/"+s.prov.Code, map[string]any{"name": "E2E Provider", "status": status}), 200, "")
+		resp := internalCall(t, "PUT", "/providers/"+s.prov.Code, map[string]any{"name": "E2E Provider", "status": status})
+		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	}
 	put("suspended")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), credit, 0)), 401, "Unauthorized")
-	e2ekit.Expect(t, launchGame(t, p, s.game, nil), 503, "Maintenance")
-	if st, ok := getLobby(t, p).game(s.game); !ok || st != "active" {
-		t.Fatalf("suspended provider's game: listed %v, status %q", ok, st)
-	}
+	resp := s.settle(t, s.settleBody(p, roundID(), credit, 0))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
+	resp = launchGame(t, p, s.game, nil)
+	require.Equal(t, 503, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Maintenance", resp.Error.Code)
+	st, ok := getLobby(t, p).game(s.game)
+	require.True(t, ok, "suspended provider's game: listed")
+	require.Equal(t, "active", st, "suspended provider's game: listed")
 	put("active")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), credit, 0)), 200, "")
+	resp = s.settle(t, s.settleBody(p, roundID(), credit, 0))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	r := internalCall(t, "GET", "/providers", nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []struct {
 		Code      string `json:"code"`
 		HasSecret bool   `json:"has_secret"`
@@ -172,7 +207,5 @@ func TestProviderSuspended(t *testing.T) {
 			found = v.HasSecret && v.Secret == ""
 		}
 	}
-	if !found {
-		t.Fatalf("providers %s", r.Raw)
-	}
+	require.True(t, found, "providers: %s", r.Raw)
 }

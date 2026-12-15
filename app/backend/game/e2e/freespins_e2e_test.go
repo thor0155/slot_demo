@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -27,43 +28,31 @@ func TestFreeSpinsFeature(t *testing.T) {
 	triggered := false
 	for i := 0; i < 5000 && !triggered; i++ {
 		m := w.spin(fmt.Sprintf("freespin-%s-%d", p.ID, i), bet)
-		if m.Type != tSpinResult {
-			t.Fatalf("spin %d: %+v", i, decode[wsError](t, m))
-		}
+		require.EqualValues(t, tSpinResult, m.Type, "spin")
 		res = decode[spinResult](t, m)
 		triggered = res.FreeSpin != nil && res.FreeSpin.Left > 0
 	}
-	if !triggered {
-		t.Fatal("no free spins in 5000 spins")
-	}
+	require.True(t, triggered, "no free spins in 5000 spins")
 	t.Logf("triggered, %d free spins", res.FreeSpin.Left)
 
 	// a reconnect sees the feature in Welcome
 	w.c.CloseNow()
 	w, wel := login(t, p)
-	if wel.GamesState[0].FreeSpinsLeft != res.FreeSpin.Left {
-		t.Fatalf("welcome state %+v, want %d left", wel.GamesState, res.FreeSpin.Left)
-	}
+	require.EqualValues(t, res.FreeSpin.Left, wel.GamesState[0].FreeSpinsLeft, "welcome state")
 
 	balance := res.Balance
 	for n := 0; res.FreeSpin != nil && res.FreeSpin.Left > 0; n++ {
 		// the requested bet is ignored during free spins
 		m := w.spin(fmt.Sprintf("freespin-%s-free-%d", p.ID, n), 100*credit)
-		if m.Type != tSpinResult {
-			t.Fatalf("free spin %d: %+v", n, decode[wsError](t, m))
-		}
+		require.EqualValues(t, tSpinResult, m.Type, "free spin")
 		res = decode[spinResult](t, m)
-		if !res.IsFreeSpin || res.Bet != bet {
-			t.Fatalf("free spin %d: is_free=%v bet=%d", n, res.IsFreeSpin, res.Bet)
-		}
-		if res.Balance != balance+res.TotalWin {
-			t.Fatalf("free spin %d charged: balance %d, want %d", n, res.Balance, balance+res.TotalWin)
-		}
+		require.True(t, res.IsFreeSpin, "free spin")
+		require.EqualValues(t, bet, res.Bet, "free spin")
+		require.EqualValues(t, balance+res.TotalWin, res.Balance, "free spin")
 		balance = res.Balance
 	}
 	// back to paid spins
 	res = decode[spinResult](t, w.spin(fmt.Sprintf("freespin-%s-after", p.ID), bet))
-	if res.IsFreeSpin || res.Balance != balance-bet+res.TotalWin {
-		t.Fatalf("after the feature: %+v", res)
-	}
+	require.False(t, res.IsFreeSpin, "after the feature")
+	require.EqualValues(t, balance-bet+res.TotalWin, res.Balance, "after the feature")
 }

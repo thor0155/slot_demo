@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/providerapi"
 )
 
@@ -56,9 +57,7 @@ func Env(k, def string) string {
 func Secret(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(SecretsDir, name))
-	if err != nil {
-		t.Fatalf("read secret %s: %v", name, err)
-	}
+	require.NoError(t, err, "read secret %s", name)
 	return strings.TrimSpace(string(b))
 }
 
@@ -92,9 +91,7 @@ type Resp struct {
 // Into decodes the envelope's data into v.
 func (r Resp) Into(t *testing.T, v any) {
 	t.Helper()
-	if err := json.Unmarshal(r.Data, v); err != nil {
-		t.Fatalf("decode %s: %v", r.Raw, err)
-	}
+	require.NoError(t, json.Unmarshal(r.Data, v), "decode: %s", r.Raw)
 }
 
 // Map returns the envelope's data as a JSON object.
@@ -115,23 +112,17 @@ func Call(t *testing.T, method, url string, body any, headers map[string]string)
 		rd, ctype = bytes.NewReader(raw), "application/octet-stream"
 	} else if body != nil {
 		b, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		rd = bytes.NewReader(b)
 	}
 	req, err := http.NewRequest(method, url, rd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	req.Header.Set("Content-Type", ctype)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
 	res, err := HTTP.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, url, err)
-	}
+	require.NoError(t, err, "%s %s", method, url)
 	defer res.Body.Close()
 	out := Resp{Status: res.StatusCode}
 	out.Raw, _ = io.ReadAll(res.Body)
@@ -147,14 +138,6 @@ func Call(t *testing.T, method, url string, body any, headers map[string]string)
 	return out
 }
 
-// Expect fails unless r has status and, when code is not empty, error code.
-func Expect(t *testing.T, r Resp, status int, code string) {
-	t.Helper()
-	if r.Status != status || (code != "" && r.Error.Code != code) {
-		t.Fatalf("want %d %s, got %d %s", status, code, r.Status, r.Raw)
-	}
-}
-
 // ------------------------------------------------------------------ Mailpit
 
 // WaitMail waits up to 10 seconds for the newest mail to `to` whose subject
@@ -162,15 +145,13 @@ func Expect(t *testing.T, r Resp, status int, code string) {
 func WaitMail(t *testing.T, to, subject string) string {
 	t.Helper()
 	q := url.QueryEscape(fmt.Sprintf(`to:"%s"`, to))
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if text, ok := findMail(q, subject); ok {
-			return text
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	t.Fatalf("no %q mail for %s", subject, to)
-	return ""
+	var text string
+	require.Eventually(t, func() bool {
+		var ok bool
+		text, ok = findMail(q, subject)
+		return ok
+	}, 10*time.Second, 300*time.Millisecond, "no %q mail for %s", subject, to)
+	return text
 }
 
 func findMail(query, subject string) (string, bool) {
@@ -210,9 +191,7 @@ func findMail(query, subject string) (string, bool) {
 func MailCode(t *testing.T, to, subject string) string {
 	t.Helper()
 	code := CodeRe.FindString(WaitMail(t, to, subject))
-	if code == "" {
-		t.Fatalf("no code in %q mail for %s", subject, to)
-	}
+	require.NotEmpty(t, code, "no code in")
 	return code
 }
 
@@ -238,16 +217,17 @@ const Password = "Passw0rd!"
 func NewPlayer(t *testing.T, tag string) Player {
 	t.Helper()
 	email := UniqueEmail(tag)
-	Expect(t, Call(t, "POST", AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": Password, "nickname": "Player"}, nil), 202, "")
+	resp := Call(t, "POST", AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": Password, "nickname": "Player"}, nil)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
 	code := MailCode(t, email, "")
 	r := Call(t, "POST", AuthURL+"/api/auth/v1/register/verify", map[string]any{"email": email, "password": Password, "code": code}, nil)
-	Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var tokens struct {
 		AccessToken string `json:"access_token"`
 	}
 	r.Into(t, &tokens)
 	me := Call(t, "GET", AuthURL+"/api/auth/v1/me", nil, Bearer(tokens.AccessToken))
-	Expect(t, me, 200, "")
+	require.Equal(t, 200, me.Status, "%s", me.Raw)
 	var u struct{ ID string }
 	me.Into(t, &u)
 	return Player{ID: u.ID, Email: email, Access: tokens.AccessToken}
@@ -257,7 +237,7 @@ func NewPlayer(t *testing.T, tag string) Player {
 func Balance(t *testing.T, p Player) int64 {
 	t.Helper()
 	r := Call(t, "GET", PlatformURL+"/api/platform/v1/wallet", nil, Bearer(p.Access))
-	Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var w struct{ Balance int64 }
 	r.Into(t, &w)
 	return w.Balance
@@ -284,10 +264,11 @@ func SlotDemo(t *testing.T) Provider {
 func NewProvider(t *testing.T) Provider {
 	t.Helper()
 	code := fmt.Sprintf("e2e-p%d", time.Now().UnixNano()%1e12)
-	Expect(t, Call(t, "PUT", PlatformURL+"/internal/v1/providers/"+code,
-		map[string]any{"name": "E2E Provider", "status": "active"}, Internal(t)), 200, "")
+	resp := Call(t, "PUT", PlatformURL+"/internal/v1/providers/"+code,
+		map[string]any{"name": "E2E Provider", "status": "active"}, Internal(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	r := Call(t, "POST", PlatformURL+"/internal/v1/providers/"+code+"/secret", nil, Internal(t))
-	Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var s struct{ Secret string }
 	r.Into(t, &s)
 	p := Provider{Code: code, Secret: s.Secret}
@@ -312,9 +293,7 @@ func (p Provider) Call(t *testing.T, method, path string, body any) Resp {
 	raw, isRaw := body.([]byte)
 	if body != nil && !isRaw {
 		b, err := json.Marshal(body) // Call marshals body again: the same bytes
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		raw = b
 	}
 	full := providerapi.PathPrefix + path
@@ -331,9 +310,11 @@ func (p Provider) Call(t *testing.T, method, path string, body any) Resp {
 func (p Provider) AddGame(t *testing.T, launchURL string) string {
 	t.Helper()
 	code := fmt.Sprintf("e2e-g%d", time.Now().UnixNano()%1e12)
-	Expect(t, p.Call(t, "PUT", "/games/"+code, map[string]any{"name": "E2E Game", "launch_url": launchURL}), 200, "")
-	Expect(t, Call(t, "PUT", PlatformURL+"/internal/v1/games/"+code, map[string]any{"provider": p.Code,
-		"name": "E2E Game", "status": "active", "sort": 99, "launch_url": launchURL}, Internal(t)), 200, "")
+	resp := p.Call(t, "PUT", "/games/"+code, map[string]any{"name": "E2E Game", "launch_url": launchURL})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = Call(t, "PUT", PlatformURL+"/internal/v1/games/"+code, map[string]any{"provider": p.Code,
+		"name": "E2E Game", "status": "active", "sort": 99, "launch_url": launchURL}, Internal(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	return code
 }
 
@@ -342,14 +323,12 @@ func (p Provider) AddGame(t *testing.T, launchURL string) string {
 func (p Provider) Launch(t *testing.T, player Player, game string) map[string]any {
 	t.Helper()
 	r := Call(t, "POST", PlatformURL+"/api/platform/v1/games/"+game+"/launch", map[string]any{"lang": "en"}, Bearer(player.Access))
-	Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var v struct{ URL string }
 	r.Into(t, &v)
 	u, err := url.Parse(v.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	r = p.Call(t, "POST", "/launch/redeem", map[string]any{"token": u.Query().Get("launch")})
-	Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	return r.Map(t)
 }

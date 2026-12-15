@@ -282,12 +282,6 @@ func (f *fixture) settledEvents(t *testing.T, roundID uint64) int64 {
 
 const bet = 2 * config.CreditCents
 
-func assertCode(t *testing.T, err error, code errorx.ErrorCode) {
-	t.Helper()
-	require.Error(t, err)
-	assert.Equal(t, code, errorx.GetCode(err), "%v", err)
-}
-
 func TestSpinSettles(t *testing.T) {
 	f := setup(t)
 	res, err := f.spin(t, "settle-0001", bet)
@@ -312,7 +306,8 @@ func TestDebitRefusedDropsTheRound(t *testing.T) {
 	f := setup(t)
 	f.platform.set("debit", refuse)
 	_, err := f.spin(t, "refused-001", bet)
-	assertCode(t, err, apierr.CodeInsufficientBalance)
+	require.Error(t, err)
+	assert.Equal(t, apierr.CodeInsufficientBalance, errorx.GetCode(err))
 
 	assert.Nil(t, f.round(t, "refused-001"), "a refused round is deleted")
 	assert.Equal(t, []string{"debit"}, f.platform.ops(), "nothing to roll back")
@@ -327,7 +322,8 @@ func TestDebitUnknownIsRolledBack(t *testing.T) {
 	f := setup(t)
 	f.platform.set("debit", applyFail) // the bet is taken, but game cannot tell
 	_, err := f.spin(t, "unknown-001", bet)
-	assertCode(t, err, apierr.CodeWalletUnavailable)
+	require.Error(t, err)
+	assert.Equal(t, apierr.CodeWalletUnavailable, errorx.GetCode(err))
 
 	r := f.round(t, "unknown-001")
 	require.NotNil(t, r)
@@ -339,7 +335,8 @@ func TestDebitUnknownIsRolledBack(t *testing.T) {
 	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonRefund}}, f.pushes.all(), "the refund is pushed")
 
 	_, err = f.spin(t, "unknown-001", bet)
-	assertCode(t, err, apierr.CodeSpinCancelled)
+	require.Error(t, err)
+	assert.Equal(t, apierr.CodeSpinCancelled, errorx.GetCode(err))
 }
 
 func TestRollbackFailureIsRecovered(t *testing.T) {
@@ -347,13 +344,15 @@ func TestRollbackFailureIsRecovered(t *testing.T) {
 	f.platform.set("debit", applyFail)
 	f.platform.set("rollback", fail)
 	_, err := f.spin(t, "stuck-00001", bet)
-	assertCode(t, err, apierr.CodeWalletUnavailable)
+	require.Error(t, err)
+	assert.Equal(t, apierr.CodeWalletUnavailable, errorx.GetCode(err))
 
 	r := f.round(t, "stuck-00001")
 	require.NotNil(t, r)
 	assert.Equal(t, entity.RoundPending, r.Status, "left for the recovery worker")
 	_, err = f.spin(t, "stuck-00001", bet)
-	assertCode(t, err, errorx.ErrorCodeConflict)
+	require.Error(t, err)
+	assert.Equal(t, errorx.ErrorCodeConflict, errorx.GetCode(err))
 
 	// platform answers again: the worker rolls the round back
 	f.platform.set("rollback", ok)
@@ -362,7 +361,8 @@ func TestRollbackFailureIsRecovered(t *testing.T) {
 	assert.Equal(t, int64(1_000_00), f.balance())
 	assert.Equal(t, []push{{f.user, f.balance(), protocol.ReasonRefund}}, f.pushes.all(), "the refund is pushed")
 	_, err = f.spin(t, "stuck-00001", bet)
-	assertCode(t, err, apierr.CodeSpinCancelled)
+	require.Error(t, err)
+	assert.Equal(t, apierr.CodeSpinCancelled, errorx.GetCode(err))
 }
 
 func TestCreditFailureIsRecovered(t *testing.T) {
@@ -460,7 +460,8 @@ func TestOtherRefusalDropsTheRound(t *testing.T) {
 	f := setup(t)
 	f.platform.set("debit", rolledBack)
 	_, err := f.spin(t, "late-000001", bet)
-	assertCode(t, err, apierr.CodeWalletUnavailable)
+	require.Error(t, err)
+	assert.Equal(t, apierr.CodeWalletUnavailable, errorx.GetCode(err))
 	assert.Nil(t, f.round(t, "late-000001"))
 	assert.Equal(t, []string{"debit"}, f.platform.ops())
 	assert.Equal(t, int64(1_000_00), f.balance())

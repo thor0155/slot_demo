@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -44,9 +45,7 @@ func total(t *testing.T, r e2ekit.Resp) int64 {
 	var env struct {
 		Page struct{ Total int64 } `json:"page"`
 	}
-	if err := json.Unmarshal(r.Raw, &env); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, json.Unmarshal(r.Raw, &env))
 	return env.Page.Total
 }
 
@@ -61,7 +60,7 @@ func signedIn(t *testing.T, role string) *Admin {
 func getMember(t *testing.T, a *Admin, id string) member {
 	t.Helper()
 	r := call(t, "GET", "/members/"+id, nil, a)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var m member
 	r.Into(t, &m)
 	return m
@@ -70,7 +69,7 @@ func getMember(t *testing.T, a *Admin, id string) member {
 func auditCount(t *testing.T, action, target string) int64 {
 	t.Helper()
 	r := call(t, "GET", "/audit-logs?action="+action+"&target_type=member&target_id="+target, nil, superAdmin(t))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	return total(t, r)
 }
 
@@ -79,44 +78,55 @@ func TestMemberListAndDetail(t *testing.T) {
 	viewer := signedIn(t, "viewer")
 
 	r := call(t, "GET", "/members?keyword="+url.QueryEscape(p.Email), nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []member
 	r.Into(t, &list)
-	if len(list) != 1 || list[0].ID != p.ID || list[0].Status != "active" || total(t, r) != 1 {
-		t.Fatalf("members: %s", r.Raw)
-	}
+	require.Len(t, list, 1, "members: %s", r.Raw)
+	require.EqualValues(t, p.ID, list[0].ID, "members: %s", r.Raw)
+	require.Equal(t, "active", list[0].Status, "members: %s", r.Raw)
+	require.EqualValues(t, 1, total(t, r), "members: %s", r.Raw)
 
 	m := getMember(t, viewer, p.ID)
-	if m.Wallet == nil || m.Wallet.Balance != e2ekit.Balance(t, p) || len(m.RecentLogins) == 0 {
-		t.Fatalf("member: %+v", m)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/members/999999999999", nil, viewer), 404, "NotFound")
-	e2ekit.Expect(t, call(t, "GET", "/members/0", nil, viewer), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "GET", "/members?status=bogus", nil, viewer), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "GET", "/members", nil, nil), 401, "")
+	require.NotNil(t, m.Wallet, "member")
+	require.EqualValues(t, e2ekit.Balance(t, p), m.Wallet.Balance, "member")
+	require.NotEmpty(t, m.RecentLogins, "member")
+	resp := call(t, "GET", "/members/999999999999", nil, viewer)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
+	resp = call(t, "GET", "/members/0", nil, viewer)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "GET", "/members?status=bogus", nil, viewer)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "GET", "/members", nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 }
 
 // A pending member has no wallet yet: reading one would open it, with the
 // signup bonus, before the member is verified.
 func TestPendingMemberHasNoWallet(t *testing.T) {
 	email := e2ekit.UniqueEmail("adm-pend")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register",
-		map[string]any{"email": email, "password": e2ekit.Password, "nickname": "Pending"}, nil), 202, "")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register",
+		map[string]any{"email": email, "password": e2ekit.Password, "nickname": "Pending"}, nil)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
 	super := superAdmin(t)
 	r := call(t, "GET", "/members?status=pending&keyword="+url.QueryEscape(email), nil, super)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []member
 	r.Into(t, &list)
-	if len(list) != 1 {
-		t.Fatalf("pending member: %s", r.Raw)
-	}
-	if m := getMember(t, super, list[0].ID); m.Status != "pending" || m.Wallet != nil {
-		t.Fatalf("pending member: %+v", m)
-	}
-	e2ekit.Expect(t, call(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
-		"kind": "correction", "amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super), 409, "Conflict")
-	e2ekit.Expect(t, call(t, "PUT", "/members/"+list[0].ID+"/status",
-		map[string]any{"status": "banned", "reason": "e2e"}, super), 409, "Conflict")
+	require.Len(t, list, 1, "pending member: %s", r.Raw)
+	m := getMember(t, super, list[0].ID)
+	require.Equal(t, "pending", m.Status, "pending member")
+	require.Nil(t, m.Wallet, "pending member")
+	resp = call(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
+		"kind": "correction", "amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = call(t, "PUT", "/members/"+list[0].ID+"/status",
+		map[string]any{"status": "banned", "reason": "e2e"}, super)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 }
 
 func TestBanAndUnban(t *testing.T) {
@@ -124,30 +134,35 @@ func TestBanAndUnban(t *testing.T) {
 	viewer, operator := signedIn(t, "viewer"), signedIn(t, "operator")
 	path := "/members/" + p.ID + "/status"
 
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "e2e"}, viewer), 403, "Forbidden")
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned"}, operator), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "  "}, operator), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "pending", "reason": "e2e"}, operator), 400, "InvalidRequest")
+	resp := call(t, "PUT", path, map[string]any{"status": "banned", "reason": "e2e"}, viewer)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = call(t, "PUT", path, map[string]any{"status": "banned"}, operator)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "  "}, operator)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "PUT", path, map[string]any{"status": "pending", "reason": "e2e"}, operator)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	r := call(t, "PUT", path, map[string]any{"status": "banned", "reason": "chargeback"}, operator)
-	e2ekit.Expect(t, r, 200, "")
-	if r.Map(t)["status"] != "banned" {
-		t.Fatalf("ban: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Equal(t, "banned", r.Map(t)["status"], "ban: %s", r.Raw)
 	// the ban ends the player's sessions at once
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(p.Access)), 401, "")
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(p.Access))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	// banning again changes nothing and records nothing
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator), 200, "")
-	if n := auditCount(t, "member.status", p.ID); n != 1 {
-		t.Fatalf("audit entries after the ban: %d", n)
-	}
+	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.EqualValues(t, 1, auditCount(t, "member.status", p.ID), "audit entries after the ban")
 
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "active", "reason": "resolved"}, operator), 200, "")
-	if m := getMember(t, operator, p.ID); m.Status != "active" {
-		t.Fatalf("unban: %+v", m)
-	}
+	resp = call(t, "PUT", path, map[string]any{"status": "active", "reason": "resolved"}, operator)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "active", getMember(t, operator, p.ID).Status, "unban")
 	r = call(t, "GET", "/audit-logs?action=member.status&target_type=member&target_id="+p.ID, nil, superAdmin(t))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var logs []struct {
 		AdminID string          `json:"admin_id"`
 		Before  json.RawMessage `json:"before"`
@@ -155,10 +170,11 @@ func TestBanAndUnban(t *testing.T) {
 		Reason  string          `json:"reason"`
 	}
 	r.Into(t, &logs)
-	if len(logs) != 2 || logs[0].AdminID != operator.ID || logs[0].Reason != "resolved" ||
-		string(logs[0].After) != `{"status":"active"}` || string(logs[1].Before) != `{"status":"active"}` {
-		t.Fatalf("audit: %s", r.Raw)
-	}
+	require.Len(t, logs, 2, "audit: %s", r.Raw)
+	require.EqualValues(t, operator.ID, logs[0].AdminID, "audit: %s", r.Raw)
+	require.Equal(t, "resolved", logs[0].Reason, "audit: %s", r.Raw)
+	require.Equal(t, `{"status":"active"}`, string(logs[0].After), "audit: %s", r.Raw)
+	require.Equal(t, `{"status":"active"}`, string(logs[1].Before), "audit: %s", r.Raw)
 }
 
 func adjust(t *testing.T, a *Admin, id string, amount int64, key string) e2ekit.Resp {
@@ -183,93 +199,116 @@ func TestWalletAdjust(t *testing.T) {
 		want any
 	}{{operator, float64(100000)}, {super, nil}, {viewer, nil}} {
 		r := call(t, "GET", "/me", nil, tc.a)
-		e2ekit.Expect(t, r, 200, "")
-		if got := r.Map(t)["adjust_limit"]; got != tc.want {
-			t.Fatalf("adjust_limit of %s: %v", tc.a.Email, got)
-		}
+		require.Equal(t, 200, r.Status, "%s", r.Raw)
+		require.EqualValues(t, tc.want, r.Map(t)["adjust_limit"], "adjust_limit of")
 	}
 	key := "e2e-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 
-	e2ekit.Expect(t, adjust(t, viewer, p.ID, 500*credit, key), 403, "Forbidden")
-	e2ekit.Expect(t, adjust(t, operator, p.ID, 0, key), 400, "InvalidRequest")
-	e2ekit.Expect(t, adjust(t, operator, p.ID, 500*credit, "short"), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
-		map[string]any{"kind": "correction", "amount": 100, "idempotency_key": key}, operator), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
-		map[string]any{"amount": 100, "reason": "e2e", "idempotency_key": key}, operator), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
-		map[string]any{"kind": "gift", "amount": 100, "reason": "e2e", "idempotency_key": key}, operator), 400, "InvalidRequest")
+	resp := adjust(t, viewer, p.ID, 500*credit, key)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = adjust(t, operator, p.ID, 0, key)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = adjust(t, operator, p.ID, 500*credit, "short")
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+		map[string]any{"kind": "correction", "amount": 100, "idempotency_key": key}, operator)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+		map[string]any{"amount": 100, "reason": "e2e", "idempotency_key": key}, operator)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+		map[string]any{"kind": "gift", "amount": 100, "reason": "e2e", "idempotency_key": key}, operator)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	r := adjust(t, operator, p.ID, 500*credit, key)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var e ledgerEntry
 	r.Into(t, &e)
-	if e.Type != "admin_adjust" || e.Amount != 500*credit || e.BalanceAfter != before+500*credit ||
-		e.Operator != "admin:"+operator.ID || e.Remark != "e2e correction" {
-		t.Fatalf("entry: %+v", e)
-	}
+	require.Equal(t, "admin_adjust", e.Type, "entry")
+	require.EqualValues(t, 500*credit, e.Amount, "entry")
+	require.EqualValues(t, before+500*credit, e.BalanceAfter, "entry")
+	require.Equal(t, "admin:"+operator.ID, e.Operator, "entry")
+	require.Equal(t, "e2e correction", e.Remark, "entry")
 	// a retry (the answer lost, say) is applied and recorded once
 	r = adjust(t, operator, p.ID, 500*credit, key)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var again ledgerEntry
 	r.Into(t, &again)
-	if again.ID != e.ID || e2ekit.Balance(t, p) != before+500*credit {
-		t.Fatalf("retry: %+v", again)
-	}
-	if n := auditCount(t, "wallet.adjust", p.ID); n != 1 {
-		t.Fatalf("audit entries: %d", n)
-	}
+	require.EqualValues(t, e.ID, again.ID, "retry")
+	require.EqualValues(t, before+500*credit, e2ekit.Balance(t, p), "retry")
+	require.EqualValues(t, 1, auditCount(t, "wallet.adjust", p.ID), "audit entries")
 	// the same key for another adjustment is a conflict
-	e2ekit.Expect(t, adjust(t, operator, p.ID, 1*credit, key), 409, "Conflict")
+	resp = adjust(t, operator, p.ID, 1*credit, key)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 
 	// an operator is limited to 100,000 credits per entry, either way
-	e2ekit.Expect(t, adjust(t, operator, p.ID, 100000*credit, key+"-max"), 200, "")
-	e2ekit.Expect(t, adjust(t, operator, p.ID, -100000*credit, key+"-maxd"), 200, "")
-	e2ekit.Expect(t, adjust(t, operator, p.ID, 100000*credit+1, key+"-over"), 403, "Forbidden")
-	e2ekit.Expect(t, adjust(t, operator, p.ID, -100000*credit-1, key+"-overd"), 403, "Forbidden")
+	resp = adjust(t, operator, p.ID, 100000*credit, key+"-max")
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = adjust(t, operator, p.ID, -100000*credit, key+"-maxd")
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = adjust(t, operator, p.ID, 100000*credit+1, key+"-over")
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = adjust(t, operator, p.ID, -100000*credit-1, key+"-overd")
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 	// a super admin is not
-	e2ekit.Expect(t, adjust(t, super, p.ID, 150000*credit, key+"-big"), 200, "")
-	e2ekit.Expect(t, adjust(t, super, p.ID, -150000*credit, key+"-bigd"), 200, "")
+	resp = adjust(t, super, p.ID, 150000*credit, key+"-big")
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = adjust(t, super, p.ID, -150000*credit, key+"-bigd")
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	// a debit cannot take the balance below zero
-	e2ekit.Expect(t, adjust(t, super, p.ID, -(before+500*credit+1), key+"-neg"), 409, "InsufficientBalance")
+	resp = adjust(t, super, p.ID, -(before + 500*credit + 1), key+"-neg")
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InsufficientBalance", resp.Error.Code)
 
-	if m := getMember(t, viewer, p.ID); m.Wallet.Balance != before+500*credit {
-		t.Fatalf("wallet: %+v", m.Wallet)
-	}
+	require.EqualValues(t, before+500*credit, getMember(t, viewer, p.ID).Wallet.Balance, "wallet")
 	r = call(t, "GET", "/members/"+p.ID+"/wallet", nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
-	if r.Map(t)["balance"] != float64(before+500*credit) {
-		t.Fatalf("wallet: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.EqualValues(t, float64(before+500*credit), r.Map(t)["balance"], "wallet: %s", r.Raw)
 
 	// the ledger query shows the adjustments, newest first
 	r = call(t, "GET", "/ledger?type=admin_adjust&user_id="+p.ID+"&size=10", nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var entries []ledgerEntry
 	r.Into(t, &entries)
-	if total(t, r) != 5 || len(entries) != 5 || entries[4].ID != e.ID {
-		t.Fatalf("ledger: %s", r.Raw)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/ledger?type=bogus", nil, viewer), 400, "InvalidRequest")
+	require.EqualValues(t, 5, total(t, r), "ledger: %s", r.Raw)
+	require.Len(t, entries, 5, "ledger: %s", r.Raw)
+	require.EqualValues(t, e.ID, entries[4].ID, "ledger: %s", r.Raw)
+	resp = call(t, "GET", "/ledger?type=bogus", nil, viewer)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	// a bonus is a credit of its own ledger type, so the reports count it
 	// against NGR; it cannot take money away
-	e2ekit.Expect(t, bonus(t, operator, p.ID, -1*credit, key+"-bonusd"), 400, "InvalidRequest")
+	resp = bonus(t, operator, p.ID, -1*credit, key+"-bonusd")
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 	r = bonus(t, operator, p.ID, 20*credit, key+"-bonus")
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var b ledgerEntry
 	r.Into(t, &b)
-	if b.Type != "bonus" || b.Amount != 20*credit || b.BalanceAfter != before+520*credit || b.Remark != "e2e bonus" {
-		t.Fatalf("bonus: %+v", b)
-	}
+	require.Equal(t, "bonus", b.Type, "bonus")
+	require.EqualValues(t, 20*credit, b.Amount, "bonus")
+	require.EqualValues(t, before+520*credit, b.BalanceAfter, "bonus")
+	require.Equal(t, "e2e bonus", b.Remark, "bonus")
 	// the key of a correction cannot be reused for a bonus
-	e2ekit.Expect(t, bonus(t, operator, p.ID, 500*credit, key), 409, "Conflict")
+	resp = bonus(t, operator, p.ID, 500*credit, key)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 	r = call(t, "GET", "/ledger?type=bonus&user_id="+p.ID, nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
-	if total(t, r) != 1 {
-		t.Fatalf("bonus ledger: %s", r.Raw)
-	}
-	e2ekit.Expect(t, adjust(t, operator, "999999999999", 1*credit, key+"-nobody"), 404, "NotFound")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.EqualValues(t, 1, total(t, r), "bonus ledger: %s", r.Raw)
+	resp = adjust(t, operator, "999999999999", 1*credit, key+"-nobody")
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 }
 
 func TestRecordQueries(t *testing.T) {
@@ -277,11 +316,11 @@ func TestRecordQueries(t *testing.T) {
 	viewer := signedIn(t, "viewer")
 
 	r := e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": "pack_100"}, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 201, "")
+	require.Equal(t, 201, r.Status, "%s", r.Raw)
 	orderID := r.Map(t)["id"].(string)
 
 	r = call(t, "GET", "/payments?user_id="+p.ID, nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var orders []struct {
 		ID     string `json:"id"`
 		UserID string `json:"user_id"`
@@ -289,24 +328,29 @@ func TestRecordQueries(t *testing.T) {
 		Amount int64  `json:"amount"`
 	}
 	r.Into(t, &orders)
-	if len(orders) != 1 || orders[0].ID != orderID || orders[0].UserID != p.ID || orders[0].Status != "pending" || orders[0].Amount != 100 {
-		t.Fatalf("payments: %s", r.Raw)
-	}
+	require.Len(t, orders, 1, "payments: %s", r.Raw)
+	require.EqualValues(t, orderID, orders[0].ID, "payments: %s", r.Raw)
+	require.EqualValues(t, p.ID, orders[0].UserID, "payments: %s", r.Raw)
+	require.Equal(t, "pending", orders[0].Status, "payments: %s", r.Raw)
+	require.EqualValues(t, 100, orders[0].Amount, "payments: %s", r.Raw)
 	r = call(t, "GET", "/payments?id="+orderID+"&status=credited", nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
-	if total(t, r) != 0 {
-		t.Fatalf("payments by status: %s", r.Raw)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/payments?status=bogus", nil, viewer), 400, "InvalidRequest")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.EqualValues(t, 0, total(t, r), "payments by status: %s", r.Raw)
+	resp := call(t, "GET", "/payments?status=bogus", nil, viewer)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	r = call(t, "GET", "/rounds?user_id="+p.ID, nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
-	if total(t, r) != 0 {
-		t.Fatalf("rounds of a new player: %s", r.Raw)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/rounds/999999999999", nil, viewer), 404, "NotFound")
-	e2ekit.Expect(t, call(t, "GET", "/rounds?from=yesterday", nil, viewer), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "GET", "/payments", nil, nil), 401, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.EqualValues(t, 0, total(t, r), "rounds of a new player: %s", r.Raw)
+	resp = call(t, "GET", "/rounds/999999999999", nil, viewer)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
+	resp = call(t, "GET", "/rounds?from=yesterday", nil, viewer)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "GET", "/payments", nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 }
 
 // A ban auth applied but admin failed to record (the audit write failed)
@@ -317,8 +361,9 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	path := "/members/" + p.ID + "/status"
 	authStatus := func(status string) {
 		t.Helper()
-		e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status",
-			map[string]any{"status": status}, e2ekit.Internal(t)), 200, "")
+		resp := e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status",
+			map[string]any{"status": status}, e2ekit.Internal(t))
+		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	}
 	type entry struct {
 		Before json.RawMessage `json:"before"`
@@ -328,35 +373,37 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	entries := func() []entry {
 		t.Helper()
 		r := call(t, "GET", "/audit-logs?action=member.status&target_type=member&target_id="+p.ID, nil, superAdmin(t))
-		e2ekit.Expect(t, r, 200, "")
+		require.Equal(t, 200, r.Status, "%s", r.Raw)
 		var out []entry
 		r.Into(t, &out)
 		return out
 	}
 
 	// an active member never banned: unbanning changes and records nothing
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "active", "reason": "noop"}, operator), 200, "")
-	if n := len(entries()); n != 0 {
-		t.Fatalf("entries after a no-op: %d", n)
-	}
+	resp := call(t, "PUT", path, map[string]any{"status": "active", "reason": "noop"}, operator)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.Len(t, entries(), 0, "entries after a no-op")
 
 	// the ban is applied, its entry lost; the retry records it
 	authStatus("banned")
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "retry"}, operator), 200, "")
+	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "retry"}, operator)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	got := entries()
-	if len(got) != 1 || string(got[0].Before) != `{"status":"active"}` || string(got[0].After) != `{"status":"banned"}` || got[0].Reason != "retry" {
-		t.Fatalf("recovered ban: %+v", got)
-	}
+	require.Len(t, got, 1, "recovered ban")
+	require.Equal(t, `{"status":"active"}`, string(got[0].Before), "recovered ban")
+	require.Equal(t, `{"status":"banned"}`, string(got[0].After), "recovered ban")
+	require.Equal(t, "retry", got[0].Reason, "recovered ban")
 	// once recorded, another retry records nothing
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator), 200, "")
-	if n := len(entries()); n != 1 {
-		t.Fatalf("entries after a second retry: %d", n)
-	}
+	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.Len(t, entries(), 1, "entries after a second retry")
 
 	// the same for an unban
 	authStatus("active")
-	e2ekit.Expect(t, call(t, "PUT", path, map[string]any{"status": "active", "reason": "retry unban"}, operator), 200, "")
-	if got := entries(); len(got) != 2 || string(got[0].Before) != `{"status":"banned"}` || string(got[0].After) != `{"status":"active"}` {
-		t.Fatalf("recovered unban: %+v", got)
-	}
+	resp = call(t, "PUT", path, map[string]any{"status": "active", "reason": "retry unban"}, operator)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	got = entries()
+	require.Len(t, got, 2, "recovered unban")
+	require.Equal(t, `{"status":"banned"}`, string(got[0].Before), "recovered unban")
+	require.Equal(t, `{"status":"active"}`, string(got[0].After), "recovered unban")
 }

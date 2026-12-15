@@ -4,9 +4,9 @@ package e2e
 
 import (
 	"net/http"
-	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -15,7 +15,7 @@ import (
 func TestSuperAdminSignsIn(t *testing.T) {
 	a := superAdmin(t)
 	r := call(t, "GET", "/me", nil, a)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var me struct {
 		Email       string   `json:"email"`
 		Role        string   `json:"role"`
@@ -23,13 +23,17 @@ func TestSuperAdminSignsIn(t *testing.T) {
 		Permissions []string `json:"permissions"`
 	}
 	r.Into(t, &me)
-	if me.Email != bootstrapEmail || me.Role != "super_admin" || !me.TotpEnabled ||
-		!slices.Contains(me.Permissions, "admins.manage") || !slices.Contains(me.Permissions, "audit.view") {
-		t.Fatalf("me: %s", r.Raw)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, nil), 401, "Unauthorized")
-	e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": bootstrapEmail, "password": "wrong-pass1"}, nil),
-		401, "InvalidCredentials")
+	require.EqualValues(t, bootstrapEmail, me.Email, "me: %s", r.Raw)
+	require.Equal(t, "super_admin", me.Role, "me: %s", r.Raw)
+	require.True(t, me.TotpEnabled, "me: %s", r.Raw)
+	require.Contains(t, me.Permissions, "admins.manage", "me: %s", r.Raw)
+	require.Contains(t, me.Permissions, "audit.view", "me: %s", r.Raw)
+	resp := call(t, "GET", "/me", nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
+	resp = call(t, "POST", "/auth/login", map[string]any{"email": bootstrapEmail, "password": "wrong-pass1"}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 }
 
 // A new admin enrolls TOTP on the first login and cannot sign in without
@@ -37,22 +41,31 @@ func TestSuperAdminSignsIn(t *testing.T) {
 func TestFirstLoginEnrollsTOTP(t *testing.T) {
 	a := newAdmin(t, "viewer")
 	s := login(t, a.Email, a.Password)
-	if !s.EnrollRequired || s.EnrollToken == "" || s.Secret == "" || s.MfaToken != "" {
-		t.Fatalf("first login: %+v", s)
-	}
+	require.True(t, s.EnrollRequired, "first login")
+	require.NotEmpty(t, s.EnrollToken, "first login")
+	require.NotEmpty(t, s.Secret, "first login")
+	require.Empty(t, s.MfaToken, "first login")
 	r, _ := raw(t, "POST", "/auth/totp/enable", map[string]any{"enroll_token": s.EnrollToken, "code": "000000"}, nil, nil)
-	e2ekit.Expect(t, r, 400, "InvalidOTP")
+	require.Equal(t, 400, r.Status, "%s", r.Raw)
+	require.Equal(t, "InvalidOTP", r.Error.Code)
 	finish(t, a, s)
 
-	if s = login(t, a.Email, a.Password); !s.MfaRequired || s.EnrollRequired {
-		t.Fatalf("second login: %+v", s)
-	}
+	s = login(t, a.Email, a.Password)
+	require.True(t, s.MfaRequired, "second login")
+	require.False(t, s.EnrollRequired, "second login")
 	finish(t, a, s)
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, a), 200, "")
-	e2ekit.Expect(t, call(t, "GET", "/admins", nil, a), 403, "Forbidden")
-	e2ekit.Expect(t, call(t, "GET", "/audit-logs", nil, a), 403, "Forbidden")
-	e2ekit.Expect(t, call(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "X X",
-		"role": "super_admin", "password": "Passw0rd123"}, a), 403, "Forbidden")
+	resp := call(t, "GET", "/me", nil, a)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = call(t, "GET", "/admins", nil, a)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = call(t, "GET", "/audit-logs", nil, a)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = call(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "X X",
+		"role": "super_admin", "password": "Passw0rd123"}, a)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 }
 
 // Refresh tokens rotate through the cookie; presenting a rotated one ends
@@ -61,25 +74,28 @@ func TestRefreshRotation(t *testing.T) {
 	a := newAdmin(t, "operator")
 	signIn(t, a)
 	r, _ := raw(t, "POST", "/auth/refresh", nil, nil, a.Refresh)
-	e2ekit.Expect(t, r, 403, "Forbidden")
+	require.Equal(t, 403, r.Status, "%s", r.Raw)
+	require.Equal(t, "Forbidden", r.Error.Code)
 
 	r, next := raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
-	e2ekit.Expect(t, r, 200, "")
-	if next == nil || next.Value == a.Refresh.Value {
-		t.Fatalf("no rotated cookie: %+v", next)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.NotNil(t, next, "no rotated cookie")
+	require.NotEqual(t, a.Refresh.Value, next.Value, "no rotated cookie")
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh) // reused
-	e2ekit.Expect(t, r, 401, "InvalidToken")
+	require.Equal(t, 401, r.Status, "%s", r.Raw)
+	require.Equal(t, "InvalidToken", r.Error.Code)
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, next) // the family is gone
-	e2ekit.Expect(t, r, 401, "InvalidToken")
+	require.Equal(t, 401, r.Status, "%s", r.Raw)
+	require.Equal(t, "InvalidToken", r.Error.Code)
 
 	signIn(t, a)
 	r, cleared := raw(t, "POST", "/auth/logout", nil, csrf, a.Refresh)
-	if r.Status != http.StatusNoContent || cleared == nil || cleared.MaxAge >= 0 {
-		t.Fatalf("logout: %d %+v", r.Status, cleared)
-	}
+	require.EqualValues(t, http.StatusNoContent, r.Status, "logout")
+	require.NotNil(t, cleared, "logout")
+	require.True(t, cleared.MaxAge < 0, "logout")
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
-	e2ekit.Expect(t, r, 401, "InvalidToken")
+	require.Equal(t, 401, r.Status, "%s", r.Raw)
+	require.Equal(t, "InvalidToken", r.Error.Code)
 }
 
 // A new role or status ends the admin's sessions at once; an admin cannot
@@ -89,25 +105,31 @@ func TestRoleAndStatusChanges(t *testing.T) {
 	a := newAdmin(t, "operator")
 	signIn(t, a)
 
-	e2ekit.Expect(t, call(t, "PUT", "/admins/"+sup.ID, map[string]any{"role": "viewer"}, sup), 403, "Forbidden")
-	e2ekit.Expect(t, call(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "emperor"}, sup), 400, "InvalidRequest")
+	resp := call(t, "PUT", "/admins/"+sup.ID, map[string]any{"role": "viewer"}, sup)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = call(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "emperor"}, sup)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	r := call(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "viewer", "reason": "e2e demote"}, sup)
-	e2ekit.Expect(t, r, 200, "")
-	if r.Map(t)["role"] != "viewer" {
-		t.Fatalf("update: %s", r.Raw)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, a), 401, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Equal(t, "viewer", r.Map(t)["role"], "update: %s", r.Raw)
+	resp = call(t, "GET", "/me", nil, a)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
-	e2ekit.Expect(t, r, 401, "InvalidToken")
+	require.Equal(t, 401, r.Status, "%s", r.Raw)
+	require.Equal(t, "InvalidToken", r.Error.Code)
 
-	e2ekit.Expect(t, call(t, "PUT", "/admins/"+a.ID, map[string]any{"status": "disabled", "reason": "e2e"}, sup), 200, "")
-	e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil),
-		401, "InvalidCredentials")
+	resp = call(t, "PUT", "/admins/"+a.ID, map[string]any{"status": "disabled", "reason": "e2e"}, sup)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 
 	// every change is in the audit log, newest first
 	r = call(t, "GET", "/audit-logs?target_type=admin&target_id="+a.ID, nil, sup)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var logs []struct {
 		Action     string         `json:"action"`
 		AdminEmail string         `json:"admin_email"`
@@ -120,12 +142,12 @@ func TestRoleAndStatusChanges(t *testing.T) {
 	for _, l := range logs {
 		actions = append(actions, l.Action)
 	}
-	if !slices.Equal(actions, []string{"admin.update", "admin.update", "auth.login", "admin.create"}) {
-		t.Fatalf("audit actions: %v", actions)
-	}
-	if l := logs[1]; l.AdminEmail != bootstrapEmail || l.Reason != "e2e demote" || l.Before["role"] != "operator" || l.After["role"] != "viewer" {
-		t.Fatalf("role change entry: %+v", l)
-	}
+	require.Equal(t, []string{"admin.update", "admin.update", "auth.login", "admin.create"}, actions, "audit actions")
+	l := logs[1]
+	require.EqualValues(t, bootstrapEmail, l.AdminEmail, "role change entry")
+	require.Equal(t, "e2e demote", l.Reason, "role change entry")
+	require.Equal(t, "operator", l.Before["role"], "role change entry")
+	require.Equal(t, "viewer", l.After["role"], "role change entry")
 }
 
 // A TOTP reset ends the admin's sessions; the next login enrolls again.
@@ -135,21 +157,24 @@ func TestResetTOTP(t *testing.T) {
 	signIn(t, a)
 	old := a.Secret
 
-	e2ekit.Expect(t, call(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{}, sup), 400, "InvalidRequest")
-	e2ekit.Expect(t, call(t, "POST", "/admins/"+sup.ID+"/totp/reset", map[string]any{"reason": "self"}, sup), 403, "Forbidden")
+	resp := call(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{}, sup)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = call(t, "POST", "/admins/"+sup.ID+"/totp/reset", map[string]any{"reason": "self"}, sup)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 	r := call(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{"reason": "lost phone"}, sup)
-	e2ekit.Expect(t, r, 200, "")
-	if r.Map(t)["totp_enabled"] != false {
-		t.Fatalf("reset: %s", r.Raw)
-	}
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, a), 401, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Equal(t, false, r.Map(t)["totp_enabled"], "reset: %s", r.Raw)
+	resp = call(t, "GET", "/me", nil, a)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 
 	s := login(t, a.Email, a.Password)
-	if !s.EnrollRequired || s.Secret == old {
-		t.Fatalf("login after a reset: %+v", s)
-	}
+	require.True(t, s.EnrollRequired, "login after a reset")
+	require.NotEqual(t, old, s.Secret, "login after a reset")
 	finish(t, a, s)
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, a), 200, "")
+	resp = call(t, "GET", "/me", nil, a)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }
 
 // Changing the password checks the current one and ends other sessions;
@@ -160,35 +185,39 @@ func TestChangePassword(t *testing.T) {
 	other := &Admin{Email: a.Email, Password: a.Password, Secret: a.Secret}
 	finish(t, other, login(t, a.Email, a.Password)) // a second session
 
-	e2ekit.Expect(t, call(t, "PUT", "/me/password", map[string]any{"current_password": "wrong-pass1", "new_password": "N3wPassword"}, a),
-		400, "InvalidPassword")
-	e2ekit.Expect(t, call(t, "PUT", "/me/password", map[string]any{"current_password": a.Password, "new_password": "short"}, a),
-		400, "WeakPassword")
+	resp := call(t, "PUT", "/me/password", map[string]any{"current_password": "wrong-pass1", "new_password": "N3wPassword"}, a)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidPassword", resp.Error.Code)
+	resp = call(t, "PUT", "/me/password", map[string]any{"current_password": a.Password, "new_password": "short"}, a)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "WeakPassword", resp.Error.Code)
 	r, cookie := raw(t, "PUT", "/me/password", map[string]any{"current_password": a.Password, "new_password": "N3wPassword"}, a.auth(), nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var sess session
 	r.Into(t, &sess)
-	if cookie == nil || sess.AccessToken == "" {
-		t.Fatal("no new session")
-	}
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, &Admin{Access: sess.AccessToken}), 200, "")
-	e2ekit.Expect(t, call(t, "GET", "/me", nil, other), 401, "")
-	e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil),
-		401, "InvalidCredentials")
-	if s := login(t, a.Email, "N3wPassword"); !s.MfaRequired {
-		t.Fatalf("login with the new password: %+v", s)
-	}
+	require.NotNil(t, cookie, "no new session")
+	require.NotEmpty(t, sess.AccessToken, "no new session")
+	resp = call(t, "GET", "/me", nil, &Admin{Access: sess.AccessToken})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = call(t, "GET", "/me", nil, other)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	resp = call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
+	require.True(t, login(t, a.Email, "N3wPassword").MfaRequired, "login with the new password")
 }
 
 // Wrong passwords lock the account for a while: then even the right one fails.
 func TestLockout(t *testing.T) {
 	a := newAdmin(t, "viewer")
 	for range 5 {
-		e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": "wrong-pass1"}, nil),
-			401, "InvalidCredentials")
+		resp := call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": "wrong-pass1"}, nil)
+		require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+		require.Equal(t, "InvalidCredentials", resp.Error.Code)
 	}
-	e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil),
-		401, "InvalidCredentials")
+	resp := call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 }
 
 // Admin creation is validated, and an email is used once.
@@ -200,16 +229,20 @@ func TestCreateValidation(t *testing.T) {
 		{"email": e2ekit.UniqueEmail("x"), "name": "B", "role": "viewer", "password": "Passw0rd123"},
 		{"email": e2ekit.UniqueEmail("x"), "name": "Bad One", "role": "king", "password": "Passw0rd123"},
 	} {
-		e2ekit.Expect(t, call(t, "POST", "/admins", bad, sup), 400, "InvalidRequest")
+		resp := call(t, "POST", "/admins", bad, sup)
+		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+		require.Equal(t, "InvalidRequest", resp.Error.Code)
 	}
-	e2ekit.Expect(t, call(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "Weak One",
-		"role": "viewer", "password": "short"}, sup), 400, "WeakPassword")
-	e2ekit.Expect(t, call(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "Again", "role": "viewer",
-		"password": "Passw0rd123"}, sup), 409, "Conflict")
+	resp := call(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "Weak One",
+		"role": "viewer", "password": "short"}, sup)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "WeakPassword", resp.Error.Code)
+	resp = call(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "Again", "role": "viewer",
+		"password": "Passw0rd123"}, sup)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 
 	r := call(t, "GET", "/admins?size=100", nil, sup)
-	e2ekit.Expect(t, r, 200, "")
-	if r.Page.Total < 2 {
-		t.Fatalf("admins: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.True(t, r.Page.Total >= 2, "admins: %s", r.Raw)
 }

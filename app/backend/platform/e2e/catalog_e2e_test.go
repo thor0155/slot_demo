@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -26,7 +27,7 @@ type lobby struct {
 func getLobby(t *testing.T, p e2ekit.Player) lobby {
 	t.Helper()
 	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/lobby", nil, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var l lobby
 	r.Into(t, &l)
 	return l
@@ -64,8 +65,9 @@ func testGame(t *testing.T) (code string, put func(status, launchURL string)) {
 	code = fmt.Sprintf("e2e-%d", time.Now().UnixNano())
 	put = func(status, launchURL string) {
 		t.Helper()
-		e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": p.Code, "name": "E2E",
-			"status": status, "sort": 99, "launch_url": launchURL}), 200, "")
+		resp := internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": p.Code, "name": "E2E",
+			"status": status, "sort": 99, "launch_url": launchURL})
+		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	}
 	put("active", "")
 	return code, put
@@ -74,62 +76,69 @@ func testGame(t *testing.T) (code string, put func(status, launchURL string)) {
 // The lobby lists the seeded game with the player's balance, created on
 // first use with the signup bonus.
 func TestLobby(t *testing.T) {
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/lobby", nil, nil), 401, "")
+	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/lobby", nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	p := e2ekit.NewPlayer(t, "platform")
 	l := getLobby(t, p)
-	if st, ok := l.game(game); !ok || st != "active" {
-		t.Fatalf("lobby games %+v", l.Games)
-	}
-	if l.Balance != signupBonus {
-		t.Fatalf("balance %d, want %d", l.Balance, signupBonus)
-	}
-	if len(l.Announcements) == 0 {
-		t.Fatalf("no announcements")
-	}
+	st, ok := l.game(game)
+	require.True(t, ok, "lobby games")
+	require.Equal(t, "active", st, "lobby games")
+	require.EqualValues(t, signupBonus, l.Balance, "balance")
+	require.NotEmpty(t, l.Announcements, "no announcements")
 }
 
 // A game in maintenance is listed with its status; a hidden one is not.
 func TestLobbyGameStatus(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
 	code, put := testGame(t)
-	if st, _ := getLobby(t, p).game(code); st != "active" {
-		t.Fatalf("new game status %q", st)
-	}
+	st, _ := getLobby(t, p).game(code)
+	require.Equal(t, "active", st, "new game status")
 	put("maintenance", "")
-	if st, _ := getLobby(t, p).game(code); st != "maintenance" {
-		t.Fatalf("status %q, want maintenance", st)
-	}
+	st, _ = getLobby(t, p).game(code)
+	require.Equal(t, "maintenance", st, "status")
 	put("hidden", "")
-	if _, ok := getLobby(t, p).game(code); ok {
-		t.Fatalf("hidden game listed")
-	}
+	_, ok := getLobby(t, p).game(code)
+	require.False(t, ok, "hidden game listed")
 
 	// admin still sees it
 	r := internalCall(t, "GET", "/games", nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var all []struct{ Code, Status, Provider string }
 	r.Into(t, &all)
 	found := false
 	for _, g := range all {
 		found = found || g.Code == code && g.Status == "hidden" && g.Provider != ""
 	}
-	if !found {
-		t.Fatalf("admin list %+v", all)
-	}
+	require.True(t, found, "admin list")
 
-	e2ekit.Expect(t, internalCall(t, "DELETE", "/games/"+code, nil), 200, "")
-	e2ekit.Expect(t, internalCall(t, "DELETE", "/games/"+code, nil), 404, "NotFound")
+	resp := internalCall(t, "DELETE", "/games/"+code, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = internalCall(t, "DELETE", "/games/"+code, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 }
 
 func TestGameValidation(t *testing.T) {
 	p := e2ekit.NewProvider(t)
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"provider": p.Code, "name": "x", "status": "active"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "name": "x", "status": "open"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "status": "active"}), 400, "InvalidRequest")
+	resp := internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"provider": p.Code, "name": "x", "status": "active"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "name": "x", "status": "open"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "status": "active"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 	// every game has a provider that exists
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "active"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": "no-such-provider", "name": "x", "status": "active"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/games", nil, nil), 403, "Forbidden")
+	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "active"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": "no-such-provider", "name": "x", "status": "active"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/games", nil, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 }
 
 // Announcements are shown within their window only.
@@ -140,7 +149,7 @@ func TestAnnouncementWindow(t *testing.T) {
 		t.Helper()
 		body["operator"] = "e2e"
 		r := internalCall(t, "POST", "/announcements", body)
-		e2ekit.Expect(t, r, 200, "")
+		require.Equal(t, 200, r.Status, "%s", r.Raw)
 		var a struct{ ID string }
 		r.Into(t, &a)
 		t.Cleanup(func() { internalCall(t, "DELETE", "/announcements/"+a.ID, nil) })
@@ -153,30 +162,36 @@ func TestAnnouncementWindow(t *testing.T) {
 
 	l := getLobby(t, p)
 	for id, want := range map[string]bool{always: true, current: true, future: false, past: false} {
-		if l.announced(id) != want {
-			t.Fatalf("announcement %s shown %v, want %v: %+v", id, !want, want, l.Announcements)
-		}
+		require.EqualValues(t, want, l.announced(id), "announcement")
 	}
 
 	// moving the window shows it
-	e2ekit.Expect(t, internalCall(t, "PUT", "/announcements/"+future,
-		map[string]any{"text": "e2e later", "starts_at": now.Add(-time.Minute), "operator": "e2e"}), 200, "")
-	if !getLobby(t, p).announced(future) {
-		t.Fatalf("updated announcement not shown")
-	}
+	resp := internalCall(t, "PUT", "/announcements/"+future,
+		map[string]any{"text": "e2e later", "starts_at": now.Add(-time.Minute), "operator": "e2e"})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.True(t, getLobby(t, p).announced(future), "updated announcement not shown")
 
-	e2ekit.Expect(t, internalCall(t, "DELETE", "/announcements/"+always, nil), 200, "")
-	if getLobby(t, p).announced(always) {
-		t.Fatalf("deleted announcement shown")
-	}
-	e2ekit.Expect(t, internalCall(t, "DELETE", "/announcements/"+always, nil), 404, "NotFound")
-	e2ekit.Expect(t, internalCall(t, "PUT", "/announcements/"+always, map[string]any{"text": "x", "operator": "e2e"}), 404, "NotFound")
+	resp = internalCall(t, "DELETE", "/announcements/"+always, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.False(t, getLobby(t, p).announced(always), "deleted announcement shown")
+	resp = internalCall(t, "DELETE", "/announcements/"+always, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
+	resp = internalCall(t, "PUT", "/announcements/"+always, map[string]any{"text": "x", "operator": "e2e"})
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 }
 
 func TestAnnouncementValidation(t *testing.T) {
 	now := time.Now().UTC()
-	e2ekit.Expect(t, internalCall(t, "POST", "/announcements", map[string]any{"operator": "e2e"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "POST", "/announcements", map[string]any{"text": "x"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, internalCall(t, "POST", "/announcements",
-		map[string]any{"text": "x", "operator": "e2e", "starts_at": now, "ends_at": now}), 400, "InvalidRequest")
+	resp := internalCall(t, "POST", "/announcements", map[string]any{"operator": "e2e"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = internalCall(t, "POST", "/announcements", map[string]any{"text": "x"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = internalCall(t, "POST", "/announcements",
+		map[string]any{"text": "x", "operator": "e2e", "starts_at": now, "ends_at": now})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 }

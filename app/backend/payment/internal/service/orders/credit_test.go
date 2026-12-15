@@ -203,12 +203,6 @@ func (f *fixture) notify(o *entity.PaymentOrder, success bool) error {
 	return f.s.HandleNotify(context.Background(), &Notify{OrderID: o.ID, Amount: o.Amount, Success: success, TradeNo: "T1"})
 }
 
-func requireTime(t *testing.T, want time.Time, got *time.Time) {
-	t.Helper()
-	require.NotNil(t, got)
-	assert.True(t, want.Equal(*got), "want %s, got %s", want, got)
-}
-
 func TestLeaseOutlastsOneCall(t *testing.T) {
 	s := &Service{cfg: &config.Config{CreditTimeout: 5 * time.Second}}
 	assert.Greater(t, s.lease(), s.cfg.CreditTimeout)
@@ -222,8 +216,10 @@ func TestNotifyCreditsOnce(t *testing.T) {
 	got := f.reload(o.ID)
 	assert.Equal(t, entity.OrderCredited, got.Status)
 	assert.Equal(t, "T1", got.ProviderTradeNo)
-	requireTime(t, f.clock, got.PaidAt)
-	requireTime(t, f.clock, got.CreditedAt)
+	require.NotNil(t, got.PaidAt)
+	assert.WithinDuration(t, f.clock, *got.PaidAt, 0)
+	require.NotNil(t, got.CreditedAt)
+	assert.WithinDuration(t, f.clock, *got.CreditedAt, 0)
 	assert.Nil(t, got.NextCreditAt)
 	assert.Equal(t, 0, got.CreditAttempts)
 	require.Len(t, f.wallets.calls, 1)
@@ -244,7 +240,8 @@ func TestCreditFailureSchedulesRetry(t *testing.T) {
 	got := f.reload(o.ID)
 	assert.Equal(t, entity.OrderPaid, got.Status)
 	assert.Equal(t, 1, got.CreditAttempts)
-	requireTime(t, f.clock.Add(Backoff(1)), got.NextCreditAt)
+	require.NotNil(t, got.NextCreditAt)
+	assert.WithinDuration(t, f.clock.Add(Backoff(1)), *got.NextCreditAt, 0)
 	assert.Equal(t, errPlatformDown.Error(), got.CreditError)
 
 	// not due yet: the worker leaves it alone
@@ -258,7 +255,8 @@ func TestCreditFailureSchedulesRetry(t *testing.T) {
 	got = f.reload(o.ID)
 	assert.Equal(t, entity.OrderPaid, got.Status)
 	assert.Equal(t, 2, got.CreditAttempts)
-	requireTime(t, f.clock.Add(Backoff(2)), got.NextCreditAt)
+	require.NotNil(t, got.NextCreditAt)
+	assert.WithinDuration(t, f.clock.Add(Backoff(2)), *got.NextCreditAt, 0)
 
 	// platform is back: credited, exactly one successful deposit
 	f.wallets.set(nil)
@@ -266,7 +264,8 @@ func TestCreditFailureSchedulesRetry(t *testing.T) {
 	f.s.CreditDue(context.Background())
 	got = f.reload(o.ID)
 	assert.Equal(t, entity.OrderCredited, got.Status)
-	requireTime(t, f.clock, got.CreditedAt)
+	require.NotNil(t, got.CreditedAt)
+	assert.WithinDuration(t, f.clock, *got.CreditedAt, 0)
 	assert.Nil(t, got.NextCreditAt)
 	assert.Empty(t, got.CreditError)
 	assert.Equal(t, 2, got.CreditAttempts) // history kept
@@ -400,7 +399,8 @@ func TestClaimDueLease(t *testing.T) {
 	list, err := f.dao.ClaimDue(f.gdb(), f.clock, lease, creditBatch)
 	require.NoError(t, err)
 	require.Len(t, list, 1)
-	requireTime(t, f.clock.Add(lease), f.reload(o.ID).NextCreditAt)
+	require.NotNil(t, f.reload(o.ID).NextCreditAt)
+	assert.WithinDuration(t, f.clock.Add(lease), *f.reload(o.ID).NextCreditAt, 0)
 
 	// leased: another worker (or replica) gets nothing
 	list, err = f.dao.ClaimDue(f.gdb(), f.clock.Add(lease-time.Millisecond), lease, creditBatch)

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +17,8 @@ import (
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/infra"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
@@ -29,9 +30,7 @@ func TestBackoff(t *testing.T) {
 	for attempts, want := range map[int]time.Duration{
 		1: 5 * time.Second, 2: 10 * time.Second, 3: 20 * time.Second, 8: 10 * time.Minute, 50: 10 * time.Minute,
 	} {
-		if got := Backoff(attempts); got != want {
-			t.Errorf("Backoff(%d) = %v, want %v", attempts, got, want)
-		}
+		assert.Equal(t, want, Backoff(attempts), "Backoff(%d)", attempts)
 	}
 }
 
@@ -52,17 +51,12 @@ func TestPostSigns(t *testing.T) {
 	w := &Worker{cfg: &config.Config{CallbackTimeout: time.Second}, base: http.DefaultTransport}
 	c := &entity.ProviderCallback{ProviderCode: "acme", Payload: []byte(`{"ledger_id":"1"}`)}
 
-	if err := w.post(context.Background(), c, &target{url: srv.URL + "/cb?x=1", secret: secret}); err != nil || !verified {
-		t.Fatalf("post: %v, verified %v", err, verified)
-	}
+	require.NoError(t, w.post(context.Background(), c, &target{url: srv.URL + "/cb?x=1", secret: secret}))
+	assert.True(t, verified)
 	// a redirect is not followed: it would be signed for another path
-	err := w.post(context.Background(), c, &target{url: srv.URL + "/moved", secret: secret})
-	if err == nil || !strings.Contains(err.Error(), "302") {
-		t.Fatalf("redirect: %v", err)
-	}
-	if err := w.post(context.Background(), c, &target{url: srv.URL + "/cb", secret: "wrong" + secret}); err != nil || verified {
-		t.Fatalf("wrong secret still verified: %v", err)
-	}
+	assert.ErrorContains(t, w.post(context.Background(), c, &target{url: srv.URL + "/moved", secret: secret}), "302")
+	require.NoError(t, w.post(context.Background(), c, &target{url: srv.URL + "/cb", secret: "wrong" + secret}))
+	assert.False(t, verified, "wrong secret still verified")
 }
 
 // ------------------------------------------------------------ fairness
@@ -164,9 +158,7 @@ func TestSlowProviderHoldsBackNoOther(t *testing.T) {
 	defer fast.Close()
 
 	sb, err := security.NewSecretBox(make([]byte, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	box := &infra.ProviderSecretBox{SecretBox: sb}
 	sealed, _ := box.Seal([]byte(secret))
 	pd := memProviders{byCode: map[string]*entity.Provider{
@@ -184,22 +176,15 @@ func TestSlowProviderHoldsBackNoOther(t *testing.T) {
 			Status: entity.CallbackPending, NextAttemptAt: now})
 	}
 	g, err := gorm.Open(tests.DummyDialector{}, &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	w := &Worker{cfg: &config.Config{CallbackTimeout: 5 * time.Second}, mysql: fakeDB{g: g}, dao: cbs, providers: pd,
 		box: box, base: http.DefaultTransport, logger: zap.NewNop(), busy: map[string]bool{}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	w.Drain(ctx)
-	deadline := time.Now().Add(2 * time.Second)
-	for cbs.delivered("fast") < 25 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if n := cbs.delivered("fast"); n != 25 {
-		t.Fatalf("fast provider got %d of 25 while slow hangs", n)
-	}
+	require.Eventually(t, func() bool { return cbs.delivered("fast") == 25 }, 2*time.Second, 10*time.Millisecond,
+		"the fast provider gets all 25 while slow hangs")
 	// slow's first claim is in flight all at once; a second Drain starts
 	// nothing more for it
 	cbs.mu.Lock()
@@ -211,7 +196,6 @@ func TestSlowProviderHoldsBackNoOther(t *testing.T) {
 	}
 	cbs.mu.Unlock()
 	w.Drain(ctx)
-	if claimed != perClaim || len(w.busyList()) != 1 {
-		t.Fatalf("slow: %d claimed, busy %v", claimed, w.busyList())
-	}
+	assert.Equal(t, perClaim, claimed, "slow's callbacks claimed")
+	assert.Len(t, w.busyList(), 1)
 }

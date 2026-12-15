@@ -4,10 +4,10 @@ package e2e
 
 import (
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -16,31 +16,38 @@ const credit = 100 // cents
 func TestGameConfig(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(token(t, p)))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var cfg struct {
 		Bets    []int64
 		Symbols []struct{ Name string }
 	}
 	r.Into(t, &cfg)
-	if len(cfg.Bets) == 0 || cfg.Bets[0] != credit || len(cfg.Symbols) != 10 {
-		t.Fatalf("game config: %s", r.Raw)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, nil), 401, "Unauthorized")
+	require.NotEmpty(t, cfg.Bets, "game config: %s", r.Raw)
+	require.EqualValues(t, credit, cfg.Bets[0], "game config: %s", r.Raw)
+	require.Len(t, cfg.Symbols, 10, "game config: %s", r.Raw)
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
 }
 
 // Since phase 4.6.3 game takes only its own session tokens: auth's player
 // token is refused over REST and WebSocket, and the lobby is platform's.
 func TestPlayerTokenRefused(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(p.Access)), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(p.Access)), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/lobby", nil, e2ekit.Bearer(token(t, p))), 404, "")
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(p.Access))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(p.Access))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/lobby", nil, e2ekit.Bearer(token(t, p)))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 
 	w := dial(t)
 	w.send(tHello, map[string]any{"token": p.Access, "client_version": "e2e"})
-	if m := w.read(); m.Type != tError || decode[wsError](t, m).Code != "InvalidToken" {
-		t.Fatalf("want InvalidToken, got %d %s", m.Type, m.CloseReason)
-	}
+	m := w.read()
+	require.EqualValues(t, tError, m.Type, "want InvalidToken")
+	require.Equal(t, "InvalidToken", decode[wsError](t, m).Code, "want InvalidToken")
 }
 
 // A game session plays the game it was launched for (phase 4.6.4): its
@@ -48,23 +55,24 @@ func TestPlayerTokenRefused(t *testing.T) {
 func TestSessionPlaysItsGame(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	tok := token(t, p)
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(tok)), 200, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/other-game", nil, e2ekit.Bearer(tok)), 404, "NotFound")
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(tok))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/other-game", nil, e2ekit.Bearer(tok))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 
 	w, wel := loginWith(t, tok)
-	if len(wel.GamesState) != 1 || wel.GamesState[0].GameCode != game {
-		t.Fatalf("welcome games %+v", wel.GamesState)
-	}
+	require.Len(t, wel.GamesState, 1, "welcome games")
+	require.EqualValues(t, game, wel.GamesState[0].GameCode, "welcome games")
 	id := reqID()
 	w.send(tSpinRequest, map[string]any{"req_id": id, "game_code": "other-game", "bet": credit})
 	m := w.read()
-	if e := decode[wsError](t, m); m.Type != tError || e.Code != "Forbidden" || e.ReqID != id {
-		t.Fatalf("want Forbidden for %s, got %d %+v", id, m.Type, e)
-	}
+	e := decode[wsError](t, m)
+	require.EqualValues(t, tError, m.Type, "want Forbidden for")
+	require.Equal(t, "Forbidden", e.Code, "want Forbidden for")
+	require.EqualValues(t, id, e.ReqID, "want Forbidden for")
 	// the connection stays usable for its own game
-	if m := w.spin(reqID(), credit); m.Type != tSpinResult {
-		t.Fatalf("spin after refusal: %d", m.Type)
-	}
+	require.EqualValues(t, tSpinResult, w.spin(reqID(), credit).Type, "spin after refusal")
 }
 
 // The wallets moved to platform: game no longer serves them.
@@ -72,63 +80,62 @@ func TestWalletMovedToPlatform(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	h := e2ekit.Internal(t)
 	tok := token(t, p)
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet", nil, e2ekit.Bearer(tok)), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, e2ekit.Bearer(tok)), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/internal/v1/wallets/"+p.ID, nil, h), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/deposit", map[string]any{"order_id": "1", "amount": credit}, h), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/internal/v1/ledger", nil, h), 404, "")
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet", nil, e2ekit.Bearer(tok))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/wallet/ledger", nil, e2ekit.Bearer(tok))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", gameURL+"/internal/v1/wallets/"+p.ID, nil, h)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", gameURL+"/internal/v1/wallets/"+p.ID+"/deposit", map[string]any{"order_id": "1", "amount": credit}, h)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", gameURL+"/internal/v1/ledger", nil, h)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 }
 
 func TestSpinOverWebSocket(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	tok := token(t, p)
 	w, wel := loginWith(t, tok)
-	if wel.UserID != p.ID || wel.Balance != 10000*credit || len(wel.GamesState) != 1 {
-		t.Fatalf("welcome: %+v", wel)
-	}
+	require.EqualValues(t, p.ID, wel.UserID, "welcome")
+	require.EqualValues(t, 10000*credit, wel.Balance, "welcome")
+	require.Len(t, wel.GamesState, 1, "welcome")
 	w.send(tPing, nil)
 	w.expectMsg(tPong, nil)
 
 	id := reqID()
 	m := w.spin(id, credit)
-	if m.Type != tSpinResult {
-		t.Fatalf("spin: type %d %+v", m.Type, decode[wsError](t, m))
-	}
+	require.EqualValues(t, tSpinResult, m.Type, "spin: type")
 	res := decode[spinResult](t, m)
-	if res.ReqID != id || res.RoundID == "" || res.Bet != credit || len(res.Grid) != 30 {
-		t.Fatalf("result: %+v", res)
-	}
+	require.EqualValues(t, id, res.ReqID, "result")
+	require.NotEmpty(t, res.RoundID, "result")
+	require.EqualValues(t, credit, res.Bet, "result")
+	require.Len(t, res.Grid, 30, "result")
 	var cascadeWin int64
 	for _, c := range res.Cascades {
 		for _, win := range c.Wins {
 			cascadeWin += win.Amount
 		}
 	}
-	if res.TotalWin > 0 && cascadeWin == 0 && res.FreeSpin == nil {
-		t.Fatalf("win without cascades or scatters: %+v", res)
+	if res.TotalWin > 0 && res.FreeSpin == nil {
+		require.NotZero(t, cascadeWin, "win without cascades or scatters: %+v", res)
 	}
 	want := 10000*credit - credit + res.TotalWin
-	if res.Balance != want || e2ekit.Balance(t, p) != want {
-		t.Fatalf("balance %d, want %d", res.Balance, want)
-	}
+	require.EqualValues(t, want, res.Balance, "balance")
+	require.EqualValues(t, want, e2ekit.Balance(t, p), "balance")
 
 	// retrying the same req_id returns the same round and moves no money
 	again := decode[spinResult](t, w.spin(id, credit))
-	if again.RoundID != res.RoundID || again.Balance != res.Balance || e2ekit.Balance(t, p) != want {
-		t.Fatalf("retry played again: %+v", again)
-	}
+	require.EqualValues(t, res.RoundID, again.RoundID, "retry played again")
+	require.EqualValues(t, res.Balance, again.Balance, "retry played again")
+	require.EqualValues(t, want, e2ekit.Balance(t, p), "retry played again")
 
 	// history
 	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(tok))
-	e2ekit.Expect(t, r, 200, "")
-	if r.Page.Total != 1 {
-		t.Fatalf("rounds: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.EqualValues(t, 1, r.Page.Total, "rounds: %s", r.Raw)
 	r = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(tok))
-	e2ekit.Expect(t, r, 200, "")
-	if !strings.Contains(string(r.Raw), `"cascades"`) {
-		t.Fatalf("round detail: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Contains(t, string(r.Raw), `"cascades"`, "round detail: %s", r.Raw)
 	// the bet and the win were moved in platform, under one round
 	types := map[string]int{}
 	refs := map[string]bool{}
@@ -138,23 +145,21 @@ func TestSpinOverWebSocket(t *testing.T) {
 			refs[e.RefType+" "+e.RefID] = true
 		}
 	}
-	if types["bet"] != 1 || (res.TotalWin > 0) != (types["payout"] == 1) || len(refs) != 1 {
-		t.Fatalf("ledger after spin: %v %v", types, refs)
-	}
+	require.EqualValues(t, 1, types["bet"], "ledger after spin")
+	require.EqualValues(t, (types["payout"] == 1), (res.TotalWin > 0), "ledger after spin")
+	require.Len(t, refs, 1, "ledger after spin")
 
 	// another player cannot read this round
 	other := e2ekit.NewPlayer(t, "game")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(token(t, other))), 404, "NotFound")
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds/"+res.RoundID, nil, e2ekit.Bearer(token(t, other)))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 
 	// invalid requests are answered with Error and keep the connection
 	e := decode[wsError](t, w.spin(reqID(), 3*credit))
-	if e.Code != "InvalidRequest" {
-		t.Fatalf("bet 3: %+v", e)
-	}
+	require.Equal(t, "InvalidRequest", e.Code, "bet 3")
 	e = decode[wsError](t, w.spin("bad id!", credit))
-	if e.Code != "InvalidRequest" {
-		t.Fatalf("bad req id: %+v", e)
-	}
+	require.Equal(t, "InvalidRequest", e.Code, "bad req id")
 	w.send(tPing, nil)
 	w.expectMsg(tPong, nil)
 }
@@ -163,22 +168,20 @@ func TestHandshakeRejectsBadToken(t *testing.T) {
 	w := dial(t)
 	w.send(tHello, map[string]any{"token": "not-a-token"})
 	m := w.read()
-	if m.Type != tError || decode[wsError](t, m).Code != "InvalidToken" {
-		t.Fatalf("want InvalidToken, got %d %s", m.Type, m.CloseReason)
-	}
-	if m = w.read(); !m.Closed || m.CloseReason != "handshake rejected" {
-		t.Fatalf("connection should close as rejected, got %d %q", m.Type, m.CloseReason)
-	}
+	require.EqualValues(t, tError, m.Type, "want InvalidToken")
+	require.Equal(t, "InvalidToken", decode[wsError](t, m).Code, "want InvalidToken")
+	m = w.read()
+	require.True(t, m.Closed, "connection should close, got %d", m.Type)
+	require.Equal(t, "handshake rejected", m.CloseReason)
 
 	// the first message must be Hello: a spin without logging in is rejected
 	w = dial(t)
 	w.send(tSpinRequest, map[string]any{"req_id": reqID(), "game_code": game, "bet": credit})
-	if m = w.read(); m.Type != tError || decode[wsError](t, m).Code != "InvalidRequest" {
-		t.Fatalf("want InvalidRequest, got %d", m.Type)
-	}
-	if m = w.read(); !m.Closed {
-		t.Fatalf("connection should close, got %d", m.Type)
-	}
+	m = w.read()
+	require.EqualValues(t, tError, m.Type)
+	require.Equal(t, "InvalidRequest", decode[wsError](t, m).Code)
+	m = w.read()
+	require.True(t, m.Closed, "connection should close, got %d", m.Type)
 }
 
 func TestLatestLoginKicksOldConnection(t *testing.T) {
@@ -190,12 +193,8 @@ func TestLatestLoginKicksOldConnection(t *testing.T) {
 		Reason string `msgpack:"reason"`
 	}
 	first.expectMsg(tKicked, &kicked)
-	if kicked.Reason != "duplicate_login" {
-		t.Fatalf("kick reason %q", kicked.Reason)
-	}
-	if m := first.read(); !m.Closed {
-		t.Fatalf("old connection should close, got %d", m.Type)
-	}
+	require.Equal(t, "duplicate_login", kicked.Reason, "kick reason")
+	require.True(t, first.read().Closed, "old connection should close")
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
@@ -203,9 +202,12 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // Top-ups moved to the payment service: game no longer sells packs.
 func TestPaymentsMovedOut(t *testing.T) {
 	tok := token(t, e2ekit.NewPlayer(t, "game"))
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/payments/packs", nil, e2ekit.Bearer(tok)), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments", map[string]any{"pack": "pack_100"}, e2ekit.Bearer(tok)), 404, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments/mock/notify", nil, nil), 404, "")
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/payments/packs", nil, e2ekit.Bearer(tok))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments", map[string]any{"pack": "pack_100"}, e2ekit.Bearer(tok))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", gameURL+"/api/game/v1/payments/mock/notify", nil, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 }
 
 // A deposit credited in platform is pushed to the player's WebSocket once:
@@ -218,8 +220,10 @@ func TestDepositIsPushed(t *testing.T) {
 	order := "e2e" + itoa(time.Now().UnixNano())
 	body := map[string]any{"order_id": order, "amount": 5500 * credit, "remark": "pack_500"}
 	url := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/deposit"
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 200, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 200, "") // a retry writes no second entry
+	resp := e2ekit.Call(t, "POST", url, body, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", url, body, h) // a retry writes no second entry
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	type push struct {
 		Balance int64  `msgpack:"balance"`
@@ -228,9 +232,9 @@ func TestDepositIsPushed(t *testing.T) {
 	}
 	var upd push
 	w.expectMsg(tBalanceUpdate, &upd)
-	if upd.Reason != "deposit" || upd.RefID != order || upd.Balance != before+5500*credit {
-		t.Fatalf("deposit push %+v", upd)
-	}
+	require.Equal(t, "deposit", upd.Reason, "deposit push")
+	require.EqualValues(t, order, upd.RefID, "deposit push")
+	require.EqualValues(t, before+5500*credit, upd.Balance, "deposit push")
 	// one entry, one push (ends the connection)
 	w.expectNoMsg(time.Second)
 }
@@ -239,9 +243,13 @@ func TestDepositIsPushed(t *testing.T) {
 func TestCallbackNeedsSignature(t *testing.T) {
 	body := map[string]any{"event": "balance.changed", "ledger_id": "1", "user_id": "1", "type": "deposit"}
 	url := gameURL + "/callbacks/v1/balance"
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, nil), 401, "Unauthorized")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, map[string]string{
-		"X-Provider": "slotdemo", "X-Timestamp": itoa(time.Now().Unix()), "X-Signature": "00"}), 401, "Unauthorized")
+	resp := e2ekit.Call(t, "POST", url, body, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", url, body, map[string]string{
+		"X-Provider": "slotdemo", "X-Timestamp": itoa(time.Now().Unix()), "X-Signature": "00"})
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Unauthorized", resp.Error.Code)
 }
 
 func TestInternalAdminAPI(t *testing.T) {
@@ -254,53 +262,48 @@ func TestInternalAdminAPI(t *testing.T) {
 	key := "e2e-adjust-" + itoa(time.Now().UnixNano())
 	adjURL := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/adjust"
 	adj := map[string]any{"kind": "bonus", "amount": 500 * credit, "reason": "goodwill", "idempotency_key": key, "operator": "e2e-admin"}
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", adjURL, adj, h), 200, "")
+	resp := e2ekit.Call(t, "POST", adjURL, adj, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	var upd struct {
 		Balance int64  `msgpack:"balance"`
 		Reason  string `msgpack:"reason"`
 	}
 	w.expectMsg(tBalanceUpdate, &upd)
-	if upd.Reason != "bonus" || upd.Balance != before+500*credit {
-		t.Fatalf("push %+v", upd)
-	}
+	require.Equal(t, "bonus", upd.Reason, "push")
+	require.EqualValues(t, before+500*credit, upd.Balance, "push")
 
 	// a spin the player cannot afford is refused by platform and leaves no round
 	drain := map[string]any{"kind": "correction", "amount": -(before + 500*credit), "reason": "drain", "idempotency_key": key + "-drain", "operator": "e2e-admin"}
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", adjURL, drain, h), 200, "")
+	resp = e2ekit.Call(t, "POST", adjURL, drain, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	w.expectMsg(tBalanceUpdate, &upd)
-	if e := decode[wsError](t, w.spin(reqID(), credit)); e.Code != "InsufficientBalance" {
-		t.Fatalf("broke spin: %+v", e)
-	}
+	require.Equal(t, "InsufficientBalance", decode[wsError](t, w.spin(reqID(), credit)).Code, "broke spin")
 	r := e2ekit.Call(t, "GET", gameURL+"/internal/v1/rounds?user_id="+p.ID, nil, h)
-	e2ekit.Expect(t, r, 200, "")
-	if r.Page.Total != 0 {
-		t.Fatalf("refused spin left a round: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.EqualValues(t, 0, r.Page.Total, "refused spin left a round: %s", r.Raw)
 
 	// searches and stats
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/internal/v1/rounds?size=5", nil, h), 200, "")
+	resp = e2ekit.Call(t, "GET", gameURL+"/internal/v1/rounds?size=5", nil, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	r = e2ekit.Call(t, "GET", gameURL+"/internal/v1/stats/summary", nil, h)
-	e2ekit.Expect(t, r, 200, "")
-	if !strings.Contains(string(r.Raw), `"ggr"`) {
-		t.Fatalf("summary: %s", r.Raw)
-	}
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Contains(t, string(r.Raw), `"ggr"`, "summary: %s", r.Raw)
 
 	// presence and kick
 	r = e2ekit.Call(t, "GET", gameURL+"/internal/v1/players/online", nil, h)
-	e2ekit.Expect(t, r, 200, "")
-	if !strings.Contains(string(r.Raw), `"`+p.ID+`"`) {
-		t.Fatalf("online list misses the player: %s", r.Raw)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/internal/v1/players/"+p.ID+"/kick", nil, h), 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	require.Contains(t, string(r.Raw), `"`+p.ID+`"`, "online list misses the player: %s", r.Raw)
+	resp = e2ekit.Call(t, "POST", gameURL+"/internal/v1/players/"+p.ID+"/kick", nil, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	var kicked struct {
 		Reason string `msgpack:"reason"`
 	}
 	w.expectMsg(tKicked, &kicked)
-	if kicked.Reason != "admin" {
-		t.Fatalf("kick reason %q", kicked.Reason)
-	}
+	require.Equal(t, "admin", kicked.Reason, "kick reason")
 
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/internal/v1/settings", nil, nil), 403, "Forbidden")
+	resp = e2ekit.Call(t, "GET", gameURL+"/internal/v1/settings", nil, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 }
 
 func TestMaintenanceBlocksSpins(t *testing.T) {
@@ -313,12 +316,13 @@ func TestMaintenanceBlocksSpins(t *testing.T) {
 	r.Into(t, &orig)
 	t.Cleanup(func() { e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", orig, h) })
 
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", map[string]any{"bets": []int64{150}, "maintenance": false}, h), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", map[string]any{"bets": orig.Bets, "maintenance": true}, h), 200, "")
+	resp := e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", map[string]any{"bets": []int64{150}, "maintenance": false}, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", map[string]any{"bets": orig.Bets, "maintenance": true}, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
-	if e := decode[wsError](t, w.spin(reqID(), credit)); e.Code != "Maintenance" {
-		t.Fatalf("spin in maintenance: %+v", e)
-	}
+	require.Equal(t, "Maintenance", decode[wsError](t, w.spin(reqID(), credit)).Code, "spin in maintenance")
 }

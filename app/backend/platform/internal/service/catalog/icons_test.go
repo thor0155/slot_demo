@@ -8,14 +8,15 @@ import (
 	"image/png"
 	"math/rand"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func encode(t *testing.T, w, h int, enc func(*bytes.Buffer, image.Image) error) []byte {
 	t.Helper()
 	var b bytes.Buffer
-	if err := enc(&b, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, enc(&b, image.NewRGBA(image.Rect(0, 0, w, h))))
 	return b.Bytes()
 }
 
@@ -29,9 +30,7 @@ func noisy(t *testing.T, side int) []byte {
 	m := image.NewRGBA(image.Rect(0, 0, side, side))
 	rand.New(rand.NewSource(1)).Read(m.Pix)
 	var b bytes.Buffer
-	if err := png.Encode(&b, m); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, png.Encode(&b, m))
 	return b.Bytes()
 }
 
@@ -55,8 +54,11 @@ func TestCheckIcon(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, err := CheckIcon(c.data)
-			if got != c.want || (err == nil) != (c.want != "") {
-				t.Fatalf("got %q err=%v, want %q", got, err, c.want)
+			assert.Equal(t, c.want, got)
+			if c.want == "" {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
 			}
 		})
 	}

@@ -10,6 +10,7 @@ import (
 
 	"slotdemo/admin/internal/service/upstream"
 
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
 )
 
@@ -30,17 +31,11 @@ func TestNicknameGivesUpOnASlowAuth(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		start := time.Now()
-		if nick := s.Nickname(ctx, "7"); nick != "" {
-			t.Fatalf("nickname %q", nick)
-		}
+		assert.Empty(t, s.Nickname(ctx, "7"))
 		cancel()
-		if d := time.Since(start); d > time.Second {
-			t.Fatalf("waited %v", d)
-		}
+		assert.Less(t, time.Since(start), time.Second, "gives up within the deadline")
 	}
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("auth asked %d times", n)
-	}
+	assert.EqualValues(t, 1, calls.Load(), "the failure is kept: auth is asked once")
 }
 
 func TestNicknameIsKept(t *testing.T) {
@@ -53,11 +48,7 @@ func TestNicknameIsKept(t *testing.T) {
 	defer auth.Close()
 	s := NewService(nil, &upstream.Services{Auth: upstream.NewClient("auth", auth.URL, "t", auth.Client())}, zap.NewNop())
 	for i := 0; i < 2; i++ {
-		if nick := s.Nickname(context.Background(), "7"); nick != "Ace" {
-			t.Fatalf("nickname %q", nick)
-		}
+		assert.Equal(t, "Ace", s.Nickname(context.Background(), "7"))
 	}
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("auth asked %d times", n)
-	}
+	assert.EqualValues(t, 1, calls.Load(), "the nickname is kept: auth is asked once")
 }

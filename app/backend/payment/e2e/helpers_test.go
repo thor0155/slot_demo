@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -48,7 +49,7 @@ type order struct {
 func createOrder(t *testing.T, p e2ekit.Player, pack string) order {
 	t.Helper()
 	r := e2ekit.Call(t, "POST", paymentURL+"/api/payment/v1/orders", map[string]any{"pack": pack}, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 201, "")
+	require.Equal(t, 201, r.Status, "%s", r.Raw)
 	var o order
 	r.Into(t, &o)
 	return o
@@ -57,7 +58,7 @@ func createOrder(t *testing.T, p e2ekit.Player, pack string) order {
 func getOrder(t *testing.T, p e2ekit.Player, id string) order {
 	t.Helper()
 	r := e2ekit.Call(t, "GET", paymentURL+"/api/payment/v1/orders/"+id, nil, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var o order
 	r.Into(t, &o)
 	return o
@@ -72,9 +73,7 @@ func waitStatus(t *testing.T, p e2ekit.Player, id, want string, within time.Dura
 		if o.Status == want {
 			return o
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("order %s: status %q, want %q", id, o.Status, want)
-		}
+		require.False(t, time.Now().After(deadline), "order")
 		time.Sleep(100 * time.Millisecond)
 	}
 }
@@ -111,9 +110,7 @@ func post(t *testing.T, path string, v url.Values, key string) (int, string) {
 	h.Write([]byte(strings.Join(pairs, "&")))
 	v.Set("sig", hex.EncodeToString(h.Sum(nil)))
 	res, err := e2ekit.HTTP.PostForm(paymentURL+path, v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b)
@@ -125,9 +122,7 @@ func checkout(t *testing.T, o order, action string) {
 	t.Helper()
 	u, _ := url.Parse(o.PayURL)
 	base := strings.Split(o.PayURL, "?")[0]
-	if res := postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {action}}); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("%s: %d", action, res.StatusCode)
-	}
+	require.EqualValues(t, http.StatusSeeOther, postForm(t, base, url.Values{"t": {u.Query().Get("t")}, "action": {action}}).StatusCode)
 }
 
 // providerTrade asks the mock provider, as payment does, what it recorded
@@ -135,9 +130,7 @@ func checkout(t *testing.T, o order, action string) {
 func providerTrade(t *testing.T, orderID string) (string, string) {
 	t.Helper()
 	code, body := post(t, "/api/payment/v1/mock/query", url.Values{"order_id": {orderID}, "nonce": {"e2e"}}, "")
-	if code != 200 {
-		t.Fatalf("query: %d %s", code, body)
-	}
+	require.EqualValues(t, 200, code, "query")
 	v, _ := url.ParseQuery(body)
 	return v.Get("status"), v.Get("trade_no")
 }
@@ -145,9 +138,7 @@ func providerTrade(t *testing.T, orderID string) (string, string) {
 func get(t *testing.T, u string) (int, string) {
 	t.Helper()
 	res, err := e2ekit.HTTP.Get(u)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(b)
@@ -156,9 +147,7 @@ func get(t *testing.T, u string) (int, string) {
 func postForm(t *testing.T, u string, v url.Values) *http.Response {
 	t.Helper()
 	res, err := e2ekit.HTTP.PostForm(u, v)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	res.Body.Close()
 	return res
 }
@@ -167,7 +156,7 @@ func postForm(t *testing.T, u string, v url.Values) *http.Response {
 func depositEntries(t *testing.T, h map[string]string, p e2ekit.Player) []ledgerEntry {
 	t.Helper()
 	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []ledgerEntry
 	r.Into(t, &list)
 	return list

@@ -3,6 +3,8 @@ package catalog
 import (
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestMayBeLostCreate(t *testing.T) {
@@ -11,15 +13,11 @@ func TestMayBeLostCreate(t *testing.T) {
 	game := func(made time.Time) *Game {
 		return &Game{Code: "c", Provider: "p", Name: "N", Status: "hidden", Sort: 3, LaunchURL: "http://x/", CreatedAt: made}
 	}
-	if !mayBeLostCreate(game(now.Add(-time.Minute)), in, now) {
-		t.Fatal("a game just made with the same fields should be taken for the earlier attempt")
-	}
-	if mayBeLostCreate(game(now.Add(-lostCreateWindow-time.Second)), in, now) {
-		t.Fatal("a game made long ago (seeded, say) must not be claimed")
-	}
+	assert.True(t, mayBeLostCreate(game(now.Add(-time.Minute)), in, now),
+		"a game just made with the same fields is taken for the earlier attempt")
+	assert.False(t, mayBeLostCreate(game(now.Add(-lostCreateWindow-time.Second)), in, now),
+		"a game made long ago (seeded, say) is not claimed")
 	other := in
 	other.Name = "Other"
-	if mayBeLostCreate(game(now), other, now) {
-		t.Fatal("other fields: the code is taken")
-	}
+	assert.False(t, mayBeLostCreate(game(now), other, now), "other fields: the code is taken")
 }

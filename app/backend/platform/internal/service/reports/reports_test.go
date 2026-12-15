@@ -13,6 +13,8 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/go-gormigrate/gormigrate/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
@@ -52,9 +54,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
 	for _, table := range []string{"wallet_ledger", "rounds", "wallets", "report_days", "report_player_daily", "report_wallet_daily"} {
-		if err := g.Exec("DELETE FROM " + table).Error; err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
 	}
 	f := &fixture{t: t, g: g}
 	f.s = &Service{Calendar: reportday.Calendar{Loc: taipei}, mysql: testDB{g: g}, dao: reportd.NewReportDao(), closeAfter: time.Hour,
@@ -80,24 +80,18 @@ func (f *fixture) entry(user uint64, typ string, amount int64, game string, t ti
 	}
 	e := &entity.LedgerEntry{UserID: user, Type: typ, Amount: amount, RefType: refType, RefID: ref, GameCode: game,
 		IdempotencyKey: fmt.Sprintf("k%d", f.seq), CreatedAt: t.UTC()}
-	if err := f.g.Create(e).Error; err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, f.g.Create(e).Error)
 }
 
 func (f *fixture) round(user uint64, game string, t time.Time) {
 	f.seq++
 	r := &entity.Round{GameCode: game, RoundID: fmt.Sprintf("r%d", f.seq), UserID: user, Status: entity.RoundClosed,
 		Mode: entity.RoundModeSettle, CreatedAt: t.UTC(), UpdatedAt: t.UTC()}
-	if err := f.g.Create(r).Error; err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, f.g.Create(r).Error)
 }
 
 func (f *fixture) wallet(user uint64, t time.Time) {
-	if err := f.g.Create(&entity.Wallet{UserID: user, CreatedAt: t.UTC(), UpdatedAt: t.UTC()}).Error; err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, f.g.Create(&entity.Wallet{UserID: user, CreatedAt: t.UTC(), UpdatedAt: t.UTC()}).Error)
 }
 
 // play is the December 10th of the tests: two players, two games, a
@@ -131,9 +125,8 @@ func (f *fixture) play() {
 
 func (f *fixture) rebuild(days ...int) {
 	for _, d := range days {
-		if _, err := f.s.Rebuild(context.Background(), date(d), false); err != nil {
-			f.t.Fatal(err)
-		}
+		_, err := f.s.Rebuild(context.Background(), date(d), false)
+		require.NoError(f.t, err)
 	}
 }
 
@@ -145,62 +138,58 @@ func TestFigures(t *testing.T) {
 	ctx := context.Background()
 
 	days, err := f.s.Summary(ctx, span(10, 11), GroupDay)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	want10 := Period{Period: "2026-12-10", Figures: Figures{Bets: 250, Wins: 290, GGR: -40, RTP: 290.0 / 250, Rounds: 4, Players: 2},
 		Bonuses: 1200, NGR: -1240, Adjustments: -70, Deposits: 5000, NewWallets: 1, Closed: true}
 	// the round's win counts on the 11th, which has no round started: no active player
 	want11 := Period{Period: "2026-12-11", Figures: Figures{Wins: 500, GGR: -500}, NGR: -500, Deposits: 900, Closed: true}
-	if len(days) != 2 || days[0] != want10 || days[1] != want11 {
-		t.Fatalf("by day:\n got %+v\nwant %+v %+v", days, want10, want11)
-	}
+	assert.Equal(t, []Period{want10, want11}, days, "by day")
 
 	month, err := f.s.Summary(ctx, span(1, 31), GroupMonth)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	// a month's players are counted once; it is not closed while days of it are not
-	if len(month) != 1 || month[0].Bets != 250 || month[0].Wins != 790 || month[0].Players != 2 || month[0].Rounds != 4 ||
-		month[0].Closed {
-		t.Fatalf("by month: %+v", month)
-	}
+	require.Len(t, month, 1)
+	assert.EqualValues(t, 250, month[0].Bets)
+	assert.EqualValues(t, 790, month[0].Wins)
+	assert.EqualValues(t, 2, month[0].Players)
+	assert.EqualValues(t, 4, month[0].Rounds)
+	assert.False(t, month[0].Closed)
 
 	games, err := f.s.Games(ctx, span(10, 11))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(games) != 2 || games[0].GameCode != "g1" || games[0].Bets != 150 || games[0].Wins != 290 || games[0].Rounds != 3 ||
-		games[1].GameCode != "g2" || games[1].Bets != 100 || games[1].Wins != 500 || games[1].Players != 1 {
-		t.Fatalf("games: %+v", games)
-	}
+	require.NoError(t, err)
+	require.Len(t, games, 2)
+	assert.Equal(t, "g1", games[0].GameCode)
+	assert.EqualValues(t, 150, games[0].Bets)
+	assert.EqualValues(t, 290, games[0].Wins)
+	assert.EqualValues(t, 3, games[0].Rounds)
+	assert.Equal(t, "g2", games[1].GameCode)
+	assert.EqualValues(t, 100, games[1].Bets)
+	assert.EqualValues(t, 500, games[1].Wins)
+	assert.EqualValues(t, 1, games[1].Players)
 
 	top, err := f.s.Players(ctx, span(10, 11), "ggr", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(top) != 2 || top[0].UserID != "1" || top[0].GGR != -140 || top[1].UserID != "2" || top[1].GGR != -400 {
-		t.Fatalf("players by ggr: %+v", top)
-	}
-	if top, _ := f.s.Players(ctx, span(10, 11), "wins", 1); len(top) != 1 || top[0].UserID != "2" {
-		t.Fatalf("players by wins: %+v", top)
-	}
+	require.NoError(t, err)
+	require.Len(t, top, 2)
+	assert.Equal(t, "1", top[0].UserID)
+	assert.EqualValues(t, -140, top[0].GGR)
+	assert.Equal(t, "2", top[1].UserID)
+	assert.EqualValues(t, -400, top[1].GGR)
+	top, _ = f.s.Players(ctx, span(10, 11), "wins", 1)
+	require.Len(t, top, 1, "players by wins")
+	assert.Equal(t, "2", top[0].UserID)
 
 	deps, err := f.s.Deposits(ctx, span(10, 10), "", 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(deps.Deposits) != 1 || deps.Deposits[0].Amount != 5000 || deps.Deposits[0].UserID != "1" || deps.NextAfter != "" {
-		t.Fatalf("deposits: %+v", deps)
-	}
+	require.NoError(t, err)
+	require.Len(t, deps.Deposits, 1)
+	assert.EqualValues(t, 5000, deps.Deposits[0].Amount)
+	assert.Equal(t, "1", deps.Deposits[0].UserID)
+	assert.Empty(t, deps.NextAfter)
 	// page by page, each entry once
 	var seen []string
 	after := ""
 	for {
 		p, err := f.s.Deposits(ctx, span(10, 11), after, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		for _, d := range p.Deposits {
 			seen = append(seen, d.LedgerID)
 		}
@@ -210,27 +199,25 @@ func TestFigures(t *testing.T) {
 		after = p.NextAfter
 	}
 	all, err := f.s.Deposits(ctx, span(10, 11), "", MaxDeposits)
-	if err != nil {
-		t.Fatal(err)
+	require.NoError(t, err)
+	var ids []string
+	for _, d := range all.Deposits {
+		ids = append(ids, d.LedgerID)
 	}
-	if len(seen) < 2 || len(seen) != len(all.Deposits) || seen[len(seen)-1] != all.Deposits[len(all.Deposits)-1].LedgerID {
-		t.Fatalf("pages %v, all %+v", seen, all)
-	}
+	assert.GreaterOrEqual(t, len(seen), 2)
+	assert.Equal(t, ids, seen, "page by page, each entry once")
 	for _, bad := range []struct {
 		after string
 		limit int
 	}{{"x", 10}, {"", 0}, {"", MaxDeposits + 1}} {
-		if _, err := f.s.Deposits(ctx, span(10, 10), bad.after, bad.limit); err == nil {
-			t.Fatalf("deposits %+v: no error", bad)
-		}
+		_, err := f.s.Deposits(ctx, span(10, 10), bad.after, bad.limit)
+		assert.Error(t, err, "deposits %+v", bad)
 	}
 }
 
 func rows(t *testing.T, g *gorm.DB, day time.Time) []entity.ReportPlayerDaily {
 	var out []entity.ReportPlayerDaily
-	if err := g.Where("day = ?", day).Order("user_id, game_code").Find(&out).Error; err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, g.Where("day = ?", day).Order("user_id, game_code").Find(&out).Error)
 	return out
 }
 
@@ -239,34 +226,32 @@ func TestRebuildIsRepeatableAndClosedDaysStay(t *testing.T) {
 	f.play()
 	f.now = at(10, 23, 0, 0) // the day is not over
 	r, err := f.s.Rebuild(context.Background(), date(10), false)
-	if err != nil || r.Status != entity.ReportOpen {
-		t.Fatalf("%+v %v", r, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, entity.ReportOpen, r.Status)
 	first := rows(t, f.g, date(10))
 	f.rebuild(10)
 	second := rows(t, f.g, date(10))
-	if fmt.Sprint(first) != fmt.Sprint(second) || len(first) != 2 {
-		t.Fatalf("rebuilt twice:\n%v\n%v", first, second)
-	}
+	assert.Len(t, first, 2)
+	assert.Equal(t, first, second, "rebuilt twice")
 
 	// an hour after the day ended it closes; the worker leaves it then
 	f.now = at(11, 1, 0, 0)
-	if r, _ := f.s.Rebuild(context.Background(), date(10), false); r.Status != entity.ReportClosed {
-		t.Fatalf("not closed: %+v", r)
-	}
+	r, _ = f.s.Rebuild(context.Background(), date(10), false)
+	assert.Equal(t, entity.ReportClosed, r.Status)
 	f.entry(3, entity.LedgerBet, -1000, "g1", at(10, 20, 0, 0)) // a fix to the data
 	f.round(3, "g1", at(10, 20, 0, 0))
 	f.s.Run(context.Background())
-	if r, _ := f.s.Rebuild(context.Background(), date(10), false); !r.Skipped || r.Bets != 250 {
-		t.Fatalf("a closed day changed: %+v", r)
-	}
+	r, _ = f.s.Rebuild(context.Background(), date(10), false)
+	assert.True(t, r.Skipped, "a closed day changed")
+	assert.EqualValues(t, 250, r.Bets)
 	got, err := f.s.RebuildRange(context.Background(), span(10, 10))
-	if err != nil || len(got) != 1 || got[0].Bets != 1250 || got[0].Status != entity.ReportClosed || got[0].Players != 3 {
-		t.Fatalf("rebuild of a closed day: %+v %v", got, err)
-	}
-	if _, err := f.s.RebuildRange(context.Background(), span(10, 12)); err == nil {
-		t.Fatal("a day after today was rebuilt")
-	}
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, 1250, got[0].Bets)
+	assert.Equal(t, entity.ReportClosed, got[0].Status)
+	assert.EqualValues(t, 3, got[0].Players)
+	_, err = f.s.RebuildRange(context.Background(), span(10, 12))
+	assert.Error(t, err, "a day after today was rebuilt")
 }
 
 // After a stop of days, the next run rebuilds and closes the days between.
@@ -281,12 +266,8 @@ func TestRunCatchesUpAfterAStop(t *testing.T) {
 
 	f.now = at(9, 10, 0, 0) // back four days later
 	due, err := f.s.Due(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(due) != fmt.Sprint([]time.Time{date(5), date(6), date(7), date(8), date(9)}) {
-		t.Fatalf("due: %v", due)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, []time.Time{date(5), date(6), date(7), date(8), date(9)}, due)
 	f.s.Run(context.Background())
 	var list []entity.ReportDay
 	f.g.Order("day").Find(&list)
@@ -294,13 +275,12 @@ func TestRunCatchesUpAfterAStop(t *testing.T) {
 	for _, d := range list {
 		status += d.Day.Format("02") + ":" + d.Status + " "
 	}
-	if status != "05:closed 06:closed 07:closed 08:closed 09:open " {
-		t.Fatalf("days: %s", status)
-	}
+	assert.Equal(t, "05:closed 06:closed 07:closed 08:closed 09:open ", status)
 	sum, _ := f.s.Summary(context.Background(), span(5, 7), GroupDay)
-	if sum[0].Deposits != 300 || sum[2].Bets != 300 || sum[2].Players != 1 {
-		t.Fatalf("summary: %+v", sum)
-	}
+	require.Len(t, sum, 3)
+	assert.EqualValues(t, 300, sum[0].Deposits)
+	assert.EqualValues(t, 300, sum[2].Bets)
+	assert.EqualValues(t, 1, sum[2].Players)
 }
 
 // The first run starts at the day of the first ledger entry, or today.
@@ -308,12 +288,8 @@ func TestFirstRun(t *testing.T) {
 	f := newFixture(t)
 	f.now = at(9, 10, 0, 0)
 	due, _ := f.s.Due(context.Background())
-	if fmt.Sprint(due) != fmt.Sprint([]time.Time{date(9)}) {
-		t.Fatalf("an empty ledger: %v", due)
-	}
+	assert.Equal(t, []time.Time{date(9)}, due, "an empty ledger")
 	f.entry(1, entity.LedgerDeposit, 100, "", at(7, 0, 10, 0))
 	due, _ = f.s.Due(context.Background())
-	if fmt.Sprint(due) != fmt.Sprint([]time.Time{date(7), date(8), date(9)}) {
-		t.Fatalf("from the first entry: %v", due)
-	}
+	assert.Equal(t, []time.Time{date(7), date(8), date(9)}, due, "from the first entry")
 }

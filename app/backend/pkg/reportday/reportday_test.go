@@ -1,33 +1,28 @@
 package reportday
 
 import (
-	"fmt"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func date(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
 
 func TestCalendar(t *testing.T) {
 	taipei, err := time.LoadLocation("Asia/Taipei")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	c := Calendar{Loc: taipei}
 	// 16:00 UTC is midnight in Taipei: the next day
-	if d := c.DayOf(time.Date(2026, 12, 9, 15, 59, 59, 0, time.UTC)); d != date(9) {
-		t.Fatalf("before midnight: %v", d)
-	}
-	if d := c.DayOf(time.Date(2026, 12, 9, 16, 0, 0, 0, time.UTC)); d != date(10) {
-		t.Fatalf("at midnight: %v", d)
-	}
+	assert.Equal(t, date(9), c.DayOf(time.Date(2026, 12, 9, 15, 59, 59, 0, time.UTC)), "before midnight")
+	assert.Equal(t, date(10), c.DayOf(time.Date(2026, 12, 9, 16, 0, 0, 0, time.UTC)), "at midnight")
 	start, end := c.Bounds(date(10))
-	if start != time.Date(2026, 12, 9, 16, 0, 0, 0, time.UTC) || end != time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC) {
-		t.Fatalf("bounds %v %v", start, end)
-	}
-	if Closes(end, end.Add(59*time.Minute), time.Hour) || !Closes(end, end.Add(time.Hour), time.Hour) {
-		t.Fatal("a day closes an hour after it ends")
-	}
+	assert.Equal(t, time.Date(2026, 12, 9, 16, 0, 0, 0, time.UTC), start)
+	assert.Equal(t, time.Date(2026, 12, 10, 16, 0, 0, 0, time.UTC), end)
+	// a day closes an hour after it ends
+	assert.False(t, Closes(end, end.Add(59*time.Minute), time.Hour))
+	assert.True(t, Closes(end, end.Add(time.Hour), time.Hour))
 }
 
 func TestDue(t *testing.T) {
@@ -45,9 +40,7 @@ func TestDue(t *testing.T) {
 		{"stopped for days", nil, p(date(6)), nil, []time.Time{date(7), date(8), date(9), date(10)}},
 		{"left open", []time.Time{date(3), date(9)}, p(date(10)), nil, []time.Time{date(3), date(9), date(10)}},
 	} {
-		if got := Due(date(10), c.open, c.last, c.first); fmt.Sprint(got) != fmt.Sprint(c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
+		assert.Equal(t, c.want, Due(date(10), c.open, c.last, c.first), c.name)
 	}
 }
 
@@ -65,12 +58,14 @@ func TestParseRange(t *testing.T) {
 		{"2026-12-02", "2026-12-01", GroupDay, false},
 		{"2026-12-1", "2026-12-01", GroupDay, false},
 	} {
-		if _, err := ParseRange(c.from, c.to, c.group); (err == nil) != c.ok {
-			t.Errorf("%s..%s by %s: %v", c.from, c.to, c.group, err)
+		_, err := ParseRange(c.from, c.to, c.group)
+		if c.ok {
+			assert.NoError(t, err, "%s..%s by %s", c.from, c.to, c.group)
+		} else {
+			assert.Error(t, err, "%s..%s by %s", c.from, c.to, c.group)
 		}
 	}
-	r, _ := ParseRange("2026-12-30", "2027-01-01", "")
-	if fmt.Sprint(r.Days()) != fmt.Sprint([]time.Time{date(30), date(31), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}) {
-		t.Fatalf("days %v", r.Days())
-	}
+	r, err := ParseRange("2026-12-30", "2027-01-01", "")
+	require.NoError(t, err)
+	assert.Equal(t, []time.Time{date(30), date(31), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}, r.Days())
 }

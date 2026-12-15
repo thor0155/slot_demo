@@ -17,6 +17,8 @@ require (
 	slotdemo/pkg v0.0.0
 )
 
+require github.com/stretchr/objx v0.5.3 // indirect
+
 require (
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/edwards25519 v1.1.0 // indirect

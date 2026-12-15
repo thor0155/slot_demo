@@ -19,6 +19,7 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/coder/websocket"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/realtime/transport"
 	"github.com/vmihailenco/msgpack/v5"
 )
@@ -58,7 +59,7 @@ type ledgerEntry struct {
 func ledger(t *testing.T, p e2ekit.Player, query string) []ledgerEntry {
 	t.Helper()
 	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet/ledger?"+query, nil, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []ledgerEntry
 	r.Into(t, &list)
 	return list
@@ -84,9 +85,7 @@ func dial(t *testing.T) *wsConn {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, wsURL, nil)
-	if err != nil {
-		t.Fatalf("dial %s: %v", wsURL, err)
-	}
+	require.NoError(t, err, "dial")
 	t.Cleanup(func() { c.CloseNow() })
 	return &wsConn{t: t, c: c}
 }
@@ -96,15 +95,12 @@ func (w *wsConn) send(typ byte, payload any) {
 	var b []byte
 	if payload != nil {
 		var err error
-		if b, err = msgpack.Marshal(payload); err != nil {
-			w.t.Fatal(err)
-		}
+		b, err = msgpack.Marshal(payload)
+		require.NoError(w.t, err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := w.c.Write(ctx, websocket.MessageBinary, transport.EncodeFrame(transport.Message{Type: typ, Payload: b})); err != nil {
-		w.t.Fatalf("write: %v", err)
-	}
+	require.NoError(w.t, w.c.Write(ctx, websocket.MessageBinary, transport.EncodeFrame(transport.Message{Type: typ, Payload: b})), "write")
 }
 
 func (w *wsConn) read() message {
@@ -124,9 +120,7 @@ func (w *wsConn) readWithin(d time.Duration) (m message, timedOut bool) {
 		return message{Closed: true, CloseReason: err.Error()}, ctx.Err() != nil
 	}
 	f, err := transport.DecodeFrame(data, 1<<20)
-	if err != nil {
-		w.t.Fatalf("decode frame: %v", err)
-	}
+	require.NoError(w.t, err, "decode frame")
 	if transport.IsControl(f) {
 		_, reason, _ := transport.DecodeCloseNotice(f)
 		return message{Closed: true, CloseReason: reason}, false
@@ -142,9 +136,7 @@ func (w *wsConn) expectNoMsg(d time.Duration) {
 	if timedOut {
 		return
 	}
-	if m.Closed {
-		w.t.Fatalf("want no message, connection closed: %s", m.CloseReason)
-	}
+	require.False(w.t, m.Closed, "want no message, connection closed")
 	w.t.Fatalf("want no message, got type %d", m.Type)
 }
 
@@ -154,9 +146,7 @@ func (w *wsConn) expectMsg(typ byte, v any) {
 	w.t.Helper()
 	for {
 		m := w.read()
-		if m.Closed {
-			w.t.Fatalf("want message %d, connection closed: %s", typ, m.CloseReason)
-		}
+		require.False(w.t, m.Closed, "want message")
 		if m.Type == tBalanceUpdate && typ != tBalanceUpdate {
 			continue
 		}
@@ -166,9 +156,7 @@ func (w *wsConn) expectMsg(typ byte, v any) {
 			w.t.Fatalf("want message %d, got %d %+v", typ, m.Type, e)
 		}
 		if v != nil {
-			if err := msgpack.Unmarshal(m.Payload, v); err != nil {
-				w.t.Fatalf("decode %d: %v", typ, err)
-			}
+			require.NoError(w.t, msgpack.Unmarshal(m.Payload, v), "decode")
 		}
 		return
 	}
@@ -237,9 +225,7 @@ func (w *wsConn) spin(reqID string, bet int64) message {
 func decode[T any](t *testing.T, m message) T {
 	t.Helper()
 	var v T
-	if err := msgpack.Unmarshal(m.Payload, &v); err != nil {
-		t.Fatalf("decode type %d: %v", m.Type, err)
-	}
+	require.NoError(t, msgpack.Unmarshal(m.Payload, &v), "decode type")
 	return v
 }
 

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"slotdemo/pkg/providerapi"
 )
 
@@ -47,23 +49,20 @@ func TestCallbackChecks(t *testing.T) {
 	got := results(t, cfg)
 	for _, name := range []string{"callback: signed", "callback: retried", "callback: bad signature",
 		"callback: stale time", "callback: other provider"} {
-		if got[name].Status != Pass {
-			t.Errorf("conformant %s: %+v", name, got[name])
-		}
+		assert.Equal(t, Pass, got[name].Status, "conformant %s: %+v", name, got[name])
 	}
-	if got["credential"].Status != Fail || got["money: redeem"].Status != Skip {
-		t.Errorf("credential %+v, money %+v", got["credential"], got["money: redeem"])
-	}
+	assert.Equal(t, Fail, got["credential"].Status, "the platform is unreachable")
+	assert.Equal(t, Skip, got["money: redeem"].Status)
 
 	cfg.CallbackURL = moved.URL + "/cb"
-	if got = results(t, cfg); got["callback: signed"].Status != Fail || got["callback: retried"].Status != Fail {
-		t.Errorf("redirecting receiver: %+v %+v", got["callback: signed"], got["callback: retried"])
-	}
+	got = results(t, cfg)
+	assert.Equal(t, Fail, got["callback: signed"].Status, "a redirecting receiver")
+	assert.Equal(t, Fail, got["callback: retried"].Status, "a redirecting receiver")
 
 	cfg.CallbackURL = careless.URL
 	got = results(t, cfg)
-	if got["callback: signed"].Status != Pass || got["callback: bad signature"].Status != Fail ||
-		got["callback: stale time"].Status != Fail || got["callback: other provider"].Status != Fail {
-		t.Errorf("careless receiver: %+v", got)
+	assert.Equal(t, Pass, got["callback: signed"].Status, "a careless receiver")
+	for _, name := range []string{"callback: bad signature", "callback: stale time", "callback: other provider"} {
+		assert.Equal(t, Fail, got[name].Status, "a careless receiver: %s", name)
 	}
 }

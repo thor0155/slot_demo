@@ -11,6 +11,8 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/coder/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/realtime/transport"
 	"github.com/vmihailenco/msgpack/v5"
 )
@@ -44,14 +46,10 @@ func dashboard(t *testing.T, token string) *websocket.Conn {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, adminWSURL, nil)
-	if err != nil {
-		t.Fatalf("dial %s: %v", adminWSURL, err)
-	}
+	require.NoError(t, err, "dial")
 	t.Cleanup(func() { c.CloseNow() })
 	hello, _ := msgpack.Marshal(map[string]any{"token": token})
-	if err := c.Write(ctx, websocket.MessageBinary, transport.EncodeFrame(transport.Message{Type: dHello, Payload: hello})); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, c.Write(ctx, websocket.MessageBinary, transport.EncodeFrame(transport.Message{Type: dHello, Payload: hello})))
 	return c
 }
 
@@ -65,9 +63,7 @@ func read(t *testing.T, c *websocket.Conn, d time.Duration) (byte, []byte) {
 		return 0, nil
 	}
 	f, err := transport.DecodeFrame(data, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	if transport.IsControl(f) {
 		return 0, nil
 	}
@@ -83,17 +79,17 @@ func settledRound(t *testing.T, bet, win int64) (round string, player e2ekit.Pla
 	player = e2ekit.NewPlayer(t, "adm-dash")
 	p.Launch(t, player, game)
 	round = fmt.Sprintf("dash-%d", time.Now().UnixNano())
-	e2ekit.Expect(t, p.Call(t, "POST", "/rounds/settle", map[string]any{"user_id": player.ID, "game_code": game,
-		"round_id": round, "bet": bet, "win": win}), 200, "")
+	resp := p.Call(t, "POST", "/rounds/settle", map[string]any{"user_id": player.ID, "game_code": game,
+		"round_id": round, "bet": bet, "win": win})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	return round, player
 }
 
 func TestDashboardLive(t *testing.T) {
 	viewer := signedIn(t, "viewer")
 	c := dashboard(t, viewer.Access)
-	if typ, _ := read(t, c, 5*time.Second); typ != dWelcome {
-		t.Fatalf("want Welcome, got %d", typ)
-	}
+	typ, _ := read(t, c, 5*time.Second)
+	require.EqualValues(t, dWelcome, typ, "want Welcome")
 	round, player := settledRound(t, 100, 6000)
 
 	var ticks int
@@ -111,21 +107,21 @@ func TestDashboardLive(t *testing.T) {
 					Rounds int64 `msgpack:"rounds"`
 				} `msgpack:"minutes"`
 			}
-			if err := msgpack.Unmarshal(payload, &d); err != nil || len(d.Minutes) != 60 {
-				t.Fatalf("tick: %+v %v", d, err)
-			}
+			require.NoError(t, msgpack.Unmarshal(payload, &d), "tick")
+			require.Len(t, d.Minutes, 60, "tick")
 			ticks++
 		case dRoundFeed, dBigWin:
 			var r feedRound
-			if err := msgpack.Unmarshal(payload, &r); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, msgpack.Unmarshal(payload, &r))
 			if r.RoundID != round {
 				continue // another test's, or a game's
 			}
-			if r.UserID != player.ID || r.Bet != 100 || r.Win != 6000 || r.Multiple != 60 || !r.Big || r.Nickname == "" {
-				t.Fatalf("round pushed: %+v", r)
-			}
+			require.EqualValues(t, player.ID, r.UserID, "round pushed")
+			require.EqualValues(t, 100, r.Bet, "round pushed")
+			require.EqualValues(t, 6000, r.Win, "round pushed")
+			require.EqualValues(t, 60, r.Multiple, "round pushed")
+			require.True(t, r.Big, "round pushed")
+			require.NotEmpty(t, r.Nickname, "round pushed")
 			if typ == dRoundFeed {
 				fed = true
 			} else {
@@ -133,13 +129,13 @@ func TestDashboardLive(t *testing.T) {
 			}
 		}
 	}
-	if !fed || !big || ticks == 0 {
-		t.Fatalf("pushed: round %v, big win %v, ticks %d", fed, big, ticks)
-	}
+	require.True(t, fed, "pushed: round")
+	require.True(t, big, "pushed: round")
+	require.NotEqual(t, 0, ticks, "pushed: round")
 
 	// what the dashboard reads when it opens
 	r := call(t, "GET", "/dashboard/feed", nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var f struct {
 		Rounds  []feedRound `json:"rounds"`
 		BigWins []feedRound `json:"big_wins"`
@@ -154,11 +150,10 @@ func TestDashboardLive(t *testing.T) {
 		}
 		return n
 	}
-	if in(f.Rounds) != 1 || in(f.BigWins) != 1 {
-		t.Fatalf("feed: the round %d times, big wins %d times", in(f.Rounds), in(f.BigWins))
-	}
+	require.EqualValues(t, 1, in(f.Rounds), "feed: the round")
+	require.EqualValues(t, 1, in(f.BigWins), "feed: the round")
 	r = call(t, "GET", "/dashboard/summary", nil, viewer)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var d struct {
 		Online int `json:"online"`
 		Today  struct {
@@ -168,10 +163,13 @@ func TestDashboardLive(t *testing.T) {
 		Minutes []struct{ Rounds int64 } `json:"minutes"`
 	}
 	r.Into(t, &d)
-	if d.Today.Bet < 100 || d.Today.Win < 6000 || d.Today.Rounds < 1 || d.Today.Players < 1 || len(d.Minutes) != 60 ||
-		d.Minutes[59].Rounds+d.Minutes[58].Rounds < 1 || d.Online < 0 {
-		t.Fatalf("summary: %+v", d)
-	}
+	require.True(t, d.Today.Bet >= 100, "summary")
+	require.True(t, d.Today.Win >= 6000, "summary")
+	require.True(t, d.Today.Rounds >= 1, "summary")
+	require.True(t, d.Today.Players >= 1, "summary")
+	require.Len(t, d.Minutes, 60, "summary")
+	require.True(t, d.Minutes[59].Rounds+d.Minutes[58].Rounds >= 1, "summary")
+	require.True(t, d.Online >= 0, "summary")
 }
 
 func TestDashboardRefusesABadToken(t *testing.T) {
@@ -181,14 +179,13 @@ func TestDashboardRefusesABadToken(t *testing.T) {
 		Code string `msgpack:"code"`
 	}
 	_ = msgpack.Unmarshal(payload, &e)
-	if typ != dError || e.Code != "InvalidToken" {
-		t.Fatalf("want Error InvalidToken, got %d %+v", typ, e)
-	}
-	if typ, _ := read(t, c, 5*time.Second); typ != 0 {
-		t.Fatalf("connection still open (%d)", typ)
-	}
+	require.EqualValues(t, dError, typ, "want Error InvalidToken")
+	require.Equal(t, "InvalidToken", e.Code, "want Error InvalidToken")
+	typ, _ = read(t, c, 5*time.Second)
+	require.EqualValues(t, 0, typ, "connection still open")
 	// the API refuses it too
-	e2ekit.Expect(t, call(t, "GET", "/dashboard/summary", nil, &Admin{Access: "not-a-token"}), 401, "")
+	resp := call(t, "GET", "/dashboard/summary", nil, &Admin{Access: "not-a-token"})
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 }
 
 // An open dashboard outlives its access token: an admin disabled since is
@@ -196,11 +193,11 @@ func TestDashboardRefusesABadToken(t *testing.T) {
 func TestDashboardClosesForADisabledAdmin(t *testing.T) {
 	viewer := signedIn(t, "viewer")
 	c := dashboard(t, viewer.Access)
-	if typ, _ := read(t, c, 5*time.Second); typ != dWelcome {
-		t.Fatalf("want Welcome, got %d", typ)
-	}
-	e2ekit.Expect(t, call(t, "PUT", "/admins/"+viewer.ID, map[string]any{"status": "disabled", "reason": "e2e"},
-		superAdmin(t)), 200, "")
+	typ, _ := read(t, c, 5*time.Second)
+	require.EqualValues(t, dWelcome, typ, "want Welcome")
+	resp := call(t, "PUT", "/admins/"+viewer.ID, map[string]any{"status": "disabled", "reason": "e2e"},
+		superAdmin(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	expectDashboardEnded(t, c)
 }
 
@@ -216,17 +213,12 @@ func expectDashboardEnded(t *testing.T, c *websocket.Conn) {
 				Code string `msgpack:"code"`
 			}
 			_ = msgpack.Unmarshal(payload, &e)
-			if e.Code != "InvalidToken" {
-				t.Fatalf("error %+v", e)
-			}
-			if typ, _ := read(t, c, 5*time.Second); typ != 0 {
-				t.Fatalf("connection still open (%d)", typ)
-			}
+			require.Equal(t, "InvalidToken", e.Code, "error")
+			typ, _ := read(t, c, 5*time.Second)
+			require.EqualValues(t, 0, typ, "connection still open")
 			return
 		}
-		if typ == 0 {
-			t.Fatal("closed without an error")
-		}
+		require.NotEqual(t, 0, typ, "closed without an error")
 	}
 	t.Fatal("dashboard still open")
 }
@@ -247,14 +239,18 @@ func TestDashboardCountsARoundOfCalls(t *testing.T) {
 		}
 		return m
 	}
-	e2ekit.Expect(t, p.Call(t, "POST", "/rounds/debit", tx("-d1", map[string]any{"amount": 100})), 200, "")
-	e2ekit.Expect(t, p.Call(t, "POST", "/rounds/debit", tx("-d2", map[string]any{"amount": 50})), 200, "")
-	e2ekit.Expect(t, p.Call(t, "POST", "/rounds/rollback", tx("-rb", map[string]any{"ref_tx_id": round + "-d2"})), 200, "")
-	e2ekit.Expect(t, p.Call(t, "POST", "/rounds/credit", tx("-c1", map[string]any{"amount": 30})), 200, "")
+	resp := p.Call(t, "POST", "/rounds/debit", tx("-d1", map[string]any{"amount": 100}))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = p.Call(t, "POST", "/rounds/debit", tx("-d2", map[string]any{"amount": 50}))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = p.Call(t, "POST", "/rounds/rollback", tx("-rb", map[string]any{"ref_tx_id": round + "-d2"}))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = p.Call(t, "POST", "/rounds/credit", tx("-c1", map[string]any{"amount": 30}))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	find := func() *feedRound {
 		r := call(t, "GET", "/dashboard/feed", nil, viewer)
-		e2ekit.Expect(t, r, 200, "")
+		require.Equal(t, 200, r.Status, "%s", r.Raw)
 		var f struct {
 			Rounds []feedRound `json:"rounds"`
 		}
@@ -267,19 +263,18 @@ func TestDashboardCountsARoundOfCalls(t *testing.T) {
 		return nil
 	}
 	time.Sleep(2 * time.Second) // the outbox publishes within a second
-	if find() != nil {
-		t.Fatal("an open round was counted")
-	}
-	e2ekit.Expect(t, p.Call(t, "POST", "/rounds/credit", tx("-c2", map[string]any{"amount": 20, "final": true})), 200, "")
+	require.Nil(t, find(), "an open round was counted")
+	resp = p.Call(t, "POST", "/rounds/credit", tx("-c2", map[string]any{"amount": 20, "final": true}))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	// find calls require, which must run on the test's goroutine: no Eventually
 	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if x := find(); x != nil {
-			if x.Bet != 100 || x.Win != 50 || x.Multiple != 0.5 || x.Big {
-				t.Fatalf("round counted: %+v", x)
-			}
-			return
-		}
+	x := find()
+	for ; x == nil; x = find() {
+		require.True(t, time.Now().Before(deadline), "the closed round was not counted")
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatal("the closed round was not counted")
+	assert.EqualValues(t, 100, x.Bet, "round counted")
+	assert.EqualValues(t, 50, x.Win, "round counted")
+	assert.EqualValues(t, 0.5, x.Multiple, "round counted")
+	assert.False(t, x.Big, "round counted")
 }

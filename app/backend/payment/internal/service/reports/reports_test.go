@@ -5,7 +5,6 @@ package reports
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -16,6 +15,8 @@ import (
 	"slotdemo/pkg/reportday"
 
 	"github.com/go-gormigrate/gormigrate/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
@@ -51,9 +52,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
 	for _, table := range []string{"payment_orders", "report_days", "report_payment_daily"} {
-		if err := g.Exec("DELETE FROM " + table).Error; err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
 	}
 	f := &fixture{t: t, g: g}
 	f.s = &Service{Calendar: reportday.Calendar{Loc: taipei}, mysql: testDB{g: g}, dao: reportd.NewReportDao(),
@@ -76,9 +75,7 @@ func (f *fixture) order(pack string, amount int64, status string, created time.T
 	f.t.Helper()
 	o := &entity.PaymentOrder{UserID: 1, PackCode: pack, Amount: amount, Credits: amount * 1000, Status: status,
 		Provider: "mock", CreatedAt: created, UpdatedAt: created, PaidAt: paid, CreditedAt: credited}
-	if err := f.g.Create(o).Error; err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, f.g.Create(o).Error)
 }
 
 func ptr(t time.Time) *time.Time { return &t }
@@ -101,44 +98,42 @@ func TestPayments(t *testing.T) {
 
 	f.now = at(12, 2, 0, 0) // 10 and 11 closed
 	for _, d := range []int{10, 11} {
-		if _, err := f.s.Rebuild(ctx, date(d), false); err != nil {
-			t.Fatal(err)
-		}
+		_, err := f.s.Rebuild(ctx, date(d), false)
+		require.NoError(t, err)
 	}
 	days, err := f.s.Payments(ctx, span(9, 11), reportday.GroupDay, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	want := []Cash{
 		{Period: "2026-12-09"},
 		{Period: "2026-12-10", Created: 6, Paid: 3, PaidAmount: 700, Credited: 2, CreditedCredits: 600000, Failed: 1, Expired: 1, Closed: true},
 		{Period: "2026-12-11", Created: 1, Paid: 1, PaidAmount: 100, Credited: 1, CreditedCredits: 100000, Closed: true},
 	}
-	if fmt.Sprint(days) != fmt.Sprint(want) {
-		t.Fatalf("by day\n got  %+v\n want %+v", days, want)
-	}
+	assert.Equal(t, want, days, "by day")
 	month, _ := f.s.Payments(ctx, span(1, 31), reportday.GroupMonth, false)
-	if len(month) != 1 || month[0].PaidAmount != 800 || month[0].Created != 7 || month[0].Closed {
-		t.Fatalf("by month %+v", month)
-	}
+	require.Len(t, month, 1)
+	assert.EqualValues(t, 800, month[0].PaidAmount)
+	assert.EqualValues(t, 7, month[0].Created)
+	assert.False(t, month[0].Closed)
 	packs, _ := f.s.Payments(ctx, span(10, 10), reportday.GroupDay, true)
-	if len(packs) != 2 || packs[0].PackCode != "pack_100" || packs[0].Created != 4 || packs[0].PaidAmount != 200 ||
-		packs[1].PackCode != "pack_500" || packs[1].Expired != 1 || packs[1].PaidAmount != 500 {
-		t.Fatalf("by pack %+v", packs)
-	}
+	require.Len(t, packs, 2)
+	assert.Equal(t, "pack_100", packs[0].PackCode)
+	assert.EqualValues(t, 4, packs[0].Created)
+	assert.EqualValues(t, 200, packs[0].PaidAmount)
+	assert.Equal(t, "pack_500", packs[1].PackCode)
+	assert.EqualValues(t, 1, packs[1].Expired)
+	assert.EqualValues(t, 500, packs[1].PaidAmount)
 
 	// a closed day stays as it was, unless rebuilt by hand
 	f.order("pack_100", 100, entity.OrderFailed, at(10, 13, 0, 0), nil, nil)
-	if r, _ := f.s.Rebuild(ctx, date(10), false); !r.Skipped || r.Created != 6 {
-		t.Fatalf("closed day %+v", r)
-	}
+	r, _ := f.s.Rebuild(ctx, date(10), false)
+	assert.True(t, r.Skipped, "closed day")
+	assert.EqualValues(t, 6, r.Created)
 	got, err := f.s.RebuildRange(ctx, span(10, 10))
-	if err != nil || len(got) != 1 || got[0].Created != 7 {
-		t.Fatalf("rebuild %+v %v", got, err)
-	}
-	if _, err := f.s.RebuildRange(ctx, span(10, 13)); err == nil {
-		t.Fatal("a day after today was rebuilt")
-	}
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, 7, got[0].Created)
+	_, err = f.s.RebuildRange(ctx, span(10, 13))
+	assert.Error(t, err, "a day after today was rebuilt")
 }
 
 // After a stop, a run catches up the days in between and closes them; the
@@ -150,21 +145,20 @@ func TestRunCatchesUp(t *testing.T) {
 	f.s.Run(ctx)
 	var n int64
 	f.g.Model(&entity.ReportDay{}).Count(&n)
-	if n != 1 {
-		t.Fatalf("no orders: %d days", n)
-	}
+	assert.EqualValues(t, 1, n, "no orders: one day")
 	f.g.Exec("DELETE FROM report_days")
 	f.order("pack_100", 100, entity.OrderCredited, at(5, 9, 0, 0), ptr(at(5, 9, 1, 0)), ptr(at(5, 9, 1, 1)))
 	f.s.Run(ctx)
 	var days []entity.ReportDay
 	f.g.Order("day").Find(&days)
-	if len(days) != 3 || days[0].Status != entity.ReportClosed || days[0].PaidAmount != 100 || days[2].Status != entity.ReportOpen {
-		t.Fatalf("first run %+v", days)
-	}
+	require.Len(t, days, 3, "first run")
+	assert.Equal(t, entity.ReportClosed, days[0].Status)
+	assert.EqualValues(t, 100, days[0].PaidAmount)
+	assert.Equal(t, entity.ReportOpen, days[2].Status)
 	f.now = at(10, 3, 0, 0)
 	f.s.Run(ctx)
 	f.g.Order("day").Find(&days)
-	if len(days) != 6 || days[2].Status != entity.ReportClosed || days[4].Status != entity.ReportClosed {
-		t.Fatalf("after a stop %+v", days)
-	}
+	require.Len(t, days, 6, "after a stop")
+	assert.Equal(t, entity.ReportClosed, days[2].Status)
+	assert.Equal(t, entity.ReportClosed, days[4].Status)
 }
