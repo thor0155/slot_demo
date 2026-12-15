@@ -199,6 +199,17 @@ Gateway（Envoy Gateway，HTTPRoute）：
 
 本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。
 
-`release.yml`（下一步）在這些檢查通過後，於 tag 時建置並推送映像。不包含映像簽章（cosign/sigstore）。
+推送 `v*` tag 時，[`release.yml`](../.github/workflows/release.yml) 發布該版本：先對該 commit 執行 `ci.yml`，其 e2e job 以該版本建置後端映像，所有測試通過後保存這些映像；接著把這些測試過的映像，連同平台網站與後台的映像，推送到 Docker Hub，名稱為 `thorlin/slot-demo-<name>:<tag>` 與 `:latest`。repository 需要設定 secrets `DOCKERHUB_USERNAME` 與 `DOCKERHUB_TOKEN`（具讀寫權限的 access token）。
+
+Cocos build 需要 GUI，CI 不建置遊戲客戶端映像。在該 tag 的 checkout 上執行 `task client:release`，以 Cocos CLI 建置並以相同 tag 推送 `thorlin/slot-demo-game-client`（先 `docker login`）。團隊開發時會改在登記為 CI runner 的專用建置機上執行這一步。
+
+發布流程：
+
+```bash
+git tag v0.6.0 && git push origin v0.6.0   # release.yml：檢查、e2e、推送 12 個映像
+git switch --detach v0.6.0 && task client:release && git switch -   # 遊戲客戶端
+```
+
+不包含映像簽章（cosign/sigstore）。
 
 已建立：`claude.yml`（在 issue 或 PR 留言 `@claude`）與 `claude-code-review.yml`（PR 自動 review），說明見 [github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md)。

@@ -94,6 +94,10 @@ task client:test && task client:e2e && task client:ui
 
 Run `task --list` for every task. [docs/08-infrastructure.md](docs/08-infrastructure.md#tests) lists the test options.
 
+### Release
+
+Pushing a `v*` tag runs every check and the end-to-end suites, then pushes the tested images to Docker Hub (`thorlin/slot-demo-*`). The game client image is built on a developer machine, since the Cocos build needs a GUI: `task client:release` on the tag's checkout. See [docs/08-infrastructure.md](docs/08-infrastructure.md#ci-github-actions).
+
 ## Endpoints
 
 | Endpoint | URL |

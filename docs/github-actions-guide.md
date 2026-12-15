@@ -7,6 +7,7 @@ This document explains what GitHub Actions is and how to write a workflow file, 
 - [`.github/workflows/claude-code-review.yml`](../.github/workflows/claude-code-review.yml): runs an automatic code review when a PR is opened or updated.
 - [`.github/workflows/claude.yml`](../.github/workflows/claude.yml): lets Claude answer or change code when someone mentions `@claude` in an issue or PR.
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): checks every PR and every push to main: lint, vulnerabilities, unit tests, the front ends and the end-to-end suites.
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml): on a `v*` tag, runs `ci.yml` and pushes the tested images to Docker Hub.
 
 ---
 
@@ -610,6 +611,58 @@ A step normally runs only if every step before it succeeded. This condition runs
 ```
 
 When a suite fails, the step before this one writes `docker compose ps -a` and each service's `docker compose logs` to files, and this step attaches them to the run. Download `e2e-compose-logs` at the bottom of the run's summary page to see what the services logged; the runner and its containers are gone once the job ends. GitHub deletes the files after 7 days.
+
+### 7.4 `release.yml`: publish the images of a tag
+
+**Trigger**
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+```
+
+Pushing a tag such as `v0.6.0` starts it; `github.ref_name` is the tag's name.
+
+**Call `ci.yml` as a job**
+
+```yaml
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      version: ${{ github.ref_name }}
+```
+
+A job with `uses:` instead of `steps:` runs a whole other workflow (a *reusable workflow*, which must list `workflow_call` among its triggers). Every check of the pull requests runs again on the tagged commit, with no copy of their steps. `with:` passes inputs that `ci.yml` declares under `on.workflow_call.inputs`; `permissions:` must cover what the called workflow's jobs ask for, here the `changes` job's `pull-requests: read`, even though that job skips here (it needs a pull request to compare with).
+
+Given a `version`, `ci.yml`'s e2e job builds the images as that version, and after every suite passed saves them:
+
+```yaml
+- name: Save the tested images
+  if: inputs.version != ''
+  run: |
+    images=$(docker compose -f app/docker-compose.yaml --profile app config --images | grep '^slot-')
+    docker save $images | gzip -1 > "$RUNNER_TEMP/backend-images.tar.gz"
+```
+
+An `if:` without a status function (`success()`, `failure()`, `always()`, `!cancelled()`) also requires every earlier step to have succeeded, so the images are saved only when every suite passed. `upload-artifact` hands the file to later jobs of the same run.
+
+**Push what was tested**
+
+```yaml
+publish:
+  needs: ci
+```
+
+`publish` runs only when every job of `ci.yml` passed. It loads the saved images with `download-artifact` and `docker load`, builds the platform site and back office images, signs in with `docker/login-action` from the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and pushes each image as `thorlin/slot-demo-<name>:<tag>` and `:latest`. Building once and pushing the images the suites ran on, rather than building again for the push, means the release is exactly what was tested.
+
+Secrets are set under the repository's Settings → Secrets and variables → Actions. A workflow reads them as `${{ secrets.NAME }}`; GitHub masks their values in the logs.
+
+The game client is missing on purpose: the Cocos CLI build needs a GUI and the editor has no Linux version, so `task client:release` builds and pushes it from a developer machine with the same tag.
 
 ## 8. Viewing results and debugging
 

@@ -10,7 +10,9 @@
 #   check needs the Cocos editor's temp/).
 # - e2e: the compose stack, built from this commit, and every service's
 #   end-to-end suite. Skipped on pull requests that touch no backend,
-#   compose or task file.
+#   compose or task file. Called with a version (release.yml), it builds
+#   the images as that version and saves them once every suite passed, so
+#   the release pushes the images that were tested.
 name: CI
 
 on:
@@ -18,6 +20,11 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      version:
+        description: Release version; the e2e job then saves the tested backend images as the backend-images artifact
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -35,6 +42,7 @@ env:
 
 jobs:
   changes:
+    if: github.event_name == 'pull_request' # the paths filter needs a base to compare with
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -135,7 +143,8 @@ jobs:
 
   e2e:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+    # !cancelled(): run when changes was skipped (not a pull request)
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -153,7 +162,9 @@ jobs:
           version: 3.x
 
       - name: Build the images
-        run: task docker:build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: task docker:build ${VERSION:+BUILD_VERSION=$VERSION}
 
       - name: Start the stack
         id: stack
@@ -205,3 +216,18 @@ jobs:
           name: e2e-compose-logs
           path: ${{ runner.temp }}/logs
           retention-days: 7
+
+      # Only when every suite passed (no status function: success() applies).
+      - name: Save the tested images
+        if: inputs.version != ''
+        run: |
+          images=$(docker compose -f app/docker-compose.yaml --profile app config --images | grep '^slot-')
+          docker save $images | gzip -1 > "$RUNNER_TEMP/backend-images.tar.gz"
+      - name: Upload the tested images
+        if: inputs.version != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-images
+          path: ${{ runner.temp }}/backend-images.tar.gz
+          retention-days: 1
+          compression-level: 0 # already gzipped

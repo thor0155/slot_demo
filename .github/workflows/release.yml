@@ -1,0 +1,78 @@
+# Publishes the images of a release when a v* tag is pushed.
+#
+# - ci: every check of ci.yml on the tagged commit. Its e2e job builds the
+#   backend images as this version, runs every end-to-end suite on them and
+#   saves them: what is pushed below is what was tested.
+# - publish: pushes those backend images, and the platform site and back
+#   office images built here (their checks ran in ci), to Docker Hub as
+#   <namespace>/slot-demo-<name>:<tag> and :latest.
+#
+# The game client image is not built here: the Cocos build needs a GUI.
+# `task client:release` builds and pushes it from a developer machine with
+# the same tag.
+#
+# Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a
+# Docker Hub access token with read and write access).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read # ci's changes job asks for it, though it skips here
+    with:
+      version: ${{ github.ref_name }}
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NAMESPACE: thorlin
+      VERSION: ${{ github.ref_name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load the tested backend images
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-images
+          path: ${{ runner.temp }}
+      - run: gunzip -c "$RUNNER_TEMP/backend-images.tar.gz" | docker load
+
+      - name: Build the web images
+        run: docker compose -f app/docker-compose.yaml --profile web build
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # slot-auth-server:latest -> thorlin/slot-demo-auth-server:v1.2.3 and :latest
+      - name: Push
+        run: |
+          images=$(docker compose -f app/docker-compose.yaml --profile app --profile web config --images | grep '^slot-')
+          for image in $images; do
+            repo="$NAMESPACE/slot-demo-${image#slot-}"
+            repo="${repo%%:*}"
+            for tag in "$VERSION" latest; do
+              docker tag "$image" "$repo:$tag"
+              docker push --quiet "$repo:$tag"
+            done
+            echo "pushed $repo:$VERSION"
+          done

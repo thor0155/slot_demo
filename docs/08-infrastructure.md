@@ -199,6 +199,17 @@ Gateway (Envoy Gateway, HTTPRoute):
 
 Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint and govulncheck versions (golangci-lint v2: a v1 binary cannot read the config).
 
-`release.yml` (next) builds and pushes the images on tags, after these checks. Image signing (cosign/sigstore) is not included.
+[`release.yml`](../.github/workflows/release.yml) publishes a release when a `v*` tag is pushed: it runs `ci.yml` on the tagged commit, whose e2e job builds the backend images as that version and saves them once every suite passed, then pushes those tested images, with the platform site and back office images, to Docker Hub as `thorlin/slot-demo-<name>:<tag>` and `:latest`. The repository needs the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token with read and write access).
+
+The Cocos build needs a GUI, so CI does not build the game client image. On the tag's checkout, `task client:release` builds it with the Cocos CLI and pushes `thorlin/slot-demo-game-client` with the same tag (`docker login` first). A team would run that build on a dedicated build machine registered as a CI runner instead.
+
+Releasing:
+
+```bash
+git tag v0.6.0 && git push origin v0.6.0   # release.yml: checks, e2e, push 12 images
+git switch --detach v0.6.0 && task client:release && git switch -   # the game client
+```
+
+Image signing (cosign/sigstore) is not included.
 
 Already in place: `claude.yml` (mention `@claude` in an issue or PR) and `claude-code-review.yml` (automatic PR review). See [github-actions-guide.md](github-actions-guide.md).
