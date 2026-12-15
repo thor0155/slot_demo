@@ -4,15 +4,20 @@ Demonstrating the gameplay of a slot machine.
 
 This also encompasses applications offering more comprehensive services, such as:
 
-- **Platform site**: React web app (sign-in, lobby, member center, top-ups); opens games in an iframe
-- **Game client**: Cocos Creator web game (one cascade slot), launched from the platform site
-- **Admin web**: React back office (members, wallets, bets, live monitoring)
-- **Backend**: Go microservices on [go-framework](https://github.com/thor0155/go-framework) (a separate repository), plus a project `pkg` module
-  - `auth`: registration, login, two-factor authentication
-  - `game`: slot engine and spins
-  - `payment`: credit top-ups (mock provider)
-  - `platform`: player wallet and ledger (split out of game in phase 4.5)
-  - `admin`: back office API (phase 5)
+| Part | What it is |
+|---|---|
+| **Platform site** | React web app (sign-in, lobby, member center, top-ups); opens games in an iframe |
+| **Game client** | Cocos Creator web game (one cascade slot), launched from the platform site |
+| **Admin web** | React back office (members, wallets, bets, live monitoring, finance reports) |
+| **Backend** | Go microservices on [go-framework](https://github.com/thor0155/go-framework) (a separate repository), plus a project `pkg` module |
+
+| Service | Responsibility |
+|---|---|
+| `auth` | registration, login, two-factor authentication |
+| `game` | slot engine and spins; the platform's own game provider |
+| `payment` | credit top-ups (mock provider), reconciliation |
+| `platform` | player wallet and ledger, lobby and catalog, provider API |
+| `admin` | back office API |
 
 > Virtual credits only. No real money is involved; payments use a mock provider.
 
@@ -22,47 +27,47 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Backend skeleton, migrations, docker-compose | ✅ done |
-| 2 | auth service | ✅ done |
-| 3 | game service (slot engine, wallet, spin, mock payment) | ✅ done |
-| 3.5 | payment service, split out of game (orders, mock provider, callbacks; credits the wallet through game) | ✅ done |
-| 4 | Cocos game client (4.1 sign-in screens + lobby, 4.2 slot, 4.3 member center and top-ups) | ✅ |
-| 4.5 | platform split: wallet out of game (4.5.1 platform service + wallet, 4.5.2 debit/credit/rollback, game and payment move over, 4.5.3 lobby and catalog) | ✅ done |
-| 4.6 | platform web in React and game launch (4.6.1 platform-web ✅, 4.6.2 launch token and game session ✅, 4.6.3 Cocos client becomes the game only, in an iframe ✅, 4.6.4 provider integration: 4.6.4a providers and the signed provider API ✅, 4.6.4b balance callbacks ✅, 4.6.4c onboarding tools ✅) | ✅ |
-| 5 | admin service + React admin web (5.1 admin base, 5.2 operations, 5.3 platform gaming reports, 5.4 payment cash reports and reconciliation, 5.5 finance pages; see [docs/12-accounting.md](docs/12-accounting.md)) | ✅ |
-| 6 | Kubernetes + GitHub Actions | ⏳ |
+| 1 | Backend skeleton, migrations, docker-compose | ✅ |
+| 2 | auth service | ✅ |
+| 3 | game service (slot engine, wallet, spin, mock payment) | ✅ |
+| 3.5 | payment service, split out of game (orders, mock provider, callbacks) | ✅ |
+| 4 | Cocos game client (sign-in screens and lobby, slot, member center and top-ups) | ✅ |
+| 4.5 | platform service: the wallet moves out of game (debit, credit, rollback; lobby and catalog) | ✅ |
+| 4.6 | React platform site and game launch (launch token, game session, the Cocos client as the game only in an iframe, provider integration) | ✅ |
+| 5 | admin service and React admin web (operations, gaming and cash reports, reconciliation, finance pages; [docs/12-accounting.md](docs/12-accounting.md)) | ✅ |
+| 6 | Kubernetes and GitHub Actions | ⏳ |
 
 ## Prerequisites
 
 - Go 1.26+, [Task](https://taskfile.dev/) 3.x, Docker with Compose
-- Node.js 22 LTS (game client tests, platform web, admin web) and Google Chrome (UI tests)
+- Node.js 22 LTS (game client tests, platform site, admin web) and Google Chrome (UI tests)
 - Cocos Creator 3.8.4 via Cocos Dashboard (game client build)
 
 ## Quick start
 
+### A. Everything in containers
+
 ```bash
 cp .env.example .env          # optional: development defaults are built in
-
-# A. everything in containers
 task docker:build
 task docker:up                # keys -> infra -> migrations -> auth / game / admin / payment / platform
-curl localhost:8081/readyz    # auth   (game: 8082, admin: 8084, payment: 8086, platform: 8087)
-task auth:e2e                 # end-to-end tests of the auth service
-task game:e2e                 # end-to-end tests of the game service
-task payment:e2e              # end-to-end tests of the payment service
-task platform:e2e             # end-to-end tests of the platform service
-task provider:check:slotdemo  # conformance checks of our own game as a provider (docs/13)
+curl localhost:8081/readyz    # auth (game: 8082, admin: 8084, payment: 8086, platform: 8087)
+```
 
-# game client (needs the stack above)
-task client:build            # Cocos CLI build (desktop session)
-task client:up               # http://localhost:5173
-task client:test && task client:e2e && task client:ui
+Front ends (each needs the stack above):
 
-# platform site (needs the stack above)
-task web:up                  # http://localhost:5175
-task web:test && task web:ui
+```bash
+task web:up                   # platform site, http://localhost:5175
+task admin-web:up             # back office, http://localhost:5174
+task client:build             # Cocos CLI build (desktop session)
+task client:up                # game client, http://localhost:5173 (opened by Play on the platform site)
+```
 
-# B. infra in containers, services with go run
+The compose stack creates the first super admin `admin@slotdemo.local` / `admin_dev_pw1`, already enrolled in TOTP with the secret in `.secrets/admin-bootstrap.totp`. Elsewhere, see [docs/04-admin-service.md](docs/04-admin-service.md) for `ADMIN_BOOTSTRAP_EMAIL` and the `admin create` command.
+
+### B. Infra in containers, services with `go run`
+
+```bash
 task backend:work             # local go.work: gopls, and a go-framework checkout next to slot_demo
 task docker:infra
 task docker:forward           # port-forward data stores to 127.0.0.1
@@ -73,22 +78,34 @@ task payment:migrate && task payment:run
 task platform:migrate && task platform:run
 ```
 
-A MySQL volume created before a service's database existed: `task docker:mysql:init`
-re-runs the (idempotent) init script that creates the databases and users.
+A MySQL volume created before a service's database existed: `task docker:mysql:init` re-runs the (idempotent) init script that creates the databases and users.
 
-Run `task --list` for every task.
+### Tests
+
+```bash
+task backend:test             # unit tests of every Go module (MySQL, Redis and NATS in testcontainers)
+task auth:e2e                 # end-to-end, against the running stack; also game, payment, platform, admin
+task provider:check:slotdemo  # conformance checks of our own game as a provider (docs/13)
+task web:test && task web:ui              # platform site: unit tests, Playwright flows
+task admin-web:test && task admin-web:ui  # back office: unit tests, Playwright flows
+task client:test && task client:e2e && task client:ui
+```
+
+Run `task --list` for every task. [docs/08-infrastructure.md](docs/08-infrastructure.md#tests) lists the test options.
+
+## Endpoints
 
 | Endpoint | URL |
 |---|---|
 | auth / game / admin / payment / platform HTTP | http://localhost:8081 / 8082 / 8084 / 8086 / 8087 |
 | game / admin WebSocket | ws://localhost:8083 / 8085 |
 | Platform site (`task web:up`) | http://localhost:5175 |
+| Admin web (`task admin-web:up`) | http://localhost:5174 |
 | Game client (`task client:up`) | http://localhost:5173, opened by Play on the platform site (it needs a launch token) |
 | Mailpit (dev mail inbox) | http://127.0.0.1:8025 |
 | MySQL / Redis / NATS / SMTP (`task docker:forward` only) | 127.0.0.1: 13306 / 16379 / 14222 / 11025 |
 
-Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exec) or
-`task docker:forward` (like `kubectl port-forward`, loopback only).
+Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exec) or `task docker:forward` (like `kubectl port-forward`, loopback only).
 
 ## Layout
 
@@ -96,18 +113,19 @@ Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exe
 app/
 ├── backend/                  one shared Dockerfile; every service is its own Go module
 │   ├── go.work.example       local workspace template: task backend:work
-│   ├── pkg/                  project conventions: API error codes, token audiences, keygen command
+│   ├── pkg/                  project conventions: API error codes, token audiences, e2e helpers, keygen
 │   ├── auth/                 each service: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
 │   ├── game/                 + internal/slot (math engine)
-│   ├── payment/              + mock provider and checkout page
-│   ├── platform/             wallet, ledger, round settlement
-│   └── admin/                skeleton (phase 5)
-├── platform-web/             React site: sign-in, lobby, member center, top-ups (tests: unit, ui/; nginx Dockerfile)
-├── game-client/              Cocos Creator 3.8 project (assets/scripts; tests: unit, e2e/, ui/; nginx Dockerfile)
-├── infra/mysql/              database and user init script
+│   ├── payment/              + mock provider, checkout page, reconciliation
+│   ├── platform/             wallet, ledger, catalog, provider API
+│   └── admin/                back office API; migrate also holds the admin CLI
+├── platform-web/             React site (tests: unit, ui/; nginx Dockerfile)
+├── admin-web/                React back office (tests: unit, ui/; nginx Dockerfile)
+├── game-client/              Cocos Creator 3.8 project (tests: unit, e2e/, ui/; nginx Dockerfile)
+├── infra/                    mysql/ init script, nats/ streams, onboard/ (provider slotdemo and its game)
 └── docker-compose.yaml       profiles: infra, app, client, web
 docs/                         system design, one file per system (en + zh-TW)
-resources/taskfiles/          Task includes (service, backend, docker, client, web)
-taskfile.yaml                 entry point: task --list
+resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web)
+Taskfile.yaml                 entry point: task --list
 .secrets/                     generated keys and tokens (task keys:generate, not committed)
 ```
