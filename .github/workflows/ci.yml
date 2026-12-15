@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  GO_VERSION: "1.26.x" # the latest patch: go.mod's 1.26.0 lacks security fixes
+  GO_VERSION: "1.27.x" # the latest patch, at least go.mod's 1.27.5
   NODE_VERSION: "22"
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0

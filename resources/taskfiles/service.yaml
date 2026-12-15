@@ -4,15 +4,17 @@ version: "3"
 
 vars:
   SERVICE_DIR: "{{.BACKEND_DIR}}/{{.SERVICE}}"
+  # the version .github/workflows/ci.yml runs; go run builds it with the
+  # current Go, so a Go upgrade never leaves an outdated wire binary behind
+  WIRE_VERSION: v0.7.0
 
 tasks:
   wire:
     desc: Generate wire code for the service
     dir: "{{.SERVICE_DIR}}"
-    deps: [":backend:wire:ensure"]
     sources: ["cmd/**/wire.go", "internal/**/*.go", "../pkg/**/*.go"]
     cmds:
-      - wire ./cmd/...
+      - go run github.com/google/wire/cmd/wire@{{.WIRE_VERSION}} ./cmd/...
 
   run:
     desc: Run the service server locally (configs/server.local.yaml)

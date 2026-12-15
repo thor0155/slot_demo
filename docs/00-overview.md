@@ -142,7 +142,7 @@ slot_demo/
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.26, Gin, google/wire, GORM (MySQL), go-redis v9, nats.go, Viper |
+| Backend | Go 1.27, Gin, google/wire, GORM (MySQL), go-redis v9, nats.go, Viper |
 | Game client | Cocos Creator 3.8 (TypeScript), @msgpack/msgpack |
 | Admin web | React 19, TypeScript, Vite, Ant Design, TanStack Query, Zustand, ECharts |
 | Platform web | React 19, TypeScript, Vite, Ant Design, React Router, TanStack Query |

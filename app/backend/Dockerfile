@@ -1,7 +1,7 @@
 # Shared Dockerfile for every backend service.
 # Build context: app/backend
 #   docker build --build-arg SERVICE=auth --build-arg CMD=server -t slot-auth-server .
-FROM golang:1.26 AS builder
+FROM golang:1.27 AS builder
 
 ARG SERVICE
 ARG CMD=server

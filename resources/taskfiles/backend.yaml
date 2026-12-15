@@ -8,13 +8,6 @@ vars:
   GOVULNCHECK_VERSION: v1.11.0
 
 tasks:
-  wire:ensure:
-    desc: Install wire if not already installed
-    status:
-      - which wire
-    cmds:
-      - go install github.com/google/wire/cmd/wire@v0.7.0
-
   wire:
     desc: Generate wire code for every service
     cmds:
