@@ -166,7 +166,10 @@ jobs:
           for port in 8081 8082 8084 8086 8087; do
             curl -fsS --retry 60 --retry-delay 2 --retry-all-errors "http://localhost:$port/readyz" > /dev/null
           done
-          docker compose -f app/docker-compose.yaml --profile app wait platform-onboard
+          # docker wait, not compose wait: it also answers for a container
+          # that has already exited, with its exit code
+          onboard=$(docker compose -f app/docker-compose.yaml --profile app ps -a -q platform-onboard)
+          test "$(docker wait "$onboard")" = 0
 
       # Each suite runs even when an earlier one failed, so one run shows
       # every failure.
