@@ -126,6 +126,6 @@ app/
 └── docker-compose.yaml       profiles: infra, app, client, web
 docs/                         system design, one file per system (en + zh-TW)
 resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web)
-Taskfile.yaml                 entry point: task --list
+taskfile.yaml                 entry point: task --list
 .secrets/                     generated keys and tokens (task keys:generate, not committed)
 ```
