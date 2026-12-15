@@ -23,8 +23,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/providerapi"
+
+	"github.com/stretchr/testify/require"
 )
 
 var (

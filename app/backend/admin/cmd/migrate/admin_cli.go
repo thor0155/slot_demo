@@ -6,15 +6,15 @@ import (
 	"os"
 	"strings"
 
+	"slotdemo/admin/internal/service/admins"
+	"slotdemo/admin/internal/service/rbac"
+
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/thor0155/go-framework/cmder"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/migrator"
-
-	"slotdemo/admin/internal/service/admins"
-	"slotdemo/admin/internal/service/rbac"
 )
 
 // provideCmders: migrate (the migrations, then the bootstrap), migrate

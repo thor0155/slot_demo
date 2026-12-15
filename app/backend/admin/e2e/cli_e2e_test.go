@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 // The admin CLI and the bootstrap check run in the admin-migrate image of

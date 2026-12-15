@@ -8,10 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 	"slotdemo/pkg/providercheck"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func testLaunch(t *testing.T, game, user string) e2ekit.Resp {
@@ -115,6 +116,7 @@ func TestConformanceBeforeListing(t *testing.T) {
 	// a final credit (here of nothing: the bet lost) closes the round
 	resp = s.prov.Call(t, "POST", "/rounds/credit", tx("-c", map[string]any{"amount": 0, "final": true}))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	assert.EqualValues(t, before, e2ekit.Balance(t, p), "balance after the lost round")
 	resp = e2ekit.Call(t, "DELETE", unlink, nil, h)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	resp = s.prov.Call(t, "GET", "/wallets/"+p.ID, nil)

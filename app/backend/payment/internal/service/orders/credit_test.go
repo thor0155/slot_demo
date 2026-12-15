@@ -14,13 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"slotdemo/payment/cmd/migrate/migration/v202612100000"
-	"slotdemo/payment/cmd/migrate/migration/v202612200000"
+	v202612100000 "slotdemo/payment/cmd/migrate/migration/v202612100000"
+	v202612200000 "slotdemo/payment/cmd/migrate/migration/v202612200000"
 	"slotdemo/payment/internal/config"
 	"slotdemo/payment/internal/dao/limitd"
 	"slotdemo/payment/internal/dao/orderd"
 	"slotdemo/payment/internal/model/entity"
-
 	"slotdemo/pkg/apierr"
 
 	"github.com/stretchr/testify/assert"

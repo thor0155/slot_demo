@@ -12,9 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"slotdemo/pkg/e2ekit"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"slotdemo/pkg/e2ekit"
 )
 
 // pngIcon is a w x h PNG; shade tells icons of one size apart.
@@ -56,7 +57,7 @@ func lobbyIcon(t *testing.T, pl e2ekit.Player, code string) *string {
 	return nil
 }
 
-func getIcon(t *testing.T, path string, h map[string]string) (*http.Response, []byte) {
+func getIcon(t *testing.T, path string, h map[string]string) (fetched, []byte) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", e2ekit.PlatformURL+path, nil)
 	for k, v := range h {
@@ -66,7 +67,13 @@ func getIcon(t *testing.T, path string, h map[string]string) (*http.Response, []
 	require.NoError(t, err)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
-	return res, b
+	return fetched{StatusCode: res.StatusCode, Header: res.Header}, b
+}
+
+// fetched is the status and headers of an answer whose body was read.
+type fetched struct {
+	StatusCode int
+	Header     http.Header
 }
 
 // A provider uploads its game's icon; the lobby gives its path and anyone

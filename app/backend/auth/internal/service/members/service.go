@@ -83,10 +83,10 @@ func (s *Service) SetStatus(ctx context.Context, id uint64, status string) (*mod
 		if u == nil {
 			return errorx.NotFoundError
 		}
-		switch {
-		case u.Status == status:
+		switch u.Status {
+		case status:
 			return nil
-		case u.Status == entity.UserStatusPending:
+		case entity.UserStatusPending:
 			return errorx.Errorf(errorx.ErrorCodeConflict, "account is not verified yet")
 		}
 		if err := s.users.Update(tx, id, map[string]any{"status": status}); err != nil {

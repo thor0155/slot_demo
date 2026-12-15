@@ -22,7 +22,11 @@ import (
 func main() {
 	dir := flag.String("dir", "../../.secrets", "output directory")
 	flag.Parse()
-	must(os.MkdirAll(*dir, 0o700))
+	// 0755, like the files' 0644 below: the containers' non-root user must
+	// enter the mounted directory to read them. Chmod too, for a directory an
+	// earlier version created 0700.
+	must(os.MkdirAll(*dir, 0o755))
+	must(os.Chmod(*dir, 0o755))
 
 	for _, name := range []string{"auth-jwt", "admin-jwt", "game-jwt"} {
 		ed25519Pair(*dir, name)

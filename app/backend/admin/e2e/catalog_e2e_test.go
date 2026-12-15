@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 type game struct {
@@ -77,7 +78,7 @@ func pngIcon(t *testing.T) []byte {
 }
 
 // getIcon fetches an icon from admin's public path, without a token.
-func getIcon(t *testing.T, path, etag string) (*http.Response, []byte) {
+func getIcon(t *testing.T, path, etag string) (fetched, []byte) {
 	t.Helper()
 	req, err := http.NewRequest("GET", strings.TrimSuffix(adminURL, "/api/admin/v1")+path, nil)
 	require.NoError(t, err)
@@ -88,7 +89,13 @@ func getIcon(t *testing.T, path, etag string) (*http.Response, []byte) {
 	require.NoError(t, err)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
-	return res, b
+	return fetched{StatusCode: res.StatusCode, Header: res.Header}, b
+}
+
+// fetched is the status and headers of an answer whose body was read.
+type fetched struct {
+	StatusCode int
+	Header     http.Header
 }
 
 func TestCatalogGames(t *testing.T) {

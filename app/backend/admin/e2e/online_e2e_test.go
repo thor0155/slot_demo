@@ -46,9 +46,9 @@ func playing(t *testing.T, p e2ekit.Player) *websocket.Conn {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, wsURL, nil)
+	c, _, err := websocket.Dial(ctx, wsURL, nil) //nolint:bodyclose // coder/websocket closes the handshake response
 	require.NoError(t, err, "dial %s", wsURL)
-	t.Cleanup(func() { c.CloseNow() })
+	t.Cleanup(func() { _ = c.CloseNow() })
 	hello, _ := msgpack.Marshal(map[string]any{"token": s.Token, "client_version": "e2e"})
 	require.NoError(t, c.Write(ctx, websocket.MessageBinary, transport.EncodeFrame(transport.Message{Type: tHello, Payload: hello})))
 	typ, _ := next(t, c)

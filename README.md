@@ -84,6 +84,7 @@ A MySQL volume created before a service's database existed: `task docker:mysql:i
 
 ```bash
 task backend:test             # unit tests of every Go module (MySQL, Redis and NATS in testcontainers)
+task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
 task auth:e2e                 # end-to-end, against the running stack; also game, payment, platform, admin
 task provider:check:slotdemo  # conformance checks of our own game as a provider (docs/13)
 task web:test && task web:ui              # platform site: unit tests, Playwright flows

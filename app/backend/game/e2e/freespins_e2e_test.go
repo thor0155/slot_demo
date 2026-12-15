@@ -7,8 +7,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestFreeSpinsFeature spins until free spins trigger (about 1 in 380 paid
@@ -36,7 +37,7 @@ func TestFreeSpinsFeature(t *testing.T) {
 	t.Logf("triggered, %d free spins", res.FreeSpin.Left)
 
 	// a reconnect sees the feature in Welcome
-	w.c.CloseNow()
+	_ = w.c.CloseNow()
 	w, wel := login(t, p)
 	require.EqualValues(t, res.FreeSpin.Left, wel.GamesState[0].FreeSpinsLeft, "welcome state")
 

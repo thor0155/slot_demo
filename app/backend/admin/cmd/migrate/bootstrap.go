@@ -1,6 +1,9 @@
 package main
 
 import (
+	"slotdemo/admin/internal/dao/admind"
+	"slotdemo/admin/internal/service/admins"
+
 	"github.com/cockroachdb/errors"
 	"github.com/thor0155/go-framework/cmder"
 	"github.com/thor0155/go-framework/config"
@@ -8,9 +11,6 @@ import (
 	"github.com/thor0155/go-framework/migrator"
 	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
-
-	"slotdemo/admin/internal/dao/admind"
-	"slotdemo/admin/internal/service/admins"
 )
 
 // bootstrapConfig is the first super admin (key "bootstrap" in

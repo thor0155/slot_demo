@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-
 	"slotdemo/pkg/providerapi"
+
+	"github.com/stretchr/testify/assert"
 )
 
 const secret = "0123456789abcdef0123456789abcdef"

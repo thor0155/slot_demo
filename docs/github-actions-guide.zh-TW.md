@@ -2,10 +2,11 @@
 
 [English](github-actions-guide.md) | 繁體中文
 
-這份文件說明 GitHub Actions 是什麼、workflow 檔案怎麼寫，並逐行解說本專案目前的兩個 workflow：
+這份文件說明 GitHub Actions 是什麼、workflow 檔案怎麼寫，並逐行解說本專案的 workflow：
 
 - [`.github/workflows/claude-code-review.yml`](../.github/workflows/claude-code-review.yml)：PR 開啟或更新時自動做 code review。
 - [`.github/workflows/claude.yml`](../.github/workflows/claude.yml)：在 issue 或 PR 留言 `@claude` 時，讓 Claude 回應或修改程式。
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：檢查每個 PR 與每次推送到 main：lint、弱點、單元測試、前端與端對端測試。
 
 ---
 
@@ -504,6 +505,111 @@ claude_args: |
 **誰能觸發？** 只有對 repo 有 write 權限的人。陌生人在你的公開 repo 留言 `@claude`，action 會拒絕執行。
 
 ---
+
+### 7.3 `ci.yml`：程式碼品質與測試
+
+**觸發條件**
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+```
+
+每個 PR、每次推送到 main，以及 `workflow_call`：讓另一個 workflow（release workflow）把同一套檢查當成自己的一個步驟來跑。
+
+**取消過時的執行**
+
+```yaml
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+PR 有新的 push 時，取消舊 commit 還在跑的執行。main 上的執行不會被取消，那裡的每個 commit 都會被檢查。
+
+**工具版本集中一處**
+
+```yaml
+env:
+  GO_VERSION: "1.26.x"
+  GOLANGCI_LINT_VERSION: v2.16.0
+  GOVULNCHECK_VERSION: v1.11.0
+```
+
+`1.26.x` 取 Go 最新的 patch 版：`go.mod` 寫的是 `go 1.26.0`，缺少標準函式庫的安全修補，govulncheck 會回報。lint 與弱點檢查的版本與 `task backend:lint`、`task backend:vuln` 相同，本機跑的結果與 CI 一致。
+
+**`go`：對模組展開 matrix**
+
+```yaml
+strategy:
+  fail-fast: false
+  matrix:
+    module: [pkg, auth, admin, game, payment, platform]
+defaults:
+  run:
+    working-directory: app/backend/${{ matrix.module }}
+```
+
+matrix 產生六個平行的 job，每個 Go 模組一個；`fail-fast: false` 讓某個失敗時其他的仍跑完，一次執行就看得到所有壞掉的模組。每個 job 依序檢查：
+
+1. `go mod tidy` 沒有改動任何東西（`git diff --exit-code`）。
+2. wire 產生 `wire_gen.go`（它不進版控），只在有 `cmd/*/wire.go` 的模組執行（`if: hashFiles(...) != ''`）。
+3. `go build ./...`。
+4. golangci-lint，透過 `golangci/golangci-lint-action`，使用 `app/backend/.golangci.yml`：standard linters、`bodyclose`、`misspell`、`unconvert`，以及負責格式與 import 順序的 gofmt、gci。
+5. govulncheck：模組實際呼叫到的程式路徑上已知的弱點。
+6. 帶 `-race` 的單元測試。測試以 testcontainers 在 runner 的 Docker 上啟動 MySQL、Redis、NATS（GitHub 的 Ubuntu runner 有 Docker）。沒有 Docker 時 testenv 會 skip 測試，job 就會在什麼都沒測的情況下通過，所以 log 裡出現 `--- SKIP` 時這個步驟失敗：
+
+```yaml
+run: |
+  go test -race -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+  if grep -- '--- SKIP' "$RUNNER_TEMP/test.log"; then
+    echo "::error::tests were skipped; testcontainers needs Docker in CI"
+    exit 1
+  fi
+```
+
+`::error::` 是 workflow command：GitHub 會在執行的摘要頁把這行顯示成錯誤。
+
+**`web`：前端**
+
+對 `platform-web`、`admin-web`、`game-client` 展開 matrix：`npm ci`，接著 `npm run build`（含型別檢查）與 `npm test`。`setup-node` 依 `package-lock.json` 快取 npm 下載。遊戲客戶端不跑 build：它的型別檢查需要 Cocos 編輯器產生的 `temp/` 資料夾。
+
+**`e2e`：整個 stack**
+
+```yaml
+e2e:
+  needs: changes
+  if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+```
+
+`changes` job 用 `dorny/paths-filter` 判斷 PR 是否動到 backend、基礎設施、compose、task 檔或 `ci.yml`。只改文件或前端的 PR 會跳過端對端測試；推送到 main 與被其他 workflow 呼叫時一律執行。
+
+這個 job 以該 commit 建置映像（`task docker:build`）、啟動 stack（`task docker:up`），等每個服務的 `/readyz` 與 `platform-onboard` 完成，再執行各服務的測試（`task <service>:e2e`）。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像；由一個 nginx 容器在它的 port 上回應，平台的串接檢查只需要這樣。
+
+```yaml
+- name: platform
+  if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+  run: task platform:e2e
+```
+
+步驟預設只在前面每一步都成功時才執行。這個條件讓前面的測試失敗後，只要 stack 有起來，後面的測試照樣執行，一次執行就看得到每個服務的失敗。
+
+**失敗時把 log 存成 artifact**
+
+```yaml
+- name: Upload the logs
+  if: failure()
+  uses: actions/upload-artifact@v4
+  with:
+    name: e2e-compose-logs
+    path: ${{ runner.temp }}/logs
+    retention-days: 7
+```
+
+有測試失敗時，前一個步驟把 `docker compose ps -a` 與每個服務的 `docker compose logs` 寫成檔案，這個步驟把它們附在這次執行上。job 結束後 runner 與上面的容器都會消失；到執行摘要頁最下方下載 `e2e-compose-logs`，就能看到各服務當時的 log。GitHub 在 7 天後刪除這些檔案。
 
 ## 8. 查看執行結果與除錯
 

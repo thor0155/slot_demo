@@ -3,6 +3,11 @@
 # idempotent: `task docker:mysql:init` re-runs it on an existing volume after
 # a database is added.
 # Each service owns its own database and user; no cross-database grants.
+#
+# The image's entrypoint sources a script that is not executable, so the
+# strict mode stays in a subshell: set -u leaking into the entrypoint breaks
+# it after this script (MYSQL_ONETIME_PASSWORD: unbound variable).
+(
 set -euo pipefail
 
 mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" <<SQL
@@ -25,3 +30,4 @@ GRANT ALL PRIVILEGES ON payment_db.* TO 'payment'@'%';
 GRANT ALL PRIVILEGES ON platform_db.* TO 'platform'@'%';
 FLUSH PRIVILEGES;
 SQL
+)

@@ -187,14 +187,18 @@ Gateway (Envoy Gateway, HTTPRoute):
 
 `/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs of auth and game to their callers (admin, and payment for game's deposit API).
 
-## CI (GitHub Actions, later phase)
+## CI (GitHub Actions)
 
-| Workflow | Contents |
+[`ci.yml`](../.github/workflows/ci.yml) checks every pull request and every push to main:
+
+| Job | Contents |
 |---|---|
-| `backend.yml` | Per service: `go vet`, `go test` (including the RTP simulation), wire check, image build |
-| `admin-web.yml` | Lint, type check, build |
-| `release.yml` | Build and push images on tags |
+| `go` (one per module) | `go.mod` tidy, wire, build, golangci-lint (`app/backend/.golangci.yml`), govulncheck, unit tests with `-race`. The tests start MySQL, Redis and NATS with testcontainers on the runner's Docker; a skipped test fails the job, so they cannot pass by not running. |
+| `web` (one per front end) | The platform site and the back office build (type check included) and run their unit tests; the game client runs its unit tests (its type check needs the Cocos editor's `temp/`). |
+| `e2e` | Builds the images from the commit, starts the compose stack and runs every service's end-to-end suite; on failure the services' logs are uploaded as the `e2e-compose-logs` artifact. Skipped on pull requests that change no backend, compose or task file. The Cocos build needs a GUI, so CI has no game client image: an nginx answers on its port for the conformance checks. |
 
-Image signing (cosign/sigstore) is not included.
+Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint and govulncheck versions (golangci-lint v2: a v1 binary cannot read the config).
+
+`release.yml` (next) builds and pushes the images on tags, after these checks. Image signing (cosign/sigstore) is not included.
 
 Already in place: `claude.yml` (mention `@claude` in an issue or PR) and `claude-code-review.yml` (automatic PR review). See [github-actions-guide.md](github-actions-guide.md).

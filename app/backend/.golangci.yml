@@ -1,0 +1,28 @@
+# golangci-lint v2, shared by every module (run from a module directory: the
+# config is found by walking up). CI runs it per module, e2e files included.
+version: "2"
+
+run:
+  build-tags: [e2e]
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - misspell
+    - unconvert
+  exclusions:
+    presets:
+      # unchecked Close/Flush and friends where the error has nowhere to go
+      - std-error-handling
+      - common-false-positives
+
+formatters:
+  enable:
+    - gofmt
+    - gci
+  settings:
+    gci:
+      # the project's order: standard library, this project, everything else
+      sections: [standard, prefix(slotdemo), default]
+      custom-order: true
