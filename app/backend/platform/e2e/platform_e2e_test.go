@@ -13,26 +13,37 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHealth(t *testing.T) {
 	for _, p := range []string{"/healthz", "/readyz"} {
-		e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+p, nil, nil), 200, "")
+		resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+p, nil, nil)
+		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	}
 }
 
 func TestWalletNeedsLogin(t *testing.T) {
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, nil), 401, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, e2ekit.Bearer("nope")), 401, "")
+	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, e2ekit.Bearer("nope"))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 }
 
 func TestInternalNeedsToken(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, nil), 403, "Forbidden")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, map[string]string{"X-Internal-Token": "wrong"}), 403, "Forbidden")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, e2ekit.Internal(t)), 200, "")
+	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, map[string]string{"X-Internal-Token": "wrong"})
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, e2ekit.Internal(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	// the money calls are the provider API's, not internal ones any more
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/rounds/settle", map[string]any{}, e2ekit.Internal(t)), 404, "")
+	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/rounds/settle", map[string]any{}, e2ekit.Internal(t))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 }
 
 // A new player's first game requests reach the wallet together (game's
@@ -41,58 +52,52 @@ func TestWalletConcurrentFirstUse(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
 	h := e2ekit.Internal(t)
 	const n = 16
-	errs := make(chan string, n)
 	var wg sync.WaitGroup
 	for range n {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, h); r.Status != 200 {
-				errs <- fmt.Sprintf("%d %s", r.Status, r.Raw)
-			}
+			r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, h)
+			assert.Equal(t, 200, r.Status, "first wallet read failed: %s", r.Raw)
 		}()
 	}
 	wg.Wait()
-	close(errs)
-	for e := range errs {
-		t.Errorf("first wallet read failed: %s", e)
-	}
-	if b := e2ekit.Balance(t, p); b != signupBonus {
-		t.Fatalf("balance %d, want %d", b, signupBonus)
-	}
-	if list, total := ledger(t, p, ""); total != 1 || list[0].Type != "signup_bonus" {
-		t.Fatalf("want one signup entry, got %d %+v", total, list)
-	}
+	require.EqualValues(t, signupBonus, e2ekit.Balance(t, p), "balance")
+	list, total := ledger(t, p, "")
+	require.EqualValues(t, 1, total, "want one signup entry")
+	require.Equal(t, "signup_bonus", list[0].Type, "want one signup entry")
 }
 
 // Ids start at 1: user 0 must not get a wallet (the first look creates one).
 func TestInternalRejectsZeroID(t *testing.T) {
 	h := e2ekit.Internal(t)
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/0", nil, h), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/adjust", map[string]any{"amount": 1, "remark": "x"}, h), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/deposit", map[string]any{"order_id": "zero-id", "amount": 1}, h), 400, "InvalidRequest")
+	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/0", nil, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/adjust", map[string]any{"amount": 1, "remark": "x"}, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/deposit", map[string]any{"order_id": "zero-id", "amount": 1}, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 }
 
 // The first look at a wallet creates it with the signup bonus, once.
 func TestSignupBonus(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
-	if b := e2ekit.Balance(t, p); b != signupBonus {
-		t.Fatalf("balance %d, want %d", b, signupBonus)
-	}
-	if b := e2ekit.Balance(t, p); b != signupBonus {
-		t.Fatalf("second look: balance %d", b)
-	}
+	require.EqualValues(t, signupBonus, e2ekit.Balance(t, p), "balance")
+	require.EqualValues(t, signupBonus, e2ekit.Balance(t, p), "second look: balance")
 	list, total := ledger(t, p, "")
-	if total != 1 || list[0].Type != "signup_bonus" || list[0].Amount != signupBonus || list[0].BalanceAfter != signupBonus {
-		t.Fatalf("ledger %d %+v", total, list)
-	}
+	require.EqualValues(t, 1, total, "ledger")
+	require.Equal(t, "signup_bonus", list[0].Type, "ledger")
+	require.EqualValues(t, signupBonus, list[0].Amount, "ledger")
+	require.EqualValues(t, signupBonus, list[0].BalanceAfter, "ledger")
 	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, e2ekit.Internal(t))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var w wallet
 	r.Into(t, &w)
-	if w.UserID != p.ID || w.Balance != signupBonus {
-		t.Fatalf("internal wallet %+v", w)
-	}
+	require.EqualValues(t, p.ID, w.UserID, "internal wallet")
+	require.EqualValues(t, signupBonus, w.Balance, "internal wallet")
 }
 
 func TestSettle(t *testing.T) {
@@ -100,42 +105,43 @@ func TestSettle(t *testing.T) {
 	p := s.player(t)
 	round := roundID()
 	r := s.settle(t, s.settleBody(p, round, 5*credit, 12*credit))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var got settled
 	r.Into(t, &got)
 	want := int64(signupBonus - 5*credit + 12*credit)
-	if got.Balance != want || got.BetEntry == "" || got.WinEntry == "" {
-		t.Fatalf("settle %+v, want balance %d", got, want)
-	}
-	if b := e2ekit.Balance(t, p); b != want {
-		t.Fatalf("balance %d, want %d", b, want)
-	}
+	require.EqualValues(t, want, got.Balance, "settle")
+	require.NotEmpty(t, got.BetEntry, "settle %+v, want balance %d", got, want)
+	require.NotEmpty(t, got.WinEntry, "settle %+v, want balance %d", got, want)
+	require.EqualValues(t, want, e2ekit.Balance(t, p), "balance")
 
 	// newest first: payout, bet, signup bonus
 	list, total := ledger(t, p, "")
-	if total != 3 {
-		t.Fatalf("ledger total %d", total)
-	}
+	require.EqualValues(t, 3, total, "ledger total")
 	ref := s.game + ":" + round
 	bet, win := list[1], list[0]
-	if bet.Type != "bet" || bet.Amount != -5*credit || bet.BalanceAfter != signupBonus-5*credit || bet.RefType != "round" || bet.RefID != ref || bet.ID != got.BetEntry {
-		t.Fatalf("bet entry %+v", bet)
-	}
-	if win.Type != "payout" || win.Amount != 12*credit || win.BalanceAfter != want || win.RefID != ref || win.ID != got.WinEntry {
-		t.Fatalf("payout entry %+v", win)
-	}
-	if l, n := ledger(t, p, "type=bet"); n != 1 || l[0].ID != got.BetEntry {
-		t.Fatalf("type filter %d %+v", n, l)
-	}
+	require.Equal(t, "bet", bet.Type, "bet entry")
+	require.EqualValues(t, -5*credit, bet.Amount, "bet entry")
+	require.EqualValues(t, signupBonus-5*credit, bet.BalanceAfter, "bet entry")
+	require.Equal(t, "round", bet.RefType, "bet entry")
+	require.EqualValues(t, ref, bet.RefID, "bet entry")
+	require.EqualValues(t, got.BetEntry, bet.ID, "bet entry")
+	require.Equal(t, "payout", win.Type, "payout entry")
+	require.EqualValues(t, 12*credit, win.Amount, "payout entry")
+	require.EqualValues(t, want, win.BalanceAfter, "payout entry")
+	require.EqualValues(t, ref, win.RefID, "payout entry")
+	require.EqualValues(t, got.WinEntry, win.ID, "payout entry")
+	l, n := ledger(t, p, "type=bet")
+	require.EqualValues(t, 1, n, "type filter")
+	require.EqualValues(t, got.BetEntry, l[0].ID, "type filter")
 
 	// a losing round writes only the bet
 	r = s.settle(t, s.settleBody(p, roundID(), 2*credit, 0))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var lose settled
 	r.Into(t, &lose)
-	if lose.Balance != want-2*credit || lose.BetEntry == "" || lose.WinEntry != "" {
-		t.Fatalf("losing round %+v", lose)
-	}
+	require.EqualValues(t, want-2*credit, lose.Balance, "losing round")
+	require.NotEmpty(t, lose.BetEntry, "losing round %+v", lose)
+	require.Empty(t, lose.WinEntry, "losing round %+v", lose)
 }
 
 // A retry answers the first settlement, even after the balance moved on.
@@ -145,21 +151,18 @@ func TestSettleIdempotent(t *testing.T) {
 	body := s.settleBody(p, roundID(), 3*credit, 7*credit)
 	var first settled
 	r := s.settle(t, body)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	r.Into(t, &first)
 
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), credit, 0)), 200, "") // another round in between
+	resp := s.settle(t, s.settleBody(p, roundID(), credit, 0)) // another round in between
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	var again settled
 	r = s.settle(t, body)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	r.Into(t, &again)
-	if again != first {
-		t.Fatalf("retry %+v, first %+v", again, first)
-	}
-	if b := e2ekit.Balance(t, p); b != signupBonus+4*credit-credit {
-		t.Fatalf("balance %d: the retry moved money", b)
-	}
+	require.EqualValues(t, first, again, "retry")
+	require.EqualValues(t, signupBonus+4*credit-credit, e2ekit.Balance(t, p), "balance")
 }
 
 // Concurrent retries of one round settle it once.
@@ -175,8 +178,7 @@ func TestSettleConcurrentRetries(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			r := s.settle(t, body)
-			if r.Status != 200 {
-				t.Errorf("retry %d: %d %s", i, r.Status, r.Raw)
+			if !assert.Equal(t, 200, r.Status, "retry %d: %s", i, r.Raw) {
 				return
 			}
 			r.Into(t, &out[i])
@@ -184,16 +186,11 @@ func TestSettleConcurrentRetries(t *testing.T) {
 	}
 	wg.Wait()
 	for i := 1; i < n; i++ {
-		if out[i] != out[0] {
-			t.Fatalf("answers differ: %+v vs %+v", out[i], out[0])
-		}
+		require.EqualValues(t, out[0], out[i], "answers differ")
 	}
-	if b := e2ekit.Balance(t, p); b != signupBonus+5*credit {
-		t.Fatalf("balance %d", b)
-	}
-	if _, total := ledger(t, p, ""); total != 3 {
-		t.Fatalf("ledger total %d, want 3", total)
-	}
+	require.EqualValues(t, signupBonus+5*credit, e2ekit.Balance(t, p), "balance")
+	_, total := ledger(t, p, "")
+	require.EqualValues(t, 3, total, "ledger total")
 }
 
 // A retry that describes another settlement is refused and changes nothing.
@@ -201,21 +198,27 @@ func TestSettleConflict(t *testing.T) {
 	s := newStage(t)
 	p, other := s.player(t), s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 2*credit)), 200, "")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 3*credit)), 409, "Conflict")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 2*credit, 2*credit)), 409, "Conflict")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 0)), 409, "Conflict")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(other, round, credit, 2*credit)), 409, "Conflict")
-	if b := e2ekit.Balance(t, p); b != signupBonus+credit {
-		t.Fatalf("balance %d", b)
-	}
-	if b := e2ekit.Balance(t, other); b != signupBonus {
-		t.Fatalf("other balance %d", b)
-	}
+	resp := s.settle(t, s.settleBody(p, round, credit, 2*credit))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = s.settle(t, s.settleBody(p, round, credit, 3*credit))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = s.settle(t, s.settleBody(p, round, 2*credit, 2*credit))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = s.settle(t, s.settleBody(p, round, credit, 0))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = s.settle(t, s.settleBody(other, round, credit, 2*credit))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	require.EqualValues(t, signupBonus+credit, e2ekit.Balance(t, p), "balance")
+	require.EqualValues(t, signupBonus, e2ekit.Balance(t, other), "other balance")
 	// the same round id in another game is another round
 	b := s.settleBody(p, round, credit, 0)
 	b["game_code"] = s.prov.AddGame(t, launchURL)
-	e2ekit.Expect(t, s.settle(t, b), 200, "")
+	resp = s.settle(t, b)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }
 
 // An insufficient balance settles nothing, not even the win.
@@ -223,18 +226,16 @@ func TestSettleInsufficientBalance(t *testing.T) {
 	s := newStage(t)
 	p := s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, signupBonus+credit, 100*credit)), 409, "InsufficientBalance")
-	if b := e2ekit.Balance(t, p); b != signupBonus {
-		t.Fatalf("balance %d", b)
-	}
-	if _, total := ledger(t, p, ""); total != 1 {
-		t.Fatalf("ledger total %d", total)
-	}
+	resp := s.settle(t, s.settleBody(p, round, signupBonus+credit, 100*credit))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InsufficientBalance", resp.Error.Code)
+	require.EqualValues(t, signupBonus, e2ekit.Balance(t, p), "balance")
+	_, total := ledger(t, p, "")
+	require.EqualValues(t, 1, total, "ledger total")
 	// the round was not recorded, so it can be settled once affordable
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, signupBonus, 0)), 200, "")
-	if b := e2ekit.Balance(t, p); b != 0 {
-		t.Fatalf("balance %d", b)
-	}
+	resp = s.settle(t, s.settleBody(p, round, signupBonus, 0))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.EqualValues(t, 0, e2ekit.Balance(t, p), "balance")
 }
 
 func TestSettleFreeSpin(t *testing.T) {
@@ -242,32 +243,31 @@ func TestSettleFreeSpin(t *testing.T) {
 	p := s.player(t)
 	body := s.settleBody(p, roundID(), 0, 6*credit)
 	r := s.settle(t, body)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var got settled
 	r.Into(t, &got)
-	if got.Balance != signupBonus+6*credit || got.BetEntry != "" || got.WinEntry == "" {
-		t.Fatalf("free spin %+v", got)
-	}
+	require.EqualValues(t, signupBonus+6*credit, got.Balance, "free spin")
+	require.Empty(t, got.BetEntry, "free spin %+v", got)
+	require.NotEmpty(t, got.WinEntry, "free spin %+v", got)
 	var again settled
 	r = s.settle(t, body)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	r.Into(t, &again)
-	if again != got {
-		t.Fatalf("retry %+v, first %+v", again, got)
-	}
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, body["round_id"].(string), credit, 6*credit)), 409, "Conflict")
+	require.EqualValues(t, got, again, "retry")
+	resp := s.settle(t, s.settleBody(p, body["round_id"].(string), credit, 6*credit))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 
 	// a free spin that wins nothing writes no ledger entry
 	r = s.settle(t, s.settleBody(p, roundID(), 0, 0))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var none settled
 	r.Into(t, &none)
-	if none.Balance != signupBonus+6*credit || none.BetEntry != "" || none.WinEntry != "" {
-		t.Fatalf("empty round %+v", none)
-	}
-	if _, total := ledger(t, p, ""); total != 2 {
-		t.Fatalf("ledger total %d", total)
-	}
+	require.EqualValues(t, signupBonus+6*credit, none.Balance, "empty round")
+	require.Empty(t, none.BetEntry, "empty round %+v", none)
+	require.Empty(t, none.WinEntry, "empty round %+v", none)
+	_, total := ledger(t, p, "")
+	require.EqualValues(t, 2, total, "ledger total")
 }
 
 // A round that moved no money is still recorded: a later retry with other
@@ -276,17 +276,22 @@ func TestSettleEmptyRoundIsRecorded(t *testing.T) {
 	s := newStage(t)
 	p, other := s.player(t), s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 0, 0)), 200, "")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 0, 0)), 200, "") // retry
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 0, 500*credit)), 409, "Conflict")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, credit, 0)), 409, "Conflict")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(other, round, 0, 0)), 409, "Conflict")
-	if b := e2ekit.Balance(t, p); b != signupBonus {
-		t.Fatalf("balance %d", b)
-	}
-	if _, total := ledger(t, p, ""); total != 1 {
-		t.Fatalf("ledger total %d", total)
-	}
+	resp := s.settle(t, s.settleBody(p, round, 0, 0))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = s.settle(t, s.settleBody(p, round, 0, 0)) // retry
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = s.settle(t, s.settleBody(p, round, 0, 500*credit))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = s.settle(t, s.settleBody(p, round, credit, 0))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = s.settle(t, s.settleBody(other, round, 0, 0))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	require.EqualValues(t, signupBonus, e2ekit.Balance(t, p), "balance")
+	_, total := ledger(t, p, "")
+	require.EqualValues(t, 1, total, "ledger total")
 }
 
 // Two players racing on one round ID: exactly one settles it.
@@ -305,8 +310,8 @@ func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
 			defer wg.Done()
 			r := s.settle(t, s.settleBody(p, round, credit, 3*credit))
 			status[i] = r.Status
-			if r.Status != 200 && r.Error.Code != "Conflict" {
-				t.Errorf("player %d: %d %s", i, r.Status, r.Raw)
+			if r.Status != 200 {
+				assert.Equal(t, "Conflict", r.Error.Code, "player %d: %d %s", i, r.Status, r.Raw)
 			}
 		}()
 	}
@@ -318,13 +323,9 @@ func TestSettleRoundRaceAcrossPlayers(t *testing.T) {
 			winners++
 			want += 2 * credit
 		}
-		if b := e2ekit.Balance(t, p); b != want {
-			t.Fatalf("player %d (status %d): balance %d, want %d", i, status[i], b, want)
-		}
+		require.EqualValues(t, want, e2ekit.Balance(t, p), "player %d (status %d)", i, status[i])
 	}
-	if winners != 1 {
-		t.Fatalf("%d players settled the round, want 1 (%v)", winners, status)
-	}
+	require.Equal(t, 1, winners, "players settling the round: %v", status)
 }
 
 func TestSettleValidation(t *testing.T) {
@@ -338,9 +339,8 @@ func TestSettleValidation(t *testing.T) {
 		"no user":      {"game_code": s.game, "round_id": roundID(), "bet": credit},
 		"numeric user": {"user_id": 1, "game_code": s.game, "round_id": roundID(), "bet": credit},
 	} {
-		if r := s.settle(t, b); r.Status != 400 {
-			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
-		}
+		r := s.settle(t, b)
+		assert.Equal(t, 400, r.Status, "%s: %s", name, r.Raw)
 	}
 }
 
@@ -351,26 +351,30 @@ func TestDeposit(t *testing.T) {
 	order := fmt.Sprintf("e2e-%d", time.Now().UnixNano())
 	body := map[string]any{"order_id": order, "amount": 500 * credit, "remark": "top-up"}
 	r := e2ekit.Call(t, "POST", url, body, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var first entry
 	r.Into(t, &first)
-	if first.Type != "deposit" || first.Amount != 500*credit || first.BalanceAfter != signupBonus+500*credit || first.RefType != "payment" || first.RefID != order {
-		t.Fatalf("deposit %+v", first)
-	}
+	require.Equal(t, "deposit", first.Type, "deposit")
+	require.EqualValues(t, 500*credit, first.Amount, "deposit")
+	require.EqualValues(t, signupBonus+500*credit, first.BalanceAfter, "deposit")
+	require.Equal(t, "payment", first.RefType, "deposit")
+	require.EqualValues(t, order, first.RefID, "deposit")
 	var again entry
 	r = e2ekit.Call(t, "POST", url, body, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	r.Into(t, &again)
-	if again.ID != first.ID {
-		t.Fatalf("retry wrote entry %s, first %s", again.ID, first.ID)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, map[string]any{"order_id": order, "amount": 400 * credit}, h), 409, "Conflict")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/"+other.ID+"/deposit", body, h), 409, "Conflict")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, map[string]any{"order_id": "bad id!", "amount": credit}, h), 400, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h), 400, "")
-	if b := e2ekit.Balance(t, p); b != signupBonus+500*credit {
-		t.Fatalf("balance %d", b)
-	}
+	require.EqualValues(t, first.ID, again.ID, "retry wrote entry")
+	resp := e2ekit.Call(t, "POST", url, map[string]any{"order_id": order, "amount": 400 * credit}, h)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/"+other.ID+"/deposit", body, h)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", url, map[string]any{"order_id": "bad id!", "amount": credit}, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.EqualValues(t, signupBonus+500*credit, e2ekit.Balance(t, p), "balance")
 }
 
 func TestAdjust(t *testing.T) {
@@ -380,46 +384,54 @@ func TestAdjust(t *testing.T) {
 	key := fmt.Sprintf("e2e-adj-%d", time.Now().UnixNano())
 	body := map[string]any{"kind": "correction", "amount": -300 * credit, "reason": "goodwill reversal", "idempotency_key": key, "operator": "e2e"}
 	r := e2ekit.Call(t, "POST", url, body, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var e entry
 	r.Into(t, &e)
-	if e.Type != "admin_adjust" || e.Amount != -300*credit || e.BalanceAfter != signupBonus-300*credit {
-		t.Fatalf("adjust %+v", e)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 200, "") // retry
+	require.Equal(t, "admin_adjust", e.Type, "adjust")
+	require.EqualValues(t, -300*credit, e.Amount, "adjust")
+	require.EqualValues(t, signupBonus-300*credit, e.BalanceAfter, "adjust")
+	resp := e2ekit.Call(t, "POST", url, body, h) // retry
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	body["amount"] = -200 * credit
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 409, "Conflict")
+	resp = e2ekit.Call(t, "POST", url, body, h)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 	big := map[string]any{"kind": "correction", "amount": -signupBonus, "reason": "too much", "idempotency_key": key + "-big", "operator": "e2e"}
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, big, h), 409, "InsufficientBalance")
-	if b := e2ekit.Balance(t, p); b != signupBonus-300*credit {
-		t.Fatalf("balance %d", b)
-	}
+	resp = e2ekit.Call(t, "POST", url, big, h)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InsufficientBalance", resp.Error.Code)
+	require.EqualValues(t, signupBonus-300*credit, e2ekit.Balance(t, p), "balance")
 
 	// the internal ledger filters by player
 	r = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/ledger?type=admin_adjust&user_id="+p.ID, nil, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []entry
 	r.Into(t, &list)
-	if r.Page.Total != 1 || list[0].ID != e.ID {
-		t.Fatalf("internal ledger %d %+v", r.Page.Total, list)
-	}
+	require.EqualValues(t, 1, r.Page.Total, "internal ledger")
+	require.EqualValues(t, e.ID, list[0].ID, "internal ledger")
 
 	// a bonus is a credit of its own type; a kind is required
 	gift := map[string]any{"kind": "bonus", "amount": 50 * credit, "reason": "welcome back", "idempotency_key": key + "-bonus", "operator": "e2e"}
 	r = e2ekit.Call(t, "POST", url, gift, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	r.Into(t, &e)
-	if e.Type != "bonus" || e.Amount != 50*credit || e.BalanceAfter != signupBonus-250*credit {
-		t.Fatalf("bonus %+v", e)
-	}
+	require.Equal(t, "bonus", e.Type, "bonus")
+	require.EqualValues(t, 50*credit, e.Amount, "bonus")
+	require.EqualValues(t, signupBonus-250*credit, e.BalanceAfter, "bonus")
 	gift["amount"], gift["idempotency_key"] = -50*credit, key+"-bonusd"
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, gift, h), 400, "InvalidRequest")
+	resp = e2ekit.Call(t, "POST", url, gift, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 	delete(gift, "kind")
 	gift["amount"] = 50 * credit
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, gift, h), 400, "InvalidRequest")
+	resp = e2ekit.Call(t, "POST", url, gift, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 	// the key of a correction cannot be reused for a bonus
 	body["kind"], body["amount"] = "bonus", 300*credit
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", url, body, h), 409, "Conflict")
+	resp = e2ekit.Call(t, "POST", url, body, h)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Conflict", resp.Error.Code)
 }
 
 // TestWalletEvents needs NATS, which the stack does not expose:
@@ -433,21 +445,17 @@ func TestWalletEvents(t *testing.T) {
 		t.Skip("NATS_URL not set (run task docker:forward)")
 	}
 	nc, err := nats.Connect(natsURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer nc.Close()
 	ch := make(chan *nats.Msg, 64)
-	if _, err := nc.ChanSubscribe("platform.wallet.changed", ch); err != nil {
-		t.Fatal(err)
-	}
-	if err := nc.Flush(); err != nil {
-		t.Fatal(err)
-	}
+	_, err = nc.ChanSubscribe("platform.wallet.changed", ch)
+	require.NoError(t, err)
+	require.NoError(t, nc.Flush())
 
 	p := s.player(t)
 	round := roundID()
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, round, 2*credit, 5*credit)), 200, "") // creates the wallet too
+	resp := s.settle(t, s.settleBody(p, round, 2*credit, 5*credit)) // creates the wallet too
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	want := map[string]int64{"signup_bonus": signupBonus, "bet": -2 * credit, "payout": 5 * credit}
 	deadline := time.After(10 * time.Second)
@@ -466,11 +474,12 @@ func TestWalletEvents(t *testing.T) {
 			if ev.UserID != p.ID {
 				continue
 			}
-			if a, ok := want[ev.Type]; !ok || a != ev.Amount || ev.LedgerID == "" {
-				t.Fatalf("event %s", m.Data)
-			}
-			if ev.Type != "signup_bonus" && ev.RefID != s.game+":"+round {
-				t.Fatalf("event ref %s", m.Data)
+			a, ok := want[ev.Type]
+			require.True(t, ok, "event %s", m.Data)
+			require.EqualValues(t, ev.Amount, a, "event")
+			require.NotEmpty(t, ev.LedgerID, "event %s", m.Data)
+			if ev.Type != "signup_bonus" {
+				require.Equal(t, s.game+":"+round, ev.RefID, "event ref %s", m.Data)
 			}
 			delete(want, ev.Type)
 		case <-deadline:

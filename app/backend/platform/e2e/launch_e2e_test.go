@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -33,16 +34,12 @@ func launchGame(t *testing.T, p e2ekit.Player, code string, body any) e2ekit.Res
 func launchToken(t *testing.T, p e2ekit.Player, code string, body any) (*url.URL, string) {
 	t.Helper()
 	r := launchGame(t, p, code, body)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var v launchView
 	r.Into(t, &v)
-	if v.ExpiresIn != 60 {
-		t.Fatalf("expires_in %d", v.ExpiresIn)
-	}
+	require.EqualValues(t, 60, v.ExpiresIn, "expires_in")
 	u, err := url.Parse(v.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return u, u.Query().Get("launch")
 }
 
@@ -58,15 +55,11 @@ func tokenVersion(t *testing.T, jwt string) uint32 {
 	t.Helper()
 	parts := strings.Split(jwt, ".")
 	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var c struct {
 		TV uint32 `json:"tv"`
 	}
-	if err := json.Unmarshal(raw, &c); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, json.Unmarshal(raw, &c))
 	return c.TV
 }
 
@@ -76,26 +69,29 @@ func TestLaunch(t *testing.T) {
 	s := newStage(t)
 	p := e2ekit.NewPlayer(t, "platform")
 	u, token := launchToken(t, p, s.game, map[string]any{"lang": "zh-TW"})
-	if u.Host != "localhost:5173" || u.Query().Get("lang") != "zh-TW" || len(token) < 40 {
-		t.Fatalf("launch url %s", u)
-	}
+	require.Equal(t, "localhost:5173", u.Host, "launch url")
+	require.Equal(t, "zh-TW", u.Query().Get("lang"), "launch url")
+	require.True(t, len(token) >= 40, "launch url %s", u)
 
 	r := s.redeem(t, token)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var tk ticket
 	r.Into(t, &tk)
-	if tk.UserID != p.ID || tk.GameCode != s.game || tk.Lang != "zh-TW" || tk.TokenVersion != tokenVersion(t, p.Access) {
-		t.Fatalf("ticket %+v", tk)
-	}
+	require.EqualValues(t, p.ID, tk.UserID, "ticket")
+	require.EqualValues(t, s.game, tk.GameCode, "ticket")
+	require.Equal(t, "zh-TW", tk.Lang, "ticket")
+	require.EqualValues(t, tokenVersion(t, p.Access), tk.TokenVersion, "ticket")
 	// single use
-	e2ekit.Expect(t, s.redeem(t, token), 401, "InvalidToken")
-	e2ekit.Expect(t, s.redeem(t, "made-up"), 401, "InvalidToken")
+	resp := s.redeem(t, token)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = s.redeem(t, "made-up")
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 
 	// no body: English
 	u, _ = launchToken(t, p, s.game, nil)
-	if u.Query().Get("lang") != "en" {
-		t.Fatalf("default lang in %s", u)
-	}
+	require.Equal(t, "en", u.Query().Get("lang"), "default lang in")
 }
 
 // A token asked for before the player's tokens were revoked cannot be
@@ -104,27 +100,43 @@ func TestLaunchTokenVersion(t *testing.T) {
 	s := newStage(t)
 	p := e2ekit.NewPlayer(t, "platform")
 	_, token := launchToken(t, p, s.game, nil)
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t)), 200, "")
-	e2ekit.Expect(t, s.redeem(t, token), 401, "InvalidToken")
+	resp := e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = s.redeem(t, token)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 }
 
 func TestLaunchRefusals(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/api/platform/v1/games/"+game+"/launch", nil, nil), 401, "")
-	e2ekit.Expect(t, launchGame(t, p, game, map[string]any{"lang": "fr"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, launchGame(t, p, "no-such-game", nil), 404, "NotFound")
+	resp := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/api/platform/v1/games/"+game+"/launch", nil, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	resp = launchGame(t, p, game, map[string]any{"lang": "fr"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = launchGame(t, p, "no-such-game", nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 
 	code, put := testGame(t) // active, without a launch URL
-	e2ekit.Expect(t, launchGame(t, p, code, nil), 404, "NotFound")
+	resp = launchGame(t, p, code, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 	put("active", "https://games.example/e2e?skin=dark")
 	u, _ := launchToken(t, p, code, nil)
-	if u.Host != "games.example" || u.Query().Get("skin") != "dark" || u.Query().Get("launch") == "" {
-		t.Fatalf("launch url keeps its own query: %s", u)
-	}
+	require.Equal(t, "games.example", u.Host, "launch url keeps its own query")
+	require.Equal(t, "dark", u.Query().Get("skin"), "launch url keeps its own query")
+	require.NotEmpty(t, u.Query().Get("launch"), "launch url keeps its own query: %s", u)
 	put("maintenance", "https://games.example/e2e")
-	e2ekit.Expect(t, launchGame(t, p, code, nil), 503, "Maintenance")
+	resp = launchGame(t, p, code, nil)
+	require.Equal(t, 503, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Maintenance", resp.Error.Code)
 	put("hidden", "https://games.example/e2e")
-	e2ekit.Expect(t, launchGame(t, p, code, nil), 404, "NotFound")
+	resp = launchGame(t, p, code, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "NotFound", resp.Error.Code)
 
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "launch_url": "javascript:alert(1)"}), 400, "InvalidRequest")
+	resp = internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "launch_url": "javascript:alert(1)"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 }

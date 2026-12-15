@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
@@ -29,8 +30,8 @@ func TestStatuses(t *testing.T) {
 		CodeProviderUnavailable:  http.StatusServiceUnavailable,
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		if got, gotCode := httpx.StatusOf(c, errorx.Errorf(code, "test")); got != want || gotCode != code {
-			t.Errorf("%s: got %d %s, want %d", code, got, gotCode, want)
-		}
+		got, gotCode := httpx.StatusOf(c, errorx.Errorf(code, "test"))
+		assert.Equal(t, want, got, code)
+		assert.Equal(t, code, gotCode)
 	}
 }

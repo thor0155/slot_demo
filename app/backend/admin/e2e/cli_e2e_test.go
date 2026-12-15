@@ -6,12 +6,12 @@ import (
 	"bytes"
 	"errors"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -51,9 +51,8 @@ func migrateRun(t *testing.T, env map[string]string, stdin string, args ...strin
 
 func expectRun(t *testing.T, out string, code, wantCode int, want string) {
 	t.Helper()
-	if code != wantCode || !strings.Contains(out, want) {
-		t.Fatalf("exit %d (want %d), want %q in:\n%s", code, wantCode, want, out)
-	}
+	require.Equal(t, wantCode, code, "exit code; output:\n%s", out)
+	require.Contains(t, out, want)
 }
 
 // rootSQL runs statements as MySQL root in the compose stack.
@@ -61,9 +60,8 @@ func rootSQL(t *testing.T, sql string) {
 	t.Helper()
 	cmd := exec.Command("docker", "compose", "-f", composeFile, "exec", "-T", "mysql",
 		"sh", "-c", `mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "$0"`, sql)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("mysql: %v\n%s", err, out)
-	}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "mysql: %s", out)
 }
 
 // On a database of its own: migrate fails with no admin and no bootstrap
@@ -134,15 +132,14 @@ func TestCLIReset(t *testing.T) {
 	expectRun(t, out, code, 0, "created "+a.Email)
 	signIn(t, a)                // enrolls TOTP
 	c := dashboard(t, a.Access) // a viewer watches the dashboard
-	if typ, _ := read(t, c, 5*time.Second); typ != dWelcome {
-		t.Fatalf("want Welcome, got %d", typ)
-	}
+	typ, _ := read(t, c, 5*time.Second)
+	require.EqualValues(t, dWelcome, typ, "want Welcome")
 
 	// nothing to change: refused, and the session stays
 	out, code = migrateRun(t, nil, "", "admin", "reset", "--email", a.Email, "--role", "viewer", "--activate")
 	expectRun(t, out, code, 1, "nothing changed")
 	r, next := raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	a.Refresh = next // rotated
 
 	// a new password, TOTP cleared: the sessions end
@@ -150,18 +147,18 @@ func TestCLIReset(t *testing.T) {
 		"--email", a.Email, "--password", "--totp", "--reason", "e2e")
 	expectRun(t, out, code, 0, "reset "+a.Email)
 	r, _ = raw(t, "POST", "/auth/refresh", nil, csrf, a.Refresh)
-	e2ekit.Expect(t, r, 401, "")
+	require.Equal(t, 401, r.Status, "%s", r.Raw)
 	expectDashboardEnded(t, c) // without Redis: the database's token version
-	e2ekit.Expect(t, call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil),
-		401, "InvalidCredentials")
+	resp := call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 	a.Password = "Cli5678pass"
-	if s := login(t, a.Email, a.Password); !s.EnrollRequired {
-		t.Fatalf("TOTP should be enrolled again: %+v", s)
-	}
+	s := login(t, a.Email, a.Password)
+	require.True(t, s.EnrollRequired, "TOTP should be enrolled again: %+v", s)
 
 	// audited as cli, newest first
 	r = call(t, "GET", "/audit-logs?target_type=admin&target_id="+a.ID, nil, sup)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var logs []struct {
 		Action     string `json:"action"`
 		AdminEmail string `json:"admin_email"`
@@ -171,13 +168,9 @@ func TestCLIReset(t *testing.T) {
 	var cli []string
 	for _, l := range logs {
 		if l.AdminEmail == "cli" {
-			if l.Reason != "e2e" {
-				t.Fatalf("reason: %+v", l)
-			}
+			require.Equal(t, "e2e", l.Reason, "reason")
 			cli = append(cli, l.Action)
 		}
 	}
-	if !slices.Equal(cli, []string{"admin.totp_reset", "admin.password_reset", "admin.create"}) {
-		t.Fatalf("cli audit actions: %v", cli)
-	}
+	require.Equal(t, []string{"admin.totp_reset", "admin.password_reset", "admin.create"}, cli, "cli audit actions")
 }

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -23,13 +24,11 @@ type gameSession struct {
 func launch(t *testing.T, p e2ekit.Player, lang string) string {
 	t.Helper()
 	r := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/api/platform/v1/games/"+game+"/launch", map[string]any{"lang": lang}, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var v struct{ URL string }
 	r.Into(t, &v)
 	u, err := url.Parse(v.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return u.Query().Get("launch")
 }
 
@@ -42,7 +41,7 @@ func startSession(t *testing.T, launchToken string) e2ekit.Resp {
 func sessionFor(t *testing.T, p e2ekit.Player) gameSession {
 	t.Helper()
 	r := startSession(t, launch(t, p, "zh-TW"))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var s gameSession
 	r.Into(t, &s)
 	return s
@@ -62,36 +61,51 @@ func loginWith(t *testing.T, token string) (*wsConn, welcome) {
 func TestLaunchedSession(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	s := sessionFor(t, p)
-	if s.UserID != p.ID || s.GameCode != game || s.Lang != "zh-TW" || s.TokenType != "Bearer" || s.ExpiresIn != 7200 || s.Token == "" {
-		t.Fatalf("session %+v", s)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(s.Token)), 200, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token)), 200, "")
+	require.EqualValues(t, p.ID, s.UserID, "session")
+	require.EqualValues(t, game, s.GameCode, "session")
+	require.Equal(t, "zh-TW", s.Lang, "session")
+	require.Equal(t, "Bearer", s.TokenType, "session")
+	require.EqualValues(t, 7200, s.ExpiresIn, "session")
+	require.NotEmpty(t, s.Token, "session %+v", s)
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(s.Token))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	w, wel := loginWith(t, s.Token)
-	if wel.UserID != p.ID || wel.Balance != 10000*credit {
-		t.Fatalf("welcome %+v", wel)
-	}
-	if m := w.spin(reqID(), credit); m.Type != tSpinResult {
-		t.Fatalf("spin: type %d %+v", m.Type, decode[wsError](t, m))
-	}
+	require.EqualValues(t, p.ID, wel.UserID, "welcome")
+	require.EqualValues(t, 10000*credit, wel.Balance, "welcome")
+	m := w.spin(reqID(), credit)
+	require.EqualValues(t, tSpinResult, m.Type, "spin: %+v", decode[wsError](t, m))
 
 	// the game session token is game's own: platform does not take it
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, e2ekit.Bearer(s.Token)), 401, "InvalidToken")
+	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet", nil, e2ekit.Bearer(s.Token))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 }
 
 func TestSessionRefusals(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	token := launch(t, p, "en")
-	e2ekit.Expect(t, startSession(t, token), 200, "")
-	e2ekit.Expect(t, startSession(t, token), 401, "InvalidToken") // single use
-	e2ekit.Expect(t, startSession(t, "made-up"), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", gameURL+"/api/game/v1/sessions", map[string]any{}, nil), 400, "InvalidRequest")
+	resp := startSession(t, token)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = startSession(t, token) // single use
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = startSession(t, "made-up")
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", gameURL+"/api/game/v1/sessions", map[string]any{}, nil)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	// a launch asked for before the player was banned starts no session
 	token = launch(t, p, "en")
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t)), 200, "")
-	e2ekit.Expect(t, startSession(t, token), 401, "InvalidToken")
+	resp = e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = startSession(t, token)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 }
 
 // A ban revokes game sessions too: they carry the launching token's version.
@@ -99,10 +113,12 @@ func TestRevokedSessionCannotSpin(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	s := sessionFor(t, p)
 	w, _ := loginWith(t, s.Token)
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t)), 200, "")
+	resp := e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	m := w.spin(reqID(), credit)
-	if m.Type != tError || decode[wsError](t, m).Code != "InvalidToken" {
-		t.Fatalf("want InvalidToken, got %d", m.Type)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token)), 401, "InvalidToken")
+	require.EqualValues(t, tError, m.Type, "want InvalidToken")
+	require.Equal(t, "InvalidToken", decode[wsError](t, m).Code, "want InvalidToken")
+	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 }

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"slotdemo/payment/internal/config"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/httpx"
 )
 
@@ -31,15 +32,10 @@ func TestDepositSendsTokenAndBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	if err := newClient(srv.URL, time.Second).Deposit(context.Background(), 42, "17", 550000, "pack_500"); err != nil {
-		t.Fatal(err)
-	}
-	if got.path != "/internal/v1/wallets/42/deposit" || got.token != "s3cret" {
-		t.Fatalf("request %+v", got)
-	}
-	if got.body != (depositReq{OrderID: "17", Amount: 550000, Remark: "pack_500"}) {
-		t.Fatalf("body %+v", got.body)
-	}
+	require.NoError(t, newClient(srv.URL, time.Second).Deposit(context.Background(), 42, "17", 550000, "pack_500"))
+	assert.Equal(t, "/internal/v1/wallets/42/deposit", got.path)
+	assert.Equal(t, "s3cret", got.token)
+	assert.Equal(t, depositReq{OrderID: "17", Amount: 550000, Remark: "pack_500"}, got.body)
 }
 
 // Errors are httpx.Client's; its tests cover them. Check only that they reach
@@ -51,19 +47,18 @@ func TestDepositErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	err := newClient(srv.URL, time.Second).Deposit(context.Background(), 1, "17", 1, "")
-	if err == nil || !strings.Contains(err.Error(), "platform deposit: refused: 409 Conflict") {
-		t.Fatalf("conflict: %v", err)
-	}
+	assert.ErrorContains(t, err, "platform deposit: refused: 409 Conflict")
 }
 
 func TestDepositsPages(t *testing.T) {
 	var afters []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if r.URL.Path != "/internal/v1/reports/deposits" || q.Get("from") != "2026-12-09" || q.Get("to") != "2026-12-11" ||
-			q.Get("limit") != "1000" || r.Header.Get(httpx.InternalTokenHeader) != "s3cret" {
-			t.Errorf("request %s", r.URL)
-		}
+		assert.Equal(t, "/internal/v1/reports/deposits", r.URL.Path)
+		assert.Equal(t, "2026-12-09", q.Get("from"))
+		assert.Equal(t, "2026-12-11", q.Get("to"))
+		assert.Equal(t, "1000", q.Get("limit"))
+		assert.Equal(t, "s3cret", r.Header.Get(httpx.InternalTokenHeader))
 		afters = append(afters, q.Get("after"))
 		w.WriteHeader(http.StatusOK)
 		if q.Get("after") == "" {
@@ -76,10 +71,9 @@ func TestDepositsPages(t *testing.T) {
 
 	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
 	got, err := newClient(srv.URL, time.Second).Deposits(context.Background(), day(9), day(11))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0].OrderID != "1" || got[1].Amount != 200 || strings.Join(afters, ",") != ",7" {
-		t.Fatalf("deposits %+v, afters %v", got, afters)
-	}
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "1", got[0].OrderID)
+	assert.EqualValues(t, 200, got[1].Amount)
+	assert.Equal(t, []string{"", "7"}, afters)
 }

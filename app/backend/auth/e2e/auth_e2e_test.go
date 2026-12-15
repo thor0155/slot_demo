@@ -17,53 +17,63 @@ import (
 
 	"slotdemo/pkg/e2ekit"
 
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/security"
 )
 
 // registerAndVerify returns the verified account's token pair.
 func registerAndVerify(t *testing.T, email, password string) map[string]any {
 	t.Helper()
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": password, "nickname": "Tester"}, nil), 202, "")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": password, "nickname": "Tester"}, nil)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
 	code := e2ekit.MailCode(t, email, "Verification")
 	r := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register/verify", map[string]any{"email": email, "password": password, "code": code}, nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	return r.Map(t)
 }
 
 func TestRegisterVerifyLoginAndProfile(t *testing.T) {
 	email, pw := e2ekit.UniqueEmail("reg"), "Passw0rd!"
 
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": "short", "nickname": "Tester"}, nil), 400, "WeakPassword")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": "not-an-email", "password": pw, "nickname": "Tester"}, nil), 400, "InvalidRequest")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": "short", "nickname": "Tester"}, nil)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "WeakPassword", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": "not-an-email", "password": pw, "nickname": "Tester"}, nil)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	tokens := registerAndVerify(t, email, pw)
 	access := tokens["access_token"].(string)
 
 	// pending -> active, and the token works
 	me := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(access))
-	e2ekit.Expect(t, me, 200, "")
-	if me.Map(t)["status"] != "active" || me.Map(t)["email"] != email {
-		t.Fatalf("me: %s", me.Raw)
-	}
+	require.Equal(t, 200, me.Status, "%s", me.Raw)
+	require.Equal(t, "active", me.Map(t)["status"], "me: %s", me.Raw)
+	require.EqualValues(t, email, me.Map(t)["email"], "me: %s", me.Raw)
 
 	// registering an existing email looks the same as a new one
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Again"}, nil), 202, "")
-	if text := e2ekit.WaitMail(t, email, "Account already exists"); e2ekit.CodeRe.MatchString(text) {
-		t.Fatal("the already-registered notice must not contain a code")
-	}
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Again"}, nil)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
+	require.False(t, e2ekit.CodeRe.MatchString(e2ekit.WaitMail(t, email, "Account already exists")), "the already-registered notice must not contain a code")
 }
 
 func TestLoginFailuresAndLock(t *testing.T) {
 	email, pw := e2ekit.UniqueEmail("lock"), "Passw0rd!"
 	registerAndVerify(t, email, pw)
 
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": "nobody-" + email, "password": pw}, nil), 401, "InvalidCredentials")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": "nobody-" + email, "password": pw}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 	for i := 0; i < 5; i++ {
-		e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": "Wrong123"}, nil), 401, "InvalidCredentials")
+		resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": "Wrong123"}, nil)
+		require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+		require.Equal(t, "InvalidCredentials", resp.Error.Code)
 	}
 	// locked now: even the right password gets the same answer as an unknown
 	// email, so the lockout does not reveal that the account exists
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil), 401, "InvalidCredentials")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
 }
 
 // Re-registering a pending email replaces its password, so verification must
@@ -72,7 +82,8 @@ func TestLoginFailuresAndLock(t *testing.T) {
 func TestVerifyRequiresCurrentPassword(t *testing.T) {
 	email, ownerPw, otherPw := e2ekit.UniqueEmail("hijack"), "Owner123!", "Attack123!"
 	reg := func(pw string) {
-		e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Tester"}, nil), 202, "")
+		resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Tester"}, nil)
+		require.Equal(t, 202, resp.Status, "%s", resp.Raw)
 	}
 	verify := func(pw, code string) e2ekit.Resp {
 		return e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register/verify", map[string]any{"email": email, "password": pw, "code": code}, nil)
@@ -83,15 +94,25 @@ func TestVerifyRequiresCurrentPassword(t *testing.T) {
 	reg(otherPw) // someone else re-registers before the owner verifies (no new mail: cooldown)
 
 	// the owner's code plus the owner's password no longer matches the account
-	e2ekit.Expect(t, verify(ownerPw, code), 400, "InvalidOTP")
-	e2ekit.Expect(t, verify("", code), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": otherPw}, nil), 403, "EmailNotVerified")
+	resp := verify(ownerPw, code)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidOTP", resp.Error.Code)
+	resp = verify("", code)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": otherPw}, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "EmailNotVerified", resp.Error.Code)
 
 	// the owner registers again; the failed attempt did not use up the code
 	reg(ownerPw)
-	e2ekit.Expect(t, verify(ownerPw, code), 200, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": otherPw}, nil), 401, "InvalidCredentials")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": ownerPw}, nil), 200, "")
+	resp = verify(ownerPw, code)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": otherPw}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": ownerPw}, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }
 
 func TestRefreshRotationAndReuseDetection(t *testing.T) {
@@ -100,21 +121,26 @@ func TestRefreshRotationAndReuseDetection(t *testing.T) {
 	r1 := tokens["refresh_token"].(string)
 
 	rot := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r1}, nil)
-	e2ekit.Expect(t, rot, 200, "")
+	require.Equal(t, 200, rot.Status, "%s", rot.Raw)
 	r2 := rot.Map(t)["refresh_token"].(string)
-	if r2 == r1 {
-		t.Fatal("refresh token not rotated")
-	}
+	require.NotEqual(t, r1, r2, "refresh token not rotated")
 	// replaying the rotated token revokes the whole family, including r2
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r1}, nil), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r2}, nil), 401, "InvalidToken")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r1}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r2}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 
 	// logout revokes the family of a fresh login
 	login := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
-	e2ekit.Expect(t, login, 200, "")
+	require.Equal(t, 200, login.Status, "%s", login.Raw)
 	r3 := login.Map(t)["tokens"].(map[string]any)["refresh_token"].(string)
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/logout", map[string]any{"refresh_token": r3}, nil), 204, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r3}, nil), 401, "InvalidToken")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/logout", map[string]any{"refresh_token": r3}, nil)
+	require.Equal(t, 204, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": r3}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 }
 
 func TestTOTPLogin(t *testing.T) {
@@ -122,33 +148,37 @@ func TestTOTPLogin(t *testing.T) {
 	access := registerAndVerify(t, email, pw)["access_token"].(string)
 
 	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
-	e2ekit.Expect(t, setup, 200, "")
+	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
-	if !strings.HasPrefix(setup.Map(t)["otpauth_uri"].(string), "otpauth://totp/") {
-		t.Fatalf("uri: %s", setup.Raw)
-	}
+	require.True(t, strings.HasPrefix(setup.Map(t)["otpauth_uri"].(string), "otpauth://totp/"), "uri: %s", setup.Raw)
 	step := security.TOTPStep(time.Now())
 	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
 
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": "000000"}, e2ekit.Bearer(access)), 400, "InvalidOTP")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access)), 200, "")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": "000000"}, e2ekit.Bearer(access))
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidOTP", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	login := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
-	e2ekit.Expect(t, login, 200, "")
-	if login.Map(t)["mfa_required"] != true {
-		t.Fatalf("expected mfa_required: %s", login.Raw)
-	}
+	require.Equal(t, 200, login.Status, "%s", login.Raw)
+	require.Equal(t, true, login.Map(t)["mfa_required"], "expected mfa_required: %s", login.Raw)
 	mfaToken := login.Map(t)["mfa_token"].(string)
 
 	// the code already used to enable TOTP is rejected (replay)
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": mfaToken, "code": codeAt(step)}, nil), 400, "InvalidOTP")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": mfaToken, "code": codeAt(step)}, nil)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidOTP", resp.Error.Code)
 	done := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": mfaToken, "code": codeAt(step + 1)}, nil)
-	e2ekit.Expect(t, done, 200, "")
+	require.Equal(t, 200, done.Status, "%s", done.Raw)
 	// mfa token is single use
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": mfaToken, "code": codeAt(step - 1)}, nil), 401, "InvalidToken")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": mfaToken, "code": codeAt(step - 1)}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
 
 	access2 := done.Map(t)["access_token"].(string)
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step - 1)}, e2ekit.Bearer(access2)), 200, "")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step - 1)}, e2ekit.Bearer(access2))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }
 
 // Wrong TOTP codes are limited per user, so a stolen access token cannot
@@ -158,18 +188,23 @@ func TestTOTPFailureLimit(t *testing.T) {
 	access := registerAndVerify(t, email, pw)["access_token"].(string)
 
 	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
-	e2ekit.Expect(t, setup, 200, "")
+	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
 	step := security.TOTPStep(time.Now())
 	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access)), 200, "")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	wrong := codeAt(step + 10) // a valid-looking code outside the accepted window
 	for i := 0; i < 5; i++ {
-		e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/disable", map[string]any{"code": wrong}, e2ekit.Bearer(access)), 400, "InvalidOTP")
+		resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/disable", map[string]any{"code": wrong}, e2ekit.Bearer(access))
+		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+		require.Equal(t, "InvalidOTP", resp.Error.Code)
 	}
 	// at the limit even the right code is refused
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step + 1)}, e2ekit.Bearer(access)), 429, "TooManyRequests")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/disable", map[string]any{"code": codeAt(step + 1)}, e2ekit.Bearer(access))
+	require.Equal(t, 429, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "TooManyRequests", resp.Error.Code)
 }
 
 // The TOTP failure limit must hold for concurrent requests too: only the first
@@ -179,11 +214,12 @@ func TestTOTPFailureLimitConcurrent(t *testing.T) {
 	access := registerAndVerify(t, email, pw)["access_token"].(string)
 
 	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
-	e2ekit.Expect(t, setup, 200, "")
+	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
 	step := security.TOTPStep(time.Now())
 	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access)), 200, "")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	const n = 30
 	results := make(chan e2ekit.Resp, n)
@@ -200,9 +236,8 @@ func TestTOTPFailureLimitConcurrent(t *testing.T) {
 	for i := 0; i < n; i++ {
 		counts[(<-results).Error.Code]++
 	}
-	if counts["InvalidOTP"] != 5 || counts["TooManyRequests"] != n-5 {
-		t.Fatalf("want 5 InvalidOTP and %d TooManyRequests, got %v", n-5, counts)
-	}
+	require.EqualValues(t, 5, counts["InvalidOTP"], "want 5 InvalidOTP and")
+	require.EqualValues(t, n-5, counts["TooManyRequests"], "want 5 InvalidOTP and")
 }
 
 func TestChangeAndResetPassword(t *testing.T) {
@@ -210,21 +245,32 @@ func TestChangeAndResetPassword(t *testing.T) {
 	tokens := registerAndVerify(t, email, pw)
 	oldAccess := tokens["access_token"].(string)
 
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/password", map[string]any{"old_password": "Wrong123", "new_password": "N3wPassw0rd"}, e2ekit.Bearer(oldAccess)), 400, "InvalidPassword")
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/password", map[string]any{"old_password": "Wrong123", "new_password": "N3wPassw0rd"}, e2ekit.Bearer(oldAccess))
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidPassword", resp.Error.Code)
 	ch := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/password", map[string]any{"old_password": pw, "new_password": "N3wPassw0rd"}, e2ekit.Bearer(oldAccess))
-	e2ekit.Expect(t, ch, 200, "")
+	require.Equal(t, 200, ch.Status, "%s", ch.Raw)
 	// the old access token is revoked immediately; the new one works
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(oldAccess)), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(ch.Map(t)["access_token"].(string))), 200, "")
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(oldAccess))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(ch.Map(t)["access_token"].(string)))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	// forgot -> reset
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/forgot", map[string]any{"email": email}, nil), 202, "")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/forgot", map[string]any{"email": email}, nil)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
 	code := e2ekit.MailCode(t, email, "Password reset")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/reset", map[string]any{"email": email, "code": code, "new_password": "Res3tPassw0rd"}, nil), 204, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": "N3wPassw0rd"}, nil), 401, "InvalidCredentials")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": "Res3tPassw0rd"}, nil), 200, "")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/reset", map[string]any{"email": email, "code": code, "new_password": "Res3tPassw0rd"}, nil)
+	require.Equal(t, 204, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": "N3wPassw0rd"}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidCredentials", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": "Res3tPassw0rd"}, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	// unknown emails get the same answer
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/forgot", map[string]any{"email": e2ekit.UniqueEmail("ghost")}, nil), 202, "")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/forgot", map[string]any{"email": e2ekit.UniqueEmail("ghost")}, nil)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
 }
 
 func TestInternalMemberAPIAndBan(t *testing.T) {
@@ -234,40 +280,55 @@ func TestInternalMemberAPIAndBan(t *testing.T) {
 	uid := tokens["user"].(map[string]any)["id"].(string)
 
 	// no / wrong internal token
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, nil), 403, "Forbidden")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, map[string]string{"X-Internal-Token": "nope"}), 403, "Forbidden")
+	resp := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, map[string]string{"X-Internal-Token": "nope"})
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 	// player tokens do not open internal endpoints
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, e2ekit.Bearer(access)), 403, "Forbidden")
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, e2ekit.Bearer(access))
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 
 	h := e2ekit.Internal(t)
 	list := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?keyword="+url.QueryEscape(email), nil, h)
-	e2ekit.Expect(t, list, 200, "")
-	if !strings.Contains(string(list.Raw), email) {
-		t.Fatalf("member not listed: %s", list.Raw)
-	}
+	require.Equal(t, 200, list.Status, "%s", list.Raw)
+	require.Contains(t, string(list.Raw), email, "member not listed: %s", list.Raw)
 	// by IDs (admin's online players page)
 	byIDs := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=999999999999,"+uid, nil, h)
-	e2ekit.Expect(t, byIDs, 200, "")
+	require.Equal(t, 200, byIDs.Status, "%s", byIDs.Raw)
 	var found []struct{ ID string }
 	byIDs.Into(t, &found)
-	if len(found) != 1 || found[0].ID != uid {
-		t.Fatalf("by ids: %s", byIDs.Raw)
-	}
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=1,x", nil, h), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=0", nil, h), 400, "InvalidRequest")
+	require.Len(t, found, 1, "by ids: %s", byIDs.Raw)
+	require.EqualValues(t, uid, found[0].ID, "by ids: %s", byIDs.Raw)
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=1,x", nil, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=0", nil, h)
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
 	detail := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users/"+uid, nil, h)
-	e2ekit.Expect(t, detail, 200, "")
-	if logs, _ := detail.Map(t)["recent_logins"].([]any); len(logs) == 0 {
-		t.Fatalf("expected login history: %s", detail.Raw)
-	}
+	require.Equal(t, 200, detail.Status, "%s", detail.Raw)
+	logs, _ := detail.Map(t)["recent_logins"].([]any)
+	require.NotEmpty(t, logs, "expected login history: %s", detail.Raw)
 
 	// ban: existing tokens die at once, login is refused
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+uid+"/status", map[string]any{"status": "banned"}, h), 200, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(access)), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": tokens["refresh_token"]}, nil), 401, "InvalidToken")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil), 403, "AccountBanned")
+	resp = e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+uid+"/status", map[string]any{"status": "banned"}, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(access))
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/token/refresh", map[string]any{"refresh_token": tokens["refresh_token"]}, nil)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidToken", resp.Error.Code)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "AccountBanned", resp.Error.Code)
 
 	// unban
-	e2ekit.Expect(t, e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+uid+"/status", map[string]any{"status": "active"}, h), 200, "")
-	e2ekit.Expect(t, e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil), 200, "")
+	resp = e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+uid+"/status", map[string]any{"status": "active"}, h)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }

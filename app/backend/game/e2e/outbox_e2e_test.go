@@ -11,6 +11,7 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/require"
 )
 
 // TestOutboxPublishesEvents needs NATS, which the stack does not expose:
@@ -23,17 +24,12 @@ func TestOutboxPublishesEvents(t *testing.T) {
 		t.Skip("NATS_URL not set (run task docker:forward)")
 	}
 	nc, err := nats.Connect(natsURL)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer nc.Close()
 	rounds := make(chan *nats.Msg, 16)
-	if _, err := nc.ChanSubscribe("game.round.settled", rounds); err != nil {
-		t.Fatal(err)
-	}
-	if err := nc.Flush(); err != nil {
-		t.Fatal(err)
-	}
+	_, err = nc.ChanSubscribe("game.round.settled", rounds)
+	require.NoError(t, err)
+	require.NoError(t, nc.Flush())
 
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
@@ -53,9 +49,9 @@ func TestOutboxPublishesEvents(t *testing.T) {
 			}
 			_ = json.Unmarshal(m.Data, &ev)
 			if ev.RoundID == res.RoundID {
-				if ev.UserID != p.ID || ev.Bet != credit || ev.Win != res.TotalWin {
-					t.Fatalf("round event: %s", m.Data)
-				}
+				require.EqualValues(t, p.ID, ev.UserID, "round event: %s", m.Data)
+				require.EqualValues(t, credit, ev.Bet, "round event: %s", m.Data)
+				require.EqualValues(t, res.TotalWin, ev.Win, "round event: %s", m.Data)
 				gotRound = true
 			}
 		case <-deadline:

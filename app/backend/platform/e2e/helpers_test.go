@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -73,7 +74,7 @@ type settled struct {
 func ledger(t *testing.T, p e2ekit.Player, query string) ([]entry, int64) {
 	t.Helper()
 	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/wallet/ledger?"+query, nil, e2ekit.Bearer(p.Access))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var list []entry
 	r.Into(t, &list)
 	return list, r.Page.Total

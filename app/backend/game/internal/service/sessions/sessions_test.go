@@ -12,20 +12,28 @@ import (
 	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/pkg/platform"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
 
-type fakePlatform struct {
-	launch *platformclient.Launch
-	err    error
-	got    string
+type fakePlatform struct{ mock.Mock }
+
+func (f *fakePlatform) RedeemLaunch(ctx context.Context, token string) (*platformclient.Launch, error) {
+	args := f.Called(ctx, token)
+	l, _ := args.Get(0).(*platformclient.Launch)
+	return l, args.Error(1)
 }
 
-func (f *fakePlatform) RedeemLaunch(_ context.Context, token string) (*platformclient.Launch, error) {
-	f.got = token
-	return f.launch, f.err
+// redeems returns a platform that answers any launch token with l and err.
+func redeems(t *testing.T, l *platformclient.Launch, err error) *fakePlatform {
+	f := &fakePlatform{}
+	f.On("RedeemLaunch", mock.Anything, mock.Anything).Return(l, err)
+	t.Cleanup(func() { f.AssertExpectations(t) })
+	return f
 }
 
 type binder map[string]string
@@ -46,16 +54,9 @@ func (v versions) GetVersion(_ context.Context, s string) (uint32, bool, error) 
 }
 func (v versions) SetVersion(_ context.Context, s string, n uint32) error { v[s] = n; return nil }
 
-func setup(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier) {
-	s, v, _ := setupWithBinder(t, f)
-	return s, v
-}
-
-func setupWithBinder(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier, binder) {
+func setup(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier, binder) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	issuer := &infra.SessionIssuer{Issuer: authx.NewIssuer(priv, "slotdemo-game", platform.AudienceGameSession, 2*time.Hour)}
 	verifier := authx.NewVerifier(pub, "slotdemo-game", platform.AudienceGameSession, versions{"42": 5})
 	b := binder{}
@@ -63,42 +64,46 @@ func setupWithBinder(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier, 
 }
 
 func TestStartSignsTheLaunchTokenVersion(t *testing.T) {
-	f := &fakePlatform{launch: &platformclient.Launch{UserID: "42", TokenVersion: 5, GameCode: "cosmic-cascade", Lang: "zh-TW"}}
-	s, verifier, bound := setupWithBinder(t, f)
+	f := &fakePlatform{}
+	f.On("RedeemLaunch", mock.Anything, "launch-abc").
+		Return(&platformclient.Launch{UserID: "42", TokenVersion: 5, GameCode: "cosmic-cascade", Lang: "zh-TW"}, nil).Once()
+	s, verifier, bound := setup(t, f)
+
 	got, err := s.Start(context.Background(), "launch-abc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.got != "launch-abc" || got.UserID != "42" || got.GameCode != "cosmic-cascade" || got.Lang != "zh-TW" ||
-		got.TokenType != "Bearer" || got.ExpiresIn != 7200 {
-		t.Fatalf("session %+v (redeemed %q)", got, f.got)
-	}
+	require.NoError(t, err)
+	f.AssertExpectations(t)
+	assert.Equal(t, "42", got.UserID)
+	assert.Equal(t, "cosmic-cascade", got.GameCode)
+	assert.Equal(t, "zh-TW", got.Lang)
+	assert.Equal(t, "Bearer", got.TokenType)
+	assert.EqualValues(t, 7200, got.ExpiresIn)
+
 	claims, err := verifier.Verify(context.Background(), got.Token)
-	if err != nil || claims.Subject != "42" || claims.TokenVersion != 5 {
-		t.Fatalf("token: %v %+v", err, claims)
-	}
-	if bound[got.Token] != "cosmic-cascade" || len(bound) != 1 {
-		t.Fatalf("session bound to %v", bound)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "42", claims.Subject)
+	assert.EqualValues(t, 5, claims.TokenVersion)
+	assert.Equal(t, binder{got.Token: "cosmic-cascade"}, bound)
 }
 
 func TestStartRefusals(t *testing.T) {
 	for name, c := range map[string]struct {
-		f    *fakePlatform
-		code errorx.ErrorCode
+		launch *platformclient.Launch
+		err    error
+		code   errorx.ErrorCode
 	}{
-		"refused by platform": {&fakePlatform{err: &httpx.Refused{Status: 401, Code: "InvalidToken"}}, errorx.ErrorCodeInvalidToken},
-		"unknown game":        {&fakePlatform{launch: &platformclient.Launch{UserID: "42", GameCode: "other"}}, errorx.ErrorCodeNotFound},
-		"bad user id":         {&fakePlatform{launch: &platformclient.Launch{UserID: "x", GameCode: "cosmic-cascade"}}, errorx.ErrorCodeInvalidToken},
+		"refused by platform": {nil, &httpx.Refused{Status: 401, Code: "InvalidToken"}, errorx.ErrorCodeInvalidToken},
+		"unknown game":        {&platformclient.Launch{UserID: "42", GameCode: "other"}, nil, errorx.ErrorCodeNotFound},
+		"bad user id":         {&platformclient.Launch{UserID: "x", GameCode: "cosmic-cascade"}, nil, errorx.ErrorCodeInvalidToken},
 	} {
-		s, _ := setup(t, c.f)
-		if _, err := s.Start(context.Background(), "t"); errorx.GetCode(err) != c.code {
-			t.Errorf("%s: want %s, got %v", name, c.code, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := setup(t, redeems(t, c.launch, c.err))
+			_, err := s.Start(context.Background(), "t")
+			assert.Equal(t, c.code, errorx.GetCode(err))
+		})
 	}
 	// platform unreachable: not a refusal, so not reported as a bad token
-	s, _ := setup(t, &fakePlatform{err: context.DeadlineExceeded})
-	if _, err := s.Start(context.Background(), "t"); err == nil || errorx.GetCode(err) == errorx.ErrorCodeInvalidToken {
-		t.Fatalf("network failure: %v", err)
-	}
+	s, _, _ := setup(t, redeems(t, nil, context.DeadlineExceeded))
+	_, err := s.Start(context.Background(), "t")
+	require.Error(t, err)
+	assert.NotEqual(t, errorx.ErrorCodeInvalidToken, errorx.GetCode(err))
 }

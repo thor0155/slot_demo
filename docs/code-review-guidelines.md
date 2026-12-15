@@ -128,6 +128,11 @@ mention it as a finding.
   change. Concurrency-sensitive code should be testable with `-race`.
 - Tests that cannot fail, sleep-based timing that will be flaky, or tests
   that depend on external services without a guard.
+- Go tests assert with testify (`require`, `assert`, `mock`) and start
+  containers with go-framework's `testenv`, not with assertion helpers of
+  their own. Hand-written fakes are kept for stateful collaborators (an
+  in-memory store, a provider that records trades); a fake that only returns
+  canned values is a `testify/mock`.
 
 ### 5. Documentation
 

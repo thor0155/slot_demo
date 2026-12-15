@@ -26,7 +26,7 @@ func limit(t *testing.T, v *model.LimitsView, period string) model.LimitView {
 			return l
 		}
 	}
-	t.Fatalf("no %s limit", period)
+	require.Failf(t, "limit missing", "no %s limit", period)
 	return model.LimitView{}
 }
 
@@ -79,7 +79,7 @@ func TestOwnDepositLimits(t *testing.T) {
 	assert.Equal(t, int64(200), d.Limit, "a looser limit waits")
 	require.NotNil(t, d.Pending)
 	assert.Equal(t, int64(800), *d.Pending.OwnLimit)
-	assert.True(t, f.clock.Add(24*time.Hour).Equal(d.Pending.EffectiveAt))
+	assert.WithinDuration(t, f.clock.Add(24*time.Hour), d.Pending.EffectiveAt, 0)
 
 	// still waiting a moment before; applied at the time
 	f.clock = f.clock.Add(24*time.Hour - time.Second)
@@ -116,16 +116,16 @@ func TestPendingRaisesAreKeptApart(t *testing.T) {
 	require.NoError(t, err)
 	d, w := limit(t, v, "daily"), limit(t, v, "weekly")
 	require.NotNil(t, d.Pending, "another period's change keeps this raise")
-	assert.True(t, start.Add(24*time.Hour).Equal(d.Pending.EffectiveAt), "and its time")
+	assert.WithinDuration(t, start.Add(24*time.Hour), d.Pending.EffectiveAt, 0, "and its time")
 	require.NotNil(t, w.Pending)
-	assert.True(t, f.clock.Add(24*time.Hour).Equal(w.Pending.EffectiveAt))
+	assert.WithinDuration(t, f.clock.Add(24*time.Hour), w.Pending.EffectiveAt, 0)
 
 	// the same raise again keeps its time; a stricter weekly leaves daily alone
 	f.clock = f.clock.Add(time.Hour)
 	v, _ = f.s.SetLimits(ctx, 42, LimitsInput{"daily": i64(500), "weekly": i64(900)})
 	d, w = limit(t, v, "daily"), limit(t, v, "weekly")
 	require.NotNil(t, d.Pending)
-	assert.True(t, start.Add(24*time.Hour).Equal(d.Pending.EffectiveAt))
+	assert.WithinDuration(t, start.Add(24*time.Hour), d.Pending.EffectiveAt, 0)
 	assert.Nil(t, w.Pending)
 	assert.Equal(t, int64(900), w.Limit)
 

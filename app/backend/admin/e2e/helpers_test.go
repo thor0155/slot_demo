@@ -15,13 +15,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"slotdemo/pkg/e2ekit"
 
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/security"
 )
 
@@ -66,9 +66,7 @@ func code(t *testing.T, email, secret string) string {
 	}
 	used[email] = step
 	c, err := security.TOTPCode(secret, step)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return c
 }
 
@@ -87,9 +85,7 @@ func raw(t *testing.T, method, path string, body any, headers map[string]string,
 		rd = bytes.NewReader(nil)
 	}
 	req, err := http.NewRequest(method, adminURL+path, rd)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -98,9 +94,7 @@ func raw(t *testing.T, method, path string, body any, headers map[string]string,
 		req.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
 	}
 	res, err := e2ekit.HTTP.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer res.Body.Close()
 	var buf bytes.Buffer
 	_, _ = buf.ReadFrom(res.Body)
@@ -150,7 +144,7 @@ type step struct {
 func login(t *testing.T, email, password string) step {
 	t.Helper()
 	r := call(t, "POST", "/auth/login", map[string]any{"email": email, "password": password}, nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var s step
 	r.Into(t, &s)
 	return s
@@ -175,15 +169,14 @@ func finish(t *testing.T, a *Admin, s step) {
 	}
 	body["code"] = code(t, a.Email, a.Secret)
 	r, cookie := raw(t, "POST", path, body, nil, nil)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var sess session
 	r.Into(t, &sess)
-	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/api/admin/v1/auth" {
-		t.Fatalf("refresh cookie: %+v", cookie)
-	}
-	if strings.Contains(string(r.Raw), cookie.Value) {
-		t.Fatal("the refresh token is in the body too")
-	}
+	require.NotNil(t, cookie, "refresh cookie: %+v", cookie)
+	require.True(t, cookie.HttpOnly, "refresh cookie: %+v", cookie)
+	require.EqualValues(t, http.SameSiteStrictMode, cookie.SameSite, "refresh cookie")
+	require.Equal(t, "/api/admin/v1/auth", cookie.Path, "refresh cookie")
+	require.NotContains(t, string(r.Raw), cookie.Value, "the refresh token is in the body too")
 	a.ID, a.Access, a.Refresh = sess.Admin.ID, sess.AccessToken, cookie
 }
 
@@ -204,9 +197,7 @@ func superAdmin(t *testing.T) *Admin {
 	superOnce.Do(func() {
 		a := &Admin{Email: bootstrapEmail, Password: bootstrapPass, Secret: e2ekit.Secret(t, "admin-bootstrap.totp")}
 		s := login(t, a.Email, a.Password)
-		if !s.MfaRequired {
-			t.Fatalf("the first super admin should be enrolled: %+v", s)
-		}
+		require.True(t, s.MfaRequired, "the first super admin should be enrolled: %+v", s)
 		// another run may have used this step's code: try the next steps
 		for i := 0; ; i++ {
 			r, cookie := raw(t, "POST", "/auth/login/mfa", map[string]any{"mfa_token": s.MfaToken,
@@ -217,15 +208,12 @@ func superAdmin(t *testing.T) *Admin {
 				a.ID, a.Access, a.Refresh = sess.Admin.ID, sess.AccessToken, cookie
 				break
 			}
-			if r.Error.Code != "InvalidOTP" || i == 3 {
-				t.Fatalf("super admin mfa: %d %s", r.Status, r.Raw)
-			}
+			require.Equal(t, "InvalidOTP", r.Error.Code, "super admin mfa: %s", r.Raw)
+			require.NotEqual(t, 3, i, "super admin mfa: %s", r.Raw)
 		}
 		super = a
 	})
-	if super == nil {
-		t.Fatal("no super admin")
-	}
+	require.NotNil(t, super, "no super admin")
 	return super
 }
 
@@ -235,7 +223,7 @@ func newAdmin(t *testing.T, role string) *Admin {
 	a := &Admin{Email: e2ekit.UniqueEmail("admin"), Password: "Passw0rd" + itoa(time.Now().UnixNano()%1e6)}
 	r := call(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "E2E " + role, "role": role,
 		"password": a.Password, "reason": "e2e"}, superAdmin(t))
-	e2ekit.Expect(t, r, 201, "")
+	require.Equal(t, 201, r.Status, "%s", r.Raw)
 	a.ID = r.Map(t)["id"].(string)
 	return a
 }

@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const secret = "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3I="
@@ -14,15 +17,10 @@ const secret = "c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LXNlY3I="
 func TestSignKnownValue(t *testing.T) {
 	// a fixed vector, so a provider in another language can check its own code
 	got := Sign("secret", "acme", "1765584000", "POST", "/api/platform/v1/provider/rounds/debit", []byte(`{"a":1}`))
-	if got != Sign("secret", "acme", "1765584000", "POST", "/api/platform/v1/provider/rounds/debit", []byte(`{"a":1}`)) {
-		t.Fatal("not deterministic")
-	}
-	if len(got) != 64 || strings.ToLower(got) != got {
-		t.Fatalf("want 64 lower-case hex characters, got %q", got)
-	}
-	if got != knownSignature {
-		t.Fatalf("signature changed: got %s", got)
-	}
+	assert.Equal(t, got, Sign("secret", "acme", "1765584000", "POST", "/api/platform/v1/provider/rounds/debit", []byte(`{"a":1}`)),
+		"deterministic")
+	assert.Regexp(t, `^[0-9a-f]{64}$`, got)
+	assert.Equal(t, knownSignature, got)
 }
 
 // knownSignature was computed apart from this package (Python hmac):
@@ -52,9 +50,7 @@ func TestVerify(t *testing.T) {
 		{"bad timestamp", false, func() bool { return Verify(secret, "acme", "soon", "POST", "/p?x=1", body, sig, now) }},
 	}
 	for _, c := range cases {
-		if got := c.fn(); got != c.ok {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.ok)
-		}
+		assert.Equal(t, c.ok, c.fn(), c.name)
 	}
 }
 
@@ -62,29 +58,22 @@ func TestTransportSigns(t *testing.T) {
 	now := time.Unix(1765584000, 0)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if r.Method == http.MethodPost && string(body) != `{"amount":5}` {
-			t.Errorf("body %q", body)
+		if r.Method == http.MethodPost {
+			assert.Equal(t, `{"amount":5}`, string(body))
 		}
-		if !Verify(secret, r.Header.Get(HeaderProvider), r.Header.Get(HeaderTimestamp), r.Method, r.URL.RequestURI(),
-			body, r.Header.Get(HeaderSignature), now) {
-			t.Error("signature does not verify")
-		}
-		if r.Header.Get(HeaderProvider) != "acme" || r.Header.Get(HeaderTimestamp) != "1765584000" {
-			t.Errorf("headers %v", r.Header)
-		}
+		assert.True(t, Verify(secret, r.Header.Get(HeaderProvider), r.Header.Get(HeaderTimestamp), r.Method, r.URL.RequestURI(),
+			body, r.Header.Get(HeaderSignature), now), "the signature verifies")
+		assert.Equal(t, "acme", r.Header.Get(HeaderProvider))
+		assert.Equal(t, "1765584000", r.Header.Get(HeaderTimestamp))
 	}))
 	defer srv.Close()
 	c := &http.Client{Transport: &Transport{Provider: "acme", Secret: secret, Now: func() time.Time { return now }}}
 	res, err := c.Post(srv.URL+"/x?y=1", "application/json", strings.NewReader(`{"amount":5}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	res.Body.Close()
 
 	// a GET has no body: the signature covers the SHA-256 of nothing
 	res, err = c.Get(srv.URL + "/wallets/1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	res.Body.Close()
 }

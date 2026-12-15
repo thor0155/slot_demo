@@ -78,6 +78,8 @@ task web:ui                      # 以 Chrome 執行平台網站的 Playwright �
 task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執行串接檢查（docs/13）
 ```
 
+Go 測試以 testify（`require` 與 `assert`）斷言。e2e 測試共用的 `slotdemo/pkg/e2ekit` 只放這個 stack 特有的部分（envelope 呼叫、Mailpit、註冊好的玩家、遊戲商），不放斷言。
+
 ## docker-compose 組成
 
 | 服務 | 映像 | 說明 |

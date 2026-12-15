@@ -15,7 +15,7 @@ require (
 	slotdemo/pkg v0.0.0
 )
 
-require github.com/stretchr/testify v1.11.1 // indirect
+require github.com/stretchr/testify v1.11.1
 
 require (
 	dario.cat/mergo v1.0.2 // indirect

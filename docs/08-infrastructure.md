@@ -78,6 +78,8 @@ task web:ui                      # platform site flows with Playwright in Chrome
 task provider:check:slotdemo     # conformance checks of game as provider slotdemo (docs/13)
 ```
 
+Go tests assert with testify (`require` and `assert`). The end-to-end tests share `slotdemo/pkg/e2ekit` for what is particular to this stack (envelope calls, Mailpit, signed-up players, providers), not for assertions.
+
 ## docker-compose services
 
 | Service | Image | Description |

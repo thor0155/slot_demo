@@ -10,6 +10,8 @@ import (
 	"slotdemo/game/internal/config"
 	"slotdemo/pkg/platform"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/errorx"
 )
@@ -24,9 +26,7 @@ func (v versions) SetVersion(_ context.Context, s string, n uint32) error { v[s]
 
 func keys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return pub, priv
 }
 
@@ -40,17 +40,15 @@ func TestVerifier(t *testing.T) {
 	v := ProvideVerifier(cfg, SessionKey(gamePriv), store)
 	issue := func(key ed25519.PrivateKey, iss, aud string, ttl time.Duration, tv uint32) string {
 		tok, _, err := authx.NewIssuer(key, iss, aud, ttl).Issue("7", tv)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		return tok
 	}
 	ctx := context.Background()
 
 	c, err := v.Verify(ctx, issue(gamePriv, "slotdemo-game", platform.AudienceGameSession, time.Hour, 3))
-	if err != nil || c.Subject != "7" || c.TokenVersion != 3 {
-		t.Fatalf("game session: %v %+v", err, c)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "7", c.Subject)
+	assert.EqualValues(t, 3, c.TokenVersion)
 
 	for name, c := range map[string]struct {
 		tok  string
@@ -63,8 +61,7 @@ func TestVerifier(t *testing.T) {
 		"expired session":       {issue(gamePriv, "slotdemo-game", platform.AudienceGameSession, -time.Minute, 3), errorx.ErrorCodeTokenExpired},
 		"garbage":               {"not-a-token", errorx.ErrorCodeInvalidToken},
 	} {
-		if _, err := v.Verify(ctx, c.tok); errorx.GetCode(err) != c.code {
-			t.Errorf("%s: want %s, got %v", name, c.code, err)
-		}
+		_, err := v.Verify(ctx, c.tok)
+		assert.Equal(t, c.code, errorx.GetCode(err), name)
 	}
 }

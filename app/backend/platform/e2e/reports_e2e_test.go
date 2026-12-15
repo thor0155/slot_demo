@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -45,9 +46,7 @@ type reportPlayer struct {
 func reportToday(t *testing.T) string {
 	t.Helper()
 	loc, err := time.LoadLocation("Asia/Taipei")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return time.Now().In(loc).Format(time.DateOnly)
 }
 
@@ -56,25 +55,27 @@ func reportToday(t *testing.T) string {
 func TestReports(t *testing.T) {
 	s := newStage(t)
 	p := s.player(t)
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), 10*credit, 25*credit)), 200, "")
-	e2ekit.Expect(t, s.settle(t, s.settleBody(p, roundID(), 9000*credit, 0)), 200, "")
+	resp := s.settle(t, s.settleBody(p, roundID(), 10*credit, 25*credit))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	resp = s.settle(t, s.settleBody(p, roundID(), 9000*credit, 0))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	day := reportToday(t)
 	base := e2ekit.PlatformURL + "/internal/v1/reports"
 	r := internalCall(t, "POST", "/reports/rebuild", map[string]any{"from": day, "to": day})
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var rebuilt []struct {
 		Day    string `json:"day"`
 		Status string `json:"status"`
 	}
 	r.Into(t, &rebuilt)
-	if len(rebuilt) != 1 || rebuilt[0].Day != day || rebuilt[0].Status != "open" {
-		t.Fatalf("rebuild: %s", r.Raw)
-	}
+	require.Len(t, rebuilt, 1, "rebuild: %s", r.Raw)
+	require.EqualValues(t, day, rebuilt[0].Day, "rebuild: %s", r.Raw)
+	require.Equal(t, "open", rebuilt[0].Status, "rebuild: %s", r.Raw)
 
 	h := e2ekit.Internal(t)
 	r = e2ekit.Call(t, "GET", base+"/games?from="+day+"&to="+day, nil, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var games []reportGame
 	r.Into(t, &games)
 	var g *reportGame
@@ -85,35 +86,36 @@ func TestReports(t *testing.T) {
 	}
 	want := reportFigures{Bets: 9010 * credit, Wins: 25 * credit, GGR: 8985 * credit,
 		RTP: 25.0 / 9010, Rounds: 2, Players: 1}
-	if g == nil || g.reportFigures != want || g.Provider != s.prov.Code {
-		t.Fatalf("game row of %s: %s", s.game, r.Raw)
-	}
+	require.NotNil(t, g, "game row of %s: %s", s.game, r.Raw)
+	require.EqualValues(t, want, g.reportFigures, "game row of: %s", r.Raw)
+	require.EqualValues(t, s.prov.Code, g.Provider, "game row of: %s", r.Raw)
 
 	r = e2ekit.Call(t, "GET", base+"/summary?from="+day+"&to="+day, nil, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var sum []reportPeriod
 	r.Into(t, &sum)
-	if len(sum) != 1 || sum[0].Period != day || sum[0].Closed || sum[0].Bets < want.Bets ||
-		sum[0].Rounds < want.Rounds || sum[0].Bonuses < signupBonus || sum[0].NGR != sum[0].GGR-sum[0].Bonuses {
-		t.Fatalf("summary: %s", r.Raw)
-	}
+	require.Len(t, sum, 1, "summary: %s", r.Raw)
+	require.EqualValues(t, day, sum[0].Period, "summary: %s", r.Raw)
+	require.False(t, sum[0].Closed, "summary: %s", r.Raw)
+	require.True(t, sum[0].Bets >= want.Bets, "summary: %s", r.Raw)
+	require.True(t, sum[0].Rounds >= want.Rounds, "summary: %s", r.Raw)
+	require.True(t, sum[0].Bonuses >= signupBonus, "summary: %s", r.Raw)
+	require.EqualValues(t, sum[0].GGR-sum[0].Bonuses, sum[0].NGR, "summary: %s", r.Raw)
 
 	r = e2ekit.Call(t, "GET", base+"/players?from="+day+"&to="+day+"&sort=ggr&limit=100", nil, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var players []reportPlayer
 	r.Into(t, &players)
 	found := false
 	for i, pl := range players {
-		if i > 0 && pl.GGR > players[i-1].GGR {
-			t.Fatalf("players not by ggr: %s", r.Raw)
+		if i > 0 {
+			require.LessOrEqual(t, pl.GGR, players[i-1].GGR, "players not by ggr: %s", r.Raw)
 		}
 		if pl.UserID == p.ID {
 			found = pl.Bets == want.Bets && pl.Wins == want.Wins && pl.GGR == want.GGR && pl.Rounds == 2
 		}
 	}
-	if !found {
-		t.Fatalf("player %s: %s", p.ID, r.Raw)
-	}
+	require.True(t, found, "player %s: %s", p.ID, r.Raw)
 
 	for _, bad := range []string{
 		"/summary?from=" + day,
@@ -128,25 +130,33 @@ func TestReports(t *testing.T) {
 		"/deposits?from=" + day + "&to=" + day + "&limit=1001",
 		"/deposits?from=" + day + "&to=" + day + "&after=x",
 	} {
-		e2ekit.Expect(t, e2ekit.Call(t, "GET", base+bad, nil, h), 400, "InvalidRequest")
+		resp := e2ekit.Call(t, "GET", base+bad, nil, h)
+		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+		require.Equal(t, "InvalidRequest", resp.Error.Code)
 	}
 	// the games of a summary by month or year: the range is limited as the
 	// summary's
 	for _, good := range []string{"/games?from=2024-01-01&to=2026-12-31&group=month",
 		"/games?from=2022-01-01&to=2026-12-31&group=year"} {
-		e2ekit.Expect(t, e2ekit.Call(t, "GET", base+good, nil, h), 200, "")
+		resp := e2ekit.Call(t, "GET", base+good, nil, h)
+		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	}
 	r = e2ekit.Call(t, "GET", base+"/deposits?from="+day+"&to="+day+"&limit=1", nil, h)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var deps struct {
 		Deposits  []map[string]any `json:"deposits"`
 		NextAfter string           `json:"next_after"`
 	}
 	r.Into(t, &deps)
-	if len(deps.Deposits) > 1 || (deps.NextAfter != "" && deps.NextAfter != deps.Deposits[0]["ledger_id"]) {
-		t.Fatalf("deposits: %s", r.Raw)
+	require.LessOrEqual(t, len(deps.Deposits), 1, "deposits: %s", r.Raw)
+	if deps.NextAfter != "" {
+		require.Equal(t, deps.Deposits[0]["ledger_id"], deps.NextAfter, "deposits: %s", r.Raw)
 	}
-	e2ekit.Expect(t, internalCall(t, "POST", "/reports/rebuild",
-		map[string]any{"from": day, "to": "2999-01-01"}), 400, "InvalidRequest")
-	e2ekit.Expect(t, e2ekit.Call(t, "GET", base+"/summary?from="+day+"&to="+day, nil, nil), 403, "Forbidden")
+	resp = internalCall(t, "POST", "/reports/rebuild",
+		map[string]any{"from": day, "to": "2999-01-01"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	resp = e2ekit.Call(t, "GET", base+"/summary?from="+day+"&to="+day, nil, nil)
+	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Forbidden", resp.Error.Code)
 }

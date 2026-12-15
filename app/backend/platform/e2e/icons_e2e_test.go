@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"slotdemo/pkg/e2ekit"
 )
 
@@ -21,9 +23,7 @@ func pngIcon(t *testing.T, w, h int, shade uint8) []byte {
 	m := image.NewRGBA(image.Rect(0, 0, w, h))
 	m.Set(0, 0, color.RGBA{shade, 0, 0, 255})
 	var b bytes.Buffer
-	if err := png.Encode(&b, m); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, png.Encode(&b, m))
 	return b.Bytes()
 }
 
@@ -39,7 +39,7 @@ func putIcon(t *testing.T, p e2ekit.Provider, game string, data []byte) e2ekit.R
 func lobbyIcon(t *testing.T, pl e2ekit.Player, code string) *string {
 	t.Helper()
 	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/lobby", nil, e2ekit.Bearer(pl.Access))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var l struct {
 		Games []struct {
 			Code    string  `json:"code"`
@@ -63,9 +63,7 @@ func getIcon(t *testing.T, path string, h map[string]string) (*http.Response, []
 		req.Header.Set(k, v)
 	}
 	res, err := e2ekit.HTTP.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
 	return res, b
@@ -77,50 +75,43 @@ func TestGameIcon(t *testing.T) {
 	p := e2ekit.NewProvider(t)
 	game := p.AddGame(t, "https://example.test/play")
 	pl := e2ekit.NewPlayer(t, "icon")
-	if got := lobbyIcon(t, pl, game); got != nil {
-		t.Fatalf("icon_url %q before any upload, want null", *got)
-	}
+	require.Nil(t, lobbyIcon(t, pl, game), "icon_url before any upload")
 
 	icon := pngIcon(t, 256, 256, 1)
 	r := putIcon(t, p, game, icon)
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var v iconGame
 	r.Into(t, &v)
-	if v.IconURL == nil || !strings.Contains(*v.IconURL, "/games/"+game+"/icon?v=") {
-		t.Fatalf("icon_url %v", v.IconURL)
-	}
+	require.NotNil(t, v.IconURL, "icon_url: %s", r.Raw)
+	require.Contains(t, *v.IconURL, "/games/"+game+"/icon?v=", "icon_url")
 	path := *v.IconURL
-	if got := lobbyIcon(t, pl, game); got == nil || *got != path {
-		t.Fatalf("lobby icon_url %v, want %s", got, path)
-	}
+	got := lobbyIcon(t, pl, game)
+	require.NotNil(t, got, "lobby icon_url %v, want %s", got, path)
+	require.EqualValues(t, path, *got, "lobby icon_url")
 
 	res, body := getIcon(t, path, nil) // no access token: an <img> sends none
-	if res.StatusCode != 200 || !bytes.Equal(body, icon) {
-		t.Fatalf("GET %s: %d, %d bytes", path, res.StatusCode, len(body))
-	}
+	require.Equal(t, 200, res.StatusCode, "GET %s", path)
+	require.Equal(t, icon, body, "GET %s", path)
 	for k, want := range map[string]string{
 		"Content-Type":           "image/png",
 		"Cache-Control":          "public, max-age=31536000, immutable",
 		"X-Content-Type-Options": "nosniff",
 	} {
-		if got := res.Header.Get(k); got != want {
-			t.Errorf("%s: %q, want %q", k, got, want)
-		}
+		assert.EqualValues(t, want, res.Header.Get(k))
 	}
 	etag := res.Header.Get("ETag")
-	if res, _ := getIcon(t, path, map[string]string{"If-None-Match": etag}); res.StatusCode != 304 {
-		t.Errorf("If-None-Match: %d, want 304", res.StatusCode)
-	}
+	res, _ = getIcon(t, path, map[string]string{"If-None-Match": etag})
+	assert.EqualValues(t, 304, res.StatusCode, "If-None-Match")
 	unversioned := path[:strings.Index(path, "?")]
-	if res, _ := getIcon(t, unversioned, nil); res.Header.Get("Cache-Control") != "no-cache" {
-		t.Errorf("without v: Cache-Control %q, want no-cache", res.Header.Get("Cache-Control"))
-	}
+	res, _ = getIcon(t, unversioned, nil)
+	assert.Equal(t, "no-cache", res.Header.Get("Cache-Control"), "without v: Cache-Control")
 
 	// a new icon is a new version
-	e2ekit.Expect(t, putIcon(t, p, game, pngIcon(t, 256, 256, 2)), 200, "")
-	if got := lobbyIcon(t, pl, game); got == nil || *got == path {
-		t.Fatalf("icon_url %v after a new icon, want a new version", got)
-	}
+	resp := putIcon(t, p, game, pngIcon(t, 256, 256, 2))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	got = lobbyIcon(t, pl, game)
+	require.NotNil(t, got, "lobby icon_url after a new icon")
+	require.NotEqual(t, path, *got, "icon_url")
 }
 
 // Only square PNG, JPEG or WebP images within the limits are taken, and only
@@ -135,12 +126,15 @@ func TestGameIconRefusals(t *testing.T) {
 		"empty":      {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e2ekit.Expect(t, putIcon(t, p, game, data), 400, "")
+			resp := putIcon(t, p, game, data)
+			require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 		})
 	}
 	other := e2ekit.NewProvider(t)
-	e2ekit.Expect(t, putIcon(t, other, game, pngIcon(t, 256, 256, 1)), 404, "")
-	e2ekit.Expect(t, putIcon(t, p, "no-such-game", pngIcon(t, 256, 256, 1)), 404, "")
+	resp := putIcon(t, other, game, pngIcon(t, 256, 256, 1))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+	resp = putIcon(t, p, "no-such-game", pngIcon(t, 256, 256, 1))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 }
 
 // A hidden game's icon is not served: its art is not public before it is
@@ -149,15 +143,14 @@ func TestGameIconHiddenAndInternal(t *testing.T) {
 	p := e2ekit.NewProvider(t)
 	game := p.AddGame(t, "https://example.test/play")
 	r := internalCall(t, "PUT", "/games/"+game+"/icon", pngIcon(t, 300, 300, 3))
-	e2ekit.Expect(t, r, 200, "")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var v iconGame
 	r.Into(t, &v)
-	if res, _ := getIcon(t, *v.IconURL, nil); res.StatusCode != 200 {
-		t.Fatalf("listed: %d, want 200", res.StatusCode)
-	}
-	e2ekit.Expect(t, internalCall(t, "PUT", "/games/"+game, map[string]any{"provider": p.Code, "name": "E2E Game",
-		"status": "hidden", "sort": 99, "launch_url": "https://example.test/play"}), 200, "")
-	if res, _ := getIcon(t, *v.IconURL, nil); res.StatusCode != 404 {
-		t.Fatalf("hidden: %d, want 404", res.StatusCode)
-	}
+	res, _ := getIcon(t, *v.IconURL, nil)
+	require.EqualValues(t, 200, res.StatusCode, "listed")
+	resp := internalCall(t, "PUT", "/games/"+game, map[string]any{"provider": p.Code, "name": "E2E Game",
+		"status": "hidden", "sort": 99, "launch_url": "https://example.test/play"})
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	res, _ = getIcon(t, *v.IconURL, nil)
+	require.EqualValues(t, 404, res.StatusCode, "hidden")
 }

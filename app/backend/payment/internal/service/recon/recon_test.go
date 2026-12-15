@@ -7,7 +7,6 @@ package recon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"sort"
@@ -23,6 +22,8 @@ import (
 	"slotdemo/pkg/reportday"
 
 	"github.com/go-gormigrate/gormigrate/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/testenv"
 	"go.uber.org/zap"
@@ -106,9 +107,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
 	for _, table := range []string{"payment_orders", "recon_runs", "recon_items"} {
-		if err := g.Exec("DELETE FROM " + table).Error; err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
 	}
 	cal := reportday.Calendar{Loc: taipei}
 	f := &fixture{t: t, g: g, provider: &statement{}, platform: &ledger{cal: cal}}
@@ -134,9 +133,7 @@ func (f *fixture) order(status, trade string, paid, credited *time.Time) *entity
 	}
 	o := &entity.PaymentOrder{UserID: 1, PackCode: "pack_100", Amount: 100, Credits: 100000, Status: status,
 		Provider: "mock", ProviderTradeNo: trade, PaidAt: paid, CreditedAt: credited, CreatedAt: created, UpdatedAt: created}
-	if err := f.g.Create(o).Error; err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, f.g.Create(o).Error)
 	return o
 }
 
@@ -153,12 +150,8 @@ func (f *fixture) deposit(orderID uint64, amount int64, at time.Time) {
 func (f *fixture) reconcile(day int, kind string) *entity.ReconRun {
 	f.t.Helper()
 	r, err := f.s.Reconcile(context.Background(), date(day), kind, "admin:1")
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if r.Status != entity.RunDone {
-		f.t.Fatalf("run %+v", r)
-	}
+	require.NoError(f.t, err)
+	require.Equal(f.t, entity.RunDone, r.Status, "run %+v", r)
 	return r
 }
 
@@ -166,9 +159,7 @@ func (f *fixture) reconcile(day int, kind string) *entity.ReconRun {
 func (f *fixture) issues(day int, kind string) []string {
 	f.t.Helper()
 	items, err := f.s.dao.ListItems(f.g, date(day), kind, "")
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, err)
 	var out []string
 	for _, it := range items {
 		out = append(out, it.Issue+" "+it.ItemKey+" "+it.Status)
@@ -185,7 +176,7 @@ func (f *fixture) item(day int, kind, issue string) *entity.ReconItem {
 			return it
 		}
 	}
-	f.t.Fatalf("no %s issue", issue)
+	require.Failf(f.t, "issue missing", "no %s issue", issue)
 	return nil
 }
 
@@ -197,7 +188,7 @@ func (f *fixture) keyed(day int, kind, issue, key string) *entity.ReconItem {
 			return it
 		}
 	}
-	f.t.Fatalf("no %s issue %s", issue, key)
+	require.Failf(f.t, "issue missing", "no %s issue %s", issue, key)
 	return nil
 }
 
@@ -229,65 +220,48 @@ func TestProviderRun(t *testing.T) {
 	f.charge(other, "T8", 100, orders.TradePaid, at(9, 12, 0, 0))
 
 	r := f.reconcile(10, entity.ReconProvider)
-	if r.Matched != 2 || r.Issues != 4 || r.Cleared != 0 {
-		t.Fatalf("run %+v", r)
-	}
-	want := []string{"amount_differs T7 open", "not_on_statement T5 open", "not_paid_here T3 open", "not_paid_here T4 open"}
-	if got := f.issues(10, entity.ReconProvider); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("issues %v", got)
-	}
-	if it := f.item(10, entity.ReconProvider, IssueAmountDiffers); it.OrderID != differs.ID || it.TradeNo != "T7" ||
-		it.Ours == "null" || it.Theirs == "null" {
-		t.Fatalf("item %+v", it)
-	}
-	if r := f.reconcile(11, entity.ReconProvider); r.Matched != 0 || r.Issues != 0 {
-		t.Fatalf("the pair over midnight counted twice: %+v", r)
-	}
+	assert.Equal(t, []int64{2, 4, 0}, []int64{r.Matched, r.Issues, r.Cleared}, "matched, issues, cleared")
+	assert.Equal(t, []string{"amount_differs T7 open", "not_on_statement T5 open", "not_paid_here T3 open", "not_paid_here T4 open"},
+		f.issues(10, entity.ReconProvider))
+	it := f.item(10, entity.ReconProvider, IssueAmountDiffers)
+	assert.Equal(t, differs.ID, it.OrderID)
+	assert.Equal(t, "T7", it.TradeNo)
+	assert.NotEqual(t, "null", it.Ours)
+	assert.NotEqual(t, "null", it.Theirs)
+	r11 := f.reconcile(11, entity.ReconProvider)
+	assert.Equal(t, []int64{0, 0}, []int64{r11.Matched, r11.Issues}, "the pair over midnight counted twice")
 
 	// T4 is resolved by an admin; T3's order is paid at last (the expiry
 	// worker's query); the next run clears T3 and leaves T4 resolved
 	t4 := f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T4")
-	if _, err := f.s.Resolve(context.Background(), t4.ID, "refunded", "admin:1"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := f.s.Resolve(context.Background(), t4.ID, "refunded", "admin:1")
+	require.NoError(t, err)
 	f.g.Model(lost).Updates(map[string]any{"status": entity.OrderCredited, "provider_trade_no": "T3", "paid_at": at(10, 13, 30, 0)})
 	r = f.reconcile(10, entity.ReconProvider)
-	if r.Matched != 3 || r.Issues != 3 || r.Cleared != 1 {
-		t.Fatalf("second run %+v", r)
-	}
-	want = []string{"amount_differs T7 open", "not_on_statement T5 open", "not_paid_here T3 cleared", "not_paid_here T4 resolved"}
-	if got := f.issues(10, entity.ReconProvider); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("after the fix %v", got)
-	}
-	if got := f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T4"); got.Note != "refunded" || got.ResolvedBy != "admin:1" ||
-		got.LastRunID != r.ID {
-		t.Fatalf("resolved %+v", got)
-	}
+	assert.Equal(t, []int64{3, 3, 1}, []int64{r.Matched, r.Issues, r.Cleared}, "second run: matched, issues, cleared")
+	assert.Equal(t, []string{"amount_differs T7 open", "not_on_statement T5 open", "not_paid_here T3 cleared", "not_paid_here T4 resolved"},
+		f.issues(10, entity.ReconProvider))
+	resolved := f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T4")
+	assert.Equal(t, "refunded", resolved.Note)
+	assert.Equal(t, "admin:1", resolved.ResolvedBy)
+	assert.Equal(t, r.ID, resolved.LastRunID)
 	// a resolved issue cannot be resolved again, nor a cleared one
-	if _, err := f.s.Resolve(context.Background(), t4.ID, "again", "admin:1"); err == nil {
-		t.Fatal("resolved twice")
-	}
-	if _, err := f.s.Resolve(context.Background(), f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T3").ID, "x", "admin:1"); err == nil {
-		t.Fatal("a cleared issue resolved")
-	}
+	_, err = f.s.Resolve(context.Background(), t4.ID, "again", "admin:1")
+	assert.Error(t, err, "resolved twice")
+	_, err = f.s.Resolve(context.Background(), f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T3").ID, "x", "admin:1")
+	assert.Error(t, err, "a cleared issue resolved")
 	// the order turns out unpaid after all: T3 opens again
 	f.g.Model(lost).Updates(map[string]any{"status": entity.OrderExpired, "provider_trade_no": "", "paid_at": nil})
-	if r := f.reconcile(10, entity.ReconProvider); r.Issues != 4 {
-		t.Fatalf("third run %+v", r)
-	}
-	if got := f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T3"); got.Status != entity.ItemOpen {
-		t.Fatalf("reopened %+v", got)
-	}
-	want = []string{"amount_differs T7 open", "not_on_statement T5 open", "not_paid_here T3 open", "not_paid_here T4 resolved"}
+	assert.EqualValues(t, 4, f.reconcile(10, entity.ReconProvider).Issues)
+	assert.Equal(t, entity.ItemOpen, f.keyed(10, entity.ReconProvider, IssueNotPaidHere, "T3").Status)
+	want := []string{"amount_differs T7 open", "not_on_statement T5 open", "not_paid_here T3 open", "not_paid_here T4 resolved"}
 
 	f.provider.err = errors.New("provider down")
-	r, err := f.s.Reconcile(context.Background(), date(10), entity.ReconProvider, "admin:1")
-	if err != nil || r.Status != entity.RunFailed || r.Error == "" {
-		t.Fatalf("failed run %+v %v", r, err)
-	}
-	if got := f.issues(10, entity.ReconProvider); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("a failed run changed the issues: %v", got)
-	}
+	r, err = f.s.Reconcile(context.Background(), date(10), entity.ReconProvider, "admin:1")
+	require.NoError(t, err)
+	assert.Equal(t, entity.RunFailed, r.Status)
+	assert.NotEmpty(t, r.Error)
+	assert.Equal(t, want, f.issues(10, entity.ReconProvider), "a failed run changed the issues")
 }
 
 func TestPlatformRun(t *testing.T) {
@@ -311,9 +285,7 @@ func TestPlatformRun(t *testing.T) {
 	f.order(entity.OrderPaid, "T6", ptr(at(11, 0, 50, 0)), nil)
 
 	r := f.reconcile(10, entity.ReconPlatform)
-	if r.Matched != 2 || r.Issues != 4 {
-		t.Fatalf("run %+v", r)
-	}
+	assert.Equal(t, []int64{2, 4}, []int64{r.Matched, r.Issues}, "matched, issues")
 	id := func(o *entity.PaymentOrder) string { return strconv.FormatUint(o.ID, 10) }
 	want := []string{
 		"credits_differ " + id(differs) + " open",
@@ -322,15 +294,12 @@ func TestPlatformRun(t *testing.T) {
 		"not_credited " + id(unmarked) + " open",
 	}
 	sort.Strings(want)
-	if got := f.issues(10, entity.ReconPlatform); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("issues\n got  %v\n want %v", got, want)
-	}
-	if it := f.item(10, entity.ReconPlatform, IssueNoCreditedOrder); it.OrderID != unmarked.ID || it.Ours == "null" {
-		t.Fatalf("no credited order %+v", it)
-	}
-	if r := f.reconcile(11, entity.ReconPlatform); r.Matched != 0 || r.Issues != 0 {
-		t.Fatalf("day 11: %+v", r)
-	}
+	assert.Equal(t, want, f.issues(10, entity.ReconPlatform))
+	it := f.item(10, entity.ReconPlatform, IssueNoCreditedOrder)
+	assert.Equal(t, unmarked.ID, it.OrderID)
+	assert.NotEqual(t, "null", it.Ours)
+	r11 := f.reconcile(11, entity.ReconPlatform)
+	assert.Equal(t, []int64{0, 0}, []int64{r11.Matched, r11.Issues}, "day 11")
 }
 
 // One run of a day and kind at a time; a run left running by a stopped
@@ -340,50 +309,38 @@ func TestOneRunAtATime(t *testing.T) {
 	f.now = at(11, 2, 0, 0)
 	ctx := context.Background()
 	r, err := f.s.begin(ctx, date(10), entity.ReconProvider, "admin:1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.s.Reconcile(ctx, date(10), entity.ReconProvider, "admin:2"); !errors.Is(err, RunningError) {
-		t.Fatalf("second run: %v", err)
-	}
-	if _, err := f.s.Reconcile(ctx, date(10), entity.ReconPlatform, "admin:2"); err != nil {
-		t.Fatalf("other kind: %v", err)
-	}
-	if _, err := f.s.Reconcile(ctx, date(12), entity.ReconPlatform, "admin:2"); err == nil {
-		t.Fatal("a day after today")
-	}
+	require.NoError(t, err)
+	_, err = f.s.Reconcile(ctx, date(10), entity.ReconProvider, "admin:2")
+	assert.ErrorIs(t, err, RunningError, "second run")
+	_, err = f.s.Reconcile(ctx, date(10), entity.ReconPlatform, "admin:2")
+	assert.NoError(t, err, "other kind")
+	_, err = f.s.Reconcile(ctx, date(12), entity.ReconPlatform, "admin:2")
+	assert.Error(t, err, "a day after today")
 	f.now = f.now.Add(3 * time.Minute) // past twice the timeout
 	got, err := f.s.Start(ctx, date(10), entity.ReconProvider, "admin:2")
-	if err != nil || got.Status != entity.RunRunning {
-		t.Fatalf("start %+v %v", got, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, entity.RunRunning, got.Status)
 	f.s.Wait()
 	stale, _ := f.s.Run(ctx, r.ID)
 	done, _ := f.s.Run(ctx, got.ID)
-	if stale.Status != entity.RunFailed || stale.RunningKey != nil || done.Status != entity.RunDone {
-		t.Fatalf("stale %+v, done %+v", stale, done)
-	}
+	assert.Equal(t, entity.RunFailed, stale.Status)
+	assert.Nil(t, stale.RunningKey)
+	assert.Equal(t, entity.RunDone, done.Status)
 }
 
 func TestScheduleDue(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	at130 := 90 * time.Minute
-	days := func() string {
+	days := func() []time.Time {
 		d, err := f.s.Due(ctx, entity.ReconProvider, at130)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fmt.Sprint(d)
+		require.NoError(t, err)
+		return d
 	}
 	f.now = at(11, 1, 29, 0)
-	if got := days(); got != fmt.Sprint([]time.Time{date(9)}) {
-		t.Fatalf("before 01:30: %s", got)
-	}
+	assert.Equal(t, []time.Time{date(9)}, days(), "before 01:30")
 	f.now = at(11, 1, 30, 0)
-	if got := days(); got != fmt.Sprint([]time.Time{date(10)}) {
-		t.Fatalf("at 01:30: %s", got)
-	}
+	assert.Equal(t, []time.Time{date(10)}, days(), "at 01:30")
 	// the last scheduled run done was of 7: 8 to 10 are due
 	f.g.Create(&entity.ReconRun{Day: date(7), Kind: entity.ReconProvider, Status: entity.RunDone,
 		StartedBy: recond.ScheduleStarter, StartedAt: at(8, 1, 30, 0)})
@@ -392,20 +349,13 @@ func TestScheduleDue(t *testing.T) {
 	// 9 failed 5 minutes ago: it waits, and 10 with it
 	f.g.Create(&entity.ReconRun{Day: date(9), Kind: entity.ReconProvider, Status: entity.RunFailed,
 		StartedBy: recond.ScheduleStarter, StartedAt: at(11, 1, 24, 0), FinishedAt: ptr(at(11, 1, 25, 0))})
-	if got := days(); got != fmt.Sprint([]time.Time{date(8)}) {
-		t.Fatalf("catching up: %s", got)
-	}
+	assert.Equal(t, []time.Time{date(8)}, days(), "catching up")
 	f.now = at(11, 1, 36, 0)
-	if got := days(); got != fmt.Sprint([]time.Time{date(8), date(9), date(10)}) {
-		t.Fatalf("retrying: %s", got)
-	}
+	assert.Equal(t, []time.Time{date(8), date(9), date(10)}, days(), "retrying")
 	f.s.Scheduled(ctx, at130)
-	if got := days(); got != "[]" {
-		t.Fatalf("after the schedule ran: %s", got)
-	}
-	if d, _ := f.s.Due(ctx, entity.ReconPlatform, at130); len(d) != 0 {
-		t.Fatalf("platform: %v", d)
-	}
+	assert.Empty(t, days(), "after the schedule ran")
+	d, _ := f.s.Due(ctx, entity.ReconPlatform, at130)
+	assert.Empty(t, d, "platform")
 }
 
 // A day whose scheduled run fails is not skipped: the days after it wait
@@ -414,12 +364,10 @@ func TestScheduleRetriesAFailedDay(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	at130 := 90 * time.Minute
-	days := func() string {
+	days := func() []time.Time {
 		d, err := f.s.Due(ctx, entity.ReconProvider, at130)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fmt.Sprint(d)
+		require.NoError(t, err)
+		return d
 	}
 	f.g.Create(&entity.ReconRun{Day: date(7), Kind: entity.ReconProvider, Status: entity.RunDone,
 		StartedBy: recond.ScheduleStarter, StartedAt: at(8, 1, 30, 0)})
@@ -427,27 +375,19 @@ func TestScheduleRetriesAFailedDay(t *testing.T) {
 	f.provider.err = errors.New("provider down")
 	f.platform.err = errors.New("platform down")
 	f.s.Scheduled(ctx, at130)
-	if got := days(); got != "[]" {
-		t.Fatalf("waiting for the retry: %s", got)
-	}
+	assert.Empty(t, days(), "waiting for the retry")
 	var runs []entity.ReconRun
 	f.g.Where("kind = ?", entity.ReconProvider).Order("day").Find(&runs)
-	if len(runs) != 2 || !runs[1].Day.Equal(date(8)) || runs[1].Status != entity.RunFailed {
-		t.Fatalf("runs: %+v", runs)
-	}
+	require.Len(t, runs, 2)
+	assert.WithinDuration(t, date(8), runs[1].Day, 0)
+	assert.Equal(t, entity.RunFailed, runs[1].Status)
 	f.provider.err, f.platform.err = nil, nil
 	f.now = at(11, 2, 10, 0)
-	if got := days(); got != fmt.Sprint([]time.Time{date(8), date(9), date(10)}) {
-		t.Fatalf("retrying: %s", got)
-	}
+	assert.Equal(t, []time.Time{date(8), date(9), date(10)}, days(), "retrying")
 	f.s.Scheduled(ctx, at130)
-	if got := days(); got != "[]" {
-		t.Fatalf("after the retry: %s", got)
-	}
+	assert.Empty(t, days(), "after the retry")
 	var done int64
 	f.g.Model(&entity.ReconRun{}).Where("kind = ? AND status = ? AND day > ?", entity.ReconProvider,
 		entity.RunDone, date(7)).Count(&done)
-	if done != 3 {
-		t.Fatalf("days done: %d", done)
-	}
+	assert.EqualValues(t, 3, done, "days done")
 }
