@@ -160,7 +160,7 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 
 ## Kubernetes
 
-A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_training`. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers) carry the `slot-demo-` prefix, so another project on the same cluster is never touched. cert-manager and Envoy Gateway are shared cluster add-ons: installed when missing, never removed with the project.
+A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_training`. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers, the GatewayClass) carry the `slot-demo` name or prefix, so another project on the same cluster is never touched. cert-manager and Envoy Gateway are shared cluster add-ons: installed when missing, never removed with the project.
 
 ```
 deploy/
@@ -168,7 +168,7 @@ deploy/
 │                *.slot-demo.thorlinlab.cc; the local overlay adds the secrets
 ├── data/        MySQL (StatefulSet), Redis, Mailpit, NACK Stream resources
 ├── migration/   a migration Job per service, on the release images
-└── app/         the services, web front ends and Gateway (phase 6.4)
+└── apps/        the services, the sites, the Gateway and its routes, the onboarding Job
 resources/helm/  values of the NATS and NACK charts
 ```
 
@@ -177,27 +177,43 @@ resources/helm/  values of the NATS and NACK charts
 | bootstrap | `app-secrets` (the `.secrets/` files, mounted at `/secrets` as in compose), `mysql-secret` (the development passwords), the certificate | DNS-01 proves the domain without a public address. The Cloudflare token is the secret `cloudflare-api-token` in the cert-manager namespace (`task k8s:cert:apitoken` creates it from `DNS_API_TOKEN`). |
 | data | `mysql`, `redis`, `mailpit`, and `nats` from the official chart, with JetStream on a volume | The Service names are the ones the configs default to, so the images run unchanged. The streams are NACK `Stream` resources, the same definitions as `app/infra/nats/streams/*.json`; NACK runs namespaced, watching `slot-demo` only. |
 | migration | `auth-migrate` … `platform-migrate` Jobs, image tags in the overlay's `images:` | A Job's pod template cannot change, so `k8s:apply:migration` deletes the finished Jobs and runs the release's. The admin Job creates the first super admin as in compose. |
+| apps | Deployments and Services `auth`, `game`, `admin`, `payment`, `platform`, `platform-web`, `admin-web`, `game-client`; the Gateway; the `platform-onboard` Job | The images' defaults already name the data stores and each other by their Service names, so only what differs from compose is set: the secrets mounted at `/secrets`, `mysql-secret`'s passwords, `HTTP_TRUSTED_PROXIES` (the pod CIDR, where Envoy and admin-web run), the sites' public URLs and payment's `PAYMENT_PUBLIC_BASE_URL` (overlay). The services run as distroless's `nonroot` (UID 65532) on a read-only root file system, without capabilities; probes on `/readyz` and `/livez`. The sites' nginx image starts as root (port 80, its config written at start) and runs its workers as `nginx`: they keep only the capabilities for that (`CHOWN`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, and `DAC_OVERRIDE` where the start script writes `config.js`), with no privilege escalation. An unprivileged nginx image on a high port would remove root altogether; it is still to do. `platform-onboard` registers the game provider and its game as in compose, with the launch URL `https://play.slot-demo.thorlinlab.cc`. |
 
 The overlays read files outside their directory (the init script, `.secrets/`), so the tasks build them with `kubectl kustomize --load-restrictor LoadRestrictionsNone`.
 
 ```bash
-task k8s:apply       # bootstrap, data, migration, waiting at each step
-task k8s:status      # pods, volumes, certificate, streams
-task k8s:delete      # the namespace with its data, the ClusterIssuers, NACK's CRDs
+task k8s:apply                      # bootstrap, data, migration, apps, waiting at each step
+task k8s:apply ISSUER=production    # the same, with a certificate browsers trust
+task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes
+task k8s:delete                     # the project: the namespace with its data, the ClusterIssuers, the GatewayClass, NACK's CRDs
+task k8s:delete:all                 # also cert-manager, Envoy Gateway, their CRDs and the Cloudflare token (asks first)
 ```
 
-Gateway (Envoy Gateway, HTTPRoute; phase 6.4):
+**The certificate's issuer.** Let's Encrypt **staging** by default: it has no tight rate limits, but browsers do not trust it. Each site shows a warning to click through, and the game, which the platform site opens in an iframe from the play host, stays blank until https://play.slot-demo.thorlinlab.cc has been opened once and its warning accepted (an iframe cannot click through; the game's WebSocket needs the same). Importing Let's Encrypt's staging root certificates into the system's trust store removes the warnings. `ISSUER=production` takes a trusted certificate instead, needed where nothing else will do, such as HTTP/3: Chrome uses QUIC only with publicly trusted certificates, not with an imported root. Production issues 5 certificates for the same names a week, and a new one comes after every `k8s:delete`. Changing the issuer on a running cluster makes cert-manager issue the certificate again; the Gateway picks it up without a restart.
+
+**Deleting.** `k8s:delete` removes the project and keeps what other projects on the cluster may share: cert-manager, Envoy Gateway and the Cloudflare token. `k8s:delete:all` removes those as well, with their namespaces and CRDs (the Gateway API's included, which other gateways may use), and asks first; the next `k8s:apply` installs them again and needs `DNS_API_TOKEN`. Deleting the namespace deletes its PersistentVolumeClaims, and the local-path volumes behind them, so the data goes too.
+
+**Updating and rolling back.** `k8s:apply` is safe to run again: `kubectl apply` changes only what differs, the add-ons install only when missing, and the migration and onboarding Jobs run again (both are idempotent). To update, change `newTag` under `images:` in the migration and apps overlays and run `task k8s:apply`: the migrations run first, then each Deployment starts the new pod and stops the old one once it is ready. To roll back, revert that change and apply again, so the cluster stays what the repository says; `kubectl rollout undo -n slot-demo deployment/<name>` is faster in an emergency, but the next apply brings the overlay's version back. Migrations do not roll back: they only add, so the previous release still runs on the newer schema.
+
+The sites need the host names to point at `127.0.0.1` (Docker Desktop serves the Gateway's LoadBalancer on localhost); add to the hosts file (`C:\Windows\System32\drivers\etc\hosts` on Windows, `/etc/hosts` elsewhere):
+
+```
+127.0.0.1 platform.slot-demo.thorlinlab.cc play.slot-demo.thorlinlab.cc admin.slot-demo.thorlinlab.cc
+```
+
+Then the platform site is https://platform.slot-demo.thorlinlab.cc and the back office https://admin.slot-demo.thorlinlab.cc (the development super admin, as in compose). Verification mails: `kubectl port-forward -n slot-demo svc/mailpit 8025` and http://localhost:8025.
+
+Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs it when missing), with a GatewayClass `slot-demo` of the project's own, so its Envoy is its own and goes with the namespace. HTTPS with the wildcard certificate; plain HTTP only redirects to HTTPS. Only one project's Gateway can serve localhost's ports 80 and 443 at a time.
 
 | Host | Path | Backend |
 |---|---|---|
 | `platform.slot-demo.thorlinlab.cc` | `/api/auth`, `/api/platform`, `/api/payment` | auth, platform, payment |
 | `platform.slot-demo.thorlinlab.cc` | `/` | platform-web |
-| `play.slot-demo.thorlinlab.cc` | `/api/game`, `/ws` | game (WebSocket upgrade on `/ws`) |
+| `play.slot-demo.thorlinlab.cc` | `/api/game`, `/ws` | game (`/ws` on its realtime port, without a request timeout) |
 | `play.slot-demo.thorlinlab.cc` | `/` | game-client |
-| `admin.slot-demo.thorlinlab.cc` | `/api/admin`, `/ws` | admin |
-| `admin.slot-demo.thorlinlab.cc` | `/` | admin-web |
+| `admin.slot-demo.thorlinlab.cc` | `/` | admin-web, whose nginx proxies `/api/admin/` and `/ws` to admin (as in compose: the refresh cookie stays same-origin) |
 
-`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs to their callers.
+`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs to their callers. The sites call the APIs on their own host, so CORS stays off.
 
 ## CI (GitHub Actions)
 

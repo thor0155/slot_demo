@@ -184,3 +184,7 @@ slot_demo/
    - **5.4** payment 金流報表與對帳：對 mock 金流商的對帳單、對 platform 的入帳 ✅
    - **5.5** admin 財務頁面：營收、玩家排行、金流、對帳，以及 finance 角色 ✅
 6. Kubernetes + GitHub Actions
+   - **6.1** CI：lint、弱點、testcontainers 單元測試、前端、端對端測試 ✅
+   - **6.2** 發布：在 Docker Hub 推送帶 tag 的映像 ✅
+   - **6.3** Kubernetes bootstrap、資料儲存與 migration ✅
+   - **6.4** Kubernetes 服務、網站與 Envoy Gateway ✅

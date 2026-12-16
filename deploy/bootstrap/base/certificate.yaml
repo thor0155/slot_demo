@@ -1,6 +1,9 @@
-# One wildcard certificate for every host of the project (app, play,
+# One wildcard certificate for every host of the project (platform, play,
 # admin); the Gateway terminates TLS with it. DNS-01 proves the domain
 # without any public address, which a local cluster does not have.
+# Let's Encrypt's staging by default: browsers do not trust it, but it has no
+# tight rate limits. The *-production overlay switches to production
+# (task k8s:apply ISSUER=production).
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -8,7 +11,7 @@ metadata:
 spec:
   secretName: slot-demo-tls
   issuerRef:
-    name: slot-demo-letsencrypt-production
+    name: slot-demo-letsencrypt-staging
     kind: ClusterIssuer
   dnsNames:
     - "*.slot-demo.example.com"

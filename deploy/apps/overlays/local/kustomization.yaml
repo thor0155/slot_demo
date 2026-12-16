@@ -1,0 +1,97 @@
+# The local cluster (Docker Desktop's kind): the sites at *.slot-demo.thorlinlab.cc,
+# which the hosts file points at 127.0.0.1 (Docker Desktop serves the
+# Gateway's LoadBalancer on localhost).
+namespace: slot-demo
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: backend-env
+    behavior: merge
+    literals:
+      # the pod CIDR of Docker Desktop's kind (kubectl get nodes -o
+      # jsonpath='{.items[*].spec.podCIDR}' shows a node's part of it)
+      - HTTP_TRUSTED_PROXIES=10.244.0.0/16
+
+patches:
+  - target: { kind: Gateway, name: slot-demo }
+    patch: |-
+      - op: replace
+        path: /spec/listeners/0/hostname
+        value: "*.slot-demo.thorlinlab.cc"
+      - op: replace
+        path: /spec/listeners/1/hostname
+        value: "*.slot-demo.thorlinlab.cc"
+  - target: { kind: HTTPRoute, name: platform }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames
+        value: ["platform.slot-demo.thorlinlab.cc"]
+  - target: { kind: HTTPRoute, name: play }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames
+        value: ["play.slot-demo.thorlinlab.cc"]
+  - target: { kind: HTTPRoute, name: admin }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames
+        value: ["admin.slot-demo.thorlinlab.cc"]
+  # the sites' runtime config: the public URLs
+  - target: { kind: Deployment, name: platform-web }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value:
+          - { name: AUTH_URL, value: "https://platform.slot-demo.thorlinlab.cc/api/auth/v1" }
+          - { name: PLATFORM_URL, value: "https://platform.slot-demo.thorlinlab.cc/api/platform/v1" }
+          - { name: PAYMENT_URL, value: "https://platform.slot-demo.thorlinlab.cc/api/payment/v1" }
+  - target: { kind: Deployment, name: game-client }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value:
+          - { name: GAME_URL, value: "https://play.slot-demo.thorlinlab.cc/api/game/v1" }
+          - { name: GAME_WS_URL, value: "wss://play.slot-demo.thorlinlab.cc/ws" }
+  # the mock checkout page, which browsers open on the platform site
+  - target: { kind: Deployment, name: payment }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: PAYMENT_PUBLIC_BASE_URL, value: "https://platform.slot-demo.thorlinlab.cc" }
+  # where the platform site opens the game
+  - target: { kind: Job, name: platform-onboard }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value:
+          - { name: SLOTDEMO_LAUNCH_URL, value: "https://play.slot-demo.thorlinlab.cc" }
+
+# The release the cluster runs (.github/workflows/release.yml and
+# task client:release push it).
+images:
+  - name: slot-auth-server
+    newName: docker.io/thorlin/slot-demo-auth-server
+    newTag: v0.6.0
+  - name: slot-game-server
+    newName: docker.io/thorlin/slot-demo-game-server
+    newTag: v0.6.0
+  - name: slot-admin-server
+    newName: docker.io/thorlin/slot-demo-admin-server
+    newTag: v0.6.0
+  - name: slot-payment-server
+    newName: docker.io/thorlin/slot-demo-payment-server
+    newTag: v0.6.0
+  - name: slot-platform-server
+    newName: docker.io/thorlin/slot-demo-platform-server
+    newTag: v0.6.0
+  - name: slot-platform-web
+    newName: docker.io/thorlin/slot-demo-platform-web
+    newTag: v0.6.0
+  - name: slot-admin-web
+    newName: docker.io/thorlin/slot-demo-admin-web
+    newTag: v0.6.0
+  - name: slot-game-client
+    newName: docker.io/thorlin/slot-demo-game-client
+    newTag: v0.6.0

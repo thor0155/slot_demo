@@ -1,0 +1,50 @@
+# Onboards the stack's own game provider and its game on the platform
+# (docs/13-provider-integration.md), as platform-onboard does in docker
+# compose: the catalog starts empty. Safe to run again: it puts the same values
+# back. The launch URL, where the game client is served, comes from the
+# overlay.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: platform-onboard
+  labels:
+    app.kubernetes.io/name: platform-onboard
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: platform-onboard
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100 # the curl image's curl_user
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: onboard
+          image: curlimages/curl:8.11.1
+          command: ["sh", "/onboard/slotdemo.sh"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: onboard
+              mountPath: /onboard
+              readOnly: true
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+      volumes:
+        - name: onboard
+          configMap:
+            name: platform-onboard
+        - name: secrets
+          secret:
+            secretName: app-secrets

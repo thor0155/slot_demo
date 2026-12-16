@@ -1,0 +1,14 @@
+# The local overlay with a certificate from Let's Encrypt production, which
+# browsers trust: for what staging cannot do, such as HTTP/3 (Chrome uses
+# QUIC only with publicly trusted certificates). Production allows 5
+# certificates for the same names a week.
+#   task k8s:apply ISSUER=production
+resources:
+  - ../local
+
+patches:
+  - target: { kind: Certificate, name: slot-demo-tls }
+    patch: |-
+      - op: replace
+        path: /spec/issuerRef/name
+        value: slot-demo-letsencrypt-production

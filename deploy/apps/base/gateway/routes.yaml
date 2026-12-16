@@ -1,0 +1,56 @@
+# One route per site. Only the public APIs get a path: /internal/ (the
+# services' own API) has no route, so it is reachable inside the cluster only.
+#
+# platform: the platform site, and the APIs it calls (same origin, no CORS)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: platform
+spec:
+  parentRefs:
+    - name: slot-demo
+      sectionName: https
+  hostnames: ["platform.slot-demo.example.com"]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /api/auth/ } }]
+      backendRefs: [{ name: auth, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: /api/platform/ } }]
+      backendRefs: [{ name: platform, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: /api/payment/ } }]
+      backendRefs: [{ name: payment, port: 8080 }]
+    - backendRefs: [{ name: platform-web, port: 80 }]
+---
+# play: the game client, game's API and its WebSocket
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: play
+spec:
+  parentRefs:
+    - name: slot-demo
+      sectionName: https
+  hostnames: ["play.slot-demo.example.com"]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /api/game/ } }]
+      backendRefs: [{ name: game, port: 8080 }]
+    # a WebSocket lasts as long as the game is open: no request timeout
+    - matches: [{ path: { type: Exact, value: /ws } }]
+      backendRefs: [{ name: game, port: 8081 }]
+      timeouts: { request: 0s }
+    - backendRefs: [{ name: game-client, port: 80 }]
+---
+# admin: the back office; its nginx proxies the admin API and WebSocket
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: admin
+spec:
+  parentRefs:
+    - name: slot-demo
+      sectionName: https
+  hostnames: ["admin.slot-demo.example.com"]
+  rules:
+    - matches: [{ path: { type: Exact, value: /ws } }]
+      backendRefs: [{ name: admin-web, port: 80 }]
+      timeouts: { request: 0s }
+    - backendRefs: [{ name: admin-web, port: 80 }]
