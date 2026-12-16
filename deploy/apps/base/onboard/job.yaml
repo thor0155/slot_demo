@@ -18,6 +18,10 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100 # the curl image's curl_user
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: onboard
           image: curlimages/curl:8.11.1
@@ -25,6 +29,11 @@ spec:
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           volumeMounts:
             - name: onboard
               mountPath: /onboard
