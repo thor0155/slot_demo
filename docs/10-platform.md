@@ -109,7 +109,7 @@ game keeps the state of each round in its own database (`pending`, `debited`, `s
 
 Each call is stored in `round_transactions` with its answer. A settled round keeps its two entries there too, under the IDs `settle:{round_id}:bet` and `settle:{round_id}:win`, which callers cannot send since `:` is not allowed in a `tx_id`.
 
-Every transaction that moves money (settle, the three calls, deposits, adjustments, a wallet's first use) runs through go-framework's `db.Transaction`. When InnoDB breaks a deadlock between concurrent calls by rolling one back, which can happen however the locks are ordered (for example several calls that are a player's first use of the wallet), the call runs again, up to three times, instead of answering `500`. The transactions write only to the database (the outbox and the callbacks included), so running one again is safe.
+Every transaction that moves money (settle, the three calls, deposits, adjustments, a wallet's first use) runs through go-framework's `db.Transaction`. When InnoDB rolls one back for a deadlock (1213), which can happen between concurrent calls however the locks are ordered (for example several calls that are a player's first use of the wallet), or for a lock wait timeout (1205), the transaction runs again, up to three runs in all, instead of the call answering `500`. A lock wait timeout costs `innodb_lock_wait_timeout` per run, so in the worst case a call waits three times that long. The transactions write only to the database (the outbox and the callbacks included), so running one again is safe.
 
 ## Events
 
