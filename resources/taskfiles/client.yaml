@@ -1,5 +1,5 @@
 # Tasks for the Cocos game client (app/game-client).
-#   task client:test   task client:build   task client:up
+#   task client:test   task client:build   task client:up   task client:release
 version: "3"
 
 vars:
@@ -8,6 +8,11 @@ vars:
   COCOS_CREATOR: '{{.COCOS_CREATOR | default "C:/ProgramData/cocos/editors/Creator/3.8.4/CocosCreator.exe"}}'
   # assets/scenes/Main.scene
   START_SCENE: ee84b894-3327-4eb0-9586-c73467377609
+  # Docker Hub namespace of the release images (.github/workflows/release.yml)
+  IMAGE_NAMESPACE: '{{.IMAGE_NAMESPACE | default "thorlin"}}'
+  # the release tag checked out (git describe --exact-match), or VERSION=
+  RELEASE_VERSION:
+    sh: git describe --tags --exact-match HEAD 2>/dev/null || true
 
 tasks:
   install:
@@ -47,6 +52,39 @@ tasks:
         > temp/cli-build.log 2>&1 || code=$?;
         if [ $code -ne 36 ]; then echo "Cocos build failed (exit $code), see temp/builder/log and temp/cli-build.log"; exit 1; fi;
         echo "built build/web-mobile"
+
+  release:
+    desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag)"
+    vars:
+      VERSION: "{{.VERSION | default .RELEASE_VERSION}}"
+      REPO: "{{.IMAGE_NAMESPACE}}/slot-demo-game-client"
+    preconditions:
+      - sh: test -n "{{.VERSION}}"
+        msg: "HEAD is not a release tag: check out the tag (git switch --detach v1.2.3) or pass VERSION="
+      - sh: test -z "$(git status --porcelain -- {{.CLIENT_DIR}})"
+        msg: "{{.CLIENT_DIR}} has uncommitted changes: the image would not match the tag"
+      # the client joins a release only once its backend was tested and pushed
+      - sh: >-
+          test "$(gh run list --workflow release.yml --branch {{.VERSION}} --limit 1
+          --json conclusion --jq '.[0].conclusion')" = success
+        msg: "release.yml has not succeeded for {{.VERSION}} (gh run list --workflow release.yml): wait for it or fix it first"
+    cmds:
+      # The Cocos build needs a GUI, so CI cannot build this image;
+      # release.yml pushes every other image for the same tag.
+      - task: build
+      - docker build -t "{{.REPO}}:{{.VERSION}}" {{.CLIENT_DIR}}
+      - docker push "{{.REPO}}:{{.VERSION}}"
+      # latest follows the newest release: the highest tag that is not a
+      # pre-release (same rule as release.yml)
+      - git fetch --tags --force --quiet
+      - >-
+        newest="";
+        for t in $(git tag -l 'v*' --sort=-v:refname); do
+        case "$t" in *-*) ;; *) newest="$t"; break ;; esac;
+        done;
+        if [ "{{.VERSION}}" = "$newest" ]; then
+        docker tag "{{.REPO}}:{{.VERSION}}" "{{.REPO}}:latest" && docker push "{{.REPO}}:latest";
+        else echo "latest stays: newest release is ${newest:-none}"; fi
 
   up:
     desc: Serve the built client with nginx at http://localhost:5173

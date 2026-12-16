@@ -199,6 +199,20 @@ Gateway (Envoy Gateway, HTTPRoute):
 
 Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint and govulncheck versions (golangci-lint v2: a v1 binary cannot read the config).
 
-`release.yml` (next) builds and pushes the images on tags, after these checks. Image signing (cosign/sigstore) is not included.
+[`release.yml`](../.github/workflows/release.yml) publishes a release when a `v*` tag is pushed: it runs `ci.yml` on the tagged commit, whose e2e job builds the backend images as that version and saves them once every suite passed, then pushes those tested images, with the platform site and back office images, to Docker Hub as `thorlin/slot-demo-<name>:<tag>`, and `:latest` when the tag is the newest release (not a pre-release, not a fix of an older line). The repository needs the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (an access token with read and write access).
+
+The Cocos build needs a GUI, so CI does not build the game client image. Once the Release workflow succeeded for the tag, `task client:release`, on the tag's checkout, builds it with the Cocos CLI and pushes `thorlin/slot-demo-game-client` with the same tag (`docker login` first); it refuses while the workflow has not succeeded, so a client never ships without its backend. A team would run that build on a dedicated build machine registered as a CI runner instead.
+
+Tags follow SemVer, `vMAJOR.MINOR.PATCH`, at `0.x` while this is a demo: MINOR is the roadmap phase (`v0.6.x` is phase 6), PATCH counts fixes and steps within it. A pre-release, `v0.6.0-rc.1`, tries the pipeline without moving `:latest`; so does a fix of an older line.
+
+Releasing:
+
+```bash
+git tag v0.6.0 && git push origin v0.6.0   # release.yml: checks, e2e, push 12 images
+gh run watch $(gh run list --workflow release.yml --branch v0.6.0 --limit 1 --json databaseId --jq '.[0].databaseId')
+git switch --detach v0.6.0 && task client:release && git switch -   # then the game client
+```
+
+Image signing (cosign/sigstore) is not included.
 
 Already in place: `claude.yml` (mention `@claude` in an issue or PR) and `claude-code-review.yml` (automatic PR review). See [github-actions-guide.md](github-actions-guide.md).

@@ -7,6 +7,7 @@
 - [`.github/workflows/claude-code-review.yml`](../.github/workflows/claude-code-review.yml)：PR 開啟或更新時自動做 code review。
 - [`.github/workflows/claude.yml`](../.github/workflows/claude.yml)：在 issue 或 PR 留言 `@claude` 時，讓 Claude 回應或修改程式。
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：檢查每個 PR 與每次推送到 main：lint、弱點、單元測試、前端與端對端測試。
+- [`.github/workflows/release.yml`](../.github/workflows/release.yml)：推送 `v*` tag 時執行 `ci.yml`，並把測試過的映像推送到 Docker Hub。
 
 ---
 
@@ -610,6 +611,58 @@ e2e:
 ```
 
 有測試失敗時，前一個步驟把 `docker compose ps -a` 與每個服務的 `docker compose logs` 寫成檔案，這個步驟把它們附在這次執行上。job 結束後 runner 與上面的容器都會消失；到執行摘要頁最下方下載 `e2e-compose-logs`，就能看到各服務當時的 log。GitHub 在 7 天後刪除這些檔案。
+
+### 7.4 `release.yml`：發布 tag 的映像
+
+**觸發條件**
+
+```yaml
+on:
+  push:
+    tags: ["v*"]
+```
+
+推送 `v0.6.0` 這類 tag 時啟動；`github.ref_name` 是 tag 的名稱。
+
+**把 `ci.yml` 當成一個 job 呼叫**
+
+```yaml
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      version: ${{ github.ref_name }}
+```
+
+用 `uses:` 取代 `steps:` 的 job 會執行另一整個 workflow（*reusable workflow*，它的觸發條件必須包含 `workflow_call`）。PR 的每項檢查都在 tag 的 commit 上重跑一次，不必複製它們的步驟。`with:` 傳入 `ci.yml` 在 `on.workflow_call.inputs` 宣告的參數；`permissions:` 必須涵蓋被呼叫 workflow 中各 job 要求的權限，這裡是 `changes` job 的 `pull-requests: read`，即使它在這裡會跳過（它需要 PR 才有比較的基準）。
+
+給了 `version` 時，`ci.yml` 的 e2e job 以該版本建置映像，所有測試通過後保存它們：
+
+```yaml
+- name: Save the tested images
+  if: inputs.version != ''
+  run: |
+    images=$(docker compose -f app/docker-compose.yaml --profile app config --images | grep '^slot-')
+    docker save $images | gzip -1 > "$RUNNER_TEMP/backend-images.tar.gz"
+```
+
+`if:` 裡沒有狀態函式（`success()`、`failure()`、`always()`、`!cancelled()`）時，也要求前面每一步都成功，所以只有全部測試通過才會保存映像。`upload-artifact` 把檔案交給同一次執行中後面的 job。
+
+**推送測試過的映像**
+
+```yaml
+publish:
+  needs: ci
+```
+
+`publish` 只在 `ci.yml` 的每個 job 都通過時執行。它以 `download-artifact` 與 `docker load` 載入保存的映像，建置平台網站與後台的映像，用 `docker/login-action` 以 secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 登入，再把每個映像推送為 `thorlin/slot-demo-<name>:<tag>`；該 tag 是最新的正式版本時也推送 `:latest`：`fetch-depth: 0` 取回所有 tag 以便比較。多個 release 會平行發布，所以這一步先推送版本 tag，推送 `:latest` 前再取一次 tag：期間若有更新的 tag 推上來，較舊的 release 就不會更新 `:latest`。（job 層級的 `concurrency` group 可以讓它們依序執行，但 GitHub 每個 group 只保留一個等待中的 job，其餘會被取消。）只建置一次、推送測試時用的映像，而不是推送前再建置一次，發布出去的就正是測試過的東西。
+
+Secrets 在 repository 的 Settings → Secrets and variables → Actions 設定。workflow 以 `${{ secrets.NAME }}` 讀取，GitHub 會在 log 中遮蔽它們的值。
+
+遊戲客戶端是刻意不在這裡：Cocos CLI build 需要 GUI，編輯器也沒有 Linux 版，所以在這個 workflow 成功後，由 `task client:release` 在開發者電腦上以相同 tag 建置並推送。
 
 ## 8. 查看執行結果與除錯
 
