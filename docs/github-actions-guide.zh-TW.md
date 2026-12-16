@@ -533,11 +533,11 @@ on:
 
 ```yaml
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-PR 有新的 push 時，取消舊 commit 還在跑的執行。main 上的執行不會被取消，那裡的每個 commit 都會被檢查。
+同一個 PR 的執行共用一個 group：有新的 push 時，取消舊 commit 還在跑的執行。其他執行各自依 commit 分到自己的 group：GitHub 每個 group 只保留一個等待中的執行，並取消原本在等的那個；推送到 main 時只和前一個 commit 比較，執行被丟掉的話，那個 commit 的變更就永遠不會被檢查。group 裡的事件名稱讓每天的排程與同一個 commit 的推送分開。
 
 **工具版本集中一處**
 

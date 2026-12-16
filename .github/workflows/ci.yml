@@ -51,8 +51,13 @@ on:
 permissions:
   contents: read
 
+# A pull request shares one group, so a new push cancels the run for its old
+# commit. Every other run (push, schedule, release) gets a group of its own:
+# a group holds one waiting run and cancels the one already waiting, and a
+# push on main, compared only with the commit before it, must not be
+# dropped, or that commit's changes would never be checked.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

@@ -533,11 +533,11 @@ PRs and pushes to main that change the application's code (`app/`, docker compos
 
 ```yaml
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 ```
 
-A new push to a PR cancels the run still going for the old commit. Runs on main are never cancelled, so every commit there is checked.
+A PR's runs share one group: a new push cancels the run still going for the old commit. Every other run gets a group of its own, keyed by its commit: GitHub keeps one waiting run per group and cancels the one already waiting, and a push to main is compared only with the commit before it, so a dropped run would leave that commit's changes unchecked for good. The event name keeps the daily scheduled run apart from a push of the same commit.
 
 **Tool versions in one place**
 
