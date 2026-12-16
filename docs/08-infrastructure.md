@@ -189,7 +189,7 @@ Gateway (Envoy Gateway, HTTPRoute):
 
 ## CI (GitHub Actions)
 
-[`ci.yml`](../.github/workflows/ci.yml) checks every pull request and every push to main:
+[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change `app/`, the task files or the workflow (a change to `deploy/` or `docs/` alone runs nothing):
 
 | Job | Contents |
 |---|---|
