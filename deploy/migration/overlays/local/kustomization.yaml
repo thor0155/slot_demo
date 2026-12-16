@@ -3,6 +3,21 @@ namespace: slot-demo
 resources:
   - ../../base
 
+patches:
+  # The development super admin, as in docker compose: a known password and
+  # the TOTP secret of .secrets/, so tests can sign in. Local only.
+  - target: { kind: Job, name: admin-migrate }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ADMIN_BOOTSTRAP_EMAIL, value: admin@slotdemo.local }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ADMIN_BOOTSTRAP_PASSWORD, value: admin_dev_pw1 }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ADMIN_BOOTSTRAP_TOTP_FILE, value: /secrets/admin-bootstrap.totp }
+
 # The release the cluster runs (.github/workflows/release.yml pushes it).
 images:
   - name: slot-auth-migrate

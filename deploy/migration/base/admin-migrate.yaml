@@ -28,14 +28,9 @@ spec:
                 secretKeyRef:
                   name: mysql-secret
                   key: ADMIN_DB_PASSWORD
-            # the first super admin (docs/04-admin-service.md); the TOTP
-            # secret is for development only, so tests can sign in
-            - name: ADMIN_BOOTSTRAP_EMAIL
-              value: admin@slotdemo.local
-            - name: ADMIN_BOOTSTRAP_PASSWORD
-              value: admin_dev_pw1
-            - name: ADMIN_BOOTSTRAP_TOTP_FILE
-              value: /secrets/admin-bootstrap.totp
+            # The first super admin (docs/04-admin-service.md) comes from
+            # the overlay: without one, migrate fails on an empty database
+            # instead of creating an account anyone could know.
           volumeMounts:
             - name: secrets
               mountPath: /secrets
