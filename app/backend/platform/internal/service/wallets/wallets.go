@@ -2,6 +2,12 @@
 // the wallet row, checks the balance, updates it and appends a ledger entry
 // (with its outbox event) in one transaction. Every write is idempotent on a
 // key the caller supplies, so callers retry until they get an answer.
+//
+// Those transactions run through db.Transaction, which runs one again when
+// InnoDB rolls it back for a deadlock: concurrent first uses of a wallet (the
+// insert in Lock, then the signup bonus with its outbox rows) can deadlock
+// however the locks are ordered. They write only to the database, so running
+// one again is safe.
 package wallets
 
 import (
@@ -122,7 +128,7 @@ func (s *Service) Get(ctx context.Context, userID uint64) (*model.WalletView, er
 		return nil, err
 	}
 	if w == nil {
-		err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		err = db.Transaction(s.db(ctx), func(tx *gorm.DB) error {
 			w, err = s.Lock(tx, userID)
 			return err
 		})
@@ -150,7 +156,7 @@ func (s *Service) Ledger(ctx context.Context, f walletd.LedgerFilter) ([]*model.
 // and returns the entry either way. The key is checked under the wallet lock,
 // so concurrent retries apply once.
 func (s *Service) once(ctx context.Context, userID uint64, c Change) (e *entity.LedgerEntry, err error) {
-	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err = db.Transaction(s.db(ctx), func(tx *gorm.DB) error {
 		w, err := s.Lock(tx, userID)
 		if err != nil {
 			return err

@@ -117,7 +117,7 @@ func (s *Service) Settle(ctx context.Context, in SettleInput) (*model.SettleView
 	}
 	ref := ledgerRef(in.GameCode, in.RoundID)
 	var out *model.SettleView
-	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(s.db(ctx), func(tx *gorm.DB) error {
 		w, err := s.wallets.Lock(tx, in.UserID)
 		if err != nil {
 			return err
@@ -230,7 +230,7 @@ type TxInput struct {
 func (s *Service) run(ctx context.Context, in TxInput, same func(*entity.RoundTx) bool,
 	fn func(tx *gorm.DB, w *entity.Wallet) (*entity.RoundTx, error)) (*model.RoundTxView, error) {
 	var out *entity.RoundTx
-	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(s.db(ctx), func(tx *gorm.DB) error {
 		w, err := s.wallets.Lock(tx, in.UserID)
 		if err != nil {
 			return err
