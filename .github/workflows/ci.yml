@@ -3,8 +3,8 @@
 # files, this workflow); a change to docs or deploy/ alone runs nothing.
 #
 # Each job runs only for the code that changed (the changes job decides). A
-# change to the task files or this workflow runs everything, since every job
-# depends on them, and so does a release (release.yml calls this workflow):
+# change to this workflow runs everything, and so does a release (release.yml
+# calls this workflow); the task files are only e2e's:
 #
 # - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
 #   the unit tests with -race. The tests start MySQL, Redis and NATS with
@@ -16,7 +16,8 @@
 #   and run their unit tests; the game client runs its unit tests (its type
 #   check needs the Cocos editor's temp/). Only the apps that changed.
 # - e2e: the compose stack, built from this commit, and every service's
-#   end-to-end suite, when the backend, its infra or compose changed. Called with a version (release.yml), it builds
+#   end-to-end suite, when the backend, its infra, compose or a task file
+#   changed (go and web run go and npm directly, not task). Called with a version (release.yml), it builds
 #   the images as that version and saves them once every suite passed, so
 #   the release pushes the images that were tested.
 name: CI
@@ -74,9 +75,7 @@ jobs:
         if: inputs.version == ''
         with:
           filters: |
-            all: # what every job runs with
-              - "resources/taskfiles/**"
-              - "taskfile.yaml"
+            all: # the checks themselves
               - ".github/workflows/ci.yml"
             go-pkg: # what every module uses: all of them run
               - "app/backend/pkg/**"
@@ -101,6 +100,8 @@ jobs:
               - "app/backend/**"
               - "app/infra/**"
               - "app/docker-compose.yaml"
+              - "resources/taskfiles/**" # e2e runs through task
+              - "taskfile.yaml"
       - name: Pick the jobs
         id: pick
         env:

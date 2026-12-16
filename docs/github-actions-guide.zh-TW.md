@@ -557,18 +557,16 @@ env:
   with:
     filters: |
       all:
-        - "resources/taskfiles/**"
-        - "taskfile.yaml"
         - ".github/workflows/ci.yml"
       go-pkg:
         - "app/backend/pkg/**"
         - "app/backend/.golangci.yml"
       go-auth:
         - "app/backend/auth/**"
-      # ... 每個模組與前端各一個，最後是 e2e
+      # ... 每個模組與前端各一個，最後是 e2e（含 task 檔）
 ```
 
-`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。改到 task 檔或 `ci.yml`（`all` filter）全部都跑：每個 job 都依賴它們，改壞了否則要到下一個不相關的 PR 才失敗，或卡住下一次發布。發布版本會傳入 `version` 並略過 filter，全部檢查。
+`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。改到 `ci.yml`（`all` filter）全部都跑：它改的是檢查本身。改到 task 檔只跑 `e2e`，它是唯一透過 `task` 執行的 job（`go` 與 `web` 直接呼叫 go 與 npm）；不檢查的話，改壞了要到下一個不相關的 PR 才失敗，或卡住下一次發布。發布版本會傳入 `version` 並略過 filter，全部檢查。
 
 **`go`：對模組展開 matrix**
 

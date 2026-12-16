@@ -557,18 +557,16 @@ env:
   with:
     filters: |
       all:
-        - "resources/taskfiles/**"
-        - "taskfile.yaml"
         - ".github/workflows/ci.yml"
       go-pkg:
         - "app/backend/pkg/**"
         - "app/backend/.golangci.yml"
       go-auth:
         - "app/backend/auth/**"
-      # ... one per module and front end, then e2e
+      # ... one per module and front end, then e2e (with the task files)
 ```
 
-`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to the task files or `ci.yml` (the `all` filter) runs everything: every job runs with them, and a broken one would otherwise surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything.
+`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to `ci.yml` (the `all` filter) runs everything: it changes the checks themselves. A change to the task files runs only `e2e`, the one job that runs through `task` (`go` and `web` call go and npm directly); left unchecked, a broken one would surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything.
 
 **`go`: a matrix over the modules**
 
