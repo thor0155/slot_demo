@@ -6,7 +6,7 @@
 
 - [`.github/workflows/claude-code-review.yml`](../.github/workflows/claude-code-review.yml)：PR 開啟或更新時自動做 code review。
 - [`.github/workflows/claude.yml`](../.github/workflows/claude.yml)：在 issue 或 PR 留言 `@claude` 時，讓 Claude 回應或修改程式。
-- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：檢查每個 PR 與每次推送到 main：lint、弱點、單元測試、前端與端對端測試。
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)：檢查修改到應用程式的 PR 與推送到 main：lint、弱點、單元測試、前端與端對端測試。
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml)：推送 `v*` tag 時執行 `ci.yml`，並把測試過的映像推送到 Docker Hub。
 
 ---
@@ -514,12 +514,18 @@ claude_args: |
 ```yaml
 on:
   pull_request:
+    paths:
+      - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
+    paths: [...]   # 同一份清單
   workflow_call:
 ```
 
-每個 PR、每次推送到 main，以及 `workflow_call`：讓另一個 workflow（release workflow）把同一套檢查當成自己的一個步驟來跑。
+修改到應用程式（`app/`，包含 docker compose）或建置與檢查方式（task 檔、這個 workflow）的 PR 與推送到 main。`paths` 過濾的是整個 workflow：只改 `deploy/`、`docs/` 或 README 的 PR 完全不會啟動。（若在 branch protection 把這些檢查設為必要，這種 PR 會一直等不到它們：沒有啟動的檢查永遠不會通過。）`workflow_call` 讓另一個 workflow（release workflow）不論改了什麼，都能把同一套檢查當成自己的一個步驟來跑。
 
 **取消過時的執行**
 

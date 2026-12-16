@@ -201,7 +201,7 @@ Gateway（Envoy Gateway，HTTPRoute；階段 6.4）：
 
 ## CI（GitHub Actions）
 
-[`ci.yml`](../.github/workflows/ci.yml) 檢查每個 pull request 與每次推送到 main：
+[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/`、task 檔或 workflow 的 pull request 與推送到 main（只改 `deploy/` 或 `docs/` 不會執行）：
 
 | Job | 內容 |
 |---|---|
