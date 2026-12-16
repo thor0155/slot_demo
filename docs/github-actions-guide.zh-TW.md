@@ -555,12 +555,13 @@ env:
     filters: |
       go-pkg:
         - "app/backend/pkg/**"
+        - "app/backend/.golangci.yml"
       go-auth:
         - "app/backend/auth/**"
       # ... 每個模組與前端各一個，最後是 e2e
 ```
 
-`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它。發布版本會傳入 `version` 並略過 filter，全部檢查。
+`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。發布版本會傳入 `version` 並略過 filter，全部檢查。
 
 **`go`：對模組展開 matrix**
 
@@ -576,7 +577,7 @@ defaults:
     working-directory: app/backend/${{ matrix.module }}
 ```
 
-`fromJSON` 把 `changes` 的輸出變成 matrix，只有變更的模組才有 job（改到 `pkg` 時六個都有）。沒有任何項目的 matrix 會報錯，所以加上 `if`：沒有模組變更時 job 直接跳過。這些 job 平行執行；`fail-fast: false` 讓某個失敗時其他的仍跑完，一次執行就看得到所有壞掉的模組。每個 job 依序檢查：
+`fromJSON` 把 `changes` 的輸出變成 matrix，只有變更的模組才有 job（改到 `pkg` 或 `.golangci.yml` 時六個都有）。沒有任何項目的 matrix 會報錯，所以加上 `if`：沒有模組變更時 job 直接跳過。這些 job 平行執行；`fail-fast: false` 讓某個失敗時其他的仍跑完，一次執行就看得到所有壞掉的模組。每個 job 依序檢查：
 
 1. `go mod tidy` 沒有改動任何東西（`git diff --exit-code`）。
 2. wire 產生 `wire_gen.go`（它不進版控），只在有 `cmd/*/wire.go` 的模組執行（`if: hashFiles(...) != ''`）。

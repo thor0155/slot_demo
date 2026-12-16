@@ -555,12 +555,13 @@ env:
     filters: |
       go-pkg:
         - "app/backend/pkg/**"
+        - "app/backend/.golangci.yml"
       go-auth:
         - "app/backend/auth/**"
       # ... one per module and front end, then e2e
 ```
 
-`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`. A release passes a `version` and skips the filter: it checks everything.
+`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A release passes a `version` and skips the filter: it checks everything.
 
 **`go`: a matrix over the modules**
 
@@ -576,7 +577,7 @@ defaults:
     working-directory: app/backend/${{ matrix.module }}
 ```
 
-`fromJSON` turns the `changes` output into the matrix, so only the modules that changed get a job (all six when `pkg` changed). A matrix with no entries is an error, hence the `if`: with no module changed the job is skipped. The jobs run in parallel; `fail-fast: false` lets the others finish when one fails, so a run shows every broken module. Each job checks, in order:
+`fromJSON` turns the `changes` output into the matrix, so only the modules that changed get a job (all six when `pkg` or `.golangci.yml` changed). A matrix with no entries is an error, hence the `if`: with no module changed the job is skipped. The jobs run in parallel; `fail-fast: false` lets the others finish when one fails, so a run shows every broken module. Each job checks, in order:
 
 1. `go mod tidy` changes nothing (`git diff --exit-code`).
 2. wire generates `wire_gen.go` (it is not committed), only in modules that have a `cmd/*/wire.go` (`if: hashFiles(...) != ''`).

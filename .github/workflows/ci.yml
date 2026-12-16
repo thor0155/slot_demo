@@ -11,7 +11,7 @@
 #   testcontainers (go-framework testenv); the runner's Docker serves them.
 #   testenv skips when Docker is missing, so a skipped test fails the job:
 #   in CI they must run. Only the modules that changed; a change to pkg
-#   runs every module, since they all use it.
+#   or to the shared .golangci.yml runs every module.
 # - web: the platform site and the back office build (type check included)
 #   and run their unit tests; the game client runs its unit tests (its type
 #   check needs the Cocos editor's temp/). Only the apps that changed.
@@ -68,8 +68,9 @@ jobs:
         if: inputs.version == ''
         with:
           filters: |
-            go-pkg:
+            go-pkg: # what every module uses: all of them run
               - "app/backend/pkg/**"
+              - "app/backend/.golangci.yml"
             go-auth:
               - "app/backend/auth/**"
             go-admin:
