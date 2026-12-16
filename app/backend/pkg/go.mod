@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/stretchr/testify v1.12.1
-	github.com/thor0155/go-framework v0.2.4
+	github.com/thor0155/go-framework v0.2.5
 )
 
 require (

@@ -109,6 +109,8 @@ game 在自己的資料庫記錄每一局的狀態（`pending`、`debited`、`se
 
 每個呼叫連同它的回應都記錄在 `round_transactions`。結算的局也把兩筆帳變記在這裡，ID 為 `settle:{round_id}:bet` 與 `settle:{round_id}:win`；`tx_id` 不允許 `:`，所以呼叫端不可能送出相同的 ID。
 
+所有會動到金額的交易（結算、上述三個呼叫、儲值、調整、錢包第一次使用）都透過 go-framework 的 `db.Transaction` 執行。並發的呼叫之間發生 deadlock 時，InnoDB 會回滾其中一個；不論鎖的順序怎麼安排都可能發生（例如同一位玩家第一次使用錢包時同時來了好幾個呼叫）。被回滾的呼叫會重新執行，最多三次，而不是回應 `500`。這些交易只寫入資料庫（outbox 與 callbacks 也是），所以重新執行是安全的。
+
 ## 事件
 
 每筆帳變與每一局結束，都在同一個交易中寫入一筆 outbox。背景工作每 `PLATFORM_OUTBOX_INTERVAL`（預設 500 ms）把它們發佈到 JetStream stream `PLATFORM`（`platform.>`，保留 7 天；見 [08](08-infrastructure.zh-TW.md#jetstream-stream)），stream 確認存下後才標記為已發佈，因此事件不會遺失，且至少發佈一次。訊息 ID `platform-<outbox id>` 讓 stream 丟棄 2 分鐘內重發的同一筆資料列。payload 是以位元組（MEDIUMBLOB）儲存的 JSON，已發佈的資料列保留 7 天後刪除。
