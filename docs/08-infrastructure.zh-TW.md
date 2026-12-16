@@ -182,10 +182,18 @@ resources/helm/  NATS 與 NACK chart 的 values
 overlay 會讀取目錄外的檔案（init script、`.secrets/`），所以 task 以 `kubectl kustomize --load-restrictor LoadRestrictionsNone` 建置。
 
 ```bash
-task k8s:apply       # 依序 bootstrap、data、migration、apps，每一步都等待完成
-task k8s:status      # pod、volume、憑證、streams、Gateway 與路由
-task k8s:delete      # 移除 namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
+task k8s:apply                      # 依序 bootstrap、data、migration、apps，每一步都等待完成
+task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
+task k8s:status                     # pod、volume、憑證、streams、Gateway 與路由
+task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
+task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、它們的 CRD 與 Cloudflare token（會先確認）
 ```
+
+**憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.slot-demo.thorlinlab.cc 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
+
+**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
+
+**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，元件只在缺少時安裝，migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。更新時，修改 migration 與 apps overlay 中 `images:` 的 `newTag`，再執行 `task k8s:apply`：先跑 migration，接著每個 Deployment 啟動新的 pod，就緒後才停掉舊的。回滾時，把那個修改還原後再 apply，叢集就與 repository 一致；緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 

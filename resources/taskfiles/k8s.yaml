@@ -4,12 +4,18 @@
 # cluster add-ons: installed when missing, never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
 # The sites are https://{platform,play,admin}.slot-demo.thorlinlab.cc: point
-# them at 127.0.0.1 in the hosts file.
+# them at 127.0.0.1 in the hosts file. The certificate comes from Let's
+# Encrypt staging unless ISSUER=production.
+#   task k8s:delete       removes the project; task k8s:delete:all also the
+#                         shared add-ons (cert-manager, Envoy Gateway)
 version: "3"
 
 vars:
   NS: slot-demo
   OVERLAY: '{{.OVERLAY | default "local"}}'
+  # the certificate's issuer: staging (untrusted, no tight limits) or
+  # production (trusted, 5 certificates a week for the same names)
+  ISSUER: '{{.ISSUER | default "staging"}}'
   DEPLOY_DIR: deploy
   # the overlays read the secrets and init scripts outside their directory
   KUSTOMIZE: kubectl kustomize --load-restrictor LoadRestrictionsNone
@@ -45,13 +51,19 @@ tasks:
 
   # ------------------------------------------------------------- bootstrap
   apply:bootstrap:
-    desc: The namespace, its secrets and the TLS certificate (waits until it is issued)
+    desc: "The namespace, its secrets and the TLS certificate (waits until it is issued); ISSUER=production for a trusted one"
     deps: [":keys:generate"]
+    preconditions:
+      - sh: '[ "{{.ISSUER}}" = staging ] || [ "{{.ISSUER}}" = production ]'
+        msg: "ISSUER is staging or production, not {{.ISSUER}}"
+    vars:
+      BOOTSTRAP: '{{.OVERLAY}}{{if eq .ISSUER "production"}}-production{{end}}'
     cmds:
       - task: namespace
       - task: cert-manager:install
       - task: cert:apitoken
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      # changing the issuer makes cert-manager issue the certificate again
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | kubectl apply -f -"
       # DNS-01 waits for the TXT record to propagate: a few minutes
       - kubectl wait -n {{.NS}} --for=condition=Ready certificate/slot-demo-tls --timeout=600s
 
@@ -163,3 +175,21 @@ tasks:
         kubectl delete crd --ignore-not-found
         streams.jetstream.nats.io consumers.jetstream.nats.io streamtemplates.jetstream.nats.io
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
+
+  delete:all:
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager and Envoy Gateway with their namespaces and CRDs (the Gateway API's too) and the Cloudflare token. Other projects that use them break until they are installed again"
+    prompt: "This also removes cert-manager, Envoy Gateway and the Gateway API CRDs, which other projects on this cluster may use. Continue?"
+    cmds:
+      - task: delete
+      - cmd: helm uninstall eg -n envoy-gateway-system --wait
+        ignore_error: true
+      - kubectl delete ns envoy-gateway-system --ignore-not-found --wait=true
+      - cmd: helm uninstall cert-manager -n cert-manager --wait
+        ignore_error: true
+      # with the namespace goes the Cloudflare token
+      - kubectl delete ns cert-manager --ignore-not-found --wait=true
+      # helm uninstall keeps CRDs (and the objects of every project in them)
+      - >-
+        kubectl get crd -o name
+        | grep -E '\.(gateway\.envoyproxy\.io|gateway\.networking\.k8s\.io|gateway\.networking\.x-k8s\.io|cert-manager\.io)$'
+        | xargs -r kubectl delete --ignore-not-found

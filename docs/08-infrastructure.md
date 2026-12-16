@@ -182,10 +182,18 @@ resources/helm/  values of the NATS and NACK charts
 The overlays read files outside their directory (the init script, `.secrets/`), so the tasks build them with `kubectl kustomize --load-restrictor LoadRestrictionsNone`.
 
 ```bash
-task k8s:apply       # bootstrap, data, migration, apps, waiting at each step
-task k8s:status      # pods, volumes, certificate, streams, Gateway and routes
-task k8s:delete      # the namespace with its data, the ClusterIssuers, the GatewayClass, NACK's CRDs
+task k8s:apply                      # bootstrap, data, migration, apps, waiting at each step
+task k8s:apply ISSUER=production    # the same, with a certificate browsers trust
+task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes
+task k8s:delete                     # the project: the namespace with its data, the ClusterIssuers, the GatewayClass, NACK's CRDs
+task k8s:delete:all                 # also cert-manager, Envoy Gateway, their CRDs and the Cloudflare token (asks first)
 ```
+
+**The certificate's issuer.** Let's Encrypt **staging** by default: it has no tight rate limits, but browsers do not trust it. Each site shows a warning to click through, and the game, which the platform site opens in an iframe from the play host, stays blank until https://play.slot-demo.thorlinlab.cc has been opened once and its warning accepted (an iframe cannot click through; the game's WebSocket needs the same). Importing Let's Encrypt's staging root certificates into the system's trust store removes the warnings. `ISSUER=production` takes a trusted certificate instead, needed where nothing else will do, such as HTTP/3: Chrome uses QUIC only with publicly trusted certificates, not with an imported root. Production issues 5 certificates for the same names a week, and a new one comes after every `k8s:delete`. Changing the issuer on a running cluster makes cert-manager issue the certificate again; the Gateway picks it up without a restart.
+
+**Deleting.** `k8s:delete` removes the project and keeps what other projects on the cluster may share: cert-manager, Envoy Gateway and the Cloudflare token. `k8s:delete:all` removes those as well, with their namespaces and CRDs (the Gateway API's included, which other gateways may use), and asks first; the next `k8s:apply` installs them again and needs `DNS_API_TOKEN`. Deleting the namespace deletes its PersistentVolumeClaims, and the local-path volumes behind them, so the data goes too.
+
+**Updating and rolling back.** `k8s:apply` is safe to run again: `kubectl apply` changes only what differs, the add-ons install only when missing, and the migration and onboarding Jobs run again (both are idempotent). To update, change `newTag` under `images:` in the migration and apps overlays and run `task k8s:apply`: the migrations run first, then each Deployment starts the new pod and stops the old one once it is ready. To roll back, revert that change and apply again, so the cluster stays what the repository says; `kubectl rollout undo -n slot-demo deployment/<name>` is faster in an emergency, but the next apply brings the overlay's version back. Migrations do not roll back: they only add, so the previous release still runs on the newer schema.
 
 The sites need the host names to point at `127.0.0.1` (Docker Desktop serves the Gateway's LoadBalancer on localhost); add to the hosts file (`C:\Windows\System32\drivers\etc\hosts` on Windows, `/etc/hosts` elsewhere):
 

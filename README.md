@@ -85,11 +85,11 @@ A MySQL volume created before a service's database existed: `task docker:mysql:i
 On Docker Desktop's Kubernetes (kind), with the release images from Docker Hub:
 
 ```bash
-task k8s:apply                # certificate, data stores, migrations, services and Gateway (needs DNS_API_TOKEN once)
+task k8s:apply                # certificate (Let's Encrypt staging; ISSUER=production for a trusted one), data stores, migrations, services and Gateway (needs DNS_API_TOKEN once)
 task k8s:status
 ```
 
-Point `platform.slot-demo.thorlinlab.cc`, `play.slot-demo.thorlinlab.cc` and `admin.slot-demo.thorlinlab.cc` at `127.0.0.1` in the hosts file, then open https://platform.slot-demo.thorlinlab.cc (back office: https://admin.slot-demo.thorlinlab.cc). `task k8s:delete` removes it all. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
+Point `platform.slot-demo.thorlinlab.cc`, `play.slot-demo.thorlinlab.cc` and `admin.slot-demo.thorlinlab.cc` at `127.0.0.1` in the hosts file, then open https://platform.slot-demo.thorlinlab.cc (back office: https://admin.slot-demo.thorlinlab.cc). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager and Envoy Gateway. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
 
 ### Tests
 
