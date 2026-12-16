@@ -33,7 +33,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
-      pull-requests: read # ci's changes job asks for it, though it skips here
+      pull-requests: read # ci's changes job asks for it, though a release skips its filter
     with:
       version: ${{ github.ref_name }}
 

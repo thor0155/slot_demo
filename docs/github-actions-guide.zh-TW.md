@@ -555,7 +555,7 @@ env:
 ```yaml
 - uses: dorny/paths-filter@v3
   id: filter
-  if: inputs.version == ''
+  if: inputs.version == '' && github.event_name != 'schedule'
   with:
     filters: |
       all:
