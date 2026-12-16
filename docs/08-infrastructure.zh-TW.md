@@ -190,8 +190,8 @@ Gateway（Envoy Gateway，HTTPRoute；階段 6.4）：
 
 | Host | Path | Backend |
 |---|---|---|
-| `app.slot-demo.thorlinlab.cc` | `/api/auth`、`/api/platform`、`/api/payment` | auth、platform、payment |
-| `app.slot-demo.thorlinlab.cc` | `/` | platform-web |
+| `platform.slot-demo.thorlinlab.cc` | `/api/auth`、`/api/platform`、`/api/payment` | auth、platform、payment |
+| `platform.slot-demo.thorlinlab.cc` | `/` | platform-web |
 | `play.slot-demo.thorlinlab.cc` | `/api/game`、`/ws` | game（`/ws` 為 WebSocket upgrade） |
 | `play.slot-demo.thorlinlab.cc` | `/` | game-client |
 | `admin.slot-demo.thorlinlab.cc` | `/api/admin`、`/ws` | admin |
