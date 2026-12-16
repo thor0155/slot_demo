@@ -516,16 +516,13 @@ on:
   pull_request:
     paths:
       - "app/**"
-      - "resources/taskfiles/**"
-      - "taskfile.yaml"
-      - ".github/workflows/ci.yml"
   push:
     branches: [main]
     paths: [...]   # 同一份清單
   workflow_call:
 ```
 
-修改到應用程式（`app/`，包含 docker compose）或建置與檢查方式（task 檔、這個 workflow）的 PR 與推送到 main。`paths` 過濾的是整個 workflow：只改 `deploy/`、`docs/` 或 README 的 PR 完全不會啟動。（若在 branch protection 把這些檢查設為必要，這種 PR 會一直等不到它們：沒有啟動的檢查永遠不會通過。）`workflow_call` 讓另一個 workflow（release workflow）不論改了什麼，都能把同一套檢查當成自己的一個步驟來跑。
+修改到應用程式程式碼（`app/`，包含 docker compose）的 PR 與推送到 main。`paths` 過濾的是整個 workflow：只改文件、task 檔、`deploy/` 或這個 workflow 的 PR 完全不會啟動；這類變更由下一次改到程式碼的執行或下一次發布檢查。（若在 branch protection 把這些檢查設為必要，這種 PR 會一直等不到它們：沒有啟動的檢查永遠不會通過。）`workflow_call` 讓另一個 workflow（release workflow）不論改了什麼，都能把同一套檢查當成自己的一個步驟來跑。
 
 **取消過時的執行**
 
@@ -556,8 +553,6 @@ env:
   if: inputs.version == ''
   with:
     filters: |
-      all:
-        - ".github/workflows/ci.yml"
       go-pkg:
         - "app/backend/pkg/**"
       go-auth:
@@ -565,7 +560,7 @@ env:
       # ... 每個模組與前端各一個，最後是 e2e
 ```
 
-`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `ci.yml` 全部都跑，因為任何檢查都可能被改到。發布版本會傳入 `version` 並略過 filter，全部檢查。
+`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它。發布版本會傳入 `version` 並略過 filter，全部檢查。
 
 **`go`：對模組展開 matrix**
 
@@ -613,7 +608,7 @@ e2e:
   if: needs.changes.outputs.e2e == 'true'
 ```
 
-backend、`app/infra`、compose、task 檔或 `ci.yml` 有變更時，以及每次發布版本時，才跑端對端測試；只改文件或前端則跳過。
+backend、`app/infra` 或 compose 有變更時，以及每次發布版本時，才跑端對端測試；只改文件或前端則跳過。
 
 這個 job 以該 commit 建置映像（`task docker:build`）、啟動 stack（`task docker:up`），等每個服務的 `/readyz` 與 `platform-onboard` 完成，再執行各服務的測試（`task <service>:e2e`）。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像；由一個 nginx 容器在它的 port 上回應，平台的串接檢查只需要這樣。
 
