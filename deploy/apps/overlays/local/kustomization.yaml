@@ -73,25 +73,25 @@ patches:
 images:
   - name: slot-auth-server
     newName: docker.io/thorlin/slot-demo-auth-server
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-game-server
     newName: docker.io/thorlin/slot-demo-game-server
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-admin-server
     newName: docker.io/thorlin/slot-demo-admin-server
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-payment-server
     newName: docker.io/thorlin/slot-demo-payment-server
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-platform-server
     newName: docker.io/thorlin/slot-demo-platform-server
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-platform-web
     newName: docker.io/thorlin/slot-demo-platform-web
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-admin-web
     newName: docker.io/thorlin/slot-demo-admin-web
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-game-client
     newName: docker.io/thorlin/slot-demo-game-client
-    newTag: v0.6.0
+    newTag: latest

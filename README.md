@@ -147,3 +147,14 @@ resources/helm/               values of the NATS and NACK charts
 taskfile.yaml                 entry point: task --list
 .secrets/                     generated keys and tokens (task keys:generate, not committed)
 ```
+
+## Screenshots
+
+### Gameplay
+![Gameplay](resources/images/play_screenshot.png)
+
+### Platform
+![Platform](resources/images/platform_screenshot.png)
+
+### Admin
+![Gameplay](resources/images/admin_screenshot.png)

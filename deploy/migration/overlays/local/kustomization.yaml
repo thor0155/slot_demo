@@ -22,16 +22,16 @@ patches:
 images:
   - name: slot-auth-migrate
     newName: docker.io/thorlin/slot-demo-auth-migrate
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-game-migrate
     newName: docker.io/thorlin/slot-demo-game-migrate
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-admin-migrate
     newName: docker.io/thorlin/slot-demo-admin-migrate
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-payment-migrate
     newName: docker.io/thorlin/slot-demo-payment-migrate
-    newTag: v0.6.0
+    newTag: latest
   - name: slot-platform-migrate
     newName: docker.io/thorlin/slot-demo-platform-migrate
-    newTag: v0.6.0
+    newTag: latest
