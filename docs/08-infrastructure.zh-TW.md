@@ -201,13 +201,13 @@ Gateway（Envoy Gateway，HTTPRoute；階段 6.4）：
 
 ## CI（GitHub Actions）
 
-[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/`、task 檔或 workflow 的 pull request 與推送到 main（只改 `deploy/` 或 `docs/` 不會執行）：
+[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔或 workflow 的 pull request 與推送到 main（只改文件或 `deploy/` 不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。另有每天一次的排程，對 main 檢查所有 Go 模組：程式碼沒變，govulncheck 的弱點資料庫也會更新。
 
 | Job | 內容 |
 |---|---|
-| `go`（每個模組一個） | `go.mod` 是否 tidy、wire、build、golangci-lint（`app/backend/.golangci.yml`）、govulncheck、帶 `-race` 的單元測試。測試以 testcontainers 在 runner 的 Docker 上啟動 MySQL、Redis、NATS；有測試被 skip 就讓 job 失敗，測試不會因為沒跑而通過。 |
-| `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）與單元測試；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。 |
-| `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。只改到 backend、compose、task 以外檔案的 pull request 會跳過。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
+| `go`（每個模組一個） | `go.mod` 是否 tidy、wire、build、golangci-lint（`app/backend/.golangci.yml`）、govulncheck、帶 `-race` 的單元測試。測試以 testcontainers 在 runner 的 Docker 上啟動 MySQL、Redis、NATS；有測試被 skip 就讓 job 失敗，測試不會因為沒跑而通過。只跑有變更的模組，改到 `pkg` 或 `.golangci.yml` 時全部跑。 |
+| `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）與單元測試；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。只跑有變更的前端。 |
+| `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。只在 backend、`app/infra`、compose 或 task 檔有變更時執行。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
 
 本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。
 

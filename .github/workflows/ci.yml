@@ -1,19 +1,26 @@
-# Checks the pull requests and pushes to main that change the application
-# (app/, docker compose included) or how it is built and checked (the task
-# files, this workflow); a change to deploy/ or docs/ alone runs nothing.
-# release.yml calls it too, and then it always runs.
+# Checks the pull requests and pushes to main that change the application's
+# code (app/, docker compose included) or what CI runs it with (the task
+# files, this workflow); a change to docs or deploy/ alone runs nothing.
+#
+# Each job runs only for the code that changed (the changes job decides). A
+# change to this workflow runs everything, and so does a release (release.yml
+# calls this workflow); the task files are only e2e's. Every day a scheduled
+# run checks every Go module on main: govulncheck's database changes even
+# when the code does not, and a module nobody touches would otherwise be
+# scanned only at the next release.
 #
 # - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
 #   the unit tests with -race. The tests start MySQL, Redis and NATS with
 #   testcontainers (go-framework testenv); the runner's Docker serves them.
 #   testenv skips when Docker is missing, so a skipped test fails the job:
-#   in CI they must run.
+#   in CI they must run. Only the modules that changed; a change to pkg
+#   or to the shared .golangci.yml runs every module.
 # - web: the platform site and the back office build (type check included)
 #   and run their unit tests; the game client runs its unit tests (its type
-#   check needs the Cocos editor's temp/).
+#   check needs the Cocos editor's temp/). Only the apps that changed.
 # - e2e: the compose stack, built from this commit, and every service's
-#   end-to-end suite. Skipped on pull requests that touch no backend,
-#   compose or task file. Called with a version (release.yml), it builds
+#   end-to-end suite, when the backend, its infra, compose or a task file
+#   changed (go and web run go and npm directly, not task). Called with a version (release.yml), it builds
 #   the images as that version and saves them once every suite passed, so
 #   the release pushes the images that were tested.
 name: CI
@@ -32,6 +39,8 @@ on:
       - "resources/taskfiles/**"
       - "taskfile.yaml"
       - ".github/workflows/ci.yml"
+  schedule:
+    - cron: "0 3 * * *" # daily, 03:00 UTC: every Go module, see changes
   workflow_call:
     inputs:
       version:
@@ -42,8 +51,13 @@ on:
 permissions:
   contents: read
 
+# A pull request shares one group, so a new push cancels the run for its old
+# commit. Every other run (push, schedule, release) gets a group of its own:
+# a group holds one waiting run and cancels the one already waiting, and a
+# push on main, compared only with the commit before it, must not be
+# dropped, or that commit's changes would never be checked.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -55,34 +69,83 @@ env:
 
 jobs:
   changes:
-    if: github.event_name == 'pull_request' # the paths filter needs a base to compare with
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
+      go: ${{ steps.pick.outputs.go }}
+      web: ${{ steps.pick.outputs.web }}
+      e2e: ${{ steps.pick.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
+      # A pull request is compared with its base, a push to main with the
+      # commit before it. A release (called with a version) checks it all.
       - uses: dorny/paths-filter@v3
         id: filter
+        if: inputs.version == '' && github.event_name != 'schedule'
         with:
           filters: |
-            backend:
+            all: # the checks themselves
+              - ".github/workflows/ci.yml"
+            go-pkg: # what every module uses: all of them run
+              - "app/backend/pkg/**"
+              - "app/backend/.golangci.yml"
+            go-auth:
+              - "app/backend/auth/**"
+            go-admin:
+              - "app/backend/admin/**"
+            go-game:
+              - "app/backend/game/**"
+            go-payment:
+              - "app/backend/payment/**"
+            go-platform:
+              - "app/backend/platform/**"
+            web-platform-web:
+              - "app/platform-web/**"
+            web-admin-web:
+              - "app/admin-web/**"
+            web-game-client:
+              - "app/game-client/**"
+            e2e:
               - "app/backend/**"
               - "app/infra/**"
               - "app/docker-compose.yaml"
-              - "resources/taskfiles/**"
+              - "resources/taskfiles/**" # e2e runs through task
               - "taskfile.yaml"
-              - ".github/workflows/ci.yml"
+      - name: Pick the jobs
+        id: pick
+        env:
+          RELEASE: ${{ inputs.version != '' }}
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+        run: |
+          go_all='["pkg","auth","admin","game","payment","platform"]'
+          web_all='["platform-web","admin-web","game-client"]'
+          if [ "$RELEASE" = true ] || jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
+            go=$go_all web=$web_all e2e=true
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            go=$go_all web='[]' e2e=false # new advisories, unchanged code
+          else
+            if jq -e 'index("go-pkg")' <<< "$CHANGES" > /dev/null; then
+              go=$go_all
+            else
+              go=$(jq -c '[.[] | select(startswith("go-")) | ltrimstr("go-")]' <<< "$CHANGES")
+            fi
+            web=$(jq -c '[.[] | select(startswith("web-")) | ltrimstr("web-")]' <<< "$CHANGES")
+            e2e=$(jq 'index("e2e") != null' <<< "$CHANGES")
+          fi
+          { echo "go=$go"; echo "web=$web"; echo "e2e=$e2e"; } >> "$GITHUB_OUTPUT"
+          echo "go: $go, web: $web, e2e: $e2e"
 
   go:
     name: go (${{ matrix.module }})
+    needs: changes
+    if: needs.changes.outputs.go != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        module: [pkg, auth, admin, game, payment, platform]
+        module: ${{ fromJSON(needs.changes.outputs.go) }}
     defaults:
       run:
         shell: bash
@@ -131,12 +194,14 @@ jobs:
 
   web:
     name: web (${{ matrix.app }})
+    needs: changes
+    if: needs.changes.outputs.web != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        app: [platform-web, admin-web, game-client]
+        app: ${{ fromJSON(needs.changes.outputs.web) }}
     defaults:
       run:
         working-directory: app/${{ matrix.app }}
@@ -156,8 +221,7 @@ jobs:
 
   e2e:
     needs: changes
-    # !cancelled(): run when changes was skipped (not a pull request)
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true') }}
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
