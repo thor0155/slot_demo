@@ -620,6 +620,24 @@ The end-to-end suites run when the backend, `app/infra`, compose, the task files
 
 The job builds the images from the commit (`task docker:build`), starts the stack (`task docker:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
 
+**The image build cache**
+
+```yaml
+- uses: docker/setup-buildx-action@v3
+- uses: crazy-max/ghaction-github-runtime@v3
+# ... a compose file with, per image:
+#   cache_from: ["type=gha,scope=<service>"]
+#   cache_to: ["type=gha,scope=<service>,mode=max"]
+- name: Build the images
+  env:
+    COMPOSE_FILE: docker-compose.yaml:${{ runner.temp }}/compose.cache.yaml
+    COMPOSE_BAKE: "true"
+```
+
+Each runner starts with an empty Docker, so without a cache every run builds every image from scratch. BuildKit can keep the layers in the GitHub Actions cache (`type=gha`): an image whose code did not change then takes its Go module download and compiled packages from the cache and only links again, and one that changed reuses its module download. That needs a BuildKit builder that can export a cache (`setup-buildx-action` creates one), compose building through it (`COMPOSE_BAKE`), and the cache service's token, which actions receive but `run` steps do not (`ghaction-github-runtime` exports it). The cache settings live in a compose file the step writes, added through `COMPOSE_FILE`, so local builds are unchanged; every image gets its own `scope`, or they would overwrite each other's cache. `mode=max` keeps the builder stage's layers too, not only the final image's. That comes to about 4 GB, and GitHub keeps 10 GB of cache per repository, dropping the least recently used entries beyond that. So only pushes to main write the cache; a pull request reads main's (a branch can read its base branch's cache) and builds what it changed. A copy per pull request would push main's out, and the next run would start cold: about twice the time of a build without a cache, since it also uploads every layer. With main's cache, the build took 2 minutes instead of about 8.
+
+The Dockerfile is laid out for the cache. The build metadata (`BUILD_DATE`, `BUILD_COMMIT`...) changes on every build: the date by the minute, the commit with every push (a PR's merge commit too). Every `RUN` after an `ARG` sees its value, so the Dockerfile declares these only just before the last `go build`, and compiles once before that without them (`go build -o /dev/null`): the compiled packages stay in that layer's Go build cache, and the last build, whose `-ldflags -X` values always differ, only links.
+
 ```yaml
 - name: platform
   if: ${{ !cancelled() && steps.stack.outcome == 'success' }}

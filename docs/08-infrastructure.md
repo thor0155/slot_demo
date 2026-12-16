@@ -207,7 +207,7 @@ Gateway (Envoy Gateway, HTTPRoute; phase 6.4):
 |---|---|
 | `go` (one per module) | `go.mod` tidy, wire, build, golangci-lint (`app/backend/.golangci.yml`), govulncheck, unit tests with `-race`. The tests start MySQL, Redis and NATS with testcontainers on the runner's Docker; a skipped test fails the job, so they cannot pass by not running. Only the modules that changed, all of them when `pkg` or `.golangci.yml` changed. |
 | `web` (one per front end) | The platform site and the back office build (type check included) and run their unit tests; the game client runs its unit tests (its type check needs the Cocos editor's `temp/`). Only the front ends that changed. |
-| `e2e` | Builds the images from the commit, starts the compose stack and runs every service's end-to-end suite; on failure the services' logs are uploaded as the `e2e-compose-logs` artifact. Only when the backend, `app/infra`, compose or a task file changed. The Cocos build needs a GUI, so CI has no game client image: an nginx answers on its port for the conformance checks. |
+| `e2e` | Builds the images from the commit, starts the compose stack and runs every service's end-to-end suite; on failure the services' logs are uploaded as the `e2e-compose-logs` artifact. The image layers are cached in the GitHub Actions cache: with unchanged code an image only links again, since the build metadata changes every build. Only when the backend, `app/infra`, compose or a task file changed. The Cocos build needs a GUI, so CI has no game client image: an nginx answers on its port for the conformance checks. |
 
 Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint and govulncheck versions (golangci-lint v2: a v1 binary cannot read the config).
 

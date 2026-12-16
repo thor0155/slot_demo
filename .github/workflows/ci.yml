@@ -238,9 +238,40 @@ jobs:
         with:
           version: 3.x
 
+      # Layer cache in the GitHub Actions cache: an image whose code did not
+      # change takes its module download and compiled packages from the cache
+      # and only links again (the build metadata changes on every build). The cache needs a
+      # BuildKit builder (setup-buildx) and the runtime token, which actions
+      # see but run steps do not (ghaction-github-runtime). A compose file
+      # added for this step gives every image its own cache scope, so they do
+      # not overwrite each other. Only pushes to main write the cache (about
+      # 4 GB, of the repository's 10 GB): pull requests read main's, as a
+      # branch can read its base branch's cache, and a copy per pull request
+      # would push main's out.
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - name: Cache settings for the images
+        env:
+          WRITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          cd app
+          {
+            echo "services:"
+            for s in $(docker compose --profile app config --format json | jq -r '.services | to_entries[] | select(.value.build) | .key'); do
+              echo "  $s:"
+              echo "    build:"
+              echo "      cache_from: [\"type=gha,scope=$s\"]"
+              if [ "$WRITE" = true ]; then
+                echo "      cache_to: [\"type=gha,scope=$s,mode=max\"]"
+              fi
+            done
+          } > "$RUNNER_TEMP/compose.cache.yaml"
+          cat "$RUNNER_TEMP/compose.cache.yaml"
       - name: Build the images
         env:
           VERSION: ${{ inputs.version }}
+          COMPOSE_FILE: docker-compose.yaml:${{ runner.temp }}/compose.cache.yaml
+          COMPOSE_BAKE: "true" # build with the buildx builder, which can use the cache
         run: task docker:build ${VERSION:+BUILD_VERSION=$VERSION}
 
       - name: Start the stack

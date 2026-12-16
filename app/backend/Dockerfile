@@ -5,12 +5,6 @@ FROM golang:1.27 AS builder
 
 ARG SERVICE
 ARG CMD=server
-ARG VER_MODULE="github.com/thor0155/go-framework/config"
-ARG ENV_NAME="production"
-ARG BUILD_VERSION="v0.0.0"
-ARG BUILD_DATE="unknown"
-ARG BUILD_COMMIT="unknown"
-ARG BUILD_BRANCH="unknown"
 
 # Build each service as a standalone module: pkg is resolved via its replace
 # directive, go-framework is downloaded at the version in go.mod.
@@ -28,7 +22,22 @@ COPY ${SERVICE}/ ./${SERVICE}/
 
 WORKDIR /src/${SERVICE}
 RUN wire ./cmd/${CMD}
-RUN CGO_ENABLED=0 GOOS=linux go build \
+# Compile first, without the build metadata: the compiled packages stay in
+# this layer's Go build cache, so with unchanged code the layer comes from the
+# cache, and the build below, whose -X values change on every build, only
+# links (-ldflags do not change the compiled packages).
+ENV CGO_ENABLED=0 GOOS=linux
+RUN go build -o /dev/null ./cmd/${CMD}
+# The build metadata comes last: every RUN after an ARG sees it, so a date or
+# commit that changes on each build would otherwise rebuild every layer above
+# from scratch, the wire install and the module download included.
+ARG VER_MODULE="github.com/thor0155/go-framework/config"
+ARG ENV_NAME="production"
+ARG BUILD_VERSION="v0.0.0"
+ARG BUILD_DATE="unknown"
+ARG BUILD_COMMIT="unknown"
+ARG BUILD_BRANCH="unknown"
+RUN go build \
     -ldflags \
     "-s -w \
     -X '${VER_MODULE}.appName=slot-${SERVICE}-${CMD}' \
