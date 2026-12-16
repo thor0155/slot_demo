@@ -6,7 +6,7 @@ This document explains what GitHub Actions is and how to write a workflow file, 
 
 - [`.github/workflows/claude-code-review.yml`](../.github/workflows/claude-code-review.yml): runs an automatic code review when a PR is opened or updated.
 - [`.github/workflows/claude.yml`](../.github/workflows/claude.yml): lets Claude answer or change code when someone mentions `@claude` in an issue or PR.
-- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): checks every PR and every push to main: lint, vulnerabilities, unit tests, the front ends and the end-to-end suites.
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): checks the PRs and pushes to main that change the application: lint, vulnerabilities, unit tests, the front ends and the end-to-end suites.
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml): on a `v*` tag, runs `ci.yml` and pushes the tested images to Docker Hub.
 
 ---
@@ -514,12 +514,18 @@ claude_args: |
 ```yaml
 on:
   pull_request:
+    paths:
+      - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
+    paths: [...]   # the same list
   workflow_call:
 ```
 
-Every PR, every push to main, and `workflow_call`, which lets another workflow (the release workflow) run the same checks as a step of its own.
+PRs and pushes to main that change the application (`app/`, docker compose included) or how it is built and checked (the task files, this workflow). `paths` filters a whole workflow: a PR that changes only `deploy/`, `docs/` or the README starts no run at all. (Were these checks made required in branch protection, such a PR would wait for them forever: a check that never starts never passes.) `workflow_call` lets another workflow (the release workflow) run the same checks as a step of its own, whatever changed.
 
 **Cancel superseded runs**
 

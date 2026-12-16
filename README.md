@@ -129,8 +129,10 @@ app/
 ├── game-client/              Cocos Creator 3.8 project (tests: unit, e2e/, ui/; nginx Dockerfile)
 ├── infra/                    mysql/ init script, nats/ streams, onboard/ (provider slotdemo and its game)
 └── docker-compose.yaml       profiles: infra, app, client, web
+deploy/                       Kubernetes (Kustomize): bootstrap, data, migration; namespace slot-demo
 docs/                         system design, one file per system (en + zh-TW)
-resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web)
+resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web, k8s)
+resources/helm/               values of the NATS and NACK charts
 taskfile.yaml                 entry point: task --list
 .secrets/                     generated keys and tokens (task keys:generate, not committed)
 ```

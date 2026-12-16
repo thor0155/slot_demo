@@ -1,0 +1,41 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: admin-migrate
+  labels:
+    app.kubernetes.io/name: admin-migrate
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: admin-migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: slot-admin-migrate
+          args: ["migrate"]
+          # Argon2id (the admin bootstrap's password) takes 19 MiB
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: DB_MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: ADMIN_DB_PASSWORD
+            # The first super admin (docs/04-admin-service.md) comes from
+            # the overlay: without one, migrate fails on an empty database
+            # instead of creating an account anyone could know.
+          volumeMounts:
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: app-secrets

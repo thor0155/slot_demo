@@ -1,0 +1,37 @@
+namespace: slot-demo
+
+resources:
+  - ../../base
+
+patches:
+  # The development super admin, as in docker compose: a known password and
+  # the TOTP secret of .secrets/, so tests can sign in. Local only.
+  - target: { kind: Job, name: admin-migrate }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ADMIN_BOOTSTRAP_EMAIL, value: admin@slotdemo.local }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ADMIN_BOOTSTRAP_PASSWORD, value: admin_dev_pw1 }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: ADMIN_BOOTSTRAP_TOTP_FILE, value: /secrets/admin-bootstrap.totp }
+
+# The release the cluster runs (.github/workflows/release.yml pushes it).
+images:
+  - name: slot-auth-migrate
+    newName: docker.io/thorlin/slot-demo-auth-migrate
+    newTag: v0.6.0
+  - name: slot-game-migrate
+    newName: docker.io/thorlin/slot-demo-game-migrate
+    newTag: v0.6.0
+  - name: slot-admin-migrate
+    newName: docker.io/thorlin/slot-demo-admin-migrate
+    newTag: v0.6.0
+  - name: slot-payment-migrate
+    newName: docker.io/thorlin/slot-demo-payment-migrate
+    newTag: v0.6.0
+  - name: slot-platform-migrate
+    newName: docker.io/thorlin/slot-demo-platform-migrate
+    newTag: v0.6.0

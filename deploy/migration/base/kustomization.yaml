@@ -1,0 +1,15 @@
+# One Job per service: each migrates its own database (versioned GORM
+# migrations, safe to run again). A Job's pod template cannot change, so
+# task k8s:apply:migration deletes the finished Jobs before applying a new
+# version.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: slot-demo
+      app.kubernetes.io/component: migration
+
+resources:
+  - auth-migrate.yaml
+  - game-migrate.yaml
+  - admin-migrate.yaml
+  - payment-migrate.yaml
+  - platform-migrate.yaml

@@ -1,0 +1,136 @@
+# Kubernetes, on a local cluster (Docker Desktop's kind). Everything of the
+# project lives in the slot-demo namespace; the few cluster-scoped objects
+# carry the slot-demo prefix. cert-manager and Envoy Gateway are shared
+# cluster add-ons: installed when missing, never removed by k8s:delete.
+#   task k8s:apply    task k8s:status    task k8s:delete
+version: "3"
+
+vars:
+  NS: slot-demo
+  OVERLAY: '{{.OVERLAY | default "local"}}'
+  DEPLOY_DIR: deploy
+  # the overlays read the secrets and init scripts outside their directory
+  KUSTOMIZE: kubectl kustomize --load-restrictor LoadRestrictionsNone
+  NATS_CHARTS: https://nats-io.github.io/k8s/helm/charts/
+  NATS_CHART_VERSION: 2.15.3
+  NACK_CHART_VERSION: 0.36.0
+  CERT_MANAGER_VERSION: v1.21.1
+
+# Helm with --repo still reads the local repo index cache; a repository added
+# for something else whose index is gone fails every install. These charts
+# use a repo config of their own (in .task/, git-ignored) instead.
+env:
+  HELM_REPOSITORY_CONFIG: "{{.ROOT_DIR}}/.task/helm/repositories.yaml"
+  HELM_REPOSITORY_CACHE: "{{.ROOT_DIR}}/.task/helm/cache"
+
+tasks:
+  apply:
+    desc: "Deploy everything in order: bootstrap, data, migration"
+    cmds:
+      - task: apply:bootstrap
+      - task: apply:data
+      - task: apply:migration
+
+  namespace:
+    desc: Create the slot-demo namespace
+    status:
+      - kubectl get ns {{.NS}}
+    cmds:
+      - kubectl create ns {{.NS}}
+      - kubectl label ns {{.NS}} app.kubernetes.io/part-of=slot-demo
+
+  # ------------------------------------------------------------- bootstrap
+  apply:bootstrap:
+    desc: The namespace, its secrets and the TLS certificate (waits until it is issued)
+    deps: [":keys:generate"]
+    cmds:
+      - task: namespace
+      - task: cert-manager:install
+      - task: cert:apitoken
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      # DNS-01 waits for the TXT record to propagate: a few minutes
+      - kubectl wait -n {{.NS}} --for=condition=Ready certificate/slot-demo-tls --timeout=600s
+
+  cert-manager:install:
+    desc: Install cert-manager (a shared cluster add-on) unless it is there
+    status:
+      - helm status cert-manager -n cert-manager
+    cmds:
+      - >-
+        helm install cert-manager oci://quay.io/jetstack/charts/cert-manager
+        --version {{.CERT_MANAGER_VERSION}} -n cert-manager --create-namespace
+        --set crds.enabled=true --wait
+
+  cert:apitoken:
+    desc: "Store the Cloudflare API token cert-manager answers DNS-01 with (DNS_API_TOKEN, from the environment or .env; Zone:DNS:Edit on thorlinlab.cc)"
+    status:
+      - kubectl get secret cloudflare-api-token -n cert-manager
+    cmds:
+      # a check in the command, not a precondition: Task checks those even
+      # when status says the secret is already there
+      - cmd: >-
+          test -n "$DNS_API_TOKEN" || { echo "DNS_API_TOKEN is not set, put it in .env or the environment"; exit 1; }
+        silent: true
+      - kubectl create secret generic cloudflare-api-token -n cert-manager --from-literal=api-token="$DNS_API_TOKEN"
+
+  # ------------------------------------------------------------- data
+  apply:data:
+    desc: MySQL, Redis, NATS with its streams, Mailpit (waits until they are ready)
+    cmds:
+      - task: namespace
+      - task: nats:install
+      - task: nack:install
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      - kubectl rollout status -n {{.NS}} statefulset/mysql --timeout=300s
+      - kubectl rollout status -n {{.NS}} deployment/redis --timeout=120s
+      - kubectl rollout status -n {{.NS}} deployment/mailpit --timeout=120s
+      - kubectl wait -n {{.NS}} --for=condition=Ready stream --all --timeout=120s
+
+  nats:install:
+    desc: Install NATS with JetStream (the official chart) in slot-demo
+    cmds:
+      - >-
+        helm upgrade --install nats nats --repo {{.NATS_CHARTS}} --version {{.NATS_CHART_VERSION}}
+        -n {{.NS}} -f resources/helm/nats.yaml --wait
+
+  nack:install:
+    desc: Install NACK, the JetStream controller that applies the Stream resources, in slot-demo
+    cmds:
+      - >-
+        helm upgrade --install nack nack --repo {{.NATS_CHARTS}} --version {{.NACK_CHART_VERSION}}
+        -n {{.NS}} -f resources/helm/nack.yaml --wait
+
+  # ------------------------------------------------------------- migration
+  apply:migration:
+    desc: Run every service's migration Job for the release in the overlay (waits until they complete)
+    cmds:
+      # a Job's pod template is immutable: start each release from a new Job
+      - kubectl delete job -n {{.NS}} -l app.kubernetes.io/component=migration --ignore-not-found
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/migration/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      - kubectl wait -n {{.NS}} --for=condition=Complete job -l app.kubernetes.io/component=migration --timeout=300s
+
+  # ------------------------------------------------------------- inspect
+  status:
+    desc: What runs in slot-demo
+    cmds:
+      - kubectl get all,pvc,certificate,stream -n {{.NS}}
+
+  # ------------------------------------------------------------- remove
+  delete:
+    desc: "Remove everything of the project: the slot-demo namespace with its data, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway and the Cloudflare token, shared with other projects)"
+    cmds:
+      # streams first, while NACK still runs to remove them
+      - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
+        ignore_error: true
+      - cmd: helm uninstall nack -n {{.NS}} --wait
+        ignore_error: true
+      - cmd: helm uninstall nats -n {{.NS}} --wait
+        ignore_error: true
+      - kubectl delete ns {{.NS}} --ignore-not-found --wait=true
+      - kubectl delete clusterissuer slot-demo-letsencrypt-staging slot-demo-letsencrypt-production --ignore-not-found
+      # NACK's CRDs (its chart's crds/, which helm uninstall keeps) are
+      # cluster-scoped; only this project uses them
+      - >-
+        kubectl delete crd --ignore-not-found
+        streams.jetstream.nats.io consumers.jetstream.nats.io streamtemplates.jetstream.nats.io
+        accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io

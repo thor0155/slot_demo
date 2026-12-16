@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: game-migrate
+  labels:
+    app.kubernetes.io/name: game-migrate
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: game-migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: slot-game-migrate
+          args: ["migrate"]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: DB_MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: GAME_DB_PASSWORD

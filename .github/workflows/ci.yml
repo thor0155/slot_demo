@@ -1,4 +1,7 @@
-# Checks every pull request and every push to main; release.yml calls it too.
+# Checks the pull requests and pushes to main that change the application
+# (app/, docker compose included) or how it is built and checked (the task
+# files, this workflow); a change to deploy/ or docs/ alone runs nothing.
+# release.yml calls it too, and then it always runs.
 #
 # - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
 #   the unit tests with -race. The tests start MySQL, Redis and NATS with
@@ -17,8 +20,18 @@ name: CI
 
 on:
   pull_request:
+    paths: # keep in step with push
+      - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
+    paths:
+      - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   workflow_call:
     inputs:
       version:
