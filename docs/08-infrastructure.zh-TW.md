@@ -201,7 +201,7 @@ Gateway（Envoy Gateway，HTTPRoute；階段 6.4）：
 
 ## CI（GitHub Actions）
 
-[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔或 workflow 的 pull request 與推送到 main（只改文件或 `deploy/` 不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。
+[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔或 workflow 的 pull request 與推送到 main（只改文件或 `deploy/` 不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。另有每天一次的排程，對 main 檢查所有 Go 模組：程式碼沒變，govulncheck 的弱點資料庫也會更新。
 
 | Job | 內容 |
 |---|---|

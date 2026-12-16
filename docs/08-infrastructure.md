@@ -201,7 +201,7 @@ Gateway (Envoy Gateway, HTTPRoute; phase 6.4):
 
 ## CI (GitHub Actions)
 
-[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change code under `app/`, the task files or the workflow (a change to docs or `deploy/` alone runs nothing). Within that, the `changes` job picks what to check: only the Go modules, front ends and end-to-end suites whose code changed. A change to `pkg` or to the shared `app/backend/.golangci.yml` checks every module; a change to the task files runs only `e2e` (`go` and `web` call go and npm directly), and a change to `ci.yml`, like a release, checks everything.
+[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change code under `app/`, the task files or the workflow (a change to docs or `deploy/` alone runs nothing). Within that, the `changes` job picks what to check: only the Go modules, front ends and end-to-end suites whose code changed. A change to `pkg` or to the shared `app/backend/.golangci.yml` checks every module; a change to the task files runs only `e2e` (`go` and `web` call go and npm directly), and a change to `ci.yml`, like a release, checks everything. A daily scheduled run checks every Go module on main, since govulncheck's database changes even when the code does not.
 
 | Job | Contents |
 |---|---|

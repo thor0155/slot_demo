@@ -522,10 +522,12 @@ on:
   push:
     branches: [main]
     paths: [...]   # the same list
+  schedule:
+    - cron: "0 3 * * *"
   workflow_call:
 ```
 
-PRs and pushes to main that change the application's code (`app/`, docker compose included) or what CI runs it with (the task files, this workflow). `paths` filters a whole workflow: a PR that changes only docs, `deploy/` or the README starts no run at all. (Were these checks made required in branch protection, such a PR would wait for them forever: a check that never starts never passes.) `workflow_call` lets another workflow (the release workflow) run the same checks as a step of its own, whatever changed.
+PRs and pushes to main that change the application's code (`app/`, docker compose included) or what CI runs it with (the task files, this workflow). `paths` filters a whole workflow: a PR that changes only docs, `deploy/` or the README starts no run at all. (Were these checks made required in branch protection, such a PR would wait for them forever: a check that never starts never passes.) `schedule` runs it every day at 03:00 UTC on main (see `changes` below). `workflow_call` lets another workflow (the release workflow) run the same checks as a step of its own, whatever changed.
 
 **Cancel superseded runs**
 
@@ -566,7 +568,7 @@ env:
       # ... one per module and front end, then e2e (with the task files)
 ```
 
-`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to `ci.yml` (the `all` filter) runs everything: it changes the checks themselves. A change to the task files runs only `e2e`, the one job that runs through `task` (`go` and `web` call go and npm directly); left unchecked, a broken one would surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything.
+`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to `ci.yml` (the `all` filter) runs everything: it changes the checks themselves. A change to the task files runs only `e2e`, the one job that runs through `task` (`go` and `web` call go and npm directly); left unchecked, a broken one would surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything. The daily `schedule` run skips it too and checks every Go module on main: govulncheck compares the code with a database of advisories that keeps growing, so a module nobody changes would otherwise be scanned again only at the next release, which a new advisory would then block.
 
 **`go`: a matrix over the modules**
 

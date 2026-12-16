@@ -4,7 +4,10 @@
 #
 # Each job runs only for the code that changed (the changes job decides). A
 # change to this workflow runs everything, and so does a release (release.yml
-# calls this workflow); the task files are only e2e's:
+# calls this workflow); the task files are only e2e's. Every day a scheduled
+# run checks every Go module on main: govulncheck's database changes even
+# when the code does not, and a module nobody touches would otherwise be
+# scanned only at the next release.
 #
 # - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
 #   the unit tests with -race. The tests start MySQL, Redis and NATS with
@@ -36,6 +39,8 @@ on:
       - "resources/taskfiles/**"
       - "taskfile.yaml"
       - ".github/workflows/ci.yml"
+  schedule:
+    - cron: "0 3 * * *" # daily, 03:00 UTC: every Go module, see changes
   workflow_call:
     inputs:
       version:
@@ -72,7 +77,7 @@ jobs:
       # commit before it. A release (called with a version) checks it all.
       - uses: dorny/paths-filter@v3
         id: filter
-        if: inputs.version == ''
+        if: inputs.version == '' && github.event_name != 'schedule'
         with:
           filters: |
             all: # the checks themselves
@@ -112,6 +117,8 @@ jobs:
           web_all='["platform-web","admin-web","game-client"]'
           if [ "$RELEASE" = true ] || jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
             go=$go_all web=$web_all e2e=true
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            go=$go_all web='[]' e2e=false # new advisories, unchanged code
           else
             if jq -e 'index("go-pkg")' <<< "$CHANGES" > /dev/null; then
               go=$go_all

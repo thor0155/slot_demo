@@ -522,10 +522,12 @@ on:
   push:
     branches: [main]
     paths: [...]   # 同一份清單
+  schedule:
+    - cron: "0 3 * * *"
   workflow_call:
 ```
 
-修改到應用程式程式碼（`app/`，包含 docker compose）或 CI 執行它所用的檔案（task 檔、這個 workflow）的 PR 與推送到 main。`paths` 過濾的是整個 workflow：只改文件、`deploy/` 或 README 的 PR 完全不會啟動。（若在 branch protection 把這些檢查設為必要，這種 PR 會一直等不到它們：沒有啟動的檢查永遠不會通過。）`workflow_call` 讓另一個 workflow（release workflow）不論改了什麼，都能把同一套檢查當成自己的一個步驟來跑。
+修改到應用程式程式碼（`app/`，包含 docker compose）或 CI 執行它所用的檔案（task 檔、這個 workflow）的 PR 與推送到 main。`paths` 過濾的是整個 workflow：只改文件、`deploy/` 或 README 的 PR 完全不會啟動。（若在 branch protection 把這些檢查設為必要，這種 PR 會一直等不到它們：沒有啟動的檢查永遠不會通過。）`schedule` 每天 03:00 UTC 對 main 執行一次（見下面的 `changes`）。`workflow_call` 讓另一個 workflow（release workflow）不論改了什麼，都能把同一套檢查當成自己的一個步驟來跑。
 
 **取消過時的執行**
 
@@ -566,7 +568,7 @@ env:
       # ... 每個模組與前端各一個，最後是 e2e（含 task 檔）
 ```
 
-`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。改到 `ci.yml`（`all` filter）全部都跑：它改的是檢查本身。改到 task 檔只跑 `e2e`，它是唯一透過 `task` 執行的 job（`go` 與 `web` 直接呼叫 go 與 npm）；不檢查的話，改壞了要到下一個不相關的 PR 才失敗，或卡住下一次發布。發布版本會傳入 `version` 並略過 filter，全部檢查。
+`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。改到 `ci.yml`（`all` filter）全部都跑：它改的是檢查本身。改到 task 檔只跑 `e2e`，它是唯一透過 `task` 執行的 job（`go` 與 `web` 直接呼叫 go 與 npm）；不檢查的話，改壞了要到下一個不相關的 PR 才失敗，或卡住下一次發布。發布版本會傳入 `version` 並略過 filter，全部檢查。每天一次的 `schedule` 執行也略過 filter，對 main 檢查所有 Go 模組：govulncheck 拿程式碼比對的弱點資料庫一直在增加，沒人改的模組否則要等下一次發布才會再掃，屆時新公告的弱點就會擋住發布。
 
 **`go`：對模組展開 matrix**
 
