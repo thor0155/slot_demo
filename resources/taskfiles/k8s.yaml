@@ -3,6 +3,8 @@
 # carry the slot-demo prefix. cert-manager and Envoy Gateway are shared
 # cluster add-ons: installed when missing, never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
+# The sites are https://{platform,play,admin}.slot-demo.thorlinlab.cc: point
+# them at 127.0.0.1 in the hosts file.
 version: "3"
 
 vars:
@@ -15,6 +17,7 @@ vars:
   NATS_CHART_VERSION: 2.15.3
   NACK_CHART_VERSION: 0.36.0
   CERT_MANAGER_VERSION: v1.21.1
+  ENVOY_GATEWAY_VERSION: v1.8.3
 
 # Helm with --repo still reads the local repo index cache; a repository added
 # for something else whose index is gone fails every install. These charts
@@ -25,11 +28,12 @@ env:
 
 tasks:
   apply:
-    desc: "Deploy everything in order: bootstrap, data, migration"
+    desc: "Deploy everything in order: bootstrap, data, migration, apps"
     cmds:
       - task: apply:bootstrap
       - task: apply:data
       - task: apply:migration
+      - task: apply:apps
 
   namespace:
     desc: Create the slot-demo namespace
@@ -109,17 +113,41 @@ tasks:
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/migration/overlays/{{.OVERLAY}} | kubectl apply -f -"
       - kubectl wait -n {{.NS}} --for=condition=Complete job -l app.kubernetes.io/component=migration --timeout=300s
 
+  # ------------------------------------------------------------- apps
+  apply:apps:
+    desc: The services, the sites and the Gateway, then onboard the game (waits until they are ready)
+    cmds:
+      - task: envoy:install
+      # a Job's pod template is immutable: onboard again from a new Job
+      - kubectl delete job -n {{.NS}} platform-onboard --ignore-not-found
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      - kubectl rollout status -n {{.NS}} deployment -l app.kubernetes.io/part-of=slot-demo --timeout=300s
+      - kubectl wait -n {{.NS}} --for=condition=Programmed gateway/slot-demo --timeout=180s
+      - kubectl wait -n {{.NS}} --for=condition=Complete job/platform-onboard --timeout=180s
+
+  envoy:install:
+    desc: Install Envoy Gateway (a shared cluster add-on) unless it is there
+    status:
+      - helm status eg -n envoy-gateway-system
+    cmds:
+      - >-
+        helm install eg oci://docker.io/envoyproxy/gateway-helm
+        --version {{.ENVOY_GATEWAY_VERSION}} -n envoy-gateway-system --create-namespace --wait
+
   # ------------------------------------------------------------- inspect
   status:
     desc: What runs in slot-demo
     cmds:
-      - kubectl get all,pvc,certificate,stream -n {{.NS}}
+      - kubectl get all,pvc,certificate,stream,gateway,httproute -n {{.NS}}
 
   # ------------------------------------------------------------- remove
   delete:
     desc: "Remove everything of the project: the slot-demo namespace with its data, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway and the Cloudflare token, shared with other projects)"
     cmds:
-      # streams first, while NACK still runs to remove them
+      # the Gateway first, so Envoy Gateway removes its Envoy
+      - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
+        ignore_error: true
+      # streams next, while NACK still runs to remove them
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
         ignore_error: true
       - cmd: helm uninstall nack -n {{.NS}} --wait
@@ -128,6 +156,7 @@ tasks:
         ignore_error: true
       - kubectl delete ns {{.NS}} --ignore-not-found --wait=true
       - kubectl delete clusterissuer slot-demo-letsencrypt-staging slot-demo-letsencrypt-production --ignore-not-found
+      - kubectl delete gatewayclass slot-demo --ignore-not-found
       # NACK's CRDs (its chart's crds/, which helm uninstall keeps) are
       # cluster-scoped; only this project uses them
       - >-

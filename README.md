@@ -35,7 +35,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 4.5 | platform service: the wallet moves out of game (debit, credit, rollback; lobby and catalog) | ✅ |
 | 4.6 | React platform site and game launch (launch token, game session, the Cocos client as the game only in an iframe, provider integration) | ✅ |
 | 5 | admin service and React admin web (operations, gaming and cash reports, reconciliation, finance pages; [docs/12-accounting.md](docs/12-accounting.md)) | ✅ |
-| 6 | Kubernetes and GitHub Actions | ⏳ |
+| 6 | Kubernetes and GitHub Actions | ✅ |
 
 ## Prerequisites
 
@@ -79,6 +79,17 @@ task platform:migrate && task platform:run
 ```
 
 A MySQL volume created before a service's database existed: `task docker:mysql:init` re-runs the (idempotent) init script that creates the databases and users.
+
+### C. Kubernetes (local)
+
+On Docker Desktop's Kubernetes (kind), with the release images from Docker Hub:
+
+```bash
+task k8s:apply                # certificate, data stores, migrations, services and Gateway (needs DNS_API_TOKEN once)
+task k8s:status
+```
+
+Point `platform.slot-demo.thorlinlab.cc`, `play.slot-demo.thorlinlab.cc` and `admin.slot-demo.thorlinlab.cc` at `127.0.0.1` in the hosts file, then open https://platform.slot-demo.thorlinlab.cc (back office: https://admin.slot-demo.thorlinlab.cc). `task k8s:delete` removes it all. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
 
 ### Tests
 
@@ -129,7 +140,7 @@ app/
 ├── game-client/              Cocos Creator 3.8 project (tests: unit, e2e/, ui/; nginx Dockerfile)
 ├── infra/                    mysql/ init script, nats/ streams, onboard/ (provider slotdemo and its game)
 └── docker-compose.yaml       profiles: infra, app, client, web
-deploy/                       Kubernetes (Kustomize): bootstrap, data, migration; namespace slot-demo
+deploy/                       Kubernetes (Kustomize): bootstrap, data, migration, apps; namespace slot-demo
 docs/                         system design, one file per system (en + zh-TW)
 resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web, k8s)
 resources/helm/               values of the NATS and NACK charts

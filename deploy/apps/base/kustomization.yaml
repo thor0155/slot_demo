@@ -1,0 +1,32 @@
+# The services, the sites and the Gateway. The images' defaults already name
+# the data stores and each other by their Service names (mysql, redis, nats,
+# platform, ...), so only what differs from docker compose is set here; the
+# public host names and URLs are the overlay's.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: slot-demo
+    includeSelectors: false
+
+resources:
+  - auth
+  - game
+  - admin
+  - payment
+  - platform
+  - platform-web
+  - admin-web
+  - game-client
+  - onboard
+  - gateway
+
+# Shared by every backend service.
+configMapGenerator:
+  - name: backend-env
+    literals:
+      - LOG_LEVEL=info
+      - GIN_MODE=release
+      # who may say who the client is (X-Forwarded-For): Envoy and admin-web,
+      # in the pod network; the overlay sets the cluster's pod CIDR
+      - HTTP_TRUSTED_PROXIES=
+    options:
+      disableNameSuffixHash: true

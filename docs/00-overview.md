@@ -184,3 +184,7 @@ slot_demo/
    - **5.4** payment cash reports and reconciliation, against the mock provider's statement and against platform's deposits ✅
    - **5.5** admin finance pages: revenue, top players, payments, reconciliation, and a finance role ✅
 6. Kubernetes + GitHub Actions
+   - **6.1** CI: lint, vulnerabilities, unit tests with testcontainers, front ends, end-to-end suites ✅
+   - **6.2** releases: tagged images on Docker Hub ✅
+   - **6.3** Kubernetes bootstrap, data stores and migrations ✅
+   - **6.4** Kubernetes services, sites and the Envoy Gateway ✅
