@@ -548,19 +548,40 @@ env:
 
 `1.27.x` takes the latest Go patch release, at least the `go 1.27.5` that `go.mod` asks for: a newer patch carries the standard library's latest security fixes, which govulncheck would otherwise report. The lint and vulnerability versions match `task backend:lint` and `task backend:vuln`, so a local run gives the same answer.
 
+**`changes`: what to check**
+
+```yaml
+- uses: dorny/paths-filter@v3
+  id: filter
+  if: inputs.version == ''
+  with:
+    filters: |
+      all:
+        - ".github/workflows/ci.yml"
+      go-pkg:
+        - "app/backend/pkg/**"
+      go-auth:
+        - "app/backend/auth/**"
+      # ... one per module and front end, then e2e
+```
+
+`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`; a change to `ci.yml` runs everything, since it may change any check. A release passes a `version` and skips the filter: it checks everything.
+
 **`go`: a matrix over the modules**
 
 ```yaml
+needs: changes
+if: needs.changes.outputs.go != '[]'
 strategy:
   fail-fast: false
   matrix:
-    module: [pkg, auth, admin, game, payment, platform]
+    module: ${{ fromJSON(needs.changes.outputs.go) }}
 defaults:
   run:
     working-directory: app/backend/${{ matrix.module }}
 ```
 
-The matrix makes six jobs that run in parallel, one per Go module; `fail-fast: false` lets the others finish when one fails, so a run shows every broken module. Each job checks, in order:
+`fromJSON` turns the `changes` output into the matrix, so only the modules that changed get a job (all six when `pkg` changed). A matrix with no entries is an error, hence the `if`: with no module changed the job is skipped. The jobs run in parallel; `fail-fast: false` lets the others finish when one fails, so a run shows every broken module. Each job checks, in order:
 
 1. `go mod tidy` changes nothing (`git diff --exit-code`).
 2. wire generates `wire_gen.go` (it is not committed), only in modules that have a `cmd/*/wire.go` (`if: hashFiles(...) != ''`).
@@ -582,17 +603,17 @@ run: |
 
 **`web`: the front ends**
 
-A matrix over `platform-web`, `admin-web` and `game-client`: `npm ci`, then `npm run build` (which type-checks) and `npm test`. `setup-node` caches the npm downloads by `package-lock.json`. The game client skips the build: its type check needs the `temp/` folder the Cocos editor generates.
+A matrix over the front ends that changed, out of `platform-web`, `admin-web` and `game-client`, built from `changes` the same way: `npm ci`, then `npm run build` (which type-checks) and `npm test`. `setup-node` caches the npm downloads by `package-lock.json`. The game client skips the build: its type check needs the `temp/` folder the Cocos editor generates.
 
 **`e2e`: the whole stack**
 
 ```yaml
 e2e:
   needs: changes
-  if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+  if: needs.changes.outputs.e2e == 'true'
 ```
 
-The `changes` job uses `dorny/paths-filter` to tell whether the PR touches the backend, the infrastructure, compose, the task files or `ci.yml`. A PR that changes only docs or a front end skips the end-to-end suites. Pushes to main and calls from another workflow always run them.
+The end-to-end suites run when the backend, `app/infra`, compose, the task files or `ci.yml` changed, and on every release. A change to docs or a front end alone skips them.
 
 The job builds the images from the commit (`task docker:build`), starts the stack (`task docker:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
 
@@ -643,7 +664,7 @@ jobs:
       version: ${{ github.ref_name }}
 ```
 
-A job with `uses:` instead of `steps:` runs a whole other workflow (a *reusable workflow*, which must list `workflow_call` among its triggers). Every check of the pull requests runs again on the tagged commit, with no copy of their steps. `with:` passes inputs that `ci.yml` declares under `on.workflow_call.inputs`; `permissions:` must cover what the called workflow's jobs ask for, here the `changes` job's `pull-requests: read`, even though that job skips here (it needs a pull request to compare with).
+A job with `uses:` instead of `steps:` runs a whole other workflow (a *reusable workflow*, which must list `workflow_call` among its triggers). Every check of the pull requests runs again on the tagged commit, with no copy of their steps. `with:` passes inputs that `ci.yml` declares under `on.workflow_call.inputs`; `permissions:` must cover what the called workflow's jobs ask for, here the `changes` job's `pull-requests: read`, even though the release skips its filter.
 
 Given a `version`, `ci.yml`'s e2e job builds the images as that version, and after every suite passed saves them:
 

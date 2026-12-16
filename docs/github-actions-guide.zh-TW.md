@@ -548,19 +548,40 @@ env:
 
 `1.27.x` 取 Go 最新的 patch 版，不低於 `go.mod` 要求的 `go 1.27.5`：新的 patch 帶有標準函式庫最新的安全修補，否則 govulncheck 會回報。lint 與弱點檢查的版本與 `task backend:lint`、`task backend:vuln` 相同，本機跑的結果與 CI 一致。
 
+**`changes`：要檢查哪些部分**
+
+```yaml
+- uses: dorny/paths-filter@v3
+  id: filter
+  if: inputs.version == ''
+  with:
+    filters: |
+      all:
+        - ".github/workflows/ci.yml"
+      go-pkg:
+        - "app/backend/pkg/**"
+      go-auth:
+        - "app/backend/auth/**"
+      # ... 每個模組與前端各一個，最後是 e2e
+```
+
+`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `ci.yml` 全部都跑，因為任何檢查都可能被改到。發布版本會傳入 `version` 並略過 filter，全部檢查。
+
 **`go`：對模組展開 matrix**
 
 ```yaml
+needs: changes
+if: needs.changes.outputs.go != '[]'
 strategy:
   fail-fast: false
   matrix:
-    module: [pkg, auth, admin, game, payment, platform]
+    module: ${{ fromJSON(needs.changes.outputs.go) }}
 defaults:
   run:
     working-directory: app/backend/${{ matrix.module }}
 ```
 
-matrix 產生六個平行的 job，每個 Go 模組一個；`fail-fast: false` 讓某個失敗時其他的仍跑完，一次執行就看得到所有壞掉的模組。每個 job 依序檢查：
+`fromJSON` 把 `changes` 的輸出變成 matrix，只有變更的模組才有 job（改到 `pkg` 時六個都有）。沒有任何項目的 matrix 會報錯，所以加上 `if`：沒有模組變更時 job 直接跳過。這些 job 平行執行；`fail-fast: false` 讓某個失敗時其他的仍跑完，一次執行就看得到所有壞掉的模組。每個 job 依序檢查：
 
 1. `go mod tidy` 沒有改動任何東西（`git diff --exit-code`）。
 2. wire 產生 `wire_gen.go`（它不進版控），只在有 `cmd/*/wire.go` 的模組執行（`if: hashFiles(...) != ''`）。
@@ -582,17 +603,17 @@ run: |
 
 **`web`：前端**
 
-對 `platform-web`、`admin-web`、`game-client` 展開 matrix：`npm ci`，接著 `npm run build`（含型別檢查）與 `npm test`。`setup-node` 依 `package-lock.json` 快取 npm 下載。遊戲客戶端不跑 build：它的型別檢查需要 Cocos 編輯器產生的 `temp/` 資料夾。
+對 `platform-web`、`admin-web`、`game-client` 中有變更的前端展開 matrix，同樣由 `changes` 產生：`npm ci`，接著 `npm run build`（含型別檢查）與 `npm test`。`setup-node` 依 `package-lock.json` 快取 npm 下載。遊戲客戶端不跑 build：它的型別檢查需要 Cocos 編輯器產生的 `temp/` 資料夾。
 
 **`e2e`：整個 stack**
 
 ```yaml
 e2e:
   needs: changes
-  if: github.event_name != 'pull_request' || needs.changes.outputs.backend == 'true'
+  if: needs.changes.outputs.e2e == 'true'
 ```
 
-`changes` job 用 `dorny/paths-filter` 判斷 PR 是否動到 backend、基礎設施、compose、task 檔或 `ci.yml`。只改文件或前端的 PR 會跳過端對端測試；推送到 main 與被其他 workflow 呼叫時一律執行。
+backend、`app/infra`、compose、task 檔或 `ci.yml` 有變更時，以及每次發布版本時，才跑端對端測試；只改文件或前端則跳過。
 
 這個 job 以該 commit 建置映像（`task docker:build`）、啟動 stack（`task docker:up`），等每個服務的 `/readyz` 與 `platform-onboard` 完成，再執行各服務的測試（`task <service>:e2e`）。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像；由一個 nginx 容器在它的 port 上回應，平台的串接檢查只需要這樣。
 
@@ -643,7 +664,7 @@ jobs:
       version: ${{ github.ref_name }}
 ```
 
-用 `uses:` 取代 `steps:` 的 job 會執行另一整個 workflow（*reusable workflow*，它的觸發條件必須包含 `workflow_call`）。PR 的每項檢查都在 tag 的 commit 上重跑一次，不必複製它們的步驟。`with:` 傳入 `ci.yml` 在 `on.workflow_call.inputs` 宣告的參數；`permissions:` 必須涵蓋被呼叫 workflow 中各 job 要求的權限，這裡是 `changes` job 的 `pull-requests: read`，即使它在這裡會跳過（它需要 PR 才有比較的基準）。
+用 `uses:` 取代 `steps:` 的 job 會執行另一整個 workflow（*reusable workflow*，它的觸發條件必須包含 `workflow_call`）。PR 的每項檢查都在 tag 的 commit 上重跑一次，不必複製它們的步驟。`with:` 傳入 `ci.yml` 在 `on.workflow_call.inputs` 宣告的參數；`permissions:` 必須涵蓋被呼叫 workflow 中各 job 要求的權限，這裡是 `changes` job 的 `pull-requests: read`，即使發布時它略過 filter。
 
 給了 `version` 時，`ci.yml` 的 e2e job 以該版本建置映像，所有測試通過後保存它們：
 
