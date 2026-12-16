@@ -516,13 +516,16 @@ on:
   pull_request:
     paths:
       - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
     paths: [...]   # the same list
   workflow_call:
 ```
 
-PRs and pushes to main that change the application's code (`app/`, docker compose included). `paths` filters a whole workflow: a PR that changes only docs, the task files, `deploy/` or this workflow starts no run at all. Such a change is checked by the next run that changes code, or by the next release. (Were these checks made required in branch protection, such a PR would wait for them forever: a check that never starts never passes.) `workflow_call` lets another workflow (the release workflow) run the same checks as a step of its own, whatever changed.
+PRs and pushes to main that change the application's code (`app/`, docker compose included) or what CI runs it with (the task files, this workflow). `paths` filters a whole workflow: a PR that changes only docs, `deploy/` or the README starts no run at all. (Were these checks made required in branch protection, such a PR would wait for them forever: a check that never starts never passes.) `workflow_call` lets another workflow (the release workflow) run the same checks as a step of its own, whatever changed.
 
 **Cancel superseded runs**
 
@@ -553,6 +556,10 @@ env:
   if: inputs.version == ''
   with:
     filters: |
+      all:
+        - "resources/taskfiles/**"
+        - "taskfile.yaml"
+        - ".github/workflows/ci.yml"
       go-pkg:
         - "app/backend/pkg/**"
         - "app/backend/.golangci.yml"
@@ -561,7 +568,7 @@ env:
       # ... one per module and front end, then e2e
 ```
 
-`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A release passes a `version` and skips the filter: it checks everything.
+`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to the task files or `ci.yml` (the `all` filter) runs everything: every job runs with them, and a broken one would otherwise surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything.
 
 **`go`: a matrix over the modules**
 
@@ -609,7 +616,7 @@ e2e:
   if: needs.changes.outputs.e2e == 'true'
 ```
 
-The end-to-end suites run when the backend, `app/infra` or compose changed, and on every release. A change to docs or a front end alone skips them.
+The end-to-end suites run when the backend, `app/infra`, compose, the task files or `ci.yml` changed, and on every release. A change to docs or a front end alone skips them.
 
 The job builds the images from the commit (`task docker:build`), starts the stack (`task docker:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
 

@@ -1,10 +1,10 @@
 # Checks the pull requests and pushes to main that change the application's
-# code (app/, docker compose included). A change to docs, the task files,
-# deploy/ or this workflow alone runs nothing. release.yml calls it too, and
-# then everything runs.
+# code (app/, docker compose included) or what CI runs it with (the task
+# files, this workflow); a change to docs or deploy/ alone runs nothing.
 #
-# Within that, each job runs only for the code that changed (the changes job
-# decides):
+# Each job runs only for the code that changed (the changes job decides). A
+# change to the task files or this workflow runs everything, since every job
+# depends on them, and so does a release (release.yml calls this workflow):
 #
 # - go: per module, go.mod tidy, wire, build, golangci-lint, govulncheck and
 #   the unit tests with -race. The tests start MySQL, Redis and NATS with
@@ -25,10 +25,16 @@ on:
   pull_request:
     paths: # keep in step with push
       - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
     paths:
       - "app/**"
+      - "resources/taskfiles/**"
+      - "taskfile.yaml"
+      - ".github/workflows/ci.yml"
   workflow_call:
     inputs:
       version:
@@ -68,6 +74,10 @@ jobs:
         if: inputs.version == ''
         with:
           filters: |
+            all: # what every job runs with
+              - "resources/taskfiles/**"
+              - "taskfile.yaml"
+              - ".github/workflows/ci.yml"
             go-pkg: # what every module uses: all of them run
               - "app/backend/pkg/**"
               - "app/backend/.golangci.yml"
@@ -99,7 +109,7 @@ jobs:
         run: |
           go_all='["pkg","auth","admin","game","payment","platform"]'
           web_all='["platform-web","admin-web","game-client"]'
-          if [ "$RELEASE" = true ]; then
+          if [ "$RELEASE" = true ] || jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
             go=$go_all web=$web_all e2e=true
           else
             if jq -e 'index("go-pkg")' <<< "$CHANGES" > /dev/null; then

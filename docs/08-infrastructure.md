@@ -201,7 +201,7 @@ Gateway (Envoy Gateway, HTTPRoute; phase 6.4):
 
 ## CI (GitHub Actions)
 
-[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change code under `app/` (a change to docs, the task files, `deploy/` or the workflow alone runs nothing). Within that, the `changes` job picks what to check: only the Go modules, front ends and end-to-end suites whose code changed. A change to `pkg` or to the shared `app/backend/.golangci.yml` checks every module; a release checks everything.
+[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change code under `app/`, the task files or the workflow (a change to docs or `deploy/` alone runs nothing). Within that, the `changes` job picks what to check: only the Go modules, front ends and end-to-end suites whose code changed. A change to `pkg` or to the shared `app/backend/.golangci.yml` checks every module; a change to the task files or `ci.yml`, which every job runs with, checks everything, and so does a release.
 
 | Job | Contents |
 |---|---|
