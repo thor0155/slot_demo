@@ -9,3 +9,13 @@ config:
         size: 1Gi
 natsBox:
   enabled: false
+container:
+  merge:
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { memory: 512Mi }
+reloader:
+  merge:
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { memory: 64Mi }
