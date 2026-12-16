@@ -620,6 +620,24 @@ backend、`app/infra`、compose、task 檔或 `ci.yml` 有變更時，以及每�
 
 這個 job 以該 commit 建置映像（`task docker:build`）、啟動 stack（`task docker:up`），等每個服務的 `/readyz` 與 `platform-onboard` 完成，再執行各服務的測試（`task <service>:e2e`）。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像；由一個 nginx 容器在它的 port 上回應，平台的串接檢查只需要這樣。
 
+**映像建置快取**
+
+```yaml
+- uses: docker/setup-buildx-action@v3
+- uses: crazy-max/ghaction-github-runtime@v3
+# ... 一份 compose 檔，每個映像各有：
+#   cache_from: ["type=gha,scope=<service>"]
+#   cache_to: ["type=gha,scope=<service>,mode=max"]
+- name: Build the images
+  env:
+    COMPOSE_FILE: docker-compose.yaml:${{ runner.temp }}/compose.cache.yaml
+    COMPOSE_BAKE: "true"
+```
+
+每個 runner 的 Docker 都是空的，沒有快取的話每次執行都要從頭建置所有映像。BuildKit 可以把 layer 存在 GitHub Actions 的快取（`type=gha`）：程式碼沒變的映像幾秒內就從快取取回，有變的也能重用 Go 模組下載那一層。這需要一個能匯出快取的 BuildKit builder（由 `setup-buildx-action` 建立）、讓 compose 透過它建置（`COMPOSE_BAKE`），以及快取服務的 token：action 拿得到，`run` 步驟拿不到（由 `ghaction-github-runtime` 匯出）。快取設定放在這個步驟寫出的 compose 檔，經由 `COMPOSE_FILE` 加入，本機建置不受影響；每個映像各有自己的 `scope`，否則會互相覆蓋快取。`mode=max` 連 builder 階段的 layer 也保存，不只最終映像的。GitHub 每個 repository 保留 10 GB 快取，超過時刪除最久沒用的項目。
+
+Dockerfile 也配合：建置資訊（`BUILD_DATE`、`BUILD_COMMIT`⋯）只在 `go build` 前才宣告。`ARG` 之後的每個 `RUN` 都看得到它的值，若在最上面宣告每次建置都會變的值，每一層都會無法命中快取。
+
 ```yaml
 - name: platform
   if: ${{ !cancelled() && steps.stack.outcome == 'success' }}

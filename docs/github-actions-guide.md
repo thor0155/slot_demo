@@ -620,6 +620,24 @@ The end-to-end suites run when the backend, `app/infra`, compose, the task files
 
 The job builds the images from the commit (`task docker:build`), starts the stack (`task docker:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
 
+**The image build cache**
+
+```yaml
+- uses: docker/setup-buildx-action@v3
+- uses: crazy-max/ghaction-github-runtime@v3
+# ... a compose file with, per image:
+#   cache_from: ["type=gha,scope=<service>"]
+#   cache_to: ["type=gha,scope=<service>,mode=max"]
+- name: Build the images
+  env:
+    COMPOSE_FILE: docker-compose.yaml:${{ runner.temp }}/compose.cache.yaml
+    COMPOSE_BAKE: "true"
+```
+
+Each runner starts with an empty Docker, so without a cache every run builds every image from scratch. BuildKit can keep the layers in the GitHub Actions cache (`type=gha`): an image whose code did not change then comes back from the cache in seconds, and one that changed reuses its Go module download. That needs a BuildKit builder that can export a cache (`setup-buildx-action` creates one), compose building through it (`COMPOSE_BAKE`), and the cache service's token, which actions receive but `run` steps do not (`ghaction-github-runtime` exports it). The cache settings live in a compose file the step writes, added through `COMPOSE_FILE`, so local builds are unchanged; every image gets its own `scope`, or they would overwrite each other's cache. `mode=max` keeps the builder stage's layers too, not only the final image's. GitHub keeps 10 GB of cache per repository and drops the least recently used entries beyond that.
+
+The Dockerfile helps by declaring the build metadata (`BUILD_DATE`, `BUILD_COMMIT`...) only just before `go build`: every `RUN` after an `ARG` sees its value, so a value that changes on each build declared at the top would make every layer a cache miss.
+
 ```yaml
 - name: platform
   if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
