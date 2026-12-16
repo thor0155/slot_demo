@@ -239,7 +239,8 @@ jobs:
           version: 3.x
 
       # Layer cache in the GitHub Actions cache: an image whose code did not
-      # change is rebuilt from the cache in seconds. The cache needs a
+      # change takes its module download and compiled packages from the cache
+      # and only links again (the build metadata changes on every build). The cache needs a
       # BuildKit builder (setup-buildx) and the runtime token, which actions
       # see but run steps do not (ghaction-github-runtime). A compose file
       # added for this step gives every image its own cache scope, so they do

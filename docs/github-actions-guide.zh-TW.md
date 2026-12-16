@@ -634,9 +634,9 @@ backend、`app/infra`、compose、task 檔或 `ci.yml` 有變更時，以及每�
     COMPOSE_BAKE: "true"
 ```
 
-每個 runner 的 Docker 都是空的，沒有快取的話每次執行都要從頭建置所有映像。BuildKit 可以把 layer 存在 GitHub Actions 的快取（`type=gha`）：程式碼沒變的映像幾秒內就從快取取回，有變的也能重用 Go 模組下載那一層。這需要一個能匯出快取的 BuildKit builder（由 `setup-buildx-action` 建立）、讓 compose 透過它建置（`COMPOSE_BAKE`），以及快取服務的 token：action 拿得到，`run` 步驟拿不到（由 `ghaction-github-runtime` 匯出）。快取設定放在這個步驟寫出的 compose 檔，經由 `COMPOSE_FILE` 加入，本機建置不受影響；每個映像各有自己的 `scope`，否則會互相覆蓋快取。`mode=max` 連 builder 階段的 layer 也保存，不只最終映像的。GitHub 每個 repository 保留 10 GB 快取，超過時刪除最久沒用的項目。
+每個 runner 的 Docker 都是空的，沒有快取的話每次執行都要從頭建置所有映像。BuildKit 可以把 layer 存在 GitHub Actions 的快取（`type=gha`）：程式碼沒變的映像從快取取得 Go 模組下載與編譯好的套件，只重新連結；有變的也能重用模組下載那一層。這需要一個能匯出快取的 BuildKit builder（由 `setup-buildx-action` 建立）、讓 compose 透過它建置（`COMPOSE_BAKE`），以及快取服務的 token：action 拿得到，`run` 步驟拿不到（由 `ghaction-github-runtime` 匯出）。快取設定放在這個步驟寫出的 compose 檔，經由 `COMPOSE_FILE` 加入，本機建置不受影響；每個映像各有自己的 `scope`，否則會互相覆蓋快取。`mode=max` 連 builder 階段的 layer 也保存，不只最終映像的。GitHub 每個 repository 保留 10 GB 快取，超過時刪除最久沒用的項目。
 
-Dockerfile 也配合：建置資訊（`BUILD_DATE`、`BUILD_COMMIT`⋯）只在 `go build` 前才宣告。`ARG` 之後的每個 `RUN` 都看得到它的值，若在最上面宣告每次建置都會變的值，每一層都會無法命中快取。
+Dockerfile 也為快取安排：建置資訊（`BUILD_DATE`、`BUILD_COMMIT`⋯）每次建置都會變，日期精確到分鐘，commit 每次 push 都不同（PR 的 merge commit 也是）。`ARG` 之後的每個 `RUN` 都看得到它的值，所以 Dockerfile 只在最後一次 `go build` 前才宣告它們，並在那之前先不帶它們編譯一次（`go build -o /dev/null`）：編譯好的套件留在那一層的 Go build cache，最後那次 `-ldflags -X` 值一定不同的 build 只需要連結。
 
 ```yaml
 - name: platform
