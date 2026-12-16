@@ -1,4 +1,4 @@
-# Values of NACK, NATS's JetStream controller (task nack:install): it turns
+# Values of NACK, NATS's JetStream controller (task k8s:nack:install): it turns
 # the Stream resources of deploy/data into streams. Namespaced: it watches
 # slot-demo only.
 jetstream:

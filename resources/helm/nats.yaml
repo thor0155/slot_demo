@@ -1,4 +1,4 @@
-# Values of the official NATS chart (task nats:install): one server with
+# Values of the official NATS chart (task k8s:nats:install): one server with
 # JetStream on a volume, as docker compose runs it. The Service is "nats",
 # the name the services' configs default to.
 config:

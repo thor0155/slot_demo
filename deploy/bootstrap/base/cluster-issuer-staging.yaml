@@ -12,7 +12,7 @@ spec:
     solvers:
       - dns01:
           cloudflare:
-            # in the cert-manager namespace: task cert:apitoken
+            # in the cert-manager namespace: task k8s:cert:apitoken
             apiTokenSecretRef:
               name: cloudflare-api-token
               key: api-token
