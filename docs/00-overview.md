@@ -129,7 +129,7 @@ slot_demo/
 │   ├── platform-web/          # React + Vite: sign-in, lobby, member center
 │   ├── admin-web/             # React + Vite
 │   └── docker-compose.yaml
-├── deploy/                    # Kustomize (later phase)
+├── deploy/                    # Kubernetes (Kustomize), namespace slot-demo
 ├── docs/                      # these documents
 └── resources/taskfiles/       # Task includes
 ```

@@ -1,0 +1,14 @@
+# The data stores, under the names the services' configs default to
+# (mysql, redis, nats, mailpit), so the images run unchanged. NATS itself is
+# the official Helm chart (task nats:install); its streams are NACK Stream
+# resources here. Plain StatefulSets and Deployments, one replica each: a
+# local cluster needs no operators.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: slot-demo
+
+resources:
+  - mysql
+  - redis
+  - mailpit
+  - nats

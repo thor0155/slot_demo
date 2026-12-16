@@ -1,0 +1,8 @@
+# What the namespace needs before anything runs in it: the TLS certificate
+# (cert-manager, Let's Encrypt over Cloudflare DNS-01). The overlay adds the
+# secrets. Cluster-scoped names carry the project prefix, so another project
+# on the same cluster (k8s_training) is never touched.
+resources:
+  - cluster-issuer-staging.yaml
+  - cluster-issuer-production.yaml
+  - certificate.yaml

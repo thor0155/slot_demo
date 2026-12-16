@@ -1,0 +1,50 @@
+namespace: slot-demo
+
+resources:
+  - ../../base
+
+patches:
+  - target: { kind: Certificate, name: slot-demo-tls }
+    patch: |-
+      - op: replace
+        path: /spec/dnsNames/0
+        value: "*.slot-demo.thorlinlab.cc"
+  - target: { kind: ClusterIssuer }
+    patch: |-
+      - op: replace
+        path: /spec/acme/solvers/0/selector/dnsZones/0
+        value: thorlinlab.cc
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+secretGenerator:
+  # The development secrets of `task keys:generate`, mounted at /secrets as
+  # in docker compose. Read from outside this directory: the tasks build
+  # with --load-restrictor LoadRestrictionsNone.
+  - name: app-secrets
+    files:
+      - ../../../../.secrets/auth-jwt.key
+      - ../../../../.secrets/auth-jwt.pub
+      - ../../../../.secrets/admin-jwt.key
+      - ../../../../.secrets/admin-jwt.pub
+      - ../../../../.secrets/game-jwt.key
+      - ../../../../.secrets/game-jwt.pub
+      - ../../../../.secrets/totp.key
+      - ../../../../.secrets/admin-totp.key
+      - ../../../../.secrets/admin-bootstrap.totp
+      - ../../../../.secrets/internal.token
+      - ../../../../.secrets/payment-mock.key
+      - ../../../../.secrets/provider-secrets.key
+      - ../../../../.secrets/provider-slotdemo.key
+  # The MySQL passwords: root, and one user per service database. The same
+  # development defaults as docker compose; a real environment would take
+  # them from a secret store instead.
+  - name: mysql-secret
+    literals:
+      - MYSQL_ROOT_PASSWORD=root_dev_pw
+      - AUTH_DB_PASSWORD=auth_dev_pw
+      - GAME_DB_PASSWORD=game_dev_pw
+      - ADMIN_DB_PASSWORD=admin_dev_pw
+      - PAYMENT_DB_PASSWORD=payment_dev_pw
+      - PLATFORM_DB_PASSWORD=platform_dev_pw

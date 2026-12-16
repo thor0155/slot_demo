@@ -158,34 +158,46 @@ app/backend/
 - 結構化日誌：zap，JSON 格式，含 `request_id`、`user_id`。
 - 健康檢查：`/healthz`（存活）、`/readyz`（依賴就緒）、`/livez`。
 
-## Kubernetes（後續階段）
+## Kubernetes
 
-沿用 `k8s_training` 的 Kustomize 結構：
+本機叢集（Docker Desktop 的 kind），沿用 `k8s_training` 的 Kustomize 結構。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer）都加上 `slot-demo-` 前綴，不會動到同一叢集上的其他專案。cert-manager 與 Envoy Gateway 是共用的叢集元件：缺少時才安裝，移除專案時不會一併移除。
 
 ```
 deploy/
-├── bootstrap/   cert-manager ClusterIssuer、Certificate
-├── data/        MySQL / Redis / NATS（啟用 JetStream；local overlay 使用 operator）
-├── migration/   各服務的 migration Job
-└── app/
-    ├── base/{auth,game,payment,admin,game-client,admin-web,gateway}
-    └── overlays/local
+├── bootstrap/   ClusterIssuer（Let's Encrypt，Cloudflare DNS-01）、萬用字元憑證
+│                *.slot-demo.thorlinlab.cc；local overlay 加上 secrets
+├── data/        MySQL（StatefulSet）、Redis、Mailpit、NACK Stream 資源
+├── migration/   各服務的 migration Job，使用發布的映像
+└── app/         服務、網站前端與 Gateway（階段 6.4）
+resources/helm/  NATS 與 NACK chart 的 values
 ```
 
-Gateway（Envoy Gateway，HTTPRoute）：
+| 層 | 執行的內容 | 說明 |
+|---|---|---|
+| bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、憑證 | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
+| data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。 |
+| migration | `auth-migrate` … `platform-migrate` Job，映像 tag 寫在 overlay 的 `images:` | Job 的 pod template 不能修改，所以 `k8s:apply:migration` 先刪除已完成的 Job，再執行該版本的 Job。admin 的 Job 與 compose 相同，會建立第一位超級管理員。 |
+
+overlay 會讀取目錄外的檔案（init script、`.secrets/`），所以 task 以 `kubectl kustomize --load-restrictor LoadRestrictionsNone` 建置。
+
+```bash
+task k8s:apply       # 依序 bootstrap、data、migration，每一步都等待完成
+task k8s:status      # pod、volume、憑證、streams
+task k8s:delete      # 移除 namespace 與其資料、ClusterIssuer、NACK 的 CRD
+```
+
+Gateway（Envoy Gateway，HTTPRoute；階段 6.4）：
 
 | Host | Path | Backend |
 |---|---|---|
-| `game.<domain>` | `/api/auth` | auth:8080 |
-| `game.<domain>` | `/api/game` | game:8080 |
-| `game.<domain>` | `/api/payment` | payment:8080 |
-| `game.<domain>` | `/ws` | game:8081（WebSocket upgrade） |
-| `game.<domain>` | `/` | game-client:80 |
-| `admin.<domain>` | `/api/admin` | admin:8080 |
-| `admin.<domain>` | `/ws` | admin:8081 |
-| `admin.<domain>` | `/` | admin-web:80 |
+| `app.slot-demo.thorlinlab.cc` | `/api/auth`、`/api/platform`、`/api/payment` | auth、platform、payment |
+| `app.slot-demo.thorlinlab.cc` | `/` | platform-web |
+| `play.slot-demo.thorlinlab.cc` | `/api/game`、`/ws` | game（`/ws` 為 WebSocket upgrade） |
+| `play.slot-demo.thorlinlab.cc` | `/` | game-client |
+| `admin.slot-demo.thorlinlab.cc` | `/api/admin`、`/ws` | admin |
+| `admin.slot-demo.thorlinlab.cc` | `/` | admin-web |
 
-`/internal` 不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，並可加上 NetworkPolicy 限制 auth/game 的內部 API 只給呼叫端存取（admin，以及呼叫 game 入帳 API 的 payment）。
+`/internal` 不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，並可加上 NetworkPolicy 限制內部 API 只給呼叫端存取。
 
 ## CI（GitHub Actions）
 

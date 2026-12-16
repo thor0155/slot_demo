@@ -1,0 +1,11 @@
+# Values of the official NATS chart (task nats:install): one server with
+# JetStream on a volume, as docker compose runs it. The Service is "nats",
+# the name the services' configs default to.
+config:
+  jetstream:
+    enabled: true
+    fileStore:
+      pvc:
+        size: 1Gi
+natsBox:
+  enabled: false

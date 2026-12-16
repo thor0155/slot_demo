@@ -1,0 +1,33 @@
+# The JetStream streams, as NACK Stream resources: the same definitions as
+# app/infra/nats/streams/*.json, which docker compose applies. Streams are
+# infrastructure; the services only publish and subscribe. Keep the two in
+# step when a stream changes.
+apiVersion: jetstream.nats.io/v1beta2
+kind: Stream
+metadata:
+  name: game
+spec:
+  name: GAME
+  subjects: ["game.>"]
+  retention: limits
+  storage: file
+  discard: old
+  maxAge: 168h
+  duplicateWindow: 2m
+  replicas: 1
+  allowDirect: true
+---
+apiVersion: jetstream.nats.io/v1beta2
+kind: Stream
+metadata:
+  name: platform
+spec:
+  name: PLATFORM
+  subjects: ["platform.>"]
+  retention: limits
+  storage: file
+  discard: old
+  maxAge: 168h
+  duplicateWindow: 2m
+  replicas: 1
+  allowDirect: true

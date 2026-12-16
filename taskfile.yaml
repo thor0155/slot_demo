@@ -44,6 +44,8 @@ includes:
     taskfile: ./resources/taskfiles/web.yaml
   admin-web:
     taskfile: ./resources/taskfiles/admin-web.yaml
+  k8s:
+    taskfile: ./resources/taskfiles/k8s.yaml
 
 tasks:
   default:

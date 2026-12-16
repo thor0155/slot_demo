@@ -1,0 +1,18 @@
+# One wildcard certificate for every host of the project (app, play,
+# admin); the Gateway terminates TLS with it. DNS-01 proves the domain
+# without any public address, which a local cluster does not have.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: slot-demo-tls
+spec:
+  secretName: slot-demo-tls
+  issuerRef:
+    name: slot-demo-letsencrypt-production
+    kind: ClusterIssuer
+  dnsNames:
+    - "*.slot-demo.example.com"
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always

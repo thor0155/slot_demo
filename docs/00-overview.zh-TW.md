@@ -129,7 +129,7 @@ slot_demo/
 │   ├── platform-web/          # React + Vite：登入、大廳、會員中心
 │   ├── admin-web/             # React + Vite
 │   └── docker-compose.yaml
-├── deploy/                    # Kustomize（後續階段）
+├── deploy/                    # Kubernetes（Kustomize），namespace slot-demo
 ├── docs/                      # 本文件
 └── resources/taskfiles/       # Task 子任務
 ```

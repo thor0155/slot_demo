@@ -1,0 +1,7 @@
+# Values of NACK, NATS's JetStream controller (task nack:install): it turns
+# the Stream resources of deploy/data into streams. Namespaced: it watches
+# slot-demo only.
+jetstream:
+  nats:
+    url: nats://nats:4222
+namespaced: true

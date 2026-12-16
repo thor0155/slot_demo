@@ -158,34 +158,46 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 - Structured logs: zap, JSON, with `request_id` and `user_id`.
 - Health checks: `/healthz` (alive), `/readyz` (dependencies ready), `/livez`.
 
-## Kubernetes (later phase)
+## Kubernetes
 
-Follows the Kustomize layout of `k8s_training`:
+A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_training`. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers) carry the `slot-demo-` prefix, so another project on the same cluster is never touched. cert-manager and Envoy Gateway are shared cluster add-ons: installed when missing, never removed with the project.
 
 ```
 deploy/
-├── bootstrap/   cert-manager ClusterIssuer, Certificate
-├── data/        MySQL / Redis / NATS with JetStream (the local overlay uses operators)
-├── migration/   a migration Job per service
-└── app/
-    ├── base/{auth,game,payment,admin,game-client,admin-web,gateway}
-    └── overlays/local
+├── bootstrap/   ClusterIssuers (Let's Encrypt, Cloudflare DNS-01), the wildcard Certificate
+│                *.slot-demo.thorlinlab.cc; the local overlay adds the secrets
+├── data/        MySQL (StatefulSet), Redis, Mailpit, NACK Stream resources
+├── migration/   a migration Job per service, on the release images
+└── app/         the services, web front ends and Gateway (phase 6.4)
+resources/helm/  values of the NATS and NACK charts
 ```
 
-Gateway (Envoy Gateway, HTTPRoute):
+| Layer | What runs | Notes |
+|---|---|---|
+| bootstrap | `app-secrets` (the `.secrets/` files, mounted at `/secrets` as in compose), `mysql-secret` (the development passwords), the certificate | DNS-01 proves the domain without a public address. The Cloudflare token is the secret `cloudflare-api-token` in the cert-manager namespace (`task k8s:cert:apitoken` creates it from `DNS_API_TOKEN`). |
+| data | `mysql`, `redis`, `mailpit`, and `nats` from the official chart, with JetStream on a volume | The Service names are the ones the configs default to, so the images run unchanged. The streams are NACK `Stream` resources, the same definitions as `app/infra/nats/streams/*.json`; NACK runs namespaced, watching `slot-demo` only. |
+| migration | `auth-migrate` … `platform-migrate` Jobs, image tags in the overlay's `images:` | A Job's pod template cannot change, so `k8s:apply:migration` deletes the finished Jobs and runs the release's. The admin Job creates the first super admin as in compose. |
+
+The overlays read files outside their directory (the init script, `.secrets/`), so the tasks build them with `kubectl kustomize --load-restrictor LoadRestrictionsNone`.
+
+```bash
+task k8s:apply       # bootstrap, data, migration, waiting at each step
+task k8s:status      # pods, volumes, certificate, streams
+task k8s:delete      # the namespace with its data, the ClusterIssuers, NACK's CRDs
+```
+
+Gateway (Envoy Gateway, HTTPRoute; phase 6.4):
 
 | Host | Path | Backend |
 |---|---|---|
-| `game.<domain>` | `/api/auth` | auth:8080 |
-| `game.<domain>` | `/api/game` | game:8080 |
-| `game.<domain>` | `/api/payment` | payment:8080 |
-| `game.<domain>` | `/ws` | game:8081 (WebSocket upgrade) |
-| `game.<domain>` | `/` | game-client:80 |
-| `admin.<domain>` | `/api/admin` | admin:8080 |
-| `admin.<domain>` | `/ws` | admin:8081 |
-| `admin.<domain>` | `/` | admin-web:80 |
+| `app.slot-demo.thorlinlab.cc` | `/api/auth`, `/api/platform`, `/api/payment` | auth, platform, payment |
+| `app.slot-demo.thorlinlab.cc` | `/` | platform-web |
+| `play.slot-demo.thorlinlab.cc` | `/api/game`, `/ws` | game (WebSocket upgrade on `/ws`) |
+| `play.slot-demo.thorlinlab.cc` | `/` | game-client |
+| `admin.slot-demo.thorlinlab.cc` | `/api/admin`, `/ws` | admin |
+| `admin.slot-demo.thorlinlab.cc` | `/` | admin-web |
 
-`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs of auth and game to their callers (admin, and payment for game's deposit API).
+`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs to their callers.
 
 ## CI (GitHub Actions)
 

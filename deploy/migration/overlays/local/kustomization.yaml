@@ -1,0 +1,22 @@
+namespace: slot-demo
+
+resources:
+  - ../../base
+
+# The release the cluster runs (.github/workflows/release.yml pushes it).
+images:
+  - name: slot-auth-migrate
+    newName: docker.io/thorlin/slot-demo-auth-migrate
+    newTag: v0.6.0
+  - name: slot-game-migrate
+    newName: docker.io/thorlin/slot-demo-game-migrate
+    newTag: v0.6.0
+  - name: slot-admin-migrate
+    newName: docker.io/thorlin/slot-demo-admin-migrate
+    newTag: v0.6.0
+  - name: slot-payment-migrate
+    newName: docker.io/thorlin/slot-demo-payment-migrate
+    newTag: v0.6.0
+  - name: slot-platform-migrate
+    newName: docker.io/thorlin/slot-demo-platform-migrate
+    newTag: v0.6.0

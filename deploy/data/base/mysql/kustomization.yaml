@@ -1,0 +1,12 @@
+resources:
+  - statefulset.yaml
+  - service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  # The same init script as docker compose: databases and one user each.
+  - name: mysql-init
+    files:
+      - ../../../../app/infra/mysql/01-init-databases.sh

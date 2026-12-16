@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: admin-migrate
+  labels:
+    app.kubernetes.io/name: admin-migrate
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: admin-migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: slot-admin-migrate
+          args: ["migrate"]
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: DB_MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: ADMIN_DB_PASSWORD
+            # the first super admin (docs/04-admin-service.md); the TOTP
+            # secret is for development only, so tests can sign in
+            - name: ADMIN_BOOTSTRAP_EMAIL
+              value: admin@slotdemo.local
+            - name: ADMIN_BOOTSTRAP_PASSWORD
+              value: admin_dev_pw1
+            - name: ADMIN_BOOTSTRAP_TOTP_FILE
+              value: /secrets/admin-bootstrap.totp
+          volumeMounts:
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: app-secrets
