@@ -12,3 +12,7 @@ spec:
     - name: ws
       port: 8081
       targetPort: ws
+    - name: grpc
+      port: 9090
+      targetPort: grpc
+      appProtocol: grpc

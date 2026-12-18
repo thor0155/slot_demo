@@ -13,9 +13,12 @@ import (
 	"google.golang.org/grpc"
 )
 
-// AuthGrpcAddr is auth's gRPC server, which compose publishes on 127.0.0.1
-// only (docs/07-protocol.md#internal-grpc-apis).
-var AuthGrpcAddr = Env("AUTH_GRPC_ADDR", "127.0.0.1:9081")
+// The services' gRPC servers, which compose publishes on 127.0.0.1 only
+// (docs/07-protocol.md#internal-grpc-apis).
+var (
+	AuthGrpcAddr = Env("AUTH_GRPC_ADDR", "127.0.0.1:9081")
+	GameGrpcAddr = Env("GAME_GRPC_ADDR", "127.0.0.1:9082")
+)
 
 // Dial connects to a service's gRPC server at addr, closed when the test
 // ends. Without grpcx.WithInternalToken among opts it calls as an outsider.
@@ -39,13 +42,26 @@ func AuthUsers(t *testing.T) authv1.UserServiceClient {
 	return authv1.NewUserServiceClient(Dial(t, AuthGrpcAddr, InternalToken(t)))
 }
 
+// Game is a connection to game's services, called as admin does:
+// gamev1.NewRoundServiceClient(e2ekit.Game(t)), say.
+func Game(t *testing.T) *grpcx.ClientConn {
+	t.Helper()
+	return Dial(t, GameGrpcAddr, InternalToken(t))
+}
+
+// UserID is the numeric ID of a player's ID.
+func UserID(t *testing.T, id string) uint64 {
+	t.Helper()
+	uid, err := strconv.ParseUint(id, 10, 64)
+	require.NoError(t, err)
+	return uid
+}
+
 // SetUserStatus bans (USER_STATUS_BANNED) or unbans (USER_STATUS_ACTIVE)
 // the player with this ID through auth.
 func SetUserStatus(t *testing.T, id string, status authv1.UserStatus) *authv1.User {
 	t.Helper()
-	uid, err := strconv.ParseUint(id, 10, 64)
-	require.NoError(t, err)
-	res, err := AuthUsers(t).SetUserStatus(context.Background(), &authv1.SetUserStatusRequest{Id: uid, Status: status})
+	res, err := AuthUsers(t).SetUserStatus(context.Background(), &authv1.SetUserStatusRequest{Id: UserID(t, id), Status: status})
 	require.NoError(t, err)
 	return res.GetUser()
 }

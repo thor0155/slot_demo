@@ -56,6 +56,7 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | auth gRPC (internal; compose: 127.0.0.1 only) | 9081 | 9081 |
 | game HTTP | 8082 | 8082 |
 | game WebSocket `/ws` | 8083 | 8083 |
+| game gRPC (internal; compose: 127.0.0.1 only) | 9082 | 9082 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
 | payment HTTP | 8086 | 8086 |
 | platform HTTP | 8087 | 8087 |

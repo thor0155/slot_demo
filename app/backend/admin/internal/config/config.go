@@ -32,9 +32,10 @@ type Config struct {
 	// InternalTokenFile holds the shared token of the other services'
 	// internal APIs, where members, wallets and records live.
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
-	// AuthGrpcAddr is auth's gRPC server (host:port), where members live.
+	// AuthGrpcAddr and GameGrpcAddr are the gRPC servers (host:port) of auth,
+	// where members live, and game, where rounds and online players live.
 	AuthGrpcAddr        string        `mapstructure:"authGrpcAddr"`
-	GameInternalURL     string        `mapstructure:"gameInternalURL"`
+	GameGrpcAddr        string        `mapstructure:"gameGrpcAddr"`
 	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
 	PaymentInternalURL  string        `mapstructure:"paymentInternalURL"`
 	UpstreamTimeout     time.Duration `mapstructure:"upstreamTimeout"`
@@ -68,7 +69,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		LockDuration:        15 * time.Minute,
 		CookieSecure:        true,
 		AuthGrpcAddr:        "auth:9090",
-		GameInternalURL:     "http://game:8080",
+		GameGrpcAddr:        "game:9090",
 		PlatformInternalURL: "http://platform:8080",
 		PaymentInternalURL:  "http://payment:8080",
 		UpstreamTimeout:     5 * time.Second,

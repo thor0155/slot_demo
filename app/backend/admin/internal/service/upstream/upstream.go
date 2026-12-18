@@ -1,6 +1,6 @@
 // Package upstream calls the internal APIs of the services that own the
-// members (auth, over gRPC), records and online players (game), wallets and
-// ledger (platform) and top-up orders (payment). admin never reads their
+// members (auth, over gRPC), rounds and online players (game, over gRPC),
+// wallets and ledger (platform) and top-up orders (payment). admin never reads their
 // databases (docs/04-admin-service.md). Phase 7 moves the HTTP ones to gRPC
 // one service at a time (docs/07-protocol.md#internal-grpc-apis).
 package upstream
@@ -16,6 +16,7 @@ import (
 
 	"slotdemo/admin/internal/config"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
@@ -42,7 +43,8 @@ type Client struct {
 // Services are the clients of every service admin calls.
 type Services struct {
 	Users    authv1.UserServiceClient
-	Game     *Client
+	Rounds   gamev1.RoundServiceClient
+	Players  gamev1.PlayerServiceClient
 	Platform *Client
 	Payment  *Client
 
@@ -62,12 +64,18 @@ func New(cfg *config.Config) (*Services, error) {
 	if err != nil {
 		return nil, err
 	}
+	game, err := Dial("game", cfg.GameGrpcAddr, cfg.UpstreamTimeout, token)
+	if err != nil {
+		_ = auth.Close(context.Background())
+		return nil, err
+	}
 	return &Services{
 		Users:    authv1.NewUserServiceClient(auth),
-		Game:     c("game", cfg.GameInternalURL),
+		Rounds:   gamev1.NewRoundServiceClient(game),
+		Players:  gamev1.NewPlayerServiceClient(game),
 		Platform: c("platform", cfg.PlatformInternalURL),
 		Payment:  c("payment", cfg.PaymentInternalURL),
-		conns:    []*grpcx.ClientConn{auth},
+		conns:    []*grpcx.ClientConn{auth, game},
 	}, nil
 }
 

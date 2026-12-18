@@ -3,13 +3,19 @@
 package e2e
 
 import (
+	"context"
 	"strconv"
 	"testing"
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
+	"slotdemo/pkg/pbx"
 
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/grpcx"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 )
 
 const credit = 100 // cents
@@ -253,11 +259,16 @@ func TestCallbackNeedsSignature(t *testing.T) {
 	require.Equal(t, "Unauthorized", resp.Error.Code)
 }
 
+// The internal API admin calls, over gRPC (docs/02-game-service.md).
 func TestInternalAdminAPI(t *testing.T) {
+	ctx := context.Background()
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
 	h := e2ekit.Internal(t)
 	before := e2ekit.Balance(t, p)
+	cc := e2ekit.Game(t)
+	rounds, players := gamev1.NewRoundServiceClient(cc), gamev1.NewPlayerServiceClient(cc)
+	uid := e2ekit.UserID(t, p.ID)
 
 	// an admin bonus in platform is pushed
 	key := "e2e-adjust-" + itoa(time.Now().UnixNano())
@@ -279,49 +290,79 @@ func TestInternalAdminAPI(t *testing.T) {
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	w.expectMsg(tBalanceUpdate, &upd)
 	require.Equal(t, "InsufficientBalance", decode[wsError](t, w.spin(reqID(), credit)).Code, "broke spin")
-	r := e2ekit.Call(t, "GET", gameURL+"/internal/v1/rounds?user_id="+p.ID, nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	require.EqualValues(t, 0, r.Page.Total, "refused spin left a round: %s", r.Raw)
+	list, err := rounds.ListRounds(ctx, &gamev1.ListRoundsRequest{UserId: uid})
+	require.NoError(t, err)
+	require.Zero(t, list.GetPage().GetTotal(), "refused spin left a round: %v", list)
 
 	// searches and stats
-	resp = e2ekit.Call(t, "GET", gameURL+"/internal/v1/rounds?size=5", nil, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	r = e2ekit.Call(t, "GET", gameURL+"/internal/v1/stats/summary", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	require.Contains(t, string(r.Raw), `"ggr"`, "summary: %s", r.Raw)
+	list, err = rounds.ListRounds(ctx, &gamev1.ListRoundsRequest{Page: pbx.Request(1, 5)})
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(list.GetRounds()), 5)
+	if len(list.GetRounds()) > 0 {
+		one, err := rounds.GetRound(ctx, &gamev1.GetRoundRequest{Id: list.GetRounds()[0].GetId()})
+		require.NoError(t, err)
+		require.NotEmpty(t, one.GetRound().GetResultJson(), "a round's result")
+	}
+	_, err = rounds.GetRound(ctx, &gamev1.GetRoundRequest{Id: 999999999999})
+	requireRefused(t, err, codes.NotFound)
+	sum, err := rounds.GetSummary(ctx, &gamev1.GetSummaryRequest{})
+	require.NoError(t, err)
+	require.True(t, sum.GetSummary().GetFrom().AsTime().Before(sum.GetSummary().GetTo().AsTime()), "summary: %v", sum)
 
 	// presence and kick
-	r = e2ekit.Call(t, "GET", gameURL+"/internal/v1/players/online", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	require.Contains(t, string(r.Raw), `"`+p.ID+`"`, "online list misses the player: %s", r.Raw)
-	resp = e2ekit.Call(t, "POST", gameURL+"/internal/v1/players/"+p.ID+"/kick", nil, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	on, err := players.ListOnlinePlayers(ctx, &gamev1.ListOnlinePlayersRequest{})
+	require.NoError(t, err)
+	require.Contains(t, on.GetUserIds(), uid, "online list misses the player")
+	k, err := players.KickPlayer(ctx, &gamev1.KickPlayerRequest{UserId: uid, Reason: gamev1.KickReason_KICK_REASON_ADMIN})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, k.GetSessions())
 	var kicked struct {
 		Reason string `msgpack:"reason"`
 	}
 	w.expectMsg(tKicked, &kicked)
 	require.Equal(t, "admin", kicked.Reason, "kick reason")
+}
 
-	resp = e2ekit.Call(t, "GET", gameURL+"/internal/v1/settings", nil, nil)
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+// The internal API takes the internal token, over gRPC only.
+func TestInternalAPIRefusesOutsiders(t *testing.T) {
+	ctx := context.Background()
+	resp := e2ekit.Call(t, "GET", gameURL+"/internal/v1/settings", nil, e2ekit.Internal(t))
+	require.Equal(t, 404, resp.Status, "the HTTP route is gone: %s", resp.Raw)
+
+	for name, opts := range map[string][]grpc.DialOption{
+		"no token":     nil,
+		"wrong token":  {grpcx.WithInternalToken("wrong")},
+		"player token": {grpcx.WithInternalToken(e2ekit.NewPlayer(t, "game").Access)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cc := e2ekit.Dial(t, e2ekit.GameGrpcAddr, opts...)
+			_, err := gamev1.NewSettingsServiceClient(cc).GetSettings(ctx, &gamev1.GetSettingsRequest{})
+			requireRefused(t, err, codes.PermissionDenied)
+		})
+	}
+}
+
+func requireRefused(t *testing.T, err error, code codes.Code) {
+	t.Helper()
+	r, ok := grpcx.AsRefused(err)
+	require.True(t, ok, "want a refusal, got %v", err)
+	require.Equal(t, code, r.Status, "%v", err)
 }
 
 func TestMaintenanceBlocksSpins(t *testing.T) {
-	h := e2ekit.Internal(t)
-	r := e2ekit.Call(t, "GET", gameURL+"/internal/v1/settings", nil, h)
-	var orig struct {
-		Bets        []int64 `json:"bets"`
-		Maintenance bool    `json:"maintenance"`
-	}
-	r.Into(t, &orig)
-	t.Cleanup(func() { e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", orig, h) })
+	ctx := context.Background()
+	settings := gamev1.NewSettingsServiceClient(e2ekit.Game(t))
+	got, err := settings.GetSettings(ctx, &gamev1.GetSettingsRequest{})
+	require.NoError(t, err)
+	orig := got.GetSettings()
+	t.Cleanup(func() {
+		_, _ = settings.UpdateSettings(context.Background(), &gamev1.UpdateSettingsRequest{Bets: orig.GetBets(), Maintenance: orig.GetMaintenance()})
+	})
 
-	resp := e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", map[string]any{"bets": []int64{150}, "maintenance": false}, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = e2ekit.Call(t, "PUT", gameURL+"/internal/v1/settings", map[string]any{"bets": orig.Bets, "maintenance": true}, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err = settings.UpdateSettings(ctx, &gamev1.UpdateSettingsRequest{Bets: []int64{150}})
+	requireRefused(t, err, codes.InvalidArgument)
+	_, err = settings.UpdateSettings(ctx, &gamev1.UpdateSettingsRequest{Bets: orig.GetBets(), Maintenance: true})
+	require.NoError(t, err)
 
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)

@@ -87,7 +87,7 @@ Phase 7 moves the internal service-to-service APIs (`/internal/v1/*`) from HTTP 
 **Ports and networking.**
 
 - A service that serves gRPC listens on **9090** in its container. Locally (`go run`) the port follows its HTTP port: auth 9081, game 9082, payment 9086, platform 9087. admin only calls; it serves no gRPC.
-- The gRPC port is internal only. The Envoy Gateway has no route to it, so on Kubernetes the internal APIs cannot be reached from outside at the network level. Compose publishes it on 127.0.0.1 only (auth: 127.0.0.1:9081), for the end-to-end suites and grpcurl (reflection is on there), never on the network.
+- The gRPC port is internal only. The Envoy Gateway has no route to it, so on Kubernetes the internal APIs cannot be reached from outside at the network level. Compose publishes it on 127.0.0.1 only (auth: 127.0.0.1:9081, game: 127.0.0.1:9082), for the end-to-end suites and grpcurl (reflection is on there), never on the network.
 - Each port is added together with the service's own gRPC server (7.2 to 7.5), so no port is declared before something listens on it.
 - **Load balancing.** A Kubernetes ClusterIP Service balances connections, not calls, and a gRPC connection lasts. The server therefore closes each connection after 30 minutes (go-framework `grpcserver`'s `maxConnectionAge`), and the client connects again, possibly to another pod. With one replica per service this changes nothing today. With more replicas, a headless Service and a `dns:///` target let the client spread its calls over every pod (round robin); a service mesh does this for every service.
 

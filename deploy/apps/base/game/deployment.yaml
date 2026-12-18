@@ -43,6 +43,9 @@ spec:
               containerPort: 8080
             - name: ws
               containerPort: 8081
+            # internal APIs for admin (slotdemo.game.v1), never routed by the Gateway
+            - name: grpc
+              containerPort: 9090
           readinessProbe:
             httpGet:
               path: /readyz

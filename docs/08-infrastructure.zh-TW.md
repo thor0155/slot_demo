@@ -56,6 +56,7 @@ task web:up           # nginx 映像 http://localhost:5175（compose profile web
 | auth gRPC（內部；compose 只綁 127.0.0.1） | 9081 | 9081 |
 | game HTTP | 8082 | 8082 |
 | game WebSocket `/ws` | 8083 | 8083 |
+| game gRPC（內部；compose 只綁 127.0.0.1） | 9082 | 9082 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
 | payment HTTP | 8086 | 8086 |
 | platform HTTP | 8087 | 8087 |

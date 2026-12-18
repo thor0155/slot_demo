@@ -169,16 +169,16 @@ Public (prefix `/api/game/v1`; the balance and ledger are on platform, `/api/pla
 
 WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the game session token): see [07-protocol.md](07-protocol.md). Game session tokens are signed with `game.sessionKeyFile` (`GAME_SESSION_KEY_FILE`, `.secrets/game-jwt.key`) and last `game.sessionTTL` (2 hours).
 
-Internal (prefix `/internal/v1`, for the admin service; requires `X-Internal-Token`; wallet adjustments and deposits are on platform):
+Internal, for admin: gRPC package `slotdemo.game.v1` ([proto/slotdemo/game/v1](../app/backend/proto/slotdemo/game/v1)) on port 9090 (`go run`: 9082), with the internal token. The Gateway never routes it, and game serves no `/internal` HTTP route. Wallet adjustments and deposits are on platform. Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
 
-| Method | Path | Description |
+| Service | RPC | Description |
 |---|---|---|
-| GET | `/rounds` | Bet search (across players; user_id, game_code, min_win, date range) |
-| GET | `/rounds/:id` | Round details |
-| GET | `/stats/summary` | Rounds, players, total bet, total win, GGR, RTP, free spins and biggest win for a time range (default: last 24 hours) |
-| GET | `/players/online` | Online players (realtime presence) |
-| POST | `/players/:uid/kick` | Kick a player (optional reason: banned / maintenance / admin) |
-| GET/PUT | `/settings` | Bet options (cents, ascending whole credits), maintenance mode |
+| `RoundService` | `ListRounds` | Bet search across players (user_id, game_code, min_win, time range, paging); settled rounds only, without results |
+| | `GetRound` | Round details with the result as JSON; `NotFound` |
+| | `GetSummary` | Rounds, players, total bet, total win, GGR, RTP, free spins and biggest win for a time range (default: the 24 hours before `to`, which defaults to now); `InvalidArgument` unless from < to |
+| `PlayerService` | `ListOnlinePlayers` | Online players' IDs (realtime presence) |
+| | `KickPlayer` | Close every session of a player, telling the client why (`BANNED`, `MAINTENANCE`, `ADMIN`; unset is `ADMIN`); answers the sessions closed |
+| `SettingsService` | `GetSettings` / `UpdateSettings` | Bet options (cents, 1 to 20 ascending whole credits) and maintenance mode; an update replaces both |
 
 ## NATS events
 
@@ -190,5 +190,5 @@ Events are published through a **transactional outbox**: written to `outbox` in 
 
 ## Tests
 
-- Unit: `internal/slot` (fixed-grid tests and `TestRTP`); `internal/service/spins`: the round state machine against MySQL and Redis in testcontainers and a fake platform (skipped with `-short` or without Docker): settled spins and retries, a refused debit dropping the round, an unknown debit rolled back, a failed rollback or credit finished by the recovery worker (one credit, one event), free spins never debited.
-- End-to-end: `task game:e2e` against a running stack: lobby balance from platform (also on concurrent first use), spins over WebSocket (idempotent retry, history, platform ledger, invalid requests, a refused spin leaves no round), handshake rejection, latest-login-wins, revoked tokens, deposits on platform pushed as `BalanceUpdate`, the internal admin API and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.
+- Unit: `internal/slot` (fixed-grid tests and `TestRTP`); `internal/service/spins`: the round state machine against MySQL and Redis in testcontainers and a fake platform (skipped with `-short` or without Docker): settled spins and retries, a refused debit dropping the round, an unknown debit rolled back, a failed rollback or credit finished by the recovery worker (one credit, one event), free spins never debited. `internal/handler`: the gRPC servers against a MySQL container and a fake realtime cluster: filters, paging, field rules, error codes, kicks, settings and the internal token.
+- End-to-end: `task game:e2e` against a running stack: lobby balance from platform (also on concurrent first use), spins over WebSocket (idempotent retry, history, platform ledger, invalid requests, a refused spin leaves no round), handshake rejection, latest-login-wins, revoked tokens, deposits on platform pushed as `BalanceUpdate`, the internal admin API over gRPC (`GAME_GRPC_ADDR`, 127.0.0.1:9082; the token is required and the old HTTP route is gone) and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.
