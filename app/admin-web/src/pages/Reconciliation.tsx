@@ -226,7 +226,7 @@ function ResolveDialog({ item, onClose }: { item: ReconItem; onClose: () => void
     });
     return (
         <Modal open title="Resolve the issue" okText="Resolve" onOk={() => form.submit()} {...lockWhile(resolve.isPending, onClose)}>
-            {resolve.error && <Alert type="error" showIcon message={errorText(resolve.error)} style={{ marginBottom: 12 }} />}
+            {resolve.error && <Alert type="error" showIcon title={errorText(resolve.error)} style={{ marginBottom: 12 }} />}
             <Flex vertical gap={12}>
                 <Typography.Text>
                     {issues[item.issue]?.label ?? item.issue}: {item.key}
@@ -349,7 +349,7 @@ export function ReconRunPage() {
                                 #{r.id}, {dateTime(r.started_at)} to {dateTime(r.finished_at)}
                             </Descriptions.Item>
                         </Descriptions>
-                        {r.status === 'failed' && <Alert type="error" showIcon message="The run failed and changed nothing" description={r.error} />}
+                        {r.status === 'failed' && <Alert type="error" showIcon title="The run failed and changed nothing" description={r.error} />}
                     </Flex>
                 )}
             </Card>

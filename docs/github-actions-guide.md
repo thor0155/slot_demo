@@ -41,7 +41,7 @@ Workflow (one .yml file)
 | **Job** | A group of steps that run on the same runner; jobs run in parallel by default | `review`, `claude` |
 | **Step** | A single step in a job, run in order; either `uses` or `run` | checkout, load guidelines, run Claude |
 | **Runner** | The machine that runs a job. GitHub-hosted runners are throwaway VMs | `ubuntu-latest` |
-| **Action** | A reusable packaged step, referenced with `uses:` | `actions/checkout@v6`, `anthropics/claude-code-action@v1` |
+| **Action** | A reusable packaged step, referenced with `uses:` | `actions/checkout@v7`, `anthropics/claude-code-action@v1` |
 
 **Key properties**
 - Every job starts on a fresh, clean machine, which is destroyed when the job ends. The repo code is not there automatically: check it out first with `actions/checkout`.
@@ -223,7 +223,7 @@ Each step is either `uses` or `run`:
 steps:
   # Option 1: use an existing action
   - name: Checkout repository     # display name (optional, but recommended)
-    uses: actions/checkout@v6     # owner/repo@version
+    uses: actions/checkout@v7     # owner/repo@version
     with:                          # inputs passed to the action
       fetch-depth: 1
 
@@ -553,7 +553,7 @@ env:
 **`changes`: what to check**
 
 ```yaml
-- uses: dorny/paths-filter@v3
+- uses: dorny/paths-filter@v4
   id: filter
   if: inputs.version == '' && github.event_name != 'schedule'
   with:
@@ -633,8 +633,8 @@ The job builds the images from the commit (`task docker:build`), starts the stac
 **The image build cache**
 
 ```yaml
-- uses: docker/setup-buildx-action@v3
-- uses: crazy-max/ghaction-github-runtime@v3
+- uses: docker/setup-buildx-action@v4
+- uses: crazy-max/ghaction-github-runtime@v4
 # ... a compose file with, per image:
 #   cache_from: ["type=gha,scope=<service>"]
 #   cache_to: ["type=gha,scope=<service>,mode=max"]
@@ -661,7 +661,7 @@ A step normally runs only if every step before it succeeded. This condition runs
 ```yaml
 - name: Upload the logs
   if: failure()
-  uses: actions/upload-artifact@v4
+  uses: actions/upload-artifact@v7
   with:
     name: e2e-compose-logs
     path: ${{ runner.temp }}/logs
@@ -798,9 +798,9 @@ jobs:
     timeout-minutes: 15
     if: github.actor != 'dependabot[bot]'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
 

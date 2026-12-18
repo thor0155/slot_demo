@@ -41,7 +41,7 @@ Workflow（一個 .yml 檔）
 | **Job** | 一組 step，跑在同一台 runner 上；不同 job 預設平行執行 | `review`、`claude` |
 | **Step** | job 裡的單一步驟，依序執行；可以是 `uses` 或 `run` | checkout、載入 guidelines、執行 Claude |
 | **Runner** | 執行 job 的機器。GitHub 提供的是用完即丟的虛擬機 | `ubuntu-latest` |
-| **Action** | 可重複使用的步驟套件，用 `uses:` 引用 | `actions/checkout@v6`、`anthropics/claude-code-action@v1` |
+| **Action** | 可重複使用的步驟套件，用 `uses:` 引用 | `actions/checkout@v7`、`anthropics/claude-code-action@v1` |
 
 **重要特性**
 - 每個 job 都是全新的乾淨機器，job 結束後機器就銷毀。repo 的程式碼不會自動出現，要先用 `actions/checkout` 拉下來。
@@ -223,7 +223,7 @@ permissions:
 steps:
   # 方式一：使用現成的 action
   - name: Checkout repository     # 顯示名稱（選填，但建議寫）
-    uses: actions/checkout@v6     # 擁有者/repo名稱@版本
+    uses: actions/checkout@v7     # 擁有者/repo名稱@版本
     with:                          # 傳給 action 的參數
       fetch-depth: 1
 
@@ -553,7 +553,7 @@ env:
 **`changes`：要檢查哪些部分**
 
 ```yaml
-- uses: dorny/paths-filter@v3
+- uses: dorny/paths-filter@v4
   id: filter
   if: inputs.version == '' && github.event_name != 'schedule'
   with:
@@ -633,8 +633,8 @@ backend、`app/infra`、compose、task 檔或 `ci.yml` 有變更時，以及每�
 **映像建置快取**
 
 ```yaml
-- uses: docker/setup-buildx-action@v3
-- uses: crazy-max/ghaction-github-runtime@v3
+- uses: docker/setup-buildx-action@v4
+- uses: crazy-max/ghaction-github-runtime@v4
 # ... 一份 compose 檔，每個映像各有：
 #   cache_from: ["type=gha,scope=<service>"]
 #   cache_to: ["type=gha,scope=<service>,mode=max"]
@@ -661,7 +661,7 @@ Dockerfile 也為快取安排：建置資訊（`BUILD_DATE`、`BUILD_COMMIT`⋯�
 ```yaml
 - name: Upload the logs
   if: failure()
-  uses: actions/upload-artifact@v4
+  uses: actions/upload-artifact@v7
   with:
     name: e2e-compose-logs
     path: ${{ runner.temp }}/logs
@@ -798,9 +798,9 @@ jobs:
     timeout-minutes: 15
     if: github.actor != 'dependabot[bot]'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ env.GO_VERSION }}
 

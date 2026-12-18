@@ -15,7 +15,7 @@ export function lockWhile(pending: boolean, onCancel: () => void) {
         cancelButtonProps: { disabled: pending },
         closable: !pending,
         keyboard: !pending,
-        maskClosable: false,
+        mask: { closable: false },
     };
 }
 

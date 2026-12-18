@@ -113,7 +113,7 @@ export function Tiles({ tiles, loading }: { tiles: Tile[]; loading?: boolean }) 
                     <Statistic
                         title={t.hint ? <Tooltip title={t.hint}>{t.title}</Tooltip> : t.title}
                         value={t.value}
-                        valueStyle={t.tone ? { color: t.tone === 'up' ? '#389e0d' : '#cf1322' } : undefined}
+                        styles={t.tone ? { content: { color: t.tone === 'up' ? '#389e0d' : '#cf1322' } } : undefined}
                         data-testid={`tile-${t.title}`}
                     />
                 </Card>
