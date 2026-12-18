@@ -36,6 +36,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 4.6 | React platform site and game launch (launch token, game session, the Cocos client as the game only in an iframe, provider integration) | ✅ |
 | 5 | admin service and React admin web (operations, gaming and cash reports, reconciliation, finance pages; [docs/12-accounting.md](docs/12-accounting.md)) | ✅ |
 | 6 | Kubernetes and GitHub Actions | ✅ |
+| 7 | Internal service APIs over gRPC (buf, protovalidate; the provider wallet API stays HTTP; [docs/07-protocol.md](docs/07-protocol.md#internal-grpc-apis)) | 🚧 |
 
 ## Prerequisites
 
@@ -129,7 +130,9 @@ Data stores publish no ports. Use `task docker:mysql` / `task docker:redis` (exe
 app/
 ├── backend/                  one shared Dockerfile; every service is its own Go module
 │   ├── go.work.example       local workspace template: task backend:work
-│   ├── pkg/                  project conventions: API error codes, token audiences, e2e helpers, keygen
+│   ├── buf.yaml, buf.gen.yaml  internal gRPC APIs: buf module and code generation (task backend:proto)
+│   ├── proto/                .proto files, packages slotdemo.<service>.v1
+│   ├── pkg/                  project conventions: API error codes, token audiences, e2e helpers, keygen; pb/ (generated from proto/)
 │   ├── auth/                 each service: cmd/{server,migrate}, configs/, internal/{handler,service,dao,model}, e2e/
 │   ├── game/                 + internal/slot (math engine)
 │   ├── payment/              + mock provider, checkout page, reconciliation

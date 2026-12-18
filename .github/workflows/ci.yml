@@ -15,6 +15,10 @@
 #   testenv skips when Docker is missing, so a skipped test fails the job:
 #   in CI they must run. Only the modules that changed; a change to pkg
 #   or to the shared .golangci.yml runs every module.
+# - proto: buf format and lint of app/backend/proto, the generated code in
+#   pkg/pb up to date with it, and no breaking change against the base (the
+#   commit before, for a push). Only when proto/, the buf files or pkg/pb
+#   changed.
 # - web: the platform site and the back office build (type check included)
 #   and run their unit tests; the game client runs its unit tests (its type
 #   check needs the Cocos editor's temp/). Only the apps that changed.
@@ -66,6 +70,7 @@ env:
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0
   WIRE_VERSION: v0.7.0
+  BUF_VERSION: v1.76.0
 
 jobs:
   changes:
@@ -75,6 +80,7 @@ jobs:
     outputs:
       go: ${{ steps.pick.outputs.go }}
       web: ${{ steps.pick.outputs.web }}
+      proto: ${{ steps.pick.outputs.proto }}
       e2e: ${{ steps.pick.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +106,12 @@ jobs:
               - "app/backend/payment/**"
             go-platform:
               - "app/backend/platform/**"
+            proto:
+              - "app/backend/proto/**"
+              - "app/backend/buf.yaml"
+              - "app/backend/buf.gen.yaml"
+              - "app/backend/buf.lock"
+              - "app/backend/pkg/pb/**"
             web-platform-web:
               - "app/platform-web/**"
             web-admin-web:
@@ -121,9 +133,9 @@ jobs:
           go_all='["pkg","auth","admin","game","payment","platform"]'
           web_all='["platform-web","admin-web","game-client"]'
           if [ "$RELEASE" = true ] || jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
-            go=$go_all web=$web_all e2e=true
+            go=$go_all web=$web_all proto=true e2e=true
           elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            go=$go_all web='[]' e2e=false # new advisories, unchanged code
+            go=$go_all web='[]' proto=false e2e=false # new advisories, unchanged code
           else
             if jq -e 'index("go-pkg")' <<< "$CHANGES" > /dev/null; then
               go=$go_all
@@ -131,10 +143,11 @@ jobs:
               go=$(jq -c '[.[] | select(startswith("go-")) | ltrimstr("go-")]' <<< "$CHANGES")
             fi
             web=$(jq -c '[.[] | select(startswith("web-")) | ltrimstr("web-")]' <<< "$CHANGES")
+            proto=$(jq 'index("proto") != null' <<< "$CHANGES")
             e2e=$(jq 'index("e2e") != null' <<< "$CHANGES")
           fi
-          { echo "go=$go"; echo "web=$web"; echo "e2e=$e2e"; } >> "$GITHUB_OUTPUT"
-          echo "go: $go, web: $web, e2e: $e2e"
+          { echo "go=$go"; echo "web=$web"; echo "proto=$proto"; echo "e2e=$e2e"; } >> "$GITHUB_OUTPUT"
+          echo "go: $go, web: $web, proto: $proto, e2e: $e2e"
 
   go:
     name: go (${{ matrix.module }})
@@ -191,6 +204,49 @@ jobs:
             echo "::error::tests were skipped; testcontainers needs Docker in CI"
             exit 1
           fi
+
+  proto:
+    needs: changes
+    if: needs.changes.outputs.proto == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base commit, for buf breaking
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true # the runner caches an older patch
+          cache-dependency-path: app/backend/pkg/go.sum
+
+      - name: Format
+        run: go run github.com/bufbuild/buf/cmd/buf@${BUF_VERSION} format --diff --exit-code
+      - name: Lint
+        run: go run github.com/bufbuild/buf/cmd/buf@${BUF_VERSION} lint
+      - name: The generated code is current
+        run: |
+          go run github.com/bufbuild/buf/cmd/buf@${BUF_VERSION} generate
+          if [ -n "$(git status --porcelain -- pkg/pb)" ]; then
+            git status --porcelain -- pkg/pb
+            echo "::error::pkg/pb is not what proto/ generates: run task backend:proto and commit the result"
+            exit 1
+          fi
+      # A release has no base. A base from before proto/ existed has nothing
+      # to break.
+      - name: No breaking change
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE:app/backend/buf.yaml" 2>/dev/null; then
+            echo "no proto/ at the base: nothing to compare"
+            exit 0
+          fi
+          go run github.com/bufbuild/buf/cmd/buf@${BUF_VERSION} breaking --against "../../.git#ref=$BASE,subdir=app/backend"
 
   web:
     name: web (${{ matrix.app }})

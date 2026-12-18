@@ -1,0 +1,14 @@
+# The internal gRPC APIs (docs/07-protocol.md#internal-grpc-apis): one
+# module, proto/, packages slotdemo.<service>.v1. `task backend:proto`
+# generates the Go code into pkg/pb (committed); CI checks the format, the
+# lint rules, that the generated code is current, and breaking changes
+# against the base branch.
+version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/bufbuild/protovalidate # field rules, checked by go-framework grpcserver
+lint:
+  use: [STANDARD]
+breaking:
+  use: [FILE]

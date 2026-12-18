@@ -65,6 +65,8 @@ task web:up           # nginx 映像 http://localhost:5175（compose profile web
 
 ```bash
 task backend:test                 # 所有模組的單元測試（TestRTP 跑 1,000 萬次 spin，約 20 秒）
+task backend:proto                # 格式化並 lint proto/，產生 pkg/pb（要 commit）
+task backend:proto:breaking       # 對 main 檢查 proto/ 的不相容修改
 task auth:e2e                     # 端對端，對執行中的 stack 測試
 task game:e2e
 NATS_URL=nats://127.0.0.1:14222 task game:e2e   # 一併檢查 outbox 事件（需先 task docker:forward）
@@ -193,7 +195,7 @@ task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、�
 
 **刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
 
-**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，元件只在缺少時安裝，migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。更新時，修改 migration 與 apps overlay 中 `images:` 的 `newTag`，再執行 `task k8s:apply`：先跑 migration，接著每個 Deployment 啟動新的 pod，就緒後才停掉舊的。回滾時，把那個修改還原後再 apply，叢集就與 repository 一致；緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
+**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，元件只在缺少時安裝，migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod：執行 `kubectl rollout restart -n slot-demo deployment` 會啟動新的 pod 並拉取新映像，每個新 pod 就緒後才停掉舊的。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 
@@ -222,6 +224,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | Job | 內容 |
 |---|---|
 | `go`（每個模組一個） | `go.mod` 是否 tidy、wire、build、golangci-lint（`app/backend/.golangci.yml`）、govulncheck、帶 `-race` 的單元測試。測試以 testcontainers 在 runner 的 Docker 上啟動 MySQL、Redis、NATS；有測試被 skip 就讓 job 失敗，測試不會因為沒跑而通過。只跑有變更的模組，改到 `pkg` 或 `.golangci.yml` 時全部跑。 |
+| `proto` | 對 `app/backend/proto` 執行 `buf format` 與 `buf lint`，確認 `pkg/pb` 與它一致（`buf generate` 不會產生任何變更），並對 base commit 執行 `buf breaking`（pull request 的 base，或 push 之前的 commit）。只在 `proto/`、buf 設定檔或 `pkg/pb` 有變更時執行。見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。 |
 | `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）與單元測試；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。只跑有變更的前端。 |
 | `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。映像的 layer 存在 GitHub Actions 快取：程式碼沒變的映像只重新連結，因為建置資訊每次都會變。只在 backend、`app/infra`、compose 或 task 檔有變更時執行。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
 

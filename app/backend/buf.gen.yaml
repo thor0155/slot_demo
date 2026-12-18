@@ -1,0 +1,25 @@
+# Generates pkg/pb from proto/ (task backend:proto). The plugins run with
+# go run at pinned versions, as wire and golangci-lint do, so nothing needs
+# installing and every machine generates the same code.
+version: v2
+# pkg/pb holds generated code only: it is emptied first, so a removed proto
+# leaves no file behind
+clean: true
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: slotdemo/pkg/pb
+  disable:
+    # protovalidate's own Go package (its go_package option) is kept
+    - file_option: go_package
+      module: buf.build/bufbuild/protovalidate
+plugins:
+  - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]
+    out: pkg/pb
+    opt: paths=source_relative
+  - local: [go, run, google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2]
+    out: pkg/pb
+    opt: paths=source_relative
+inputs:
+  - directory: proto

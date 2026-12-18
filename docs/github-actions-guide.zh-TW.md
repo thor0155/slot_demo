@@ -568,7 +568,7 @@ env:
       # ... 每個模組與前端各一個，最後是 e2e（含 task 檔）
 ```
 
-`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成三個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。改到 `ci.yml`（`all` filter）全部都跑：它改的是檢查本身。改到 task 檔只跑 `e2e`，它是唯一透過 `task` 執行的 job（`go` 與 `web` 直接呼叫 go 與 npm）；不檢查的話，改壞了要到下一個不相關的 PR 才失敗，或卡住下一次發布。發布版本會傳入 `version` 並略過 filter，全部檢查。每天一次的 `schedule` 執行也略過 filter，對 main 檢查所有 Go 模組：govulncheck 拿程式碼比對的弱點資料庫一直在增加，沒人改的模組否則要等下一次發布才會再掃，屆時新公告的弱點就會擋住發布。
+`dorny/paths-filter` 把 PR 與它的 base 比較、把推送到 main 的 commit 與前一個 commit 比較，並在 `changes` 輸出列出符合的 filter（JSON 陣列，例如 `["go-auth","web-admin-web"]`）。下一個步驟以 `jq` 把這份清單轉成四個輸出：`go` 與 `web` 是下面 matrix 展開用的 JSON 陣列，`proto` 與 `e2e` 是 `true` 或 `false`。改到 `pkg` 會跑所有模組，因為它們都以 `replace ../pkg` 引用它；改到 `app/backend/.golangci.yml` 也一樣，它是所有模組共用的 lint 設定（golangci-lint 會往上層資料夾找）。改到 `ci.yml`（`all` filter）全部都跑：它改的是檢查本身。改到 task 檔只跑 `e2e`，它是唯一透過 `task` 執行的 job（`go` 與 `web` 直接呼叫 go 與 npm）；不檢查的話，改壞了要到下一個不相關的 PR 才失敗，或卡住下一次發布。發布版本會傳入 `version` 並略過 filter，全部檢查。每天一次的 `schedule` 執行也略過 filter，對 main 檢查所有 Go 模組：govulncheck 拿程式碼比對的弱點資料庫一直在增加，沒人改的模組否則要等下一次發布才會再掃，屆時新公告的弱點就會擋住發布。
 
 **`go`：對模組展開 matrix**
 
@@ -607,6 +607,16 @@ run: |
 **`web`：前端**
 
 對 `platform-web`、`admin-web`、`game-client` 中有變更的前端展開 matrix，同樣由 `changes` 產生：`npm ci`，接著 `npm run build`（含型別檢查）與 `npm test`。`setup-node` 依 `package-lock.json` 快取 npm 下載。遊戲客戶端不跑 build：它的型別檢查需要 Cocos 編輯器產生的 `temp/` 資料夾。
+
+**`proto`：gRPC 契約**
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0 # the base commit, for buf breaking
+```
+
+`app/backend/proto`、buf 設定檔或產生的 `pkg/pb` 有變更時，buf（以 `go run` 執行 `BUF_VERSION` 版本）先檢查格式（`buf format --diff --exit-code`）與 lint 規則，再重新產生程式碼：如果之後 `git status` 顯示 `pkg/pb` 有變動，代表有人改了 `.proto` 卻沒跑 `task backend:proto`，或手動改了產生的程式碼。最後，`buf breaking` 把契約與 base commit 比較（pull request 的 base，或 push 時的 `github.event.before`），遇到會讓依舊版建置的呼叫方出錯的修改就失敗，例如刪除欄位或重複使用欄位編號。checkout 預設只取最後一個 commit；`fetch-depth: 0` 會取回歷史，才有 base commit 可以比較。base 在 `proto/` 出現之前時，沒有東西會被破壞，這個步驟會說明後直接通過。
 
 **`e2e`：整個 stack**
 

@@ -568,7 +568,7 @@ env:
       # ... one per module and front end, then e2e (with the task files)
 ```
 
-`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into three outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to `ci.yml` (the `all` filter) runs everything: it changes the checks themselves. A change to the task files runs only `e2e`, the one job that runs through `task` (`go` and `web` call go and npm directly); left unchecked, a broken one would surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything. The daily `schedule` run skips it too and checks every Go module on main: govulncheck compares the code with a database of advisories that keeps growing, so a module nobody changes would otherwise be scanned again only at the next release, which a new advisory would then block.
+`dorny/paths-filter` compares a pull request with its base and a push to main with the commit before it, and lists the filters that matched in its `changes` output (a JSON array such as `["go-auth","web-admin-web"]`). The next step turns that list into four outputs with `jq`: `go` and `web`, the JSON arrays the matrices below run over, and `proto` and `e2e`, `true` or `false`. A change to `pkg` runs every module, since they all use it through `replace ../pkg`, and so does a change to `app/backend/.golangci.yml`, the lint configuration every module shares (golangci-lint looks for it in the parent folders). A change to `ci.yml` (the `all` filter) runs everything: it changes the checks themselves. A change to the task files runs only `e2e`, the one job that runs through `task` (`go` and `web` call go and npm directly); left unchecked, a broken one would surface on the next unrelated PR, or block the next release. A release passes a `version` and skips the filter: it checks everything. The daily `schedule` run skips it too and checks every Go module on main: govulncheck compares the code with a database of advisories that keeps growing, so a module nobody changes would otherwise be scanned again only at the next release, which a new advisory would then block.
 
 **`go`: a matrix over the modules**
 
@@ -607,6 +607,16 @@ run: |
 **`web`: the front ends**
 
 A matrix over the front ends that changed, out of `platform-web`, `admin-web` and `game-client`, built from `changes` the same way: `npm ci`, then `npm run build` (which type-checks) and `npm test`. `setup-node` caches the npm downloads by `package-lock.json`. The game client skips the build: its type check needs the `temp/` folder the Cocos editor generates.
+
+**`proto`: the gRPC contracts**
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0 # the base commit, for buf breaking
+```
+
+When `app/backend/proto`, the buf files or the generated `pkg/pb` changed, buf (run with `go run` at `BUF_VERSION`) checks the format (`buf format --diff --exit-code`) and the lint rules, then generates the code again: if `git status` then shows a change in `pkg/pb`, someone edited a `.proto` file without running `task backend:proto`, or edited the generated code by hand. Last, `buf breaking` compares the contracts with the base commit (a pull request's base, or `github.event.before` for a push) and fails on a change that would break a caller built against the old version, such as a removed field or a field number reused. A checkout normally holds only the last commit; `fetch-depth: 0` fetches the history, so the base commit is there to compare with. A base from before `proto/` existed has nothing to break, and the step says so and passes.
 
 **`e2e`: the whole stack**
 
