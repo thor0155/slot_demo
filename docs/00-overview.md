@@ -81,7 +81,7 @@ flowchart TB
 | Client → service | Ordinary requests (login, queries, top-ups) | HTTPS REST/JSON |
 | Client ⇄ game | Spins, balance push, kicks | WebSocket (realtime framework, binary frames + msgpack) |
 | Admin web ⇄ admin | Live monitoring push | WebSocket (realtime framework) |
-| Service → service (sync) | admin looks up members and adjusts wallets; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`) |
+| Service → service (sync) | admin looks up members and adjusts wallets; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`), moving to gRPC in phase 7 ([07](07-protocol.md#internal-grpc-apis)) |
 | Game provider → platform | game, as provider `slotdemo`, redeems launches and debits and credits rounds ([13-provider-integration.md](13-provider-integration.md)) | Provider API (`/api/platform/v1/provider/*`, signed per provider) |
 | Service → service (async) | Round settlement and wallet change events | NATS (game and platform publish through a transactional outbox) |
 
@@ -119,7 +119,9 @@ slot_demo/
 ├── app/
 │   ├── backend/
 │   │   ├── go.work.example    # local workspace template (see 08-infrastructure)
-│   │   ├── pkg/               # this project's shared rules: error codes, token audiences, e2e test kit, keygen
+│   │   ├── buf.yaml, buf.gen.yaml  # internal gRPC APIs: buf module, code generation
+│   │   ├── proto/             # .proto files (slotdemo.<service>.v1)
+│   │   ├── pkg/               # this project's shared rules: error codes, token audiences, e2e test kit, keygen; pb/ generated from proto/
 │   │   ├── auth/              # cmd/{server,migrate}, configs, internal/{handler,service,dao,model}
 │   │   ├── game/              # same, plus internal/slot (math engine)
 │   │   ├── payment/           # top-up orders, mock provider
@@ -142,7 +144,7 @@ slot_demo/
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.27, Gin, google/wire, GORM (MySQL), go-redis v9, nats.go, Viper |
+| Backend | Go 1.27, Gin, google/wire, GORM (MySQL), go-redis v9, nats.go, Viper; gRPC (grpc-go, buf, protovalidate) between services |
 | Game client | Cocos Creator 3.8 (TypeScript), @msgpack/msgpack |
 | Admin web | React 19, TypeScript, Vite, Ant Design, TanStack Query, Zustand, ECharts |
 | Platform web | React 19, TypeScript, Vite, Ant Design, React Router, TanStack Query |
@@ -188,3 +190,10 @@ slot_demo/
    - **6.2** releases: tagged images on Docker Hub ✅
    - **6.3** Kubernetes bootstrap, data stores and migrations ✅
    - **6.4** Kubernetes services, sites and the Envoy Gateway ✅
+7. Internal service APIs over gRPC (see [07-protocol.md](07-protocol.md#internal-grpc-apis)); needs go-framework v0.3.0 (`grpcserver`, `grpcx`)
+   - **7.1** tooling: buf module `proto/`, generated `pkg/pb`, `task backend:proto`, CI checks (format, lint, generated code, breaking changes) ✅
+   - **7.2** auth: user queries and status, called by admin
+   - **7.3** game: rounds, statistics, online players and kicks, settings, called by admin
+   - **7.4** payment: orders, payment reports and reconciliation, called by admin
+   - **7.5** platform: wallets, ledger, catalog, providers, announcements, reports, test players, called by admin and payment; the onboarding Job becomes a platform CLI command
+   - **7.6** cleanup: the internal HTTP routes and their token middleware removed, documents updated

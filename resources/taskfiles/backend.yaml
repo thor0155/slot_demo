@@ -6,6 +6,8 @@ vars:
   # the versions .github/workflows/ci.yml runs
   GOLANGCI_LINT_VERSION: v2.16.0
   GOVULNCHECK_VERSION: v1.11.0
+  BUF_VERSION: v1.76.0
+  BUF: go run github.com/bufbuild/buf/cmd/buf@{{.BUF_VERSION}}
 
 tasks:
   wire:
@@ -16,6 +18,24 @@ tasks:
       - task: :admin:wire
       - task: :payment:wire
       - task: :platform:wire
+
+  proto:
+    desc: Format and lint proto/, and generate pkg/pb from it (buf; commit the generated code)
+    dir: "{{.BACKEND_DIR}}"
+    sources: ["proto/**/*.proto", "buf.yaml", "buf.gen.yaml", "buf.lock"]
+    generates: ["pkg/pb/**/*.go"]
+    cmds:
+      - "{{.BUF}} format -w"
+      - "{{.BUF}} lint"
+      - "{{.BUF}} generate"
+
+  proto:breaking:
+    desc: "Check proto/ for changes that break existing callers, against main (AGAINST=<git ref> to compare with another)"
+    dir: "{{.BACKEND_DIR}}"
+    vars:
+      AGAINST: "{{.AGAINST | default \"main\"}}"
+    cmds:
+      - "{{.BUF}} breaking --against '../../.git#ref={{.AGAINST}},subdir=app/backend'"
 
   work:
     desc: Create the local go.work (from go.work.example) unless it exists

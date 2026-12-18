@@ -65,6 +65,8 @@ The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIP
 
 ```bash
 task backend:test                 # unit tests of every module (TestRTP plays 10M spins, ~20 s)
+task backend:proto                # format and lint proto/, generate pkg/pb (commit it)
+task backend:proto:breaking       # breaking changes in proto/ against main
 task auth:e2e                     # end-to-end, against a running stack
 task game:e2e
 NATS_URL=nats://127.0.0.1:14222 task game:e2e   # also checks outbox events (needs task docker:forward)
@@ -193,7 +195,7 @@ task k8s:delete:all                 # also cert-manager, Envoy Gateway, their CR
 
 **Deleting.** `k8s:delete` removes the project and keeps what other projects on the cluster may share: cert-manager, Envoy Gateway and the Cloudflare token. `k8s:delete:all` removes those as well, with their namespaces and CRDs (the Gateway API's included, which other gateways may use), and asks first; the next `k8s:apply` installs them again and needs `DNS_API_TOKEN`. Deleting the namespace deletes its PersistentVolumeClaims, and the local-path volumes behind them, so the data goes too.
 
-**Updating and rolling back.** `k8s:apply` is safe to run again: `kubectl apply` changes only what differs, the add-ons install only when missing, and the migration and onboarding Jobs run again (both are idempotent). To update, change `newTag` under `images:` in the migration and apps overlays and run `task k8s:apply`: the migrations run first, then each Deployment starts the new pod and stops the old one once it is ready. To roll back, revert that change and apply again, so the cluster stays what the repository says; `kubectl rollout undo -n slot-demo deployment/<name>` is faster in an emergency, but the next apply brings the overlay's version back. Migrations do not roll back: they only add, so the previous release still runs on the newer schema.
+**Updating and rolling back.** `k8s:apply` is safe to run again: `kubectl apply` changes only what differs, the add-ons install only when missing, and the migration and onboarding Jobs run again (both are idempotent). The local overlays use the images' `latest` tag, the newest release; Kubernetes pulls a `latest` image every time it starts a container. After a release, `task k8s:apply` runs the new migrations, since their Job is created again, but a Deployment whose manifest did not change keeps its pods: `kubectl rollout restart -n slot-demo deployment` starts new ones, which pull the new images, each stopping the old pod once it is ready. To pin a release instead, for instance to roll back, set `newTag` under `images:` in the migration and apps overlays to its version (`v0.6.1`) and apply; changing the tag rolls the Deployments by itself. `kubectl rollout undo -n slot-demo deployment/<name>` is faster in an emergency, but the next apply brings the overlay's version back. Migrations do not roll back: they only add, so the previous release still runs on the newer schema.
 
 The sites need the host names to point at `127.0.0.1` (Docker Desktop serves the Gateway's LoadBalancer on localhost); add to the hosts file (`C:\Windows\System32\drivers\etc\hosts` on Windows, `/etc/hosts` elsewhere):
 
@@ -222,6 +224,7 @@ Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs
 | Job | Contents |
 |---|---|
 | `go` (one per module) | `go.mod` tidy, wire, build, golangci-lint (`app/backend/.golangci.yml`), govulncheck, unit tests with `-race`. The tests start MySQL, Redis and NATS with testcontainers on the runner's Docker; a skipped test fails the job, so they cannot pass by not running. Only the modules that changed, all of them when `pkg` or `.golangci.yml` changed. |
+| `proto` | `buf format` and `buf lint` of `app/backend/proto`, `pkg/pb` up to date with it (`buf generate` changes nothing), and `buf breaking` against the base commit (the pull request's base, or the commit before a push). Only when `proto/`, the buf files or `pkg/pb` changed. See [07-protocol.md](07-protocol.md#internal-grpc-apis). |
 | `web` (one per front end) | The platform site and the back office build (type check included) and run their unit tests; the game client runs its unit tests (its type check needs the Cocos editor's `temp/`). Only the front ends that changed. |
 | `e2e` | Builds the images from the commit, starts the compose stack and runs every service's end-to-end suite; on failure the services' logs are uploaded as the `e2e-compose-logs` artifact. The image layers are cached in the GitHub Actions cache: with unchanged code an image only links again, since the build metadata changes every build. Only when the backend, `app/infra`, compose or a task file changed. The Cocos build needs a GUI, so CI has no game client image: an nginx answers on its port for the conformance checks. |
 

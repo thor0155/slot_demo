@@ -58,6 +58,39 @@
 | `TooManyRequests` | 429 | 觸發速率限制，或 TOTP 錯誤次數過多（最多等待 15 分鐘） |
 | `Maintenance` | 503 | 維護中 |
 
+## 內部 gRPC API
+
+階段 7 把服務之間的內部 API（`/internal/v1/*`）從 HTTP 改為 gRPC，一次一個服務（見 [roadmap](00-overview.zh-TW.md#開發階段)）。服務改完之前，它的內部 API 仍依本文件的 REST 慣例。
+
+**哪些改、哪些不改。** gRPC 用在我們自己的服務之間：admin 呼叫 auth、game、payment、platform，以及 payment 呼叫 platform。以下維持原樣：
+
+- 網站與遊戲客戶端的對外 API 與 WebSocket（REST/JSON、WebSocket）；
+- game ⇄ platform：遊戲商 API 與餘額回呼（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)）。它模擬外部遊戲商以 HTTPS 加簽章的方式串接，外部遊戲商無法使用我們內部的 gRPC；
+- 事件（NATS JetStream，經由 outbox）。
+
+**目錄與工具。**
+
+- `app/backend/proto/` 是一個 [buf](https://buf.build) 模組。每個服務的 API 放在 package `slotdemo.<service>.v1`（目錄 `proto/slotdemo/<service>/v1/`）；多個服務共用的訊息放在 `slotdemo.common.v1`（例如 `PageRequest`、`PageInfo`）。
+- `task backend:proto` 會格式化並 lint 這些檔案，再把 Go 程式碼產生到 `app/backend/pkg/pb/`（Go package `<service>v1`）。產生的程式碼會 commit，建置時不需要 buf；`pkg/pb` 只放產生的程式碼，每次產生前會先清空。
+- buf 與 plugin（`protoc-gen-go`、`protoc-gen-go-grpc`）以 `go run` 加固定版本執行，和 wire、golangci-lint 的做法一樣。
+- CI 的 `proto` job 檢查格式、lint 規則（buf 的 `STANDARD`）、`pkg/pb` 是否與 `proto/` 產生的一致，以及相對於 base 分支的不相容修改（buf 的 `FILE` 規則）。最後一項可在本機用 `task backend:proto:breaking` 對 `main` 檢查。
+- 欄位規則（範圍、長度、必填）用 [protovalidate](https://github.com/bufbuild/protovalidate) 寫在 `.proto` 檔裡。server 在 handler 執行前檢查，不符合時回 `InvalidArgument`。
+
+**慣例。**
+
+- **只用 unary 呼叫。** 每個內部呼叫都是一問一答的命令或查詢，和原本的 HTTP API 一樣。即時資料的推送仍交給 NATS 事件。列表用分頁（傳入 `PageRequest`、回傳 `PageInfo`），不用串流。一次呼叫做不完的長時間工作，改為回傳 id 再查詢狀態，而不是一直開著串流。串流保留給大量資料傳輸，例如匯出大量注單。
+- **錯誤。** handler 回傳錯誤的方式和 HTTP handler 相同。go-framework 的 `grpcx` 把 errorx 錯誤碼放進 status（gRPC code 加上 `ErrorInfo` detail），呼叫方讀到的錯誤碼和現在一樣（`errorx.GetCode`）。通用錯誤碼對應的 gRPC code：`InvalidRequest` → `InvalidArgument`、`NotFound` → `NotFound`、`Conflict` → `FailedPrecondition`、`Forbidden` → `PermissionDenied`、`Unauthorized` → `Unauthenticated`、`TooManyRequests` → `ResourceExhausted`。服務自訂的錯誤碼用 `grpcx.RegisterCode` 註冊。沒有註冊錯誤碼的錯誤會記錄到 log，呼叫方收到 `Internal` 與 "internal error"。
+- **拒絕或結果未知。** 在 client 端，錯誤分為拒絕（`*grpcx.Refused`：server 沒有執行這次呼叫）與結果未知（無法連線、逾時、內部錯誤）。結果未知時，只有冪等的呼叫（查詢、帶冪等鍵的呼叫）才重試，其他的回報錯誤或做補償，和 HTTP client 相同。
+- **驗證。** 共用的內部 token 放在 metadata 的 `authorization: Bearer <token>`，以固定時間比對。proto 契約規定呼叫的格式，不規定誰能呼叫；這由 token 負責。health 服務不需要 token。
+- **期限。** 每次呼叫都有期限：呼叫方 context 的期限，或 client 連線的預設逾時。
+
+**Port 與網路。**
+
+- 提供 gRPC 的服務在容器裡監聽 **9090**。本機（`go run`）的 port 對應它的 HTTP port：auth 9081、game 9082、payment 9086、platform 9087。admin 只呼叫別人，不提供 gRPC。
+- gRPC port 只供內部使用。compose 不對外發布，Envoy Gateway 也沒有路由到它，所以從網路層就無法從外部呼叫內部 API。
+- 每個 port 和該服務自己的 gRPC server 一起加入（7.2 到 7.5），不會在還沒有服務監聽時就先宣告。
+- **負載平衡。** Kubernetes 的 ClusterIP Service 分流的是連線，不是呼叫，而 gRPC 的連線會一直保持。所以 server 在連線 30 分鐘後關閉它（go-framework `grpcserver` 的 `maxConnectionAge`），client 重新連線時可能連到另一個 pod。目前每個服務只有一個 replica，沒有影響。replica 變多時，改用 headless Service 加上 `dns:///` target，client 就能把呼叫分散到每個 pod（round robin）；service mesh 則能替所有服務做到這點。
+
 ## WebSocket 即時協定
 
 沿用 `k8s_training` 的 realtime 框架與二進位 frame 格式（header + opcode + msgpack payload），傳輸層設定為 WebSocket。

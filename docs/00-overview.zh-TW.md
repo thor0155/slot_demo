@@ -81,7 +81,7 @@ flowchart TB
 | 客戶端 → 服務 | 一般請求（登入、查詢、儲值） | HTTPS REST/JSON |
 | 客戶端 ⇄ game | Spin、餘額推播、踢線 | WebSocket（realtime 框架，二進位 frame + msgpack） |
 | 後台 ⇄ admin | 即時監控推送 | WebSocket（realtime 框架） |
-| 服務 → 服務（同步） | admin 查會員、調錢包；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`） |
+| 服務 → 服務（同步） | admin 查會員、調錢包；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`），階段 7 改為 gRPC（[07](07-protocol.zh-TW.md#內部-grpc-api)） |
 | 遊戲商 → platform | game 以遊戲商 `slotdemo` 的身分兌換啟動 token、為遊戲局扣款與派彩（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)） | 遊戲商 API（`/api/platform/v1/provider/*`，每家遊戲商各自簽名） |
 | 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 與 platform 以 transactional outbox 發布） |
 
@@ -119,7 +119,9 @@ slot_demo/
 ├── app/
 │   ├── backend/
 │   │   ├── go.work.example    # 本機 workspace 範本（見 08-infrastructure）
-│   │   ├── pkg/               # 本專案共用規則：錯誤碼、token audience、e2e 測試工具、keygen
+│   │   ├── buf.yaml, buf.gen.yaml  # 內部 gRPC API：buf 模組與程式碼產生
+│   │   ├── proto/             # .proto 檔（slotdemo.<service>.v1）
+│   │   ├── pkg/               # 本專案共用規則：錯誤碼、token audience、e2e 測試工具、keygen；pb/ 由 proto/ 產生
 │   │   ├── auth/              # cmd/{server,migrate}、configs、internal/{handler,service,dao,model}
 │   │   ├── game/              # 同上 + internal/slot（數學引擎）
 │   │   ├── payment/           # 儲值訂單、mock 金流商
@@ -142,7 +144,7 @@ slot_demo/
 
 | 層 | 技術 |
 |---|---|
-| 後端 | Go 1.27、Gin、google/wire、GORM（MySQL）、go-redis v9、nats.go、Viper |
+| 後端 | Go 1.27、Gin、google/wire、GORM（MySQL）、go-redis v9、nats.go、Viper；服務之間用 gRPC（grpc-go、buf、protovalidate） |
 | 遊戲客戶端 | Cocos Creator 3.8（TypeScript）、@msgpack/msgpack |
 | 管理後台 | React 19、TypeScript、Vite、Ant Design、TanStack Query、Zustand、ECharts |
 | 平台前端 | React 19、TypeScript、Vite、Ant Design、React Router、TanStack Query |
@@ -188,3 +190,10 @@ slot_demo/
    - **6.2** 發布：在 Docker Hub 推送帶 tag 的映像 ✅
    - **6.3** Kubernetes bootstrap、資料儲存與 migration ✅
    - **6.4** Kubernetes 服務、網站與 Envoy Gateway ✅
+7. 內部服務 API 改用 gRPC（見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)）；需要 go-framework v0.3.0（`grpcserver`、`grpcx`）
+   - **7.1** 工具鏈：buf 模組 `proto/`、產生的 `pkg/pb`、`task backend:proto`、CI 檢查（格式、lint、產生的程式碼、不相容修改） ✅
+   - **7.2** auth：會員查詢與狀態，由 admin 呼叫
+   - **7.3** game：注單、統計、線上玩家與踢人、設定，由 admin 呼叫
+   - **7.4** payment：訂單、金流報表與對帳，由 admin 呼叫
+   - **7.5** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家，由 admin 與 payment 呼叫；上架遊戲的 Job 改為 platform 的 CLI 指令
+   - **7.6** 收尾：移除內部 HTTP 路由與其 token middleware，更新文件

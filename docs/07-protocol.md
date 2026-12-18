@@ -58,6 +58,39 @@ Failure (HTTP status 4xx/5xx):
 | `TooManyRequests` | 429 | Rate limited, or too many wrong TOTP codes (wait up to 15 minutes) |
 | `Maintenance` | 503 | Under maintenance |
 
+## Internal gRPC APIs
+
+Phase 7 moves the internal service-to-service APIs (`/internal/v1/*`) from HTTP to gRPC, one service at a time (see the [roadmap](00-overview.md#development-phases)). Until a service moves, its internal API stays as described in this document's REST conventions.
+
+**What moves and what stays.** gRPC serves calls between our own services: admin to auth, game, payment and platform, and payment to platform. These stay as they are:
+
+- the public APIs and WebSockets of the sites and the game client (REST/JSON, WebSocket);
+- game ⇄ platform: the provider API and its balance callbacks ([13-provider-integration.md](13-provider-integration.md)). It models how an outside game provider integrates over HTTPS with signed requests, which an outside provider could not do over our internal gRPC;
+- events (NATS JetStream, through the outbox).
+
+**Layout and tools.**
+
+- `app/backend/proto/` is one [buf](https://buf.build) module. A service's API lives in package `slotdemo.<service>.v1` (directory `proto/slotdemo/<service>/v1/`); messages several services use live in `slotdemo.common.v1` (for example `PageRequest` and `PageInfo`).
+- `task backend:proto` formats and lints the files and generates the Go code into `app/backend/pkg/pb/` (Go package `<service>v1`). The generated code is committed, so a build needs no buf, and `pkg/pb` holds generated code only: generation empties it first.
+- buf and the plugins (`protoc-gen-go`, `protoc-gen-go-grpc`) run with `go run` at pinned versions, as wire and golangci-lint do.
+- CI's `proto` job checks the format, the lint rules (buf's `STANDARD`), that `pkg/pb` is what `proto/` generates, and breaking changes against the base branch (buf's `FILE` rules). `task backend:proto:breaking` runs the last check locally, against `main`.
+- A field's rules (ranges, lengths, required) are written in the `.proto` file with [protovalidate](https://github.com/bufbuild/protovalidate). The server checks them before the handler runs and answers `InvalidArgument`.
+
+**Conventions.**
+
+- **Unary calls only.** Every internal call is a command or a query with one answer, as the HTTP API was. Pushing live data stays with NATS events. Lists are pages (`PageRequest` in, `PageInfo` out), not streams. A long job that outgrows one call would return an id to poll rather than hold a stream open. Streaming stays for bulk transfers, such as exporting many rounds.
+- **Errors.** A handler returns errors as an HTTP handler does. go-framework's `grpcx` carries the errorx code in the status (gRPC code plus an `ErrorInfo` detail), so the caller reads the same codes as today (`errorx.GetCode`). The generic codes map to gRPC codes: `InvalidRequest` → `InvalidArgument`, `NotFound` → `NotFound`, `Conflict` → `FailedPrecondition`, `Forbidden` → `PermissionDenied`, `Unauthorized` → `Unauthenticated`, `TooManyRequests` → `ResourceExhausted`. A service registers its own codes with `grpcx.RegisterCode`. An error without a registered code is logged, and the caller gets `Internal` and "internal error".
+- **Refused or unknown.** On the client, an error is either a refusal (`*grpcx.Refused`: the server did not apply the call) or an unknown outcome (unavailable, timeout, internal error). The caller retries an unknown outcome only when the call is idempotent (queries, calls with an idempotency key) and otherwise reports or compensates, as with the HTTP client.
+- **Authentication.** The shared internal token goes in the `authorization: Bearer <token>` metadata and is checked in constant time. The proto contract fixes the shape of a call, not who may make it; the token does that. The health service needs no token.
+- **Deadlines.** Every call has one: the caller's context, or the client connection's default timeout.
+
+**Ports and networking.**
+
+- A service that serves gRPC listens on **9090** in its container. Locally (`go run`) the port follows its HTTP port: auth 9081, game 9082, payment 9086, platform 9087. admin only calls; it serves no gRPC.
+- The gRPC port is internal only. Compose does not publish it, and the Envoy Gateway has no route to it, so the internal APIs cannot be reached from outside at the network level.
+- Each port is added together with the service's own gRPC server (7.2 to 7.5), so no port is declared before something listens on it.
+- **Load balancing.** A Kubernetes ClusterIP Service balances connections, not calls, and a gRPC connection lasts. The server therefore closes each connection after 30 minutes (go-framework `grpcserver`'s `maxConnectionAge`), and the client connects again, possibly to another pod. With one replica per service this changes nothing today. With more replicas, a headless Service and a `dns:///` target let the client spread its calls over every pod (round robin); a service mesh does this for every service.
+
 ## WebSocket realtime protocol
 
 Uses the realtime framework and binary frame format of `k8s_training` (header + opcode + msgpack payload), with the transport set to WebSocket.

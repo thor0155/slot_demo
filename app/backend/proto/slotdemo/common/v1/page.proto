@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package slotdemo.common.v1;
+
+import "buf/validate/validate.proto";
+
+// PageRequest asks for one page of a list, as httpx.PageQuery does.
+message PageRequest {
+  // The page, from 1; 0 means the first.
+  int32 page = 1 [(buf.validate.field).int32.gte = 0];
+  // Items per page, at most 100; 0 means 20.
+  int32 size = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+}
+
+// PageInfo describes the page a list answer holds.
+message PageInfo {
+  int32 page = 1;
+  int32 size = 2;
+  // Items in the whole list.
+  int64 total = 3;
+}
