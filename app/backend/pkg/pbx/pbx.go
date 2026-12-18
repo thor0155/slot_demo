@@ -3,6 +3,7 @@
 package pbx
 
 import (
+	"math"
 	"time"
 
 	commonv1 "slotdemo/pkg/pb/slotdemo/common/v1"
@@ -39,9 +40,10 @@ func (p Page) Info(total int64) *commonv1.PageInfo {
 	return &commonv1.PageInfo{Page: int32(p.Page), Size: int32(p.Size), Total: total}
 }
 
-// Request asks for page and size.
+// Request asks for page and size, clamped to what a PageRequest holds and
+// allows, so a huge page cannot wrap around int32.
 func Request(page, size int) *commonv1.PageRequest {
-	return &commonv1.PageRequest{Page: int32(page), Size: int32(size)}
+	return &commonv1.PageRequest{Page: int32(min(max(page, 0), math.MaxInt32)), Size: int32(min(max(size, 0), 100))}
 }
 
 // Time converts t; the zero time is unset.
