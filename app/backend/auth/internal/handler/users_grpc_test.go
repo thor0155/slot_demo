@@ -19,6 +19,7 @@ import (
 	"slotdemo/auth/internal/service/members"
 	"slotdemo/auth/internal/service/tokens"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	commonv1 "slotdemo/pkg/pb/slotdemo/common/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -177,7 +178,7 @@ func TestListUsersRules(t *testing.T) {
 	for name, req := range map[string]*authv1.ListUsersRequest{
 		"id 0":           {Ids: []uint64{1, 0}},
 		"101 ids":        {Ids: ids},
-		"size over 100":  {Page: pbx.Request(1, 101)},
+		"size over 100":  {Page: &commonv1.PageRequest{Page: 1, Size: 101}},
 		"unknown status": {Status: authv1.UserStatus(9)},
 	} {
 		t.Run(name, func(t *testing.T) {
