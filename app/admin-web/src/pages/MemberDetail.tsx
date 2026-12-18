@@ -166,7 +166,7 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
             <Typography.Paragraph type="secondary">
                 {ban ? 'The member is signed out everywhere and their game sessions end at once; they cannot sign in until unbanned.' : 'The member can sign in again.'}
             </Typography.Paragraph>
-            {change.error && <Alert type="error" showIcon message={errorText(change.error)} style={{ marginBottom: 12 }} />}
+            {change.error && <Alert type="error" showIcon title={errorText(change.error)} style={{ marginBottom: 12 }} />}
             <Form
                 form={form}
                 layout="vertical"
@@ -234,7 +234,7 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
             onOk={() => (review ? confirm() : form.submit())}
             {...lockWhile(adjust.isPending, () => (review ? setReview(null) : onClose()))}
         >
-            {adjust.error && <Alert type="error" showIcon message={errorText(adjust.error)} style={{ marginBottom: 12 }} />}
+            {adjust.error && <Alert type="error" showIcon title={errorText(adjust.error)} style={{ marginBottom: 12 }} />}
             {review ? (
                 <Flex vertical gap={12} data-testid="adjust-review">
                     <Descriptions column={1} size="small" bordered>

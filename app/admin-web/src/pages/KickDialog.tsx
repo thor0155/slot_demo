@@ -27,7 +27,7 @@ export default function KickDialog({ member, onClose }: { member: Pick<Member, '
     return (
         <Modal open title={`Kick ${member.email}`} okText="Kick" okButtonProps={{ danger: true }} onOk={() => form.submit()} {...lockWhile(kick.isPending, onClose)}>
             <Typography.Paragraph type="secondary">The member's game sessions end at once. They can launch the game again; ban them to keep them out.</Typography.Paragraph>
-            {kick.error && <Alert type="error" showIcon message={errorText(kick.error)} style={{ marginBottom: 12 }} />}
+            {kick.error && <Alert type="error" showIcon title={errorText(kick.error)} style={{ marginBottom: 12 }} />}
             <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => kick.mutate(v.reason.trim(), { onSuccess: onClose })}>
                 <Form.Item name="reason" label="Reason" rules={reasonRule}>
                     <Input.TextArea rows={2} maxLength={255} autoFocus />

@@ -143,7 +143,7 @@ function GameDialog({ game, onClose }: { game: Game | null; onClose: () => void 
     const [form] = Form.useForm<GameForm>();
     return (
         <Modal open title={game ? `Edit ${game.name}` : 'Add a game'} okText={game ? 'Save' : 'Add'} onOk={() => form.submit()} {...lockWhile(save.isPending, onClose)}>
-            {save.error && <Alert type="error" showIcon message={errorText(save.error)} style={{ marginBottom: 12 }} />}
+            {save.error && <Alert type="error" showIcon title={errorText(save.error)} style={{ marginBottom: 12 }} />}
             <Form<GameForm>
                 form={form}
                 layout="vertical"
@@ -204,7 +204,7 @@ function DeleteGameDialog({ game, onClose }: { game: Game; onClose: () => void }
     return (
         <Modal open title={`Remove ${game.name}`} okText="Remove" okButtonProps={{ danger: true }} onOk={() => form.submit()} {...lockWhile(remove.isPending, onClose)}>
             <Typography.Paragraph type="secondary">The game leaves the lobby at once. To take it down for a while, set it to Maintenance or Hidden instead.</Typography.Paragraph>
-            {remove.error && <Alert type="error" showIcon message={errorText(remove.error)} style={{ marginBottom: 12 }} />}
+            {remove.error && <Alert type="error" showIcon title={errorText(remove.error)} style={{ marginBottom: 12 }} />}
             <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => remove.mutate(v.reason?.trim() ?? '', { onSuccess: onClose })}>
                 <Form.Item name="reason" label="Reason (optional)">
                     <Input maxLength={255} autoFocus />

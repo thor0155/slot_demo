@@ -118,7 +118,7 @@ function AnnouncementDialog({ item, onClose }: { item: Announcement | null; onCl
         : { text: '', sort: 0 };
     return (
         <Modal open title={item ? 'Edit announcement' : 'New announcement'} okText={item ? 'Save' : 'Add'} onOk={() => form.submit()} {...lockWhile(save.isPending, onClose)}>
-            {save.error && <Alert type="error" showIcon message={errorText(save.error)} style={{ marginBottom: 12 }} />}
+            {save.error && <Alert type="error" showIcon title={errorText(save.error)} style={{ marginBottom: 12 }} />}
             <Form<NoticeForm> form={form} layout="vertical" requiredMark={false} initialValues={initial} onFinish={(v) => save.mutate(v, { onSuccess: onClose })}>
                 <Form.Item name="text" label="Text" rules={[{ required: true, whitespace: true, message: 'Enter the text' }]}>
                     <Input.TextArea rows={3} maxLength={500} showCount autoFocus />
@@ -165,7 +165,7 @@ function DeleteDialog({ item, onClose }: { item: Announcement; onClose: () => vo
     });
     return (
         <Modal open title="Delete this announcement?" okText="Delete" okButtonProps={{ danger: true }} onOk={() => remove.mutate(undefined, { onSuccess: onClose })} {...lockWhile(remove.isPending, onClose)}>
-            {remove.error && <Alert type="error" showIcon message={errorText(remove.error)} style={{ marginBottom: 12 }} />}
+            {remove.error && <Alert type="error" showIcon title={errorText(remove.error)} style={{ marginBottom: 12 }} />}
             <Typography.Paragraph>{item.text}</Typography.Paragraph>
             <Typography.Text type="secondary">The lobby stops showing it at once.</Typography.Text>
         </Modal>
