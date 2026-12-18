@@ -320,6 +320,15 @@ func TestOnlineAndKick(t *testing.T) {
 	}
 }
 
+// credits is n ascending bets of 1..n whole credits.
+func credits(n int) []int64 {
+	out := make([]int64, n)
+	for i := range out {
+		out[i] = int64(i+1) * 100
+	}
+	return out
+}
+
 func TestSettings(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -339,7 +348,7 @@ func TestSettings(t *testing.T) {
 
 	for name, bets := range map[string][]int64{
 		"none":           nil,
-		"21 options":     make([]int64, 21),
+		"21 options":     credits(21), // valid amounts: only the count is wrong
 		"not positive":   {0},
 		"not ascending":  {200, 100},
 		"part of credit": {150},
