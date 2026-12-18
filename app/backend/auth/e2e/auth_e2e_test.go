@@ -9,16 +9,21 @@
 package e2e
 
 import (
-	"net/url"
+	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/security"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 )
 
 // registerAndVerify returns the verified account's token pair.
@@ -278,44 +283,48 @@ func TestInternalMemberAPIAndBan(t *testing.T) {
 	tokens := registerAndVerify(t, email, pw)
 	access := tokens["access_token"].(string)
 	uid := tokens["user"].(map[string]any)["id"].(string)
+	id, err := strconv.ParseUint(uid, 10, 64)
+	require.NoError(t, err)
+	ctx := context.Background()
 
-	// no / wrong internal token
-	resp := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, nil)
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
-	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, map[string]string{"X-Internal-Token": "nope"})
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
-	// player tokens do not open internal endpoints
-	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, e2ekit.Bearer(access))
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	// the internal API is gRPC only: no HTTP route
+	resp := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users", nil, e2ekit.Internal(t))
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 
-	h := e2ekit.Internal(t)
-	list := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?keyword="+url.QueryEscape(email), nil, h)
-	require.Equal(t, 200, list.Status, "%s", list.Raw)
-	require.Contains(t, string(list.Raw), email, "member not listed: %s", list.Raw)
+	// no / wrong internal token; player tokens do not open it either
+	for name, opt := range map[string]grpc.DialOption{
+		"no token":     grpc.EmptyDialOption{},
+		"wrong token":  grpcx.WithInternalToken("nope"),
+		"player token": grpcx.WithInternalToken(access),
+	} {
+		_, err := authv1.NewUserServiceClient(e2ekit.Dial(t, e2ekit.AuthGrpcAddr, opt)).ListUsers(ctx, &authv1.ListUsersRequest{})
+		r, ok := grpcx.AsRefused(err)
+		require.True(t, ok, "%s: %v", name, err)
+		require.Equal(t, codes.PermissionDenied, r.Status, name)
+	}
+
+	users := e2ekit.AuthUsers(t)
+	list, err := users.ListUsers(ctx, &authv1.ListUsersRequest{Keyword: email})
+	require.NoError(t, err)
+	require.Len(t, list.GetUsers(), 1, "member not listed")
+	require.Equal(t, email, list.GetUsers()[0].GetEmail())
 	// by IDs (admin's online players page)
-	byIDs := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=999999999999,"+uid, nil, h)
-	require.Equal(t, 200, byIDs.Status, "%s", byIDs.Raw)
-	var found []struct{ ID string }
-	byIDs.Into(t, &found)
-	require.Len(t, found, 1, "by ids: %s", byIDs.Raw)
-	require.EqualValues(t, uid, found[0].ID, "by ids: %s", byIDs.Raw)
-	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=1,x", nil, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users?ids=0", nil, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	detail := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/internal/v1/users/"+uid, nil, h)
-	require.Equal(t, 200, detail.Status, "%s", detail.Raw)
-	logs, _ := detail.Map(t)["recent_logins"].([]any)
-	require.NotEmpty(t, logs, "expected login history: %s", detail.Raw)
+	byIDs, err := users.ListUsers(ctx, &authv1.ListUsersRequest{Ids: []uint64{999999999999, id}})
+	require.NoError(t, err)
+	require.Len(t, byIDs.GetUsers(), 1)
+	require.Equal(t, id, byIDs.GetUsers()[0].GetId())
+	_, err = users.ListUsers(ctx, &authv1.ListUsersRequest{Ids: []uint64{0}})
+	r, ok := grpcx.AsRefused(err)
+	require.True(t, ok, "%v", err)
+	require.Equal(t, codes.InvalidArgument, r.Status)
+	require.Equal(t, "InvalidRequest", r.ErrorCode)
+	detail, err := users.GetUser(ctx, &authv1.GetUserRequest{Id: id})
+	require.NoError(t, err)
+	require.NotEmpty(t, detail.GetUser().GetRecentLogins(), "expected login history")
 
 	// ban: existing tokens die at once, login is refused
-	resp = e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+uid+"/status", map[string]any{"status": "banned"}, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	banned := e2ekit.SetUserStatus(t, uid, authv1.UserStatus_USER_STATUS_BANNED)
+	require.Equal(t, authv1.UserStatus_USER_STATUS_BANNED, banned.GetStatus())
 	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(access))
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidToken", resp.Error.Code)
@@ -327,8 +336,7 @@ func TestInternalMemberAPIAndBan(t *testing.T) {
 	require.Equal(t, "AccountBanned", resp.Error.Code)
 
 	// unban
-	resp = e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+uid+"/status", map[string]any{"status": "active"}, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	e2ekit.SetUserStatus(t, uid, authv1.UserStatus_USER_STATUS_ACTIVE)
 	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }

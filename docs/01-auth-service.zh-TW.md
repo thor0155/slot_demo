@@ -15,7 +15,7 @@
 | Token | Access Token（15 分鐘）+ Refresh Token（7 天，輪替） |
 | 忘記密碼 | Email 驗證碼重設密碼，重設後撤銷所有 Token |
 | 個人資料 | 查詢/修改暱稱、修改密碼 |
-| 帳號狀態 | `pending` / `active` / `banned`（由 admin 透過內部 API 設定） |
+| 帳號狀態 | `pending` / `active` / `banned`（由 admin 透過內部 gRPC API 設定） |
 
 ## API
 
@@ -39,13 +39,13 @@
 | POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用 |
 | POST | `/me/totp/disable` | 輸入 TOTP 碼後停用 |
 
-內部（前綴 `/internal/v1`，僅供 admin 使用）：
+內部，僅供 admin 使用：gRPC 服務 `slotdemo.auth.v1.UserService`（[proto/slotdemo/auth/v1/user.proto](../app/backend/proto/slotdemo/auth/v1/user.proto)），port 9090（`go run`：9081），需要內部 token。Gateway 不會路由到它，auth 也沒有 `/internal` HTTP 路由。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
 
-| Method | Path | 說明 |
-|---|---|---|
-| GET | `/users` | 會員列表（關鍵字、狀態、分頁；`ids`：最多 100 個以逗號分隔的 ID，供 admin 的線上玩家使用） |
-| GET | `/users/:id` | 會員詳情（含最近登入紀錄） |
-| PUT | `/users/:id/status` | 封鎖/解封；封鎖時遞增 `token_version` 並撤銷所有 Refresh Token |
+| RPC | 說明 |
+|---|---|
+| `ListUsers` | 會員列表（關鍵字、狀態、分頁；`ids`：最多 100 個 ID，供 admin 的線上玩家使用） |
+| `GetUser` | 會員詳情（含最近 20 筆登入紀錄）；`NotFound` |
+| `SetUserStatus` | 封鎖（`BANNED`）或解封（`ACTIVE`）；封鎖時遞增 `token_version` 並撤銷所有 Refresh Token。尚未驗證的會員：`FailedPrecondition`（`Conflict`） |
 
 ## 流程
 
@@ -149,7 +149,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - go-framework 的單元測試：`security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`authx`（過期、token version、audience、外部金鑰、`alg=none`）、`httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、修改/重設密碼、內部封鎖流程。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token。
 
 ## Email
 

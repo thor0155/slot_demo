@@ -15,7 +15,7 @@ Owns the whole lifecycle of a player's identity: registration → email verifica
 | Tokens | Access token (15 minutes) + refresh token (7 days, rotated) |
 | Forgot password | Reset the password with an email code; all tokens are revoked afterwards |
 | Profile | View/change nickname, change password |
-| Account status | `pending` / `active` / `banned` (set by admin through the internal API) |
+| Account status | `pending` / `active` / `banned` (set by admin through the internal gRPC API) |
 
 ## API
 
@@ -39,13 +39,13 @@ Public (prefix `/api/auth/v1`):
 | POST | `/me/totp/enable` | Enable TOTP after confirming one code |
 | POST | `/me/totp/disable` | Disable TOTP after entering a code |
 
-Internal (prefix `/internal/v1`, for admin only):
+Internal, for admin only: gRPC service `slotdemo.auth.v1.UserService` ([proto/slotdemo/auth/v1/user.proto](../app/backend/proto/slotdemo/auth/v1/user.proto)) on port 9090 (`go run`: 9081), with the internal token. The Gateway never routes it, and auth serves no `/internal` HTTP route. Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
 
-| Method | Path | Description |
-|---|---|---|
-| GET | `/users` | Member list (keyword, status, paging; `ids`: up to 100 comma-separated IDs, for admin's online players) |
-| GET | `/users/:id` | Member details (including recent logins) |
-| PUT | `/users/:id/status` | Ban/unban. Banning increments `token_version` and revokes all refresh tokens |
+| RPC | Description |
+|---|---|
+| `ListUsers` | Member list (keyword, status, paging; `ids`: up to 100 IDs, for admin's online players) |
+| `GetUser` | Member details (including the latest 20 logins); `NotFound` |
+| `SetUserStatus` | Ban (`BANNED`) or unban (`ACTIVE`). Banning increments `token_version` and revokes all refresh tokens. A member not verified yet: `FailedPrecondition` (`Conflict`) |
 
 ## Flows
 
@@ -149,7 +149,7 @@ Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKe
 ## Tests
 
 - Unit tests in go-framework: `security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `authx` (expiry, token version, audience, foreign keys, `alg=none`), `httpx`.
-- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), password change/reset and the internal ban flow.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token.
 
 ## Email
 

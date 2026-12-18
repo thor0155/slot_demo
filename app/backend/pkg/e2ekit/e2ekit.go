@@ -3,9 +3,10 @@
 // secrets, JSON calls that decode the API envelope, Mailpit, and signed-up
 // players.
 //
-// AUTH_URL (http://localhost:8081), PLATFORM_URL (http://localhost:8087),
-// MAILPIT_URL (http://127.0.0.1:8025) and SECRETS_DIR (<repo>/.secrets) can be
-// overridden. Each service's tests add their own URLs with Env.
+// AUTH_URL (http://localhost:8081), AUTH_GRPC_ADDR (127.0.0.1:9081),
+// PLATFORM_URL (http://localhost:8087), MAILPIT_URL (http://127.0.0.1:8025)
+// and SECRETS_DIR (<repo>/.secrets) can be overridden. Each service's tests
+// add their own URLs with Env.
 package e2ekit
 
 import (

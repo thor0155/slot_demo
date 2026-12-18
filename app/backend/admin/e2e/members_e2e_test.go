@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -360,11 +361,9 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "adm-lost")
 	operator := signedIn(t, "operator")
 	path := "/members/" + p.ID + "/status"
-	authStatus := func(status string) {
+	authStatus := func(status authv1.UserStatus) {
 		t.Helper()
-		resp := e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status",
-			map[string]any{"status": status}, e2ekit.Internal(t))
-		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+		e2ekit.SetUserStatus(t, p.ID, status)
 	}
 	type entry struct {
 		Before json.RawMessage `json:"before"`
@@ -386,7 +385,7 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	require.Len(t, entries(), 0, "entries after a no-op")
 
 	// the ban is applied, its entry lost; the retry records it
-	authStatus("banned")
+	authStatus(authv1.UserStatus_USER_STATUS_BANNED)
 	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "retry"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	got := entries()
@@ -400,7 +399,7 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	require.Len(t, entries(), 1, "entries after a second retry")
 
 	// the same for an unban
-	authStatus("active")
+	authStatus(authv1.UserStatus_USER_STATUS_ACTIVE)
 	resp = call(t, "PUT", path, map[string]any{"status": "active", "reason": "retry unban"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	got = entries()

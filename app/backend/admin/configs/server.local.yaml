@@ -28,7 +28,7 @@ admin:
   totpKeyFile: ${ADMIN_TOTP_KEY_FILE:../../../.secrets/admin-totp.key}
   cookieSecure: ${ADMIN_COOKIE_SECURE:false}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
-  authInternalURL: ${AUTH_INTERNAL_URL:http://127.0.0.1:8081}
+  authGrpcAddr: ${AUTH_GRPC_ADDR:127.0.0.1:9081}
   gameInternalURL: ${GAME_INTERNAL_URL:http://127.0.0.1:8082}
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://127.0.0.1:8087}
   paymentInternalURL: ${PAYMENT_INTERNAL_URL:http://127.0.0.1:8086}

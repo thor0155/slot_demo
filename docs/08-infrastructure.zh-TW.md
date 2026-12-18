@@ -53,6 +53,7 @@ task web:up           # nginx 映像 http://localhost:5175（compose profile web
 | 服務 | compose（本機） | `go run` |
 |---|---|---|
 | auth HTTP | 8081 | 8081 |
+| auth gRPC（內部；compose 只綁 127.0.0.1） | 9081 | 9081 |
 | game HTTP | 8082 | 8082 |
 | game WebSocket `/ws` | 8083 | 8083 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
@@ -67,6 +68,9 @@ task web:up           # nginx 映像 http://localhost:5175（compose profile web
 task backend:test                 # 所有模組的單元測試（TestRTP 跑 1,000 萬次 spin，約 20 秒）
 task backend:proto                # 格式化並 lint proto/，產生 pkg/pb（要 commit）
 task backend:proto:breaking       # 對 main 檢查 proto/ 的不相容修改
+# 手動呼叫內部 gRPC API（grpcurl；compose 在 127.0.0.1 提供 reflection）
+grpcurl -plaintext -H "authorization: Bearer $(cat .secrets/internal.token)" \
+  -d '{"keyword":"@"}' 127.0.0.1:9081 slotdemo.auth.v1.UserService/ListUsers
 task auth:e2e                     # 端對端，對執行中的 stack 測試
 task game:e2e
 NATS_URL=nats://127.0.0.1:14222 task game:e2e   # 一併檢查 outbox 事件（需先 task docker:forward）

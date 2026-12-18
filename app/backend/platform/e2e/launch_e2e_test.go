@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"slotdemo/pkg/e2ekit"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -101,9 +102,8 @@ func TestLaunchTokenVersion(t *testing.T) {
 	s := newStage(t)
 	p := e2ekit.NewPlayer(t, "platform")
 	_, token := launchToken(t, p, s.game, nil)
-	resp := e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = s.redeem(t, token)
+	e2ekit.SetUserStatus(t, p.ID, authv1.UserStatus_USER_STATUS_BANNED)
+	resp := s.redeem(t, token)
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidToken", resp.Error.Code)
 }

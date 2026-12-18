@@ -97,7 +97,7 @@ The **finance** role came with the finance pages in phase 5.5 ([12-accounting.md
 
 | Feature | Data source |
 |---|---|
-| Member list/details, ban/unban | auth `/internal/v1/users*` |
+| Member list/details, ban/unban | auth gRPC `slotdemo.auth.v1.UserService` |
 | Wallet balance, credit/debit | platform `/internal/v1/wallets*` |
 | Ledger and bet queries | platform `/internal/v1/ledger`, game `/internal/v1/rounds` |
 | Game catalog, announcements | platform `/internal/v1/games*`, `/internal/v1/announcements*` |
@@ -117,7 +117,7 @@ Such an entry outlives the request, so a client that gives up does not cancel it
 
 ### Members and wallets (phase 5.2a)
 
-admin calls the internal APIs with `X-Internal-Token` (`INTERNAL_TOKEN_FILE`) at `AUTH_INTERNAL_URL`, `GAME_INTERNAL_URL`, `PLATFORM_INTERNAL_URL` and `PAYMENT_INTERNAL_URL` (`http://<service>:8080` by default; `ADMIN_UPSTREAM_TIMEOUT`, 5s, bounds each call). A refusal with 400, 404, 409 or 429 reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
+admin calls the internal APIs with the internal token (`INTERNAL_TOKEN_FILE`): auth over gRPC at `AUTH_GRPC_ADDR` (`auth:9090` by default; [07-protocol.md](07-protocol.md#internal-grpc-apis)), the others over HTTP with `X-Internal-Token` at `GAME_INTERNAL_URL`, `PLATFORM_INTERNAL_URL` and `PAYMENT_INTERNAL_URL` (`http://<service>:8080` by default). `ADMIN_UPSTREAM_TIMEOUT` (5s) bounds each call. A refusal for something the admin asked (HTTP 400, 404, 409 or 429; gRPC `InvalidArgument`, `NotFound`, `FailedPrecondition`, `AlreadyExists`, `Aborted`, `OutOfRange` or `ResourceExhausted`) reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
 
 - **Members:** the list searches the email and nickname and filters by status (pending, active, banned). A member's details add the sign-in state, the latest 20 sign-ins and the wallet. A pending member has no wallet yet: platform opens a wallet, with the signup bonus, on its first read, so admin does not read one before the email is verified.
 - **Ban and unban:** need a reason. A ban ends the member's sessions at once: auth revokes every token, and admin then asks game to close the member's game sessions (reason `banned`). game would otherwise notice only at the member's next message; a failed kick is logged and does not undo the ban, since the revoked tokens already keep the member out. A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.
@@ -128,7 +128,7 @@ Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (be
 
 ### Operations (phase 5.2b)
 
-- **Online players:** game lists the players connected to any node (realtime presence); admin sorts them newest member first, takes the page and looks the members up in auth (`/internal/v1/users?ids=`). `page.total` counts every player online.
+- **Online players:** game lists the players connected to any node (realtime presence); admin sorts them newest member first, takes the page and looks the members up in auth (`ListUsers` with `ids`). `page.total` counts every player online.
 - **Kick:** needs a reason (`members.kick`). game sends the member's sessions the kick notice (reason `admin`) and closes them; the answer says how many there were (0 when the member was not playing, still recorded). Unlike a ban it only disconnects: the member may launch the game again.
 - **Game catalog:** list, add or replace a game (adding sends `create: true`, so a code already in use is `Conflict` rather than replaced unseen; `provider`, `name`, `status` active, maintenance or hidden, `sort`, `launch_url`; a game never changes provider), remove one, and upload its icon (a square PNG, JPEG or WebP, 256 to 1024 pixels a side, at most 1 MiB; platform checks it). The provider choice comes from `/providers`. platform serves icons publicly; admin serves the same icon at `/api/admin/v1/games/:code/icon` (public too, since an `<img>` cannot send a token) and rewrites `icon_url` to it, so the admin web needs no route to platform. ETags pass through, so a browser revalidates instead of downloading again.
 - **Announcements:** the lines the lobby shows, each with a `sort` and an optional start and end (RFC 3339; none means at once and for good). A create needs an `idempotency_key` (8–64 characters, one per new announcement; the admin web makes one per dialog): a retry with it returns the first announcement, and the key with other content is `Conflict`. platform records the admin as the operator (`admin:<id>`).

@@ -2,17 +2,19 @@ package server
 
 import (
 	"github.com/google/wire"
+	"github.com/thor0155/go-framework/grpcserver"
 	"github.com/thor0155/go-framework/httpserver"
 	"github.com/thor0155/go-framework/obj"
 )
 
 var ProvideSet = wire.NewSet(
 	httpserver.ProvideSet,
+	grpcserver.ProvideSet,
 	ProvideServerObjects,
 )
 
 type Objects obj.Objects
 
-func ProvideServerObjects(s1 *httpserver.HttpServer) Objects {
-	return Objects{s1}
+func ProvideServerObjects(s1 *httpserver.HttpServer, s2 *grpcserver.GrpcServer) Objects {
+	return Objects{s1, s2}
 }

@@ -121,14 +121,15 @@ func (s *Service) Players(ctx context.Context, r Range, sort string, limit int) 
 	if len(out) == 0 {
 		return out, nil
 	}
-	ids := make([]string, len(out))
+	ids := make([]uint64, 0, len(out))
 	for i := range out {
 		out[i].Rank = i + 1
-		ids[i] = out[i].UserID
+		if id, err := strconv.ParseUint(out[i].UserID, 10, 64); err == nil && id > 0 {
+			ids = append(ids, id)
+		}
 	}
-	var list []members.Member
-	uq := url.Values{"ids": {strings.Join(ids, ",")}, "size": {strconv.Itoa(len(ids))}}
-	if _, err := s.up.Auth.Get(ctx, "/internal/v1/users", uq, &list); err != nil {
+	list, err := members.ByIDs(ctx, s.up, ids)
+	if err != nil {
 		return nil, err
 	}
 	byID := make(map[string]members.Member, len(list))
