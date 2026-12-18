@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package slotdemo.game.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "slotdemo/common/v1/page.proto";
+
+// RoundService is game's round history for the back office (admin): bet
+// search, a round's result and the totals over a time range
+// (docs/02-game-service.md). Only settled rounds are listed.
+service RoundService {
+  // ListRounds lists settled rounds without their results, newest first.
+  rpc ListRounds(ListRoundsRequest) returns (ListRoundsResponse);
+  // GetRound reads a settled round with its result. NotFound when there is
+  // no such settled round.
+  rpc GetRound(GetRoundRequest) returns (GetRoundResponse);
+  // GetSummary totals the rounds in [from, to). Without to it is now;
+  // without from, 24 hours before to. InvalidArgument unless from < to.
+  rpc GetSummary(GetSummaryRequest) returns (GetSummaryResponse);
+}
+
+// Round is one settled spin. Amounts are in cents.
+message Round {
+  uint64 id = 1;
+  uint64 user_id = 2;
+  string game_code = 3;
+  int64 bet = 4;
+  int64 win = 5;
+  bool is_free_spin = 6;
+  int64 balance_after = 7;
+  google.protobuf.Timestamp created_at = 8;
+  // The spin result as JSON (reels, lines, features); GetRound only.
+  string result_json = 9;
+}
+
+message ListRoundsRequest {
+  slotdemo.common.v1.PageRequest page = 1;
+  // Unset (0) lists every player.
+  uint64 user_id = 2;
+  string game_code = 3 [(buf.validate.field).string.max_len = 32];
+  // Only rounds that won at least this much; 0 lists all.
+  int64 min_win = 4;
+  // Rounds created in [from, to); either may be unset.
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+}
+
+message ListRoundsResponse {
+  repeated Round rounds = 1;
+  slotdemo.common.v1.PageInfo page = 2;
+}
+
+message GetRoundRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message GetRoundResponse {
+  Round round = 1;
+}
+
+message GetSummaryRequest {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+}
+
+// Summary is the totals of the rounds in [from, to). Amounts are in cents.
+message Summary {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  int64 rounds = 3;
+  int64 players = 4;
+  int64 total_bet = 5;
+  int64 total_win = 6;
+  int64 free_spins = 7;
+  int64 biggest_win = 8;
+  // Gross gaming revenue: total_bet - total_win.
+  int64 ggr = 9;
+  // Return to player: total_win / total_bet (0 without bets).
+  double rtp = 10;
+}
+
+message GetSummaryResponse {
+  Summary summary = 1;
+}

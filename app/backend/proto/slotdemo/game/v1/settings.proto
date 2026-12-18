@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package slotdemo.game.v1;
+
+import "buf/validate/validate.proto";
+
+// SettingsService is game's runtime settings, changed without a deploy:
+// the bet options and maintenance mode (docs/02-game-service.md).
+service SettingsService {
+  // GetSettings reads the current settings.
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse);
+  // UpdateSettings replaces the settings. InvalidArgument unless the bets
+  // are ascending whole credits (multiples of 100 cents).
+  rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
+}
+
+// Settings are game's runtime settings.
+message Settings {
+  // The bet options in cents, ascending.
+  repeated int64 bets = 1;
+  // While on, no new spins are accepted.
+  bool maintenance = 2;
+}
+
+message GetSettingsRequest {}
+
+message GetSettingsResponse {
+  Settings settings = 1;
+}
+
+message UpdateSettingsRequest {
+  repeated int64 bets = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 20
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+  bool maintenance = 2;
+}
+
+message UpdateSettingsResponse {
+  Settings settings = 1;
+}

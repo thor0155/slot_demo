@@ -13,6 +13,7 @@ import (
 	"slotdemo/admin/internal/config"
 	"slotdemo/admin/internal/service/upstream"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
@@ -128,14 +129,13 @@ func (s *Service) Online(ctx context.Context) int {
 	if time.Since(s.onlineAt) < onlineTTL {
 		return s.online
 	}
-	var on struct {
-		Count int `json:"count"`
-	}
-	if _, err := s.up.Game.Get(ctx, "/internal/v1/players/online", nil, &on); err != nil {
+	n := -1
+	if on, err := s.up.Players.ListOnlinePlayers(ctx, &gamev1.ListOnlinePlayersRequest{}); err != nil {
 		s.logger.Warn("players online", zap.Error(err))
-		on.Count = -1
+	} else {
+		n = len(on.GetUserIds())
 	}
-	s.online, s.onlineAt = on.Count, time.Now()
+	s.online, s.onlineAt = n, time.Now()
 	return s.online
 }
 

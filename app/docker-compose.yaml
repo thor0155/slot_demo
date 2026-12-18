@@ -198,8 +198,10 @@ services:
       POD_NAME: game
       DB_MYSQL_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
       GAME_RATE_LIMIT_MULTIPLIER: ${GAME_RATE_LIMIT_MULTIPLIER:-20}
+      GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
-    ports: ["8082:8080", "8083:8081"]
+    # gRPC (internal APIs) on 127.0.0.1 only: for the e2e suites and grpcurl
+    ports: ["8082:8080", "8083:8081", "127.0.0.1:9082:9090"]
     depends_on:
       game-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

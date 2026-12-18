@@ -15,3 +15,12 @@ use (
 )
 
 replace github.com/thor0155/go-framework => ../../../go-framework
+
+// cockroachdb/errors (v1.14.0, the latest) still requires the old monolithic
+// genproto, which also holds the googleapis/rpc and googleapis/api packages
+// grpc and protovalidate import from their own modules. A single module
+// prunes it away (CI, docker and `go mod tidy` build with GOWORK=off), but a
+// workspace does not: imports turn ambiguous. A later monolithic genproto
+// no longer holds those packages. Drop this once cockroachdb/errors stops
+// requiring the old one.
+replace google.golang.org/genproto => google.golang.org/genproto v0.0.0-20261214173527-5f09e1c32006

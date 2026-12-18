@@ -23,6 +23,7 @@ import (
 	"slotdemo/admin/internal/service/rbac"
 	"slotdemo/admin/internal/service/upstream"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
@@ -207,26 +208,20 @@ func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, re
 		// auth has ended the member's tokens, and game refuses the next
 		// message of a session; this closes the sessions now. A failure
 		// leaves them to that refusal, so it does not fail the ban.
-		if _, err := s.kick(ctx, id, kickBanned); err != nil {
+		if _, err := s.kick(ctx, id, gamev1.KickReason_KICK_REASON_BANNED); err != nil {
 			s.logger.Warn("kick a banned member", zap.Uint64("member", id), zap.Error(err))
 		}
 	}
 	return &after, nil
 }
 
-// Kick reasons game tells the player.
-const (
-	kickBanned = "banned"
-	kickAdmin  = "admin"
-)
-
-func (s *Service) kick(ctx context.Context, id uint64, reason string) (int, error) {
-	var out struct {
-		Sessions int `json:"sessions"`
+// kick closes the member's game sessions; game tells the player the reason.
+func (s *Service) kick(ctx context.Context, id uint64, reason gamev1.KickReason) (int, error) {
+	res, err := s.up.Players.KickPlayer(ctx, &gamev1.KickPlayerRequest{UserId: id, Reason: reason})
+	if err != nil {
+		return 0, err
 	}
-	_, err := s.up.Game.Do(ctx, http.MethodPost, "/internal/v1/players/"+strconv.FormatUint(id, 10)+"/kick",
-		map[string]string{"reason": reason}, &out)
-	return out.Sessions, err
+	return int(res.GetSessions()), nil
 }
 
 // Kick closes every game session of a member (the player can sign in again
@@ -240,7 +235,7 @@ func (s *Service) Kick(ctx context.Context, by Actor, id uint64, reason string) 
 	if err != nil {
 		return 0, err
 	}
-	n, err := s.kick(ctx, id, kickAdmin)
+	n, err := s.kick(ctx, id, gamev1.KickReason_KICK_REASON_ADMIN)
 	if err != nil {
 		return 0, err
 	}
@@ -258,19 +253,11 @@ type OnlineView struct {
 // Online pages through the connected players, newest accounts first, with
 // their member records (a player whose record is gone is left out).
 func (s *Service) Online(ctx context.Context, page, size int) (*OnlineView, error) {
-	var on struct {
-		Count   int      `json:"count"`
-		UserIDs []string `json:"user_ids"`
-	}
-	if _, err := s.up.Game.Get(ctx, "/internal/v1/players/online", nil, &on); err != nil {
+	on, err := s.up.Players.ListOnlinePlayers(ctx, &gamev1.ListOnlinePlayersRequest{})
+	if err != nil {
 		return nil, err
 	}
-	ids := make([]uint64, 0, len(on.UserIDs))
-	for _, v := range on.UserIDs {
-		if id, err := strconv.ParseUint(v, 10, 64); err == nil && id > 0 {
-			ids = append(ids, id)
-		}
-	}
+	ids := slices.Clone(on.GetUserIds())
 	slices.SortFunc(ids, func(a, b uint64) int { return cmp.Compare(b, a) })
 	out := &OnlineView{Count: len(ids), Members: []Member{}}
 	from := (page - 1) * size
@@ -403,14 +390,65 @@ func (r *Records) Ledger(ctx context.Context, q url.Values) (json.RawMessage, *u
 	return list(ctx, r.up.Platform, "/internal/v1/ledger", q)
 }
 
-func (r *Records) Rounds(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {
-	return list(ctx, r.up.Game, "/internal/v1/rounds", q)
+// RoundFilter is the bet search: settled rounds, any of the filters set.
+type RoundFilter struct {
+	Page, Size int
+	UserID     uint64
+	GameCode   string
+	MinWin     int64
+	From, To   *time.Time
 }
 
-func (r *Records) Round(ctx context.Context, id uint64) (json.RawMessage, error) {
-	var data json.RawMessage
-	_, err := r.up.Game.Get(ctx, fmt.Sprintf("/internal/v1/rounds/%d", id), nil, &data)
-	return data, err
+// Round is a settled spin as game records it. Amounts are in cents.
+type Round struct {
+	ID           string          `json:"id"`
+	UserID       string          `json:"user_id"`
+	GameCode     string          `json:"game_code"`
+	Bet          int64           `json:"bet"`
+	Win          int64           `json:"win"`
+	IsFreeSpin   bool            `json:"is_free_spin"`
+	BalanceAfter int64           `json:"balance_after"`
+	CreatedAt    time.Time       `json:"created_at"`
+	Result       json.RawMessage `json:"result,omitempty"` // a single round only
+}
+
+func roundOf(r *gamev1.Round) Round {
+	out := Round{
+		ID: strconv.FormatUint(r.GetId(), 10), UserID: strconv.FormatUint(r.GetUserId(), 10), GameCode: r.GetGameCode(),
+		Bet: r.GetBet(), Win: r.GetWin(), IsFreeSpin: r.GetIsFreeSpin(), BalanceAfter: r.GetBalanceAfter(),
+		CreatedAt: r.GetCreatedAt().AsTime(),
+	}
+	if r.GetResultJson() != "" {
+		out.Result = json.RawMessage(r.GetResultJson())
+	}
+	return out
+}
+
+// Rounds is the bet search, newest first.
+func (r *Records) Rounds(ctx context.Context, f RoundFilter) ([]Round, *upstream.Page, error) {
+	res, err := r.up.Rounds.ListRounds(ctx, &gamev1.ListRoundsRequest{
+		Page: pbx.Request(f.Page, f.Size), UserId: f.UserID, GameCode: f.GameCode, MinWin: f.MinWin,
+		From: pbx.TimePtr(f.From), To: pbx.TimePtr(f.To),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]Round, len(res.GetRounds()))
+	for i, x := range res.GetRounds() {
+		out[i] = roundOf(x)
+	}
+	p := res.GetPage()
+	return out, &upstream.Page{Page: int(p.GetPage()), Size: int(p.GetSize()), Total: p.GetTotal()}, nil
+}
+
+// Round is one round with its result.
+func (r *Records) Round(ctx context.Context, id uint64) (*Round, error) {
+	res, err := r.up.Rounds.GetRound(ctx, &gamev1.GetRoundRequest{Id: id})
+	if err != nil {
+		return nil, err
+	}
+	out := roundOf(res.GetRound())
+	return &out, nil
 }
 
 func (r *Records) Payments(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {

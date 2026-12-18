@@ -96,8 +96,9 @@ admin:
   rateLimitMultiplier: ${ADMIN_RATE_LIMIT_MULTIPLIER:1}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
   # the internal APIs admin reads and changes members, wallets and records through
-  authGrpcAddr: ${AUTH_GRPC_ADDR:auth:9090} # gRPC (docs/07-protocol.md#internal-grpc-apis)
-  gameInternalURL: ${GAME_INTERNAL_URL:http://game:8080}
+  # gRPC (docs/07-protocol.md#internal-grpc-apis)
+  authGrpcAddr: ${AUTH_GRPC_ADDR:auth:9090}
+  gameGrpcAddr: ${GAME_GRPC_ADDR:game:9090}
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080}
   paymentInternalURL: ${PAYMENT_INTERNAL_URL:http://payment:8080}
   upstreamTimeout: ${ADMIN_UPSTREAM_TIMEOUT:5s}

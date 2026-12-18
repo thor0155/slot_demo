@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package slotdemo.game.v1;
+
+import "buf/validate/validate.proto";
+
+// PlayerService is the players connected to game now (realtime presence),
+// for the back office (admin): who is online, and closing their sessions
+// (docs/02-game-service.md).
+service PlayerService {
+  // ListOnlinePlayers lists the players with at least one game session.
+  rpc ListOnlinePlayers(ListOnlinePlayersRequest) returns (ListOnlinePlayersResponse);
+  // KickPlayer closes every game session of a player, telling the client
+  // why. A player who is not online has 0 sessions closed.
+  rpc KickPlayer(KickPlayerRequest) returns (KickPlayerResponse);
+}
+
+// KickReason is what the kicked client is told.
+enum KickReason {
+  // ADMIN.
+  KICK_REASON_UNSPECIFIED = 0;
+  KICK_REASON_BANNED = 1;
+  KICK_REASON_MAINTENANCE = 2;
+  KICK_REASON_ADMIN = 3;
+}
+
+message ListOnlinePlayersRequest {}
+
+message ListOnlinePlayersResponse {
+  repeated uint64 user_ids = 1;
+}
+
+message KickPlayerRequest {
+  uint64 user_id = 1 [(buf.validate.field).uint64.gt = 0];
+  KickReason reason = 2 [(buf.validate.field).enum.defined_only = true];
+}
+
+message KickPlayerResponse {
+  // The sessions closed.
+  uint32 sessions = 1;
+}

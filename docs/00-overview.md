@@ -95,6 +95,7 @@ flowchart TB
 | auth gRPC (internal) | 9081 | 9090 | 127.0.0.1:9081 |
 | game HTTP | 8082 | 8080 | 8082 |
 | game WebSocket | 8083 | 8081 | 8083 |
+| game gRPC (internal) | 9082 | 9090 | 127.0.0.1:9082 |
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
 | payment HTTP | 8086 | 8080 | 8086 |
@@ -194,7 +195,7 @@ slot_demo/
 7. Internal service APIs over gRPC (see [07-protocol.md](07-protocol.md#internal-grpc-apis)); needs go-framework v0.3.0 (`grpcserver`, `grpcx`)
    - **7.1** tooling: buf module `proto/`, generated `pkg/pb`, `task backend:proto`, CI checks (format, lint, generated code, breaking changes) ✅
    - **7.2** auth: user queries and status, called by admin ✅
-   - **7.3** game: rounds, statistics, online players and kicks, settings, called by admin
+   - **7.3** game: rounds, statistics, online players and kicks, settings, called by admin ✅
    - **7.4** payment: orders, payment reports and reconciliation, called by admin
    - **7.5** platform: wallets, ledger, catalog, providers, announcements, reports, test players, called by admin and payment; the onboarding Job becomes a platform CLI command
    - **7.6** cleanup: the internal HTTP routes and their token middleware removed, documents updated

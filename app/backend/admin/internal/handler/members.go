@@ -3,6 +3,7 @@ package handler
 import (
 	"net/url"
 	"strconv"
+	"time"
 
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/rbac"
@@ -176,11 +177,11 @@ func (ctrl *membersController) adjust(c *gin.Context) error {
 	return nil
 }
 
-// Each record query hands on only the filters its service knows; the
-// service validates them.
+// Each record query over HTTP hands on only the filters its service knows;
+// the service validates them. The bet search (game, over gRPC) reads its
+// own: roundsQuery.
 var (
 	ledgerFilters  = []string{"user_id", "type", "from", "to"}
-	roundFilters   = []string{"user_id", "game_code", "min_win", "from", "to"}
 	paymentFilters = []string{"id", "user_id", "status", "from", "to"}
 )
 
@@ -216,16 +217,28 @@ func (ctrl *membersController) ledger(c *gin.Context) error {
 	return nil
 }
 
+// roundsQuery is the bet search; from and to are RFC 3339 times.
+type roundsQuery struct {
+	httpx.PageQuery
+	UserID   uint64     `form:"user_id"`
+	GameCode string     `form:"game_code" binding:"max=32"`
+	MinWin   int64      `form:"min_win"`
+	From     *time.Time `form:"from" time_format:"2006-01-02T15:04:05Z07:00"`
+	To       *time.Time `form:"to" time_format:"2006-01-02T15:04:05Z07:00"`
+}
+
 func (ctrl *membersController) rounds(c *gin.Context) error {
-	q, p, err := filters(c, roundFilters)
+	var q roundsQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	q.Normalize()
+	list, page, err := ctrl.records.Rounds(c.Request.Context(), members.RoundFilter{
+		Page: q.Page, Size: q.Size, UserID: q.UserID, GameCode: q.GameCode, MinWin: q.MinWin, From: q.From, To: q.To})
 	if err != nil {
 		return err
 	}
-	data, page, err := ctrl.records.Rounds(c.Request.Context(), q)
-	if err != nil {
-		return err
-	}
-	httpx.List(c, data, pageOr(page, p))
+	httpx.List(c, list, *page)
 	return nil
 }
 

@@ -169,16 +169,16 @@ sequenceDiagram
 
 WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 進行 Hello 握手）：見 [07-protocol.md](07-protocol.zh-TW.md)。遊戲 session token 以 `game.sessionKeyFile`（`GAME_SESSION_KEY_FILE`，`.secrets/game-jwt.key`）簽發，有效期為 `game.sessionTTL`（2 小時）。
 
-內部（前綴 `/internal/v1`，供 admin 服務使用，需帶 `X-Internal-Token`；錢包加減款與入帳在 platform）：
+內部，供 admin 使用：gRPC package `slotdemo.game.v1`（[proto/slotdemo/game/v1](../app/backend/proto/slotdemo/game/v1)），port 9090（`go run`：9082），需要內部 token。Gateway 不會路由到它，game 也沒有 `/internal` HTTP 路由。錢包加減款與入帳在 platform。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
 
-| Method | Path | 說明 |
+| Service | RPC | 說明 |
 |---|---|---|
-| GET | `/rounds` | 下注查詢（可跨玩家；user_id、game_code、min_win、日期區間） |
-| GET | `/rounds/:id` | 單局詳情 |
-| GET | `/stats/summary` | 指定區間的局數、玩家數、下注總額、派彩總額、GGR、RTP、Free Spin 局數、最大單局贏分（預設最近 24 小時） |
-| GET | `/players/online` | 線上玩家（realtime presence） |
-| POST | `/players/:uid/kick` | 踢線（可選原因：banned / maintenance / admin） |
-| GET/PUT | `/settings` | 下注選項（分，遞增的整數點數）、維護模式 |
+| `RoundService` | `ListRounds` | 下注查詢，可跨玩家（user_id、game_code、min_win、時間區間、分頁）；只列已結算的局，不含結果 |
+| | `GetRound` | 單局詳情，結果為 JSON；`NotFound` |
+| | `GetSummary` | 指定區間的局數、玩家數、下注總額、派彩總額、GGR、RTP、Free Spin 局數、最大單局贏分（預設為 `to` 之前 24 小時，`to` 預設為現在）；from 不早於 to 時回 `InvalidArgument` |
+| `PlayerService` | `ListOnlinePlayers` | 線上玩家的 ID（realtime presence） |
+| | `KickPlayer` | 關閉玩家的所有連線，並告知用戶端原因（`BANNED`、`MAINTENANCE`、`ADMIN`；未指定即 `ADMIN`）；回傳關閉的連線數 |
+| `SettingsService` | `GetSettings` / `UpdateSettings` | 下注選項（分，1 到 20 個遞增的整數點數）與維護模式；更新時兩者一起取代 |
 
 ## NATS 事件
 
@@ -190,5 +190,5 @@ WebSocket（`/ws`，連線後第一則訊息帶遊戲 session token 進行 Hello
 
 ## 測試
 
-- 單元測試：`internal/slot`（固定盤面測試與 `TestRTP`）；`internal/service/spins`：以 testcontainers 的 MySQL、Redis 與假的 platform 測試局的狀態機（`-short` 或沒有 Docker 時跳過）：正常結算與重送、扣款被拒時刪除局、結果不明的扣款被回滾、回滾或派彩失敗由補償 worker 完成（只派彩一次、只發一個事件）、Free Spin 不扣款。
-- 端對端：`task game:e2e`，對執行中的 stack 測試：大廳餘額來自 platform（含並發的首次使用）、透過 WebSocket spin（冪等重送、紀錄、platform 帳變、無效請求、被拒的 spin 不留下局紀錄）、握手拒絕、最新登入優先、已撤銷的 Token、platform 入帳後推送 `BalanceUpdate`、內部 admin API、維護模式。設定 `NATS_URL=nats://127.0.0.1:14222`（先執行 `task docker:forward`）會一併檢查 outbox 事件；`E2E_LONG=1` 會完整玩一輪 Free Spin。
+- 單元測試：`internal/slot`（固定盤面測試與 `TestRTP`）；`internal/service/spins`：以 testcontainers 的 MySQL、Redis 與假的 platform 測試局的狀態機（`-short` 或沒有 Docker 時跳過）：正常結算與重送、扣款被拒時刪除局、結果不明的扣款被回滾、回滾或派彩失敗由補償 worker 完成（只派彩一次、只發一個事件）、Free Spin 不扣款。`internal/handler`：以 MySQL 容器與假的 realtime 叢集測試 gRPC server：篩選、分頁、欄位規則、錯誤碼、踢線、設定與內部 token。
+- 端對端：`task game:e2e`，對執行中的 stack 測試：大廳餘額來自 platform（含並發的首次使用）、透過 WebSocket spin（冪等重送、紀錄、platform 帳變、無效請求、被拒的 spin 不留下局紀錄）、握手拒絕、最新登入優先、已撤銷的 Token、platform 入帳後推送 `BalanceUpdate`、透過 gRPC 的內部 admin API（`GAME_GRPC_ADDR`，127.0.0.1:9082；需要 token，舊的 HTTP 路由已移除）、維護模式。設定 `NATS_URL=nats://127.0.0.1:14222`（先執行 `task docker:forward`）會一併檢查 outbox 事件；`E2E_LONG=1` 會完整玩一輪 Free Spin。
