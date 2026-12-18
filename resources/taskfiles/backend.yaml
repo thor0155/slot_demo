@@ -22,8 +22,8 @@ tasks:
   proto:
     desc: Format and lint proto/, and generate pkg/pb from it (buf; commit the generated code)
     dir: "{{.BACKEND_DIR}}"
-    sources: ["proto/**/*.proto", "buf.yaml", "buf.gen.yaml", "buf.lock"]
-    generates: ["pkg/pb/**/*.go"]
+    # always runs (no sources/generates): it must also repair a pkg/pb edited
+    # by hand or merged wrongly, which a checksum of proto/ would not notice
     cmds:
       - "{{.BUF}} format -w"
       - "{{.BUF}} lint"
