@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package slotdemo.auth.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "slotdemo/common/v1/page.proto";
+
+// UserService is auth's member management for the back office (admin):
+// list and read members, ban and unban them (docs/01-auth-service.md).
+service UserService {
+  // ListUsers lists members by keyword (email or nickname), status or IDs,
+  // newest first.
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  // GetUser reads a member with the sign-in state and the latest logins.
+  // NotFound when there is no such member.
+  rpc GetUser(GetUserRequest) returns (GetUserResponse);
+  // SetUserStatus bans (BANNED) or unbans (ACTIVE) a member; a ban revokes
+  // every token at once. Setting the current status changes nothing.
+  // FailedPrecondition (Conflict) for a member not verified yet.
+  rpc SetUserStatus(SetUserStatusRequest) returns (SetUserStatusResponse);
+}
+
+// UserStatus is a member's account state.
+enum UserStatus {
+  USER_STATUS_UNSPECIFIED = 0;
+  // Signed up, email not verified yet.
+  USER_STATUS_PENDING = 1;
+  USER_STATUS_ACTIVE = 2;
+  USER_STATUS_BANNED = 3;
+}
+
+// User is a member as lists show it.
+message User {
+  uint64 id = 1;
+  string email = 2;
+  string nickname = 3;
+  UserStatus status = 4;
+  bool totp_enabled = 5;
+  // Unset before the first sign-in.
+  google.protobuf.Timestamp last_login_at = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+// Login is one sign-in attempt.
+message Login {
+  string ip = 1;
+  string user_agent = 2;
+  // success, wrong_password, locked, ...
+  string result = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+// UserDetail is a member with the sign-in state and the latest logins.
+message UserDetail {
+  User user = 1;
+  string last_login_ip = 2;
+  uint32 failed_login_count = 3;
+  // Set while sign-in is locked after too many failures.
+  google.protobuf.Timestamp locked_until = 4;
+  // The latest 20, newest first.
+  repeated Login recent_logins = 5;
+}
+
+message ListUsersRequest {
+  slotdemo.common.v1.PageRequest page = 1;
+  // Part of the email or the nickname.
+  string keyword = 2 [(buf.validate.field).string.max_len = 254];
+  // UNSPECIFIED lists every status.
+  UserStatus status = 3 [(buf.validate.field).enum.defined_only = true];
+  // Only these members (admin's online players page reads one page of them
+  // at once); empty lists all.
+  repeated uint64 ids = 4 [(buf.validate.field).repeated = {
+    max_items: 100
+    items: {
+      uint64: {gt: 0}
+    }
+  }];
+}
+
+message ListUsersResponse {
+  repeated User users = 1;
+  slotdemo.common.v1.PageInfo page = 2;
+}
+
+message GetUserRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message GetUserResponse {
+  UserDetail user = 1;
+}
+
+message SetUserStatusRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+  // ACTIVE or BANNED.
+  UserStatus status = 2 [(buf.validate.field).enum = {
+    in: [
+      2,
+      3
+    ]
+  }];
+}
+
+message SetUserStatusResponse {
+  User user = 1;
+}

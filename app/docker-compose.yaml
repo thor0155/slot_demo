@@ -178,8 +178,10 @@ services:
       POD_NAME: auth
       DB_MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
       AUTH_RATE_LIMIT_MULTIPLIER: ${AUTH_RATE_LIMIT_MULTIPLIER:-20} # development only
+      GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
-    ports: ["8081:8080"]
+    # gRPC (internal APIs) on 127.0.0.1 only: for the e2e suites and grpcurl
+    ports: ["8081:8080", "127.0.0.1:9081:9090"]
     depends_on:
       auth-migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

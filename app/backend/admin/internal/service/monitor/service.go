@@ -6,12 +6,14 @@ package monitor
 
 import (
 	"context"
-	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
 	"slotdemo/admin/internal/config"
 	"slotdemo/admin/internal/service/upstream"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
@@ -158,17 +160,17 @@ func (s *Service) Nickname(ctx context.Context, userID string) string {
 	if ok && time.Now().Before(n.exp) {
 		return n.nick
 	}
-	var list []struct {
-		ID       string `json:"id"`
-		Nickname string `json:"nickname"`
-	}
-	q := url.Values{"ids": {userID}, "size": {"1"}}
 	nick, ttl := "", nameTTL
-	if _, err := s.up.Auth.Get(ctx, "/internal/v1/users", q, &list); err != nil {
+	id, err := strconv.ParseUint(userID, 10, 64)
+	if err != nil || id == 0 {
+		return ""
+	}
+	res, err := s.up.Users.ListUsers(ctx, &authv1.ListUsersRequest{Ids: []uint64{id}, Page: pbx.Request(1, 1)})
+	if err != nil {
 		s.logger.Warn("member nickname", zap.String("user_id", userID), zap.Error(err))
 		ttl = nameFailTTL
-	} else if len(list) == 1 && list[0].ID == userID {
-		nick = list[0].Nickname
+	} else if u := res.GetUsers(); len(u) == 1 && u[0].GetId() == id {
+		nick = u[0].GetNickname()
 	}
 	s.namesMu.Lock()
 	if len(s.names) >= nameLimit {

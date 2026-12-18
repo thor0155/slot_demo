@@ -34,4 +34,6 @@ type Objects obj.Objects
 
 // ProvideServiceObjects lists the background workers the lifecycle starts
 // and stops. A worker nothing depends on is only built if it is listed here.
-func ProvideServiceObjects(m monitor.Objects) Objects { return Objects(m) }
+func ProvideServiceObjects(m monitor.Objects, u upstream.Objects) Objects {
+	return append(Objects(m), u...)
+}

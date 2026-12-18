@@ -22,6 +22,8 @@ import (
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/rbac"
 	"slotdemo/admin/internal/service/upstream"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
@@ -105,29 +107,32 @@ func NewService(cfg *config.Config, up *upstream.Services, au *audit.Service, lo
 	return &Service{cfg: cfg, up: up, audit: au, logger: logger.Named("members")}
 }
 
-func memberPath(id uint64) string { return "/internal/v1/users/" + strconv.FormatUint(id, 10) }
 func walletPath(id uint64) string { return "/internal/v1/wallets/" + strconv.FormatUint(id, 10) }
 
 // List pages through members; keyword matches the email or nickname.
 func (s *Service) List(ctx context.Context, keyword, status string, page, size int) ([]Member, *upstream.Page, error) {
-	q := url.Values{"page": {strconv.Itoa(page)}, "size": {strconv.Itoa(size)}}
-	if keyword != "" {
-		q.Set("keyword", keyword)
+	st, err := statusOf(status)
+	if err != nil {
+		return nil, nil, err
 	}
-	if status != "" {
-		q.Set("status", status)
+	res, err := s.up.Users.ListUsers(ctx, &authv1.ListUsersRequest{Page: pbx.Request(page, size), Keyword: keyword, Status: st})
+	if err != nil {
+		return nil, nil, err
 	}
-	var list []Member
-	p, err := s.up.Auth.Get(ctx, "/internal/v1/users", q, &list)
-	return list, p, err
+	list := make([]Member, len(res.GetUsers()))
+	for i, u := range res.GetUsers() {
+		list[i] = MemberOf(u)
+	}
+	p := res.GetPage()
+	return list, &upstream.Page{Page: int(p.GetPage()), Size: int(p.GetSize()), Total: p.GetTotal()}, nil
 }
 
 func (s *Service) member(ctx context.Context, id uint64) (*Detail, error) {
-	var d Detail
-	if _, err := s.up.Auth.Get(ctx, memberPath(id), nil, &d); err != nil {
+	res, err := s.up.Users.GetUser(ctx, &authv1.GetUserRequest{Id: id})
+	if err != nil {
 		return nil, err
 	}
-	return &d, nil
+	return detailOf(res.GetUser()), nil
 }
 
 // Get returns a member with the wallet.
@@ -169,10 +174,15 @@ func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, re
 	if err != nil {
 		return nil, err
 	}
-	var after Member
-	if _, err := s.up.Auth.Do(ctx, http.MethodPut, memberPath(id)+"/status", map[string]string{"status": status}, &after); err != nil {
+	st, err := statusOf(status)
+	if err != nil {
 		return nil, err
 	}
+	res, err := s.up.Users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: id, Status: st})
+	if err != nil {
+		return nil, err
+	}
+	after := MemberOf(res.GetUser())
 	from := before.Status
 	if from == after.Status {
 		recorded, err := s.audit.LatestAfter(ctx, audit.ActionMemberStatus, audit.TargetMember, after.ID, "$.status")
@@ -268,21 +278,16 @@ func (s *Service) Online(ctx context.Context, page, size int) (*OnlineView, erro
 		return out, nil
 	}
 	ids = ids[from:min(from+size, len(ids))]
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = strconv.FormatUint(id, 10)
-	}
-	q := url.Values{"ids": {strings.Join(parts, ",")}, "size": {strconv.Itoa(len(ids))}}
-	var list []Member
-	if _, err := s.up.Auth.Get(ctx, "/internal/v1/users", q, &list); err != nil {
+	list, err := ByIDs(ctx, s.up, ids)
+	if err != nil {
 		return nil, err
 	}
 	byID := make(map[string]Member, len(list))
 	for _, m := range list {
 		byID[m.ID] = m
 	}
-	for _, id := range parts {
-		if m, ok := byID[id]; ok {
+	for _, id := range ids {
+		if m, ok := byID[strconv.FormatUint(id, 10)]; ok {
 			out.Members = append(out.Members, m)
 		}
 	}

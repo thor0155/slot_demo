@@ -1,0 +1,257 @@
+package handler_test
+
+import (
+	"context"
+	"net"
+	"os"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"slotdemo/auth/cmd/migrate/migration"
+	"slotdemo/auth/internal/dao/loginlogd"
+	"slotdemo/auth/internal/dao/tokend"
+	"slotdemo/auth/internal/dao/userd"
+	"slotdemo/auth/internal/handler"
+	"slotdemo/auth/internal/model/entity"
+	"slotdemo/auth/internal/service/infra"
+	"slotdemo/auth/internal/service/members"
+	"slotdemo/auth/internal/service/tokens"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	"slotdemo/pkg/pbx"
+
+	"github.com/go-gormigrate/gormigrate/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/db"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/grpcserver"
+	"github.com/thor0155/go-framework/grpcx"
+	"github.com/thor0155/go-framework/testenv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/test/bufconn"
+	"gorm.io/gorm"
+)
+
+var mysqlEnv = testenv.MySQL{Init: func(g *gorm.DB) error {
+	return gormigrate.New(g, gormigrate.DefaultOptions, migration.GetGormMigrations()).Migrate()
+}}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	mysqlEnv.Stop()
+	os.Exit(code)
+}
+
+// testDB serves the container's connection as the service's MysqlDB.
+type testDB struct {
+	db.MysqlDB
+	g *gorm.DB
+}
+
+func (d testDB) Session() *gorm.DB { return d.g.Session(&gorm.Session{NewDB: true}) }
+
+// versions is the token version store (Redis in the service).
+type versions struct {
+	mu sync.Mutex
+	m  map[string]uint32
+}
+
+func (v *versions) GetVersion(_ context.Context, sub string) (uint32, bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	n, ok := v.m[sub]
+	return n, ok, nil
+}
+
+func (v *versions) SetVersion(_ context.Context, sub string, n uint32) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.m[sub] = n
+	return nil
+}
+
+const token = "internal-token"
+
+type fixture struct {
+	g        *gorm.DB
+	users    authv1.UserServiceClient
+	versions *versions
+	dial     func(...grpc.DialOption) *grpcx.ClientConn
+}
+
+// newFixture serves UserService, as the auth server does, on an in-memory
+// listener over an emptied database.
+func newFixture(t *testing.T) *fixture {
+	g := mysqlEnv.DB(t)
+	for _, table := range []string{"login_logs", "refresh_tokens", "users"} {
+		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
+	}
+	mysql := testDB{g: g}
+	v := &versions{m: map[string]uint32{}}
+	tok := tokens.NewService(nil, nil, v, tokend.NewRefreshTokenDao(), userd.NewUserDao(), mysql, zap.NewNop())
+	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok)
+	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{}, handler.ProvideGrpcServices(handler.NewUsersServer(m)),
+		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
+	require.NoError(t, err)
+	lis := bufconn.Listen(1 << 20)
+	go func() { _ = srv.Server().Serve(lis) }()
+	t.Cleanup(srv.Server().Stop)
+	f := &fixture{g: g, versions: v}
+	f.dial = func(opts ...grpc.DialOption) *grpcx.ClientConn {
+		opts = append([]grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return lis.DialContext(ctx)
+		})}, opts...)
+		cc, err := grpcx.Dial("auth", "passthrough:///bufnet", 5*time.Second, opts...)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = cc.Close(context.Background()) })
+		return cc
+	}
+	f.users = authv1.NewUserServiceClient(f.dial(grpcx.WithInternalToken(token)))
+	return f
+}
+
+func (f *fixture) user(t *testing.T, email, nick, status string) uint64 {
+	u := &entity.User{Email: email, PasswordHash: "x", Nickname: nick, Status: status}
+	require.NoError(t, f.g.Create(u).Error)
+	return u.ID
+}
+
+func refusal(t *testing.T, err error) *grpcx.Refused {
+	t.Helper()
+	r, ok := grpcx.AsRefused(err)
+	require.True(t, ok, "want a refusal, got %v", err)
+	return r
+}
+
+func TestListUsers(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	alice := f.user(t, "alice@example.com", "Alice", entity.UserStatusActive)
+	bob := f.user(t, "bob@example.com", "Bob", entity.UserStatusBanned)
+	f.user(t, "carol@example.com", "Carol", entity.UserStatusPending)
+
+	all, err := f.users.ListUsers(ctx, &authv1.ListUsersRequest{})
+	require.NoError(t, err)
+	assert.Len(t, all.GetUsers(), 3)
+	assert.EqualValues(t, 3, all.GetPage().GetTotal())
+	assert.EqualValues(t, 1, all.GetPage().GetPage())
+	assert.EqualValues(t, 20, all.GetPage().GetSize())
+
+	byKeyword, err := f.users.ListUsers(ctx, &authv1.ListUsersRequest{Keyword: "alice"})
+	require.NoError(t, err)
+	require.Len(t, byKeyword.GetUsers(), 1)
+	u := byKeyword.GetUsers()[0]
+	assert.Equal(t, alice, u.GetId())
+	assert.Equal(t, "Alice", u.GetNickname())
+	assert.Equal(t, authv1.UserStatus_USER_STATUS_ACTIVE, u.GetStatus())
+	assert.NotNil(t, u.GetCreatedAt())
+	assert.Nil(t, u.GetLastLoginAt(), "never signed in")
+
+	banned, err := f.users.ListUsers(ctx, &authv1.ListUsersRequest{Status: authv1.UserStatus_USER_STATUS_BANNED})
+	require.NoError(t, err)
+	require.Len(t, banned.GetUsers(), 1)
+	assert.Equal(t, bob, banned.GetUsers()[0].GetId())
+
+	byIDs, err := f.users.ListUsers(ctx, &authv1.ListUsersRequest{Ids: []uint64{999999999, bob}})
+	require.NoError(t, err)
+	require.Len(t, byIDs.GetUsers(), 1)
+	assert.Equal(t, bob, byIDs.GetUsers()[0].GetId())
+
+	paged, err := f.users.ListUsers(ctx, &authv1.ListUsersRequest{Page: pbx.Request(2, 2)})
+	require.NoError(t, err)
+	assert.Len(t, paged.GetUsers(), 1)
+	assert.EqualValues(t, 3, paged.GetPage().GetTotal())
+}
+
+func TestListUsersRules(t *testing.T) {
+	f := newFixture(t)
+	ids := make([]uint64, 101)
+	for i := range ids {
+		ids[i] = uint64(i + 1)
+	}
+	for name, req := range map[string]*authv1.ListUsersRequest{
+		"id 0":           {Ids: []uint64{1, 0}},
+		"101 ids":        {Ids: ids},
+		"size over 100":  {Page: pbx.Request(1, 101)},
+		"unknown status": {Status: authv1.UserStatus(9)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := f.users.ListUsers(context.Background(), req)
+			r := refusal(t, err)
+			assert.Equal(t, codes.InvalidArgument, r.Status)
+			assert.Equal(t, errorx.ErrorCodeInvalidRequest, r.ErrorCode)
+		})
+	}
+}
+
+func TestGetUser(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	id := f.user(t, "dave@example.com", "Dave", entity.UserStatusActive)
+	require.NoError(t, f.g.Create(&entity.LoginLog{UserID: id, IP: "203.0.113.9", UserAgent: "test", Result: "success"}).Error)
+
+	res, err := f.users.GetUser(ctx, &authv1.GetUserRequest{Id: id})
+	require.NoError(t, err)
+	d := res.GetUser()
+	assert.Equal(t, id, d.GetUser().GetId())
+	assert.Equal(t, "dave@example.com", d.GetUser().GetEmail())
+	require.Len(t, d.GetRecentLogins(), 1)
+	assert.Equal(t, "203.0.113.9", d.GetRecentLogins()[0].GetIp())
+	assert.Equal(t, "success", d.GetRecentLogins()[0].GetResult())
+	assert.Nil(t, d.GetLockedUntil())
+
+	_, err = f.users.GetUser(ctx, &authv1.GetUserRequest{Id: id + 1000})
+	r := refusal(t, err)
+	assert.Equal(t, codes.NotFound, r.Status)
+	assert.Equal(t, errorx.ErrorCodeNotFound, r.ErrorCode)
+
+	_, err = f.users.GetUser(ctx, &authv1.GetUserRequest{})
+	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status)
+}
+
+func TestSetUserStatus(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	id := f.user(t, "erin@example.com", "Erin", entity.UserStatusActive)
+
+	res, err := f.users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: id, Status: authv1.UserStatus_USER_STATUS_BANNED})
+	require.NoError(t, err)
+	assert.Equal(t, authv1.UserStatus_USER_STATUS_BANNED, res.GetUser().GetStatus())
+	v, ok, _ := f.versions.GetVersion(ctx, strconv.FormatUint(id, 10))
+	assert.True(t, ok, "a ban publishes the new token version")
+	assert.EqualValues(t, 1, v)
+
+	res, err = f.users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: id, Status: authv1.UserStatus_USER_STATUS_ACTIVE})
+	require.NoError(t, err)
+	assert.Equal(t, authv1.UserStatus_USER_STATUS_ACTIVE, res.GetUser().GetStatus())
+
+	pending := f.user(t, "frank@example.com", "Frank", entity.UserStatusPending)
+	_, err = f.users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: pending, Status: authv1.UserStatus_USER_STATUS_BANNED})
+	r := refusal(t, err)
+	assert.Equal(t, codes.FailedPrecondition, r.Status)
+	assert.Equal(t, errorx.ErrorCodeConflict, r.ErrorCode)
+
+	_, err = f.users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: id, Status: authv1.UserStatus_USER_STATUS_PENDING})
+	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status, "only ACTIVE or BANNED")
+
+	_, err = f.users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: id + 1000, Status: authv1.UserStatus_USER_STATUS_BANNED})
+	assert.Equal(t, codes.NotFound, refusal(t, err).Status)
+}
+
+func TestInternalToken(t *testing.T) {
+	f := newFixture(t)
+	for name, opts := range map[string][]grpc.DialOption{
+		"missing": nil,
+		"wrong":   {grpcx.WithInternalToken("nope")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := authv1.NewUserServiceClient(f.dial(opts...)).ListUsers(context.Background(), &authv1.ListUsersRequest{})
+			assert.Equal(t, codes.PermissionDenied, refusal(t, err).Status)
+		})
+	}
+}

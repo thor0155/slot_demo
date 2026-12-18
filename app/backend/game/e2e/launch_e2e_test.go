@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"slotdemo/pkg/e2ekit"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -102,8 +103,7 @@ func TestSessionRefusals(t *testing.T) {
 
 	// a launch asked for before the player was banned starts no session
 	token = launch(t, p, "en")
-	resp = e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	e2ekit.SetUserStatus(t, p.ID, authv1.UserStatus_USER_STATUS_BANNED)
 	resp = startSession(t, token)
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidToken", resp.Error.Code)
@@ -114,12 +114,11 @@ func TestRevokedSessionCannotSpin(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	s := sessionFor(t, p)
 	w, _ := loginWith(t, s.Token)
-	resp := e2ekit.Call(t, "PUT", e2ekit.AuthURL+"/internal/v1/users/"+p.ID+"/status", map[string]any{"status": "banned"}, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	e2ekit.SetUserStatus(t, p.ID, authv1.UserStatus_USER_STATUS_BANNED)
 	m := w.spin(reqID(), credit)
 	require.EqualValues(t, tError, m.Type, "want InvalidToken")
 	require.Equal(t, "InvalidToken", decode[wsError](t, m).Code, "want InvalidToken")
-	resp = e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token))
+	resp := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/rounds", nil, e2ekit.Bearer(s.Token))
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidToken", resp.Error.Code)
 }

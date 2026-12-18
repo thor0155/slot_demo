@@ -53,6 +53,7 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | Service | compose (host) | `go run` |
 |---|---|---|
 | auth HTTP | 8081 | 8081 |
+| auth gRPC (internal; compose: 127.0.0.1 only) | 9081 | 9081 |
 | game HTTP | 8082 | 8082 |
 | game WebSocket `/ws` | 8083 | 8083 |
 | admin HTTP / WebSocket | 8084 / 8085 | — |
@@ -67,6 +68,9 @@ The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIP
 task backend:test                 # unit tests of every module (TestRTP plays 10M spins, ~20 s)
 task backend:proto                # format and lint proto/, generate pkg/pb (commit it)
 task backend:proto:breaking       # breaking changes in proto/ against main
+# call an internal gRPC API by hand (grpcurl; compose serves reflection on 127.0.0.1)
+grpcurl -plaintext -H "authorization: Bearer $(cat .secrets/internal.token)" \
+  -d '{"keyword":"@"}' 127.0.0.1:9081 slotdemo.auth.v1.UserService/ListUsers
 task auth:e2e                     # end-to-end, against a running stack
 task game:e2e
 NATS_URL=nats://127.0.0.1:14222 task game:e2e   # also checks outbox events (needs task docker:forward)

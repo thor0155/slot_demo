@@ -31,8 +31,9 @@ type Config struct {
 	CookieSecure bool `mapstructure:"cookieSecure"`
 	// InternalTokenFile holds the shared token of the other services'
 	// internal APIs, where members, wallets and records live.
-	InternalTokenFile   string        `mapstructure:"internalTokenFile"`
-	AuthInternalURL     string        `mapstructure:"authInternalURL"`
+	InternalTokenFile string `mapstructure:"internalTokenFile"`
+	// AuthGrpcAddr is auth's gRPC server (host:port), where members live.
+	AuthGrpcAddr        string        `mapstructure:"authGrpcAddr"`
 	GameInternalURL     string        `mapstructure:"gameInternalURL"`
 	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
 	PaymentInternalURL  string        `mapstructure:"paymentInternalURL"`
@@ -66,7 +67,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		LoginMaxFailures:    5,
 		LockDuration:        15 * time.Minute,
 		CookieSecure:        true,
-		AuthInternalURL:     "http://auth:8080",
+		AuthGrpcAddr:        "auth:9090",
 		GameInternalURL:     "http://game:8080",
 		PlatformInternalURL: "http://platform:8080",
 		PaymentInternalURL:  "http://payment:8080",

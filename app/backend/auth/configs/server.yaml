@@ -44,6 +44,12 @@ servers:
       allowCredentials: ${HTTP_CORS_ALLOW_CREDENTIALS:true}
     # proxies allowed to set X-Forwarded-For (comma separated IPs/CIDRs); empty = none
     trustedProxies: ${HTTP_TRUSTED_PROXIES:}
+  # internal APIs for the other services (docs/07-protocol.md#internal-grpc-apis);
+  # never routed by the gateway
+  grpc-server:
+    host: ${GRPC_SERVER_HOST}
+    port: ${GRPC_SERVER_PORT:9090}
+    reflection: ${GRPC_REFLECTION:false} # for grpcurl
 
 auth:
   issuer: ${AUTH_ISSUER:slotdemo-auth}

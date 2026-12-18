@@ -87,7 +87,7 @@
 **Port 與網路。**
 
 - 提供 gRPC 的服務在容器裡監聽 **9090**。本機（`go run`）的 port 對應它的 HTTP port：auth 9081、game 9082、payment 9086、platform 9087。admin 只呼叫別人，不提供 gRPC。
-- gRPC port 只供內部使用。compose 不對外發布，Envoy Gateway 也沒有路由到它，所以從網路層就無法從外部呼叫內部 API。
+- gRPC port 只供內部使用。Envoy Gateway 沒有路由到它，所以在 Kubernetes 上從網路層就無法從外部呼叫內部 API。compose 只把它發布在 127.0.0.1（auth：127.0.0.1:9081），供端對端測試與 grpcurl 使用（那裡開啟 reflection），不會開放到網路上。
 - 每個 port 和該服務自己的 gRPC server 一起加入（7.2 到 7.5），不會在還沒有服務監聽時就先宣告。
 - **負載平衡。** Kubernetes 的 ClusterIP Service 分流的是連線，不是呼叫，而 gRPC 的連線會一直保持。所以 server 在連線 30 分鐘後關閉它（go-framework `grpcserver` 的 `maxConnectionAge`），client 重新連線時可能連到另一個 pod。目前每個服務只有一個 replica，沒有影響。replica 變多時，改用 headless Service 加上 `dns:///` target，client 就能把呼叫分散到每個 pod（round robin）；service mesh 則能替所有服務做到這點。
 

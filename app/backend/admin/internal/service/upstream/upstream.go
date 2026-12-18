@@ -1,7 +1,8 @@
 // Package upstream calls the internal APIs of the services that own the
-// members (auth), records and online players (game), wallets and ledger
-// (platform) and top-up orders (payment). admin never reads their databases
-// (docs/04-admin-service.md).
+// members (auth, over gRPC), records and online players (game), wallets and
+// ledger (platform) and top-up orders (payment). admin never reads their
+// databases (docs/04-admin-service.md). Phase 7 moves the HTTP ones to gRPC
+// one service at a time (docs/07-protocol.md#internal-grpc-apis).
 package upstream
 
 import (
@@ -14,15 +15,18 @@ import (
 	"strings"
 
 	"slotdemo/admin/internal/config"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/httpx"
+	"github.com/thor0155/go-framework/obj"
 	"github.com/thor0155/go-framework/security"
 )
 
-var ProvideSet = wire.NewSet(New)
+var ProvideSet = wire.NewSet(New, ProvideObjects)
 
 // Page is the paging of a list answer.
 type Page = httpx.Page
@@ -37,10 +41,12 @@ type Client struct {
 
 // Services are the clients of every service admin calls.
 type Services struct {
-	Auth     *Client
+	Users    authv1.UserServiceClient
 	Game     *Client
 	Platform *Client
 	Payment  *Client
+
+	conns []*grpcx.ClientConn
 }
 
 func New(cfg *config.Config) (*Services, error) {
@@ -52,12 +58,28 @@ func New(cfg *config.Config) (*Services, error) {
 	c := func(name, base string) *Client {
 		return &Client{name: name, baseURL: strings.TrimRight(base, "/"), token: token, http: h}
 	}
+	auth, err := Dial("auth", cfg.AuthGrpcAddr, cfg.UpstreamTimeout, token)
+	if err != nil {
+		return nil, err
+	}
 	return &Services{
-		Auth:     c("auth", cfg.AuthInternalURL),
+		Users:    authv1.NewUserServiceClient(auth),
 		Game:     c("game", cfg.GameInternalURL),
 		Platform: c("platform", cfg.PlatformInternalURL),
 		Payment:  c("payment", cfg.PaymentInternalURL),
+		conns:    []*grpcx.ClientConn{auth},
 	}, nil
+}
+
+type Objects obj.Objects
+
+// ProvideObjects lists the gRPC connections, so the lifecycle closes them.
+func ProvideObjects(s *Services) Objects {
+	out := make(Objects, len(s.conns))
+	for i, c := range s.conns {
+		out[i] = c
+	}
+	return out
 }
 
 // NewClient is for tests.
@@ -81,7 +103,6 @@ var passed = map[int]bool{
 // refusal is a refusal handed on.
 type refusal struct {
 	error
-	status int
 }
 
 func (r *refusal) Code() errorx.ErrorCode { return r.error.(errorx.CodeError).Code() }
@@ -157,7 +178,7 @@ func (c *Client) Send(ctx context.Context, method, path, contentType string, bod
 		}
 		return env.Page, nil
 	case passed[res.StatusCode] && envErr == nil && env.Error != nil && env.Error.Code != "":
-		return nil, &refusal{errorx.NewCodeError(env.Error.Code, env.Error.Message), res.StatusCode}
+		return nil, &refusal{errorx.NewCodeError(env.Error.Code, env.Error.Message)}
 	default:
 		return nil, errors.Newf("%s %s %s: %d %s", c.name, method, path, res.StatusCode, snippet(raw))
 	}
@@ -210,7 +231,7 @@ func (c *Client) GetRaw(ctx context.Context, path string, header http.Header) (*
 		} `json:"error"`
 	}
 	if passed[res.StatusCode] && json.Unmarshal(raw, &env) == nil && env.Error != nil && env.Error.Code != "" {
-		return nil, &refusal{errorx.NewCodeError(env.Error.Code, env.Error.Message), res.StatusCode}
+		return nil, &refusal{errorx.NewCodeError(env.Error.Code, env.Error.Message)}
 	}
 	return nil, errors.Newf("%s GET %s: %d %s", c.name, path, res.StatusCode, snippet(raw))
 }

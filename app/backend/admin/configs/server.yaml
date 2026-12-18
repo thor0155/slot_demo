@@ -96,7 +96,7 @@ admin:
   rateLimitMultiplier: ${ADMIN_RATE_LIMIT_MULTIPLIER:1}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
   # the internal APIs admin reads and changes members, wallets and records through
-  authInternalURL: ${AUTH_INTERNAL_URL:http://auth:8080}
+  authGrpcAddr: ${AUTH_GRPC_ADDR:auth:9090} # gRPC (docs/07-protocol.md#internal-grpc-apis)
   gameInternalURL: ${GAME_INTERNAL_URL:http://game:8080}
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080}
   paymentInternalURL: ${PAYMENT_INTERNAL_URL:http://payment:8080}

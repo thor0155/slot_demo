@@ -2,31 +2,42 @@ package monitor
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"slotdemo/admin/internal/service/upstream"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
+	"google.golang.org/grpc"
 )
+
+// users answers ListUsers with fn, counting the calls.
+type users struct {
+	authv1.UserServiceClient
+	calls atomic.Int32
+	fn    func(ctx context.Context, req *authv1.ListUsersRequest) (*authv1.ListUsersResponse, error)
+}
+
+func (u *users) ListUsers(ctx context.Context, req *authv1.ListUsersRequest, _ ...grpc.CallOption) (*authv1.ListUsersResponse, error) {
+	u.calls.Add(1)
+	return u.fn(ctx, req)
+}
 
 // A slow auth gives up within the lookup's own deadline, and its failure is
 // kept for a while: the next events do not ask it again.
 func TestNicknameGivesUpOnASlowAuth(t *testing.T) {
-	var calls atomic.Int32
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
+	slow := &users{fn: func(ctx context.Context, _ *authv1.ListUsersRequest) (*authv1.ListUsersResponse, error) {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		case <-time.After(5 * time.Second):
+			return &authv1.ListUsersResponse{}, nil
 		}
-	}))
-	defer slow.Close()
-	s := NewService(nil, &upstream.Services{Auth: upstream.NewClient("auth", slow.URL, "t", slow.Client())}, zap.NewNop())
+	}}
+	s := NewService(nil, &upstream.Services{Users: slow}, zap.NewNop())
 
 	for i := 0; i < 3; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -35,20 +46,17 @@ func TestNicknameGivesUpOnASlowAuth(t *testing.T) {
 		cancel()
 		assert.Less(t, time.Since(start), time.Second, "gives up within the deadline")
 	}
-	assert.EqualValues(t, 1, calls.Load(), "the failure is kept: auth is asked once")
+	assert.EqualValues(t, 1, slow.calls.Load(), "the failure is kept: auth is asked once")
 }
 
 func TestNicknameIsKept(t *testing.T) {
-	var calls atomic.Int32
-	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":[{"id":"7","nickname":"Ace"}]}`))
-	}))
-	defer auth.Close()
-	s := NewService(nil, &upstream.Services{Auth: upstream.NewClient("auth", auth.URL, "t", auth.Client())}, zap.NewNop())
+	auth := &users{fn: func(_ context.Context, req *authv1.ListUsersRequest) (*authv1.ListUsersResponse, error) {
+		assert.Equal(t, []uint64{7}, req.GetIds())
+		return &authv1.ListUsersResponse{Users: []*authv1.User{{Id: 7, Nickname: "Ace"}}}, nil
+	}}
+	s := NewService(nil, &upstream.Services{Users: auth}, zap.NewNop())
 	for i := 0; i < 2; i++ {
 		assert.Equal(t, "Ace", s.Nickname(context.Background(), "7"))
 	}
-	assert.EqualValues(t, 1, calls.Load(), "the nickname is kept: auth is asked once")
+	assert.EqualValues(t, 1, auth.calls.Load(), "the nickname is kept: auth is asked once")
 }
