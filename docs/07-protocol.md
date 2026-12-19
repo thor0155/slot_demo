@@ -75,6 +75,7 @@ Phase 7 moves the internal service-to-service APIs (`/internal/v1/*`) from HTTP 
 - buf and the plugins (`protoc-gen-go`, `protoc-gen-go-grpc`) run with `go run` at pinned versions, as wire and golangci-lint do.
 - CI's `proto` job checks the format, the lint rules (buf's `STANDARD`), that `pkg/pb` is what `proto/` generates, and breaking changes against the base branch (buf's `FILE` rules). `task backend:proto:breaking` runs the last check locally, against `main`.
 - A field's rules (ranges, lengths, required) are written in the `.proto` file with [protovalidate](https://github.com/bufbuild/protovalidate). The server checks them before the handler runs and answers `InvalidArgument`.
+- [protobuf-go-guide.md](protobuf-go-guide.md) explains the Protobuf tools (protoc, its Go plugins, buf) and this project's buf configuration.
 
 **Conventions.**
 
