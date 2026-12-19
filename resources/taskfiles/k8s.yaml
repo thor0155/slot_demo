@@ -3,6 +3,8 @@
 # carry the slot-demo prefix. cert-manager and Envoy Gateway are shared
 # cluster add-ons: installed when missing, never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
+#   task k8s:upgrade  after a release: k8s:apply, restarting the services on
+#                     the new latest images
 # The sites are https://{platform,play,admin}.slot-demo.thorlinlab.cc: point
 # them at 127.0.0.1 in the hosts file. The certificate comes from Let's
 # Encrypt staging unless ISSUER=production.
@@ -40,6 +42,15 @@ tasks:
       - task: apply:data
       - task: apply:migration
       - task: apply:apps
+
+  upgrade:
+    desc: "After a release: k8s:apply, restarting the services and sites so they pull the new latest images (a Deployment whose manifest did not change keeps its pods otherwise)"
+    cmds:
+      - task: apply:bootstrap
+      - task: apply:data
+      - task: apply:migration
+      - task: apply:apps
+        vars: { RESTART: "true" }
 
   namespace:
     desc: Create the slot-demo namespace
@@ -128,13 +139,25 @@ tasks:
   # ------------------------------------------------------------- apps
   apply:apps:
     desc: The services, the sites and the Gateway, then onboard the game (waits until they are ready)
+    vars:
+      # the services and sites, which k8s:upgrade restarts; not the data
+      # stores (Redis and Mailpit keep their data in memory)
+      APPS: app.kubernetes.io/part-of=slot-demo,app.kubernetes.io/name notin (redis,mailpit)
     cmds:
       - task: envoy:install
       # a Job's pod template is immutable: onboard again from a new Job
       - kubectl delete job -n {{.NS}} platform-onboard --ignore-not-found
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      # everything but the onboarding Job, which runs once the services are
+      # ready, so it never reaches an old or starting platform
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -"
+      # k8s:upgrade: a Deployment whose manifest did not change keeps its
+      # pods; restarted, they pull the new release's latest images (after the
+      # apply, so they start with its configuration)
+      - >-
+        [ "{{.RESTART}}" != true ] || kubectl rollout restart -n {{.NS}} deployment -l '{{.APPS}}'
       - kubectl rollout status -n {{.NS}} deployment -l app.kubernetes.io/part-of=slot-demo --timeout=300s
       - kubectl wait -n {{.NS}} --for=condition=Programmed gateway/slot-demo --timeout=180s
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl apply -l app.kubernetes.io/name=platform-onboard -f -"
       - kubectl wait -n {{.NS}} --for=condition=Complete job/platform-onboard --timeout=180s
 
   envoy:install:

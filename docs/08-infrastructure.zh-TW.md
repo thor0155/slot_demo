@@ -204,6 +204,7 @@ overlay 會讀取目錄外的檔案（init script、`.secrets/`），所以 task
 ```bash
 task k8s:apply                      # 依序 bootstrap、data、migration、apps，每一步都等待完成
 task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
+task k8s:upgrade                    # 發版後：同上，並讓服務與網站換用新映像
 task k8s:status                     # pod、volume、憑證、streams、Gateway 與路由
 task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
 task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、它們的 CRD 與 Cloudflare token（會先確認）
@@ -213,7 +214,7 @@ task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、�
 
 **刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
 
-**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，元件只在缺少時安裝，migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod：執行 `kubectl rollout restart -n slot-demo deployment` 會啟動新的 pod 並拉取新映像，每個新 pod 就緒後才停掉舊的。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
+**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，元件只在缺少時安裝，migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 
