@@ -15,7 +15,7 @@ tasks:
       - npm ci
 
   dev:
-    desc: Vite dev server at http://localhost:5175 against the running stack (task docker:up first)
+    desc: Vite dev server at http://localhost:5175 against the running backend (task backend:up first; docker:up serves the built site on this port)
     dir: "{{.WEB_DIR}}"
     deps: [install]
     cmds:
@@ -43,7 +43,7 @@ tasks:
       - docker compose --profile web up -d --build platform-web
 
   ui:
-    desc: "Browser flows in Chrome (Playwright) against the served site (task docker:up and web:up first; WEB_URL, CHROME_PATH, MAILPIT_URL)"
+    desc: "Browser flows in Chrome (Playwright) against the served site (task docker:up first, or backend:up and web:up; WEB_URL, CHROME_PATH, MAILPIT_URL)"
     dir: "{{.WEB_DIR}}"
     deps: [install]
     cmds:

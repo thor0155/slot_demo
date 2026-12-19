@@ -70,7 +70,7 @@ jobs:
       # slot-auth-server:latest -> thorlin/slot-demo-auth-server:v1.2.3 (and :latest)
       - name: Push
         run: |
-          images=$(docker compose -f app/docker-compose.yaml --profile app --profile web config --images | grep '^slot-')
+          images=$(docker compose -f app/docker-compose.yaml --profile backend --profile web config --images | grep '^slot-')
           for image in $images; do
             repo="$NAMESPACE/slot-demo-${image#slot-}"
             docker tag "$image" "${repo%%:*}:$VERSION"

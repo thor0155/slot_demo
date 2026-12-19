@@ -10,6 +10,24 @@ vars:
   BUF: go run github.com/bufbuild/buf/cmd/buf@{{.BUF_VERSION}}
 
 tasks:
+  build:
+    desc: Build the backend images (services and migrations)
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    env:
+      BUILD_VERSION: "{{.BUILD_VERSION}}"
+      BUILD_DATE: "{{.BUILD_DATE}}"
+      BUILD_COMMIT: "{{.BUILD_COMMIT}}"
+      BUILD_BRANCH: "{{.BUILD_BRANCH}}"
+    cmds:
+      - docker compose --profile backend build
+
+  up:
+    desc: "Start the backend: data stores, migrations, every service and the provider onboarding (compose profile backend)"
+    dir: "{{.DOCKER_COMPOSE_DIR}}"
+    deps: [":keys:generate"]
+    cmds:
+      - docker compose --profile backend up -d
+
   wire:
     desc: Generate wire code for every service
     cmds:

@@ -46,7 +46,7 @@ flowchart LR
 **Runtime config.** The nginx image writes `config.js` (`window.__APP_CONFIG__`) at container start from `AUTH_URL`, `PLATFORM_URL` and `PAYMENT_URL`, so one image runs everywhere. An empty value keeps the docker-compose default on localhost. In compose they are set by `WEB_AUTH_URL`, `WEB_PLATFORM_URL` and `WEB_PAYMENT_URL`. A game's address is not part of it: it is the game's `launch_url` in platform's catalog. nginx sends every unknown path to `index.html` (client-side routes) and never caches `config.js`.
 
 ```bash
-task web:dev     # Vite dev server at http://localhost:5175 (stack from task docker:up)
+task web:dev     # Vite dev server at http://localhost:5175 (backend from task backend:up; task docker:up serves the built site on this port)
 task web:test    # type check and unit tests (session, HTTP refresh, i18n, sign-in, lobby, game page)
 task web:up      # nginx image at http://localhost:5175 (compose profile web)
 task web:ui      # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in, play in the iframe and close

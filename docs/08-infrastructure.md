@@ -7,11 +7,22 @@ English | [繁體中文](08-infrastructure.zh-TW.md)
 ### A. Everything in docker-compose
 
 ```bash
-task docker:build      # build the backend service and migrate images
-task docker:up         # start infra + run migrations + start every service
+task docker:build      # build every image (the game client only once built)
+task docker:up         # the backend, both sites, and the game client once built
 task docker:logs
-task docker:down
+task docker:down       # stops every container, whichever profile started it
 ```
+
+The compose file groups its services into profiles:
+
+| Profile | Services | Tasks |
+|---|---|---|
+| `infra` | MySQL, Redis, NATS, Mailpit | `task docker:infra` |
+| `backend` | the data stores, every migration, the five services, provider onboarding | `task backend:build`, `task backend:up` |
+| `web` | `platform-web`, `admin-web` | `task web:up`, `task admin-web:up` |
+| `client` | `game-client` | `task client:up` |
+
+`task docker:up` enables `backend` and `web`, and `client` only when `app/game-client/build/web-mobile` exists (`task client:build`); otherwise it says it skipped the game client. `docker:down`, `docker:ps` and `docker:logs` cover every profile (`--profile "*"`). CI starts only the backend (`task backend:up`).
 
 ### B. Infra in compose, services with `go run` (recommended for backend work)
 

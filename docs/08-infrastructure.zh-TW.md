@@ -7,11 +7,22 @@
 ### A. 全部用 docker-compose
 
 ```bash
-task docker:build      # 建置後端服務與 migrate 映像
-task docker:up         # 啟動基礎設施 + 執行 migrate + 啟動所有服務
+task docker:build      # 建置所有映像（遊戲客戶端需已建置）
+task docker:up         # 後端、兩個網站，以及已建置的遊戲客戶端
 task docker:logs
-task docker:down
+task docker:down       # 停止 stack 的所有容器，不論由哪個 profile 啟動
 ```
+
+compose 檔把服務分成以下 profile：
+
+| Profile | 服務 | Task |
+|---|---|---|
+| `infra` | MySQL、Redis、NATS、Mailpit | `task docker:infra` |
+| `backend` | 資料儲存、所有 migration、五個服務、遊戲商 onboarding | `task backend:build`、`task backend:up` |
+| `web` | `platform-web`、`admin-web` | `task web:up`、`task admin-web:up` |
+| `client` | `game-client` | `task client:up` |
+
+`task docker:up` 會啟用 `backend` 與 `web`；只有 `app/game-client/build/web-mobile` 存在時（`task client:build`）才啟用 `client`，否則會提示已略過遊戲客戶端。`docker:down`、`docker:ps` 與 `docker:logs` 涵蓋所有 profile（`--profile "*"`）。CI 只啟動後端（`task backend:up`）。
 
 ### B. 基礎設施用 compose，服務用 `go run`（開發後端時建議）
 

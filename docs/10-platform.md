@@ -201,7 +201,7 @@ Internal API, for payment and admin only (`X-Internal-Token`, never routed by th
 ## Running and testing
 
 ```bash
-task docker:up          # includes platform-migrate and platform (8087)
+task backend:up         # includes platform-migrate and platform (8087)
 task platform:e2e       # end-to-end tests against the stack
 
 # the event test needs NATS on the host
@@ -210,4 +210,4 @@ NATS_URL=nats://127.0.0.1:14222 task platform:e2e
 task docker:forward:stop
 ```
 
-On an existing MySQL volume, `task docker:mysql:init` creates `platform_db` and its user. Recreate the mysql container first (`docker compose --profile app up -d mysql`) so it gets `PLATFORM_DB_PASSWORD`.
+On an existing MySQL volume, `task docker:mysql:init` creates `platform_db` and its user. Recreate the mysql container first (`docker compose --profile backend up -d mysql`) so it gets `PLATFORM_DB_PASSWORD`.

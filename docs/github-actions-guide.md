@@ -628,7 +628,7 @@ e2e:
 
 The end-to-end suites run when the backend, `app/infra`, compose, the task files or `ci.yml` changed, and on every release. A change to docs or a front end alone skips them.
 
-The job builds the images from the commit (`task docker:build`), starts the stack (`task docker:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
+The job builds the images from the commit (`task backend:build`), starts the stack (`task backend:up`), waits for every service's `/readyz` and for `platform-onboard` to finish, then runs each service's suite (`task <service>:e2e`). The Cocos build needs a GUI, so CI has no game client image; an nginx container answers on its port, which is all the platform's conformance checks need.
 
 **The image build cache**
 
@@ -703,7 +703,7 @@ Given a `version`, `ci.yml`'s e2e job builds the images as that version, and aft
 - name: Save the tested images
   if: inputs.version != ''
   run: |
-    images=$(docker compose -f app/docker-compose.yaml --profile app config --images | grep '^slot-')
+    images=$(docker compose -f app/docker-compose.yaml --profile backend config --images | grep '^slot-')
     docker save $images | gzip -1 > "$RUNNER_TEMP/backend-images.tar.gz"
 ```
 

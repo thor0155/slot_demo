@@ -1,7 +1,16 @@
 version: "3"
 
 vars:
-  COMPOSE: docker compose --profile app
+  # every profile: down, ps and logs reach whatever was started
+  COMPOSE: docker compose --profile "*"
+  # the backend and the front ends; the game client only once built (its
+  # image copies build/web-mobile, which needs Cocos Creator)
+  PROFILES: >-
+    --profile backend --profile web
+    $(test -d game-client/build/web-mobile && echo --profile client)
+  CLIENT_HINT: >-
+    test -d game-client/build/web-mobile ||
+    echo "game-client skipped: no build/web-mobile yet (task client:build)"
   # compose project "slot-demo" -> default network name
   NETWORK: slot-demo_default
   SOCAT_IMAGE: alpine/socat:latest
@@ -71,7 +80,7 @@ tasks:
       - docker compose exec redis redis-cli {{.CLI_ARGS}}
 
   build:
-    desc: Build all images
+    desc: Build every image (the backend, the sites, and the game client once built)
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     env:
       BUILD_VERSION: "{{.BUILD_VERSION}}"
@@ -79,17 +88,19 @@ tasks:
       BUILD_COMMIT: "{{.BUILD_COMMIT}}"
       BUILD_BRANCH: "{{.BUILD_BRANCH}}"
     cmds:
-      - "{{.COMPOSE}} build"
+      - "{{.CLIENT_HINT}}"
+      - docker compose {{.PROFILES}} build
 
   up:
-    desc: Start the full stack (runs migrations first)
+    desc: "Start everything: the backend (task backend:up), the sites at :5175 and :5174, and the game client at :5173 once built"
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     deps: [":keys:generate"]
     cmds:
-      - "{{.COMPOSE}} up -d"
+      - "{{.CLIENT_HINT}}"
+      - docker compose {{.PROFILES}} up -d
 
   down:
-    desc: Stop the stack (keeps volumes)
+    desc: Stop every container of the stack, whichever profile started it (keeps volumes)
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     cmds:
       - "{{.COMPOSE}} down"

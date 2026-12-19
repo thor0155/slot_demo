@@ -628,7 +628,7 @@ e2e:
 
 backend、`app/infra`、compose、task 檔或 `ci.yml` 有變更時，以及每次發布版本時，才跑端對端測試；只改文件或前端則跳過。
 
-這個 job 以該 commit 建置映像（`task docker:build`）、啟動 stack（`task docker:up`），等每個服務的 `/readyz` 與 `platform-onboard` 完成，再執行各服務的測試（`task <service>:e2e`）。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像；由一個 nginx 容器在它的 port 上回應，平台的串接檢查只需要這樣。
+這個 job 以該 commit 建置映像（`task backend:build`）、啟動 stack（`task backend:up`），等每個服務的 `/readyz` 與 `platform-onboard` 完成，再執行各服務的測試（`task <service>:e2e`）。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像；由一個 nginx 容器在它的 port 上回應，平台的串接檢查只需要這樣。
 
 **映像建置快取**
 
@@ -703,7 +703,7 @@ jobs:
 - name: Save the tested images
   if: inputs.version != ''
   run: |
-    images=$(docker compose -f app/docker-compose.yaml --profile app config --images | grep '^slot-')
+    images=$(docker compose -f app/docker-compose.yaml --profile backend config --images | grep '^slot-')
     docker save $images | gzip -1 > "$RUNNER_TEMP/backend-images.tar.gz"
 ```
 

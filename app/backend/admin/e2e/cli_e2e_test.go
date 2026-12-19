@@ -27,7 +27,7 @@ var composeFile = e2ekit.Env("COMPOSE_FILE_PATH", "../../../docker-compose.yaml"
 // and exit code. env adds variables; stdin is fed to it.
 func migrateRun(t *testing.T, env map[string]string, stdin string, args ...string) (string, int) {
 	t.Helper()
-	full := []string{"compose", "-f", composeFile, "--profile", "app", "run", "--rm", "-T"}
+	full := []string{"compose", "-f", composeFile, "--profile", "backend", "run", "--rm", "-T"}
 	for k, v := range env {
 		full = append(full, "-e", k+"="+v)
 	}
