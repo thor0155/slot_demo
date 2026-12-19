@@ -46,7 +46,7 @@ Steps 1, 2 and 5 can also be written down in a file and applied with `platformct
 **`platformctl`** (`app/backend/platform/cmd/platformctl`) is the platform's side of onboarding, through platform's internal gRPC API ([10-platform.md](10-platform.md#api)). It reaches platform at `--addr` (`PLATFORM_GRPC_ADDR`, default `127.0.0.1:9087`) with the internal token in `--token-file` (`INTERNAL_TOKEN_FILE`, default `.secrets/internal.token`). Locally run it with `task provider:ctl` (file paths relative to `app/backend/platform`); in a stack it is in the `platform-migrate` image (`docker compose run --rm platform-onboard <command>`).
 
 ```bash
-task provider:ctl -- apply -f ../../infra/onboard/slotdemo.yaml                               # providers, games and test players from a file, as platform-onboard does
+SECRETS_DIR=$PWD/.secrets task provider:ctl -- apply -f ../../infra/onboard/slotdemo.yaml     # providers, games and test players from a file, as platform-onboard does (from the repository root)
 task provider:ctl -- provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks   # step 1
 task provider:ctl -- provider secret acme                                                      # step 2: prints the secret once
 task provider:ctl -- test-player add 42 --operator ops-amy --note "acme sandbox"               # once: account 42 is kept for testing

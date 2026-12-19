@@ -46,7 +46,7 @@ sequenceDiagram
 **`platformctl`**（`app/backend/platform/cmd/platformctl`）是上架流程中平台這一側，透過 platform 的內部 gRPC API 操作（[10-platform.zh-TW.md](10-platform.zh-TW.md#api)）。它以 `--addr`（`PLATFORM_GRPC_ADDR`，預設 `127.0.0.1:9087`）連到 platform，內部 token 取自 `--token-file`（`INTERNAL_TOKEN_FILE`，預設 `.secrets/internal.token`）。本機以 `task provider:ctl` 執行（檔案路徑相對於 `app/backend/platform`）；stack 中則包在 `platform-migrate` 映像檔裡（`docker compose run --rm platform-onboard <指令>`）。
 
 ```bash
-task provider:ctl -- apply -f ../../infra/onboard/slotdemo.yaml                               # 從檔案設定遊戲商、遊戲與測試玩家，和 platform-onboard 相同
+SECRETS_DIR=$PWD/.secrets task provider:ctl -- apply -f ../../infra/onboard/slotdemo.yaml     # 從檔案設定遊戲商、遊戲與測試玩家，和 platform-onboard 相同（在 repository 根目錄執行）
 task provider:ctl -- provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks   # 步驟 1
 task provider:ctl -- provider secret acme                                                      # 步驟 2：密鑰只顯示這一次
 task provider:ctl -- test-player add 42 --operator ops-amy --note "acme sandbox"               # 一次性：把帳號 42 保留作測試
