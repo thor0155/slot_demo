@@ -106,6 +106,10 @@ func newRootWith(x *cli) *cobra.Command {
 		"file holding the internal token (INTERNAL_TOKEN_FILE)")
 	f.DurationVar(&x.timeout, "timeout", 10*time.Second, "how long one call may take")
 	root.AddCommand(applyCmd(x), providerCmd(x), gameCmd(x), testPlayerCmd(x))
+	// cmd.Println writes to stderr unless an output is set: answers go to
+	// stdout, so they can be piped and captured.
+	root.SetOut(os.Stdout)
+	root.SetErr(os.Stderr)
 	return root
 }
 
@@ -152,7 +156,7 @@ func callbackStatus(name string) (platformv1.CallbackStatus, error) {
 	return enum[platformv1.CallbackStatus]("CALLBACK_STATUS_", platformv1.CallbackStatus_value, name)
 }
 
-// findProvider is the provider with code, or an error if there is none.
+// findProvider is the provider with code, nil if there is none.
 func findProvider(ctx context.Context, c *clients, code string) (*platformv1.Provider, error) {
 	res, err := c.providers.ListProviders(ctx, &platformv1.ListProvidersRequest{})
 	if err != nil {
@@ -163,7 +167,7 @@ func findProvider(ctx context.Context, c *clients, code string) (*platformv1.Pro
 			return p, nil
 		}
 	}
-	return nil, errors.Newf("no provider %q", code)
+	return nil, nil
 }
 
 func providerCmd(x *cli) *cobra.Command {
@@ -185,7 +189,13 @@ func providerCmd(x *cli) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := &platformv1.PutProviderRequest{Code: args[0], Status: platformv1.ProviderStatus_PROVIDER_STATUS_ACTIVE}
-			if cur, err := findProvider(cmd.Context(), x.c, args[0]); err == nil {
+			// Any failure to look the provider up stops here: put with the
+			// defaults would reactivate a suspended provider.
+			cur, err := findProvider(cmd.Context(), x.c, args[0])
+			if err != nil {
+				return err
+			}
+			if cur != nil {
 				req.Name, req.Status, req.CallbackUrl = cur.GetName(), cur.GetStatus(), cur.GetCallbackUrl()
 			}
 			f := cmd.Flags()

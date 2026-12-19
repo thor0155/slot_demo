@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -159,4 +161,28 @@ func TestProviderPutKeepsValues(t *testing.T) {
 	root.SetArgs([]string{"--token-file", write(t, dir, "token", "tok"), "provider", "put", "acme", "--status", "suspended"})
 	require.NoError(t, root.Execute())
 	p.AssertExpectations(t)
+}
+
+// provider put stops when the provider cannot be looked up: putting the
+// defaults would reactivate a suspended provider and drop its callback URL.
+func TestProviderPutStopsOnLookupError(t *testing.T) {
+	dir := t.TempDir()
+	p := &providers{}
+	p.On("ListProviders", mock.Anything).Return((*platformv1.ListProvidersResponse)(nil), status.Error(codes.Unavailable, "restarting"))
+	root := newRootWith(&cli{dial: func(string, string, time.Duration) (*clients, func(), error) {
+		return &clients{providers: p, games: &games{}}, func() {}, nil
+	}})
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs([]string{"--token-file", write(t, dir, "token", "tok"), "provider", "put", "acme", "--name", "Acme"})
+	require.ErrorContains(t, root.Execute(), "restarting")
+	p.AssertNotCalled(t, "PutProvider", mock.Anything)
+}
+
+// Answers go to stdout (cobra's Println writes to stderr unless told), so
+// they can be piped and captured, as the UI tests capture a new secret.
+func TestAnswersGoToStdout(t *testing.T) {
+	root := newRoot()
+	assert.Same(t, os.Stdout, root.OutOrStderr())
+	assert.Same(t, os.Stderr, root.ErrOrStderr())
 }
