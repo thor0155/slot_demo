@@ -53,11 +53,13 @@ tasks:
       - task: apply:bootstrap
       - task: apply:data
       - task: apply:migration
-      # the new pods start with the new release's schema in place; apply:apps
-      # then waits for them and onboards again against them
+      # the new pods start with the new release's schema in place; they are
+      # ready before apply:apps creates the onboarding Job, so it reaches them
+      # and not the old platform
       - >-
         if kubectl get deployment -n {{.NS}} -l '{{.APPS}}' -o name | grep -q .;
-        then kubectl rollout restart -n {{.NS}} deployment -l '{{.APPS}}';
+        then kubectl rollout restart -n {{.NS}} deployment -l '{{.APPS}}'
+        && kubectl rollout status -n {{.NS}} deployment -l '{{.APPS}}' --timeout=300s;
         else echo "no services deployed yet: nothing to restart"; fi
       - task: apply:apps
 
