@@ -3,6 +3,8 @@
 # carry the slot-demo prefix. cert-manager and Envoy Gateway are shared
 # cluster add-ons: installed when missing, never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
+#   task k8s:upgrade  after a release: k8s:apply, restarting the services on
+#                     the new latest images
 # The sites are https://{platform,play,admin}.slot-demo.thorlinlab.cc: point
 # them at 127.0.0.1 in the hosts file. The certificate comes from Let's
 # Encrypt staging unless ISSUER=production.
@@ -39,6 +41,24 @@ tasks:
       - task: apply:bootstrap
       - task: apply:data
       - task: apply:migration
+      - task: apply:apps
+
+  upgrade:
+    desc: "After a release: k8s:apply, restarting the services and sites first so they pull the new latest images (a Deployment whose manifest did not change keeps its pods otherwise)"
+    vars:
+      # the services and sites, not the data stores (Redis and Mailpit keep
+      # their data in memory)
+      APPS: app.kubernetes.io/part-of=slot-demo,app.kubernetes.io/name notin (redis,mailpit)
+    cmds:
+      - task: apply:bootstrap
+      - task: apply:data
+      - task: apply:migration
+      # the new pods start with the new release's schema in place; apply:apps
+      # then waits for them and onboards again against them
+      - >-
+        if kubectl get deployment -n {{.NS}} -l '{{.APPS}}' -o name | grep -q .;
+        then kubectl rollout restart -n {{.NS}} deployment -l '{{.APPS}}';
+        else echo "no services deployed yet: nothing to restart"; fi
       - task: apply:apps
 
   namespace:

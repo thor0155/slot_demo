@@ -87,6 +87,7 @@ On Docker Desktop's Kubernetes (kind), with the release images from Docker Hub:
 
 ```bash
 task k8s:apply                # certificate (Let's Encrypt staging; ISSUER=production for a trusted one), data stores, migrations, services and Gateway (needs DNS_API_TOKEN once)
+task k8s:upgrade              # after a release: the same, with the services restarted on the new images
 task k8s:status
 ```
 
