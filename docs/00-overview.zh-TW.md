@@ -202,3 +202,8 @@ slot_demo/
    - **7.5a** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家改走 gRPC，由 admin 與 payment 呼叫 ✅
    - **7.5b** 遊戲商 CLI 移進 platform（`platformctl`，走 gRPC），上架改為 `platformctl apply`；端對端測試改走 gRPC，並移除 platform 的內部 HTTP 路由 ✅
    - **7.6** 收尾：移除 admin 殘留的內部 API HTTP client（現在只讀 platform 公開的遊戲圖示），更新文件 ✅
+8. 以 Grafana 做可觀測性：服務或內部 API 出問題時能及時知道，先做 Kubernetes（之後 compose 也可以跑同一套）
+   - **8.1** metrics：go-framework 的 `grpcserver`、`grpcx` 與 HTTP server 依 method 統計呼叫數、錯誤與延遲（Prometheus 格式，每個服務提供 `/metrics`）；叢集安裝 kube-prometheus-stack（Prometheus、Grafana、Alertmanager）；Grafana 上建立各服務與內部 RPC 的 dashboard
+   - **8.2** 告警：Alertmanager 依錯誤率與延遲設定規則，先從金流路徑（扣款、派彩、儲值入帳、人工調整）以及上架、migration Job 開始
+   - **8.3** 集中 log：Loki 收集所有 pod 的 log，在 Grafana 上與 metrics 一起查詢
+   - **8.4** tracing：OpenTelemetry 讓 trace id 跨 HTTP、gRPC 與 NATS 傳遞；Tempo 儲存 trace，從 Grafana 開啟

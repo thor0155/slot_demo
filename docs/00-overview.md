@@ -202,3 +202,8 @@ slot_demo/
    - **7.5a** platform: wallets, ledger, catalog, providers, announcements, reports, test players over gRPC, called by admin and payment ✅
    - **7.5b** the provider CLI moves into platform (`platformctl`, over gRPC) and onboarding becomes `platformctl apply`; the end-to-end suites move to gRPC and platform's internal HTTP routes are removed ✅
    - **7.6** cleanup: admin's leftover HTTP client of the internal APIs removed (it now reads only platform's public icons), documents updated ✅
+8. Observability with Grafana: knowing when a service or an internal API goes wrong, on Kubernetes first (compose can run the same stack later)
+   - **8.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs
+   - **8.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs
+   - **8.3** central logs: Loki collects every pod's logs, searched from Grafana next to the metrics
+   - **8.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
