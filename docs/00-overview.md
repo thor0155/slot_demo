@@ -205,8 +205,12 @@ slot_demo/
 8. TOTP recovery codes for players: a player who loses the authenticator signs in and turns TOTP off without support
    - **8.1** auth: turning TOTP on also issues 10 single-use recovery codes, shown once and stored as hashes; `/login/mfa` and `/me/totp/disable` take a recovery code in place of a TOTP code (the same attempt limits); the player can issue a new set (with a TOTP code), which voids the old one; the profile tells how many are left; using one is written to `login_logs` and emails the player
    - **8.2** platform-web: the codes after turning TOTP on (copy, download), "use a recovery code" on the sign-in TOTP step, a new set and the count on the security page; UI tests
-9. Observability with Grafana: knowing when a service or an internal API goes wrong, on Kubernetes first (compose can run the same stack later)
-   - **9.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs
-   - **9.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs
-   - **9.3** central logs: Loki collects every pod's logs, searched from Grafana next to the metrics
-   - **9.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
+9. Admin hardening, as back offices usually are
+   - **9.1** step-up: a sensitive action (a wallet adjustment, a new role or status, a TOTP reset, a new admin) needs a fresh TOTP code, good for 5 minutes, even within a session; the admin web asks for it when the API says so
+   - **9.2** two-person approval: an adjustment above a threshold becomes a request another admin with the permission approves or rejects (never the one who asked); only the approval moves money; requests expire; both steps are audited
+   - **9.3** network: the admin site reachable only from allowed addresses (an allowlist on its Gateway route on Kubernetes, configurable per overlay), so a stolen password and code are not enough from anywhere else
+10. Observability with Grafana: knowing when a service or an internal API goes wrong, on Kubernetes first (compose can run the same stack later)
+   - **10.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs
+   - **10.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs
+   - **10.3** central logs: Loki collects every pod's logs, searched from Grafana next to the metrics
+   - **10.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
