@@ -36,7 +36,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 4.6 | React platform site and game launch (launch token, game session, the Cocos client as the game only in an iframe, provider integration) | ✅ |
 | 5 | admin service and React admin web (operations, gaming and cash reports, reconciliation, finance pages; [docs/12-accounting.md](docs/12-accounting.md)) | ✅ |
 | 6 | Kubernetes and GitHub Actions | ✅ |
-| 7 | Internal service APIs over gRPC (buf, protovalidate; the provider wallet API stays HTTP; [docs/07-protocol.md](docs/07-protocol.md#internal-grpc-apis)) | 🚧 |
+| 7 | Internal service APIs over gRPC (buf, protovalidate; the provider wallet API stays HTTP; [docs/07-protocol.md](docs/07-protocol.md#internal-grpc-apis)) | ✅ |
 
 ## Prerequisites
 
