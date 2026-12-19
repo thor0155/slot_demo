@@ -66,7 +66,7 @@ type gameReq struct {
 	Provider  string `json:"provider" binding:"required,max=32"`
 	Name      string `json:"name" binding:"required,max=64"`
 	Status    string `json:"status" binding:"required,oneof=active maintenance hidden"`
-	Sort      int    `json:"sort"`
+	Sort      int    `json:"sort" binding:"gte=-2147483648,lte=2147483647"` // platform keeps an int32
 	LaunchURL string `json:"launch_url" binding:"max=255"`
 	Reason    string `json:"reason" binding:"max=255"`
 	// Create: the admin adds a new game, so an existing code is a conflict.
@@ -155,7 +155,7 @@ func (ctrl *catalogController) announcements(c *gin.Context) error {
 
 type announcementReq struct {
 	Text     string     `json:"text" binding:"required,max=500"`
-	Sort     int        `json:"sort"`
+	Sort     int        `json:"sort" binding:"gte=-2147483648,lte=2147483647"` // platform keeps an int32
 	StartsAt *time.Time `json:"starts_at"`
 	EndsAt   *time.Time `json:"ends_at"`
 	// IdempotencyKey is required on a create (one per new announcement):

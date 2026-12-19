@@ -215,7 +215,7 @@ func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInp
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "status must be active, maintenance or hidden")
 	}
 	res, err := s.up.Games.PutGame(ctx, &platformv1.PutGameRequest{Code: code, Provider: in.Provider, Name: in.Name,
-		Status: status, Sort: int32(in.Sort), LaunchUrl: in.LaunchURL}) //nolint:gosec // the admin web's sort is small
+		Status: status, Sort: int32(in.Sort), LaunchUrl: in.LaunchURL}) //nolint:gosec // the handler bounds sort to int32
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func noticeFields(a *Announcement) map[string]any {
 
 func (s *Service) CreateAnnouncement(ctx context.Context, by Actor, in AnnouncementInput) (*Announcement, error) {
 	res, err := s.up.Announcements.CreateAnnouncement(ctx, &platformv1.CreateAnnouncementRequest{
-		Text: in.Text, Sort: int32(in.Sort), StartsAt: pbx.TimePtr(in.StartsAt), EndsAt: pbx.TimePtr(in.EndsAt), //nolint:gosec // a small sort
+		Text: in.Text, Sort: int32(in.Sort), StartsAt: pbx.TimePtr(in.StartsAt), EndsAt: pbx.TimePtr(in.EndsAt), //nolint:gosec // the handler bounds sort to int32
 		Operator: operator(by), IdempotencyKey: in.IdempotencyKey})
 	if err != nil {
 		return nil, err
@@ -392,7 +392,7 @@ func (s *Service) UpdateAnnouncement(ctx context.Context, by Actor, id uint64, i
 		return nil, err
 	}
 	res, err := s.up.Announcements.UpdateAnnouncement(ctx, &platformv1.UpdateAnnouncementRequest{
-		Id: id, Text: in.Text, Sort: int32(in.Sort), StartsAt: pbx.TimePtr(in.StartsAt), EndsAt: pbx.TimePtr(in.EndsAt), //nolint:gosec // a small sort
+		Id: id, Text: in.Text, Sort: int32(in.Sort), StartsAt: pbx.TimePtr(in.StartsAt), EndsAt: pbx.TimePtr(in.EndsAt), //nolint:gosec // the handler bounds sort to int32
 		Operator: operator(by)})
 	if err != nil {
 		return nil, err

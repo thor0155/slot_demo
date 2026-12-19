@@ -159,7 +159,7 @@ Internal API, for payment and admin only: gRPC package `slotdemo.platform.v1` ([
 | `ProviderService` | `ListProviders`, `PutProvider`, `SetProviderSecret`, `DeleteProvider`, `UnlinkPlayer`, `ListCallbacks`, `ResendCallback`, `ListTestPlayers`, `PutTestPlayer`, `DeleteTestPlayer` |
 | `ReportService` | Gaming reports and their rebuild, deposits for payment's reconciliation ([12-accounting.md](12-accounting.md#internal-report-api)) |
 
-Each RPC does what the HTTP route of the same name below does, with the same rules; enums replace the status and type names, and a refusal's code carries over (`InsufficientBalance` and the other `FailedPrecondition` codes, `NotFound`, `InvalidArgument`).
+Each RPC does what the HTTP route of the same name below does, with the same rules; enums replace the status and type names, and a refusal's code carries over (`FailedPrecondition` with `InsufficientBalance`, `Conflict`, or `Maintenance` for a test launch while the provider is suspended; `NotFound`; `InvalidArgument`).
 
 The same API over HTTP, kept until 7.5b for `providerctl`, the onboarding job and the end-to-end suites (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`):
 

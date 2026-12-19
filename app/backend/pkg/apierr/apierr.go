@@ -74,8 +74,11 @@ func init() {
 		httpx.RegisterStatus(code, status)
 	}
 	// The codes an internal gRPC API answers with (docs/07-protocol.md#internal-grpc-apis):
-	// a wallet change refused for the balance or the round, as over HTTP.
-	for _, code := range []errorx.ErrorCode{CodeInsufficientBalance, CodeRoundClosed, CodeTransactionRolledBack} {
+	// a wallet change refused for the balance or the round, and a test
+	// launch refused while the game's provider is suspended. Each is a
+	// refusal (FailedPrecondition), so the caller gets the code; Unavailable
+	// would leave the outcome unknown and lose it.
+	for _, code := range []errorx.ErrorCode{CodeInsufficientBalance, CodeRoundClosed, CodeTransactionRolledBack, CodeMaintenance} {
 		grpcx.RegisterCode(code, codes.FailedPrecondition)
 	}
 }

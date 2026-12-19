@@ -159,7 +159,7 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 | `ProviderService` | `ListProviders`、`PutProvider`、`SetProviderSecret`、`DeleteProvider`、`UnlinkPlayer`、`ListCallbacks`、`ResendCallback`、`ListTestPlayers`、`PutTestPlayer`、`DeleteTestPlayer` |
 | `ReportService` | 遊戲報表與重算，以及給 payment 對帳的入帳資料（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部報表-api)） |
 
-每個 RPC 的行為與規則都與下方同名的 HTTP 路由相同；狀態與類型名稱改用 enum，拒絕的錯誤碼照樣帶回（`InsufficientBalance` 等 `FailedPrecondition` 錯誤碼、`NotFound`、`InvalidArgument`）。
+每個 RPC 的行為與規則都與下方同名的 HTTP 路由相同；狀態與類型名稱改用 enum，拒絕的錯誤碼照樣帶回（`FailedPrecondition` 帶 `InsufficientBalance`、`Conflict`，或遊戲商停用時測試啟動的 `Maintenance`；`NotFound`；`InvalidArgument`）。
 
 同一套 API 的 HTTP 版本保留到 7.5b，給 `providerctl`、上架 Job 與端對端測試使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）：
 

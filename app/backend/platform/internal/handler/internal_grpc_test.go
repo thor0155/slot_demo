@@ -25,6 +25,7 @@ import (
 	"slotdemo/platform/internal/service/catalog"
 	"slotdemo/platform/internal/service/events"
 	"slotdemo/platform/internal/service/infra"
+	"slotdemo/platform/internal/service/launch"
 	"slotdemo/platform/internal/service/providers"
 	"slotdemo/platform/internal/service/reports"
 	"slotdemo/platform/internal/service/wallets"
@@ -77,8 +78,9 @@ type fixture struct {
 }
 
 // newFixture serves the platform services, as the platform server does,
-// on an in-memory listener over an emptied database. Test launches need
-// Redis and are left to the end-to-end suite.
+// on an in-memory listener over an emptied database. Issuing a test launch
+// needs Redis and is left to the end-to-end suite; its refusals are
+// tested here.
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
 	for _, table := range []string{"wallet_ledger", "wallets", "provider_callbacks", "provider_players", "test_players",
@@ -96,7 +98,8 @@ func newFixture(t *testing.T) *fixture {
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{},
 		handler.ProvideGrpcServices(
 			handler.NewWalletsServer(w),
-			handler.NewGamesServer(cat, nil),
+			// no Redis nor token versions: only refusals are tested
+			handler.NewGamesServer(cat, launch.NewService(mysql, nil, cat, providerd.NewProviderDao(), nil, zap.NewNop())),
 			handler.NewAnnouncementsServer(cat),
 			handler.NewProvidersServer(pv, cb),
 			handler.NewReportsServer(reports.NewService(cfg, mysql, reportd.NewReportDao(), zap.NewNop())),
@@ -302,6 +305,28 @@ func TestCatalog(t *testing.T) {
 	requireRefused(t, err, codes.NotFound)
 	_, err = f.announcements.UpdateAnnouncement(ctx, &platformv1.UpdateAnnouncementRequest{Id: id, Text: "x", Operator: "a"})
 	requireRefused(t, err, codes.NotFound)
+}
+
+// A test launch is refused, with its code, for a player not kept for
+// testing and while the game's provider is suspended.
+func TestTestLaunchRefusals(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.providers.PutProvider(ctx, &platformv1.PutProviderRequest{Code: "acme", Name: "Acme",
+		Status: platformv1.ProviderStatus_PROVIDER_STATUS_SUSPENDED})
+	require.NoError(t, err)
+	_, err = f.games.PutGame(ctx, &platformv1.PutGameRequest{Code: "star-slots", Provider: "acme", Name: "Star",
+		Status: platformv1.GameStatus_GAME_STATUS_HIDDEN, LaunchUrl: "https://acme.example/play"})
+	require.NoError(t, err)
+	launch := &platformv1.TestLaunchRequest{Code: "star-slots", UserId: 42, Operator: "ops"}
+
+	_, err = f.games.TestLaunch(ctx, launch)
+	requireRefused(t, err, codes.PermissionDenied, errorx.ErrorCodeForbidden)
+
+	_, err = f.providers.PutTestPlayer(ctx, &platformv1.PutTestPlayerRequest{UserId: 42, Operator: "ops"})
+	require.NoError(t, err)
+	_, err = f.games.TestLaunch(ctx, launch)
+	requireRefused(t, err, codes.FailedPrecondition, "Maintenance")
 }
 
 func TestProviders(t *testing.T) {
