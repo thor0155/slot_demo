@@ -158,7 +158,8 @@ services:
     profiles: [backend]
     build:
       <<: *backend-build
-      args: { <<: *backend-build-args, SERVICE: platform, CMD: migrate }
+      # platformctl too, which platform-onboard runs
+      args: { <<: *backend-build-args, SERVICE: platform, CMD: migrate, TOOLS: platformctl }
     command: ["migrate"]
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-debug}
@@ -266,6 +267,9 @@ services:
       <<: *backend-env
       POD_NAME: platform
       DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+      # rebuild today's gaming report every few seconds (5m by default), so
+      # the finance pages and the UI tests show new rounds soon
+      PLATFORM_REPORT_INTERVAL: ${PLATFORM_REPORT_INTERVAL:-5s}
       GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
     # gRPC (internal APIs) on 127.0.0.1 only: for the e2e suites and grpcurl
@@ -281,9 +285,13 @@ services:
   # Onboards the stack's own game provider and its game on the platform
   # (docs/13-provider-integration.md): the catalog starts empty.
   platform-onboard:
-    image: curlimages/curl:8.11.1
+    image: slot-platform-migrate:${TAG:-latest} # built by platform-migrate
     profiles: [backend]
-    entrypoint: ["sh", "/onboard/slotdemo.sh"]
+    entrypoint: ["platformctl"]
+    command: ["apply", "-f", "/onboard/slotdemo.yaml"]
+    environment:
+      PLATFORM_GRPC_ADDR: platform:9090
+      INTERNAL_TOKEN_FILE: /secrets/internal.token
     volumes:
       - *secrets-volume
       - ./infra/onboard:/onboard:ro

@@ -10,6 +10,7 @@ import (
 
 	"slotdemo/pkg/e2ekit"
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/stretchr/testify/require"
@@ -222,15 +223,14 @@ func TestPaymentsMovedOut(t *testing.T) {
 func TestDepositIsPushed(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
-	h := e2ekit.Internal(t)
 	before := e2ekit.Balance(t, p)
 	order := "e2e" + itoa(time.Now().UnixNano())
-	body := map[string]any{"order_id": order, "amount": 5500 * credit, "remark": "pack_500"}
-	url := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/deposit"
-	resp := e2ekit.Call(t, "POST", url, body, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = e2ekit.Call(t, "POST", url, body, h) // a retry writes no second entry
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	wallets := e2ekit.PlatformWallets(t)
+	deposit := &platformv1.DepositRequest{UserId: e2ekit.UserID(t, p.ID), OrderId: order, Amount: 5500 * credit, Remark: "pack_500"}
+	_, err := wallets.Deposit(context.Background(), deposit)
+	require.NoError(t, err)
+	_, err = wallets.Deposit(context.Background(), deposit) // a retry writes no second entry
+	require.NoError(t, err)
 
 	type push struct {
 		Balance int64  `msgpack:"balance"`
@@ -264,7 +264,6 @@ func TestInternalAdminAPI(t *testing.T) {
 	ctx := context.Background()
 	p := e2ekit.NewPlayer(t, "game")
 	w, _ := login(t, p)
-	h := e2ekit.Internal(t)
 	before := e2ekit.Balance(t, p)
 	cc := e2ekit.Game(t)
 	rounds, players := gamev1.NewRoundServiceClient(cc), gamev1.NewPlayerServiceClient(cc)
@@ -272,10 +271,10 @@ func TestInternalAdminAPI(t *testing.T) {
 
 	// an admin bonus in platform is pushed
 	key := "e2e-adjust-" + itoa(time.Now().UnixNano())
-	adjURL := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/adjust"
-	adj := map[string]any{"kind": "bonus", "amount": 500 * credit, "reason": "goodwill", "idempotency_key": key, "operator": "e2e-admin"}
-	resp := e2ekit.Call(t, "POST", adjURL, adj, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	wallets := e2ekit.PlatformWallets(t)
+	_, err := wallets.AdjustWallet(ctx, &platformv1.AdjustWalletRequest{UserId: uid, Kind: platformv1.AdjustKind_ADJUST_KIND_BONUS,
+		Amount: 500 * credit, Reason: "goodwill", IdempotencyKey: key, Operator: "e2e-admin"})
+	require.NoError(t, err)
 	var upd struct {
 		Balance int64  `msgpack:"balance"`
 		Reason  string `msgpack:"reason"`
@@ -285,9 +284,9 @@ func TestInternalAdminAPI(t *testing.T) {
 	require.EqualValues(t, before+500*credit, upd.Balance, "push")
 
 	// a spin the player cannot afford is refused by platform and leaves no round
-	drain := map[string]any{"kind": "correction", "amount": -(before + 500*credit), "reason": "drain", "idempotency_key": key + "-drain", "operator": "e2e-admin"}
-	resp = e2ekit.Call(t, "POST", adjURL, drain, h)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err = wallets.AdjustWallet(ctx, &platformv1.AdjustWalletRequest{UserId: uid, Kind: platformv1.AdjustKind_ADJUST_KIND_CORRECTION,
+		Amount: -(before + 500*credit), Reason: "drain", IdempotencyKey: key + "-drain", Operator: "e2e-admin"})
+	require.NoError(t, err)
 	w.expectMsg(tBalanceUpdate, &upd)
 	require.Equal(t, "InsufficientBalance", decode[wsError](t, w.spin(reqID(), credit)).Code, "broke spin")
 	list, err := rounds.ListRounds(ctx, &gamev1.ListRoundsRequest{UserId: uid})

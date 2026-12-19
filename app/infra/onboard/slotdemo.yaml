@@ -1,0 +1,25 @@
+# Onboards the stack's own game provider (docs/13-provider-integration.md):
+# provider slotdemo, with the secret game signs with and game's balance
+# callback URL, and its game cosmic-cascade, listed at the game client with
+# its icon. Development only: docker compose's platform-onboard and the
+# Kubernetes platform-onboard Job run
+#   platformctl apply -f slotdemo.yaml
+# on every start, putting these values back each time.
+providers:
+  - code: slotdemo
+    name: Slot Demo Studio
+    status: active
+    callback_url: ${SLOTDEMO_CALLBACK_URL:-http://game:8080/callbacks/v1/balance}
+    secret_file: ${SECRETS_DIR:-/secrets}/provider-slotdemo.key
+
+games:
+  - code: cosmic-cascade
+    provider: slotdemo
+    name: Cosmic Cascade
+    status: active
+    sort: 10
+    # where the game client is served
+    launch_url: ${SLOTDEMO_LAUNCH_URL:-http://localhost:5173}
+    # set through the internal API; a provider uploads its own through the
+    # provider API (docs/13, game icons)
+    icon: cosmic-cascade.png

@@ -1,8 +1,8 @@
 # Onboards the stack's own game provider and its game on the platform
 # (docs/13-provider-integration.md), as platform-onboard does in docker
-# compose: the catalog starts empty. Safe to run again: it puts the same values
-# back. The launch URL, where the game client is served, comes from the
-# overlay.
+# compose: platformctl apply -f slotdemo.yaml, over platform's gRPC API. The
+# catalog starts empty. Safe to run again: it puts the same values back. The
+# launch URL, where the game client is served, comes from the overlay.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -20,12 +20,15 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 100 # the curl image's curl_user
+        runAsUser: 65532 # distroless nonroot
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: onboard
-          image: curlimages/curl:8.11.1
-          command: ["sh", "/onboard/slotdemo.sh"]
+          image: slot-platform-migrate # carries platformctl
+          command: ["platformctl", "apply", "-f", "/onboard/slotdemo.yaml"]
+          env:
+            - { name: PLATFORM_GRPC_ADDR, value: "platform:9090" }
+            - { name: INTERNAL_TOKEN_FILE, value: /secrets/internal.token }
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }

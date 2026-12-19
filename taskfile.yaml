@@ -71,10 +71,10 @@ tasks:
       - go run ./cmd/keygen -dir ../../../.secrets
 
   provider:ctl:
-    desc: "Onboard and manage game providers through platform's internal API, e.g. task provider:ctl -- list (file paths are relative to app/backend/pkg)"
-    dir: "{{.BACKEND_DIR}}/pkg"
+    desc: "Onboard and manage game providers and the catalog through platform's gRPC API (127.0.0.1:9087), e.g. task provider:ctl -- provider list (file paths are relative to app/backend/platform)"
+    dir: "{{.BACKEND_DIR}}/platform"
     cmds:
-      - go run ./cmd/providerctl {{.CLI_ARGS}}
+      - go run ./cmd/platformctl {{.CLI_ARGS}}
 
   provider:check:
     desc: "Run the provider conformance checker, e.g. task provider:check -- -provider acme -secret-file FILE -game acme-slots (file paths are relative to app/backend/pkg)"

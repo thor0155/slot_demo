@@ -149,46 +149,36 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 
 `GET /api/platform/v1/games/:code/icon?v=` needs no token: a listed game's icon (`404` for a hidden game or one without an icon), cached for good when `v` is the current version.
 
-Internal API, for payment and admin only: gRPC package `slotdemo.platform.v1` ([proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)) on port 9090 (`go run`: 9087), with the internal token (a wrong or missing one is `PermissionDenied`). The Gateway never routes it. Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)). Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
+Internal API, for payment, admin and `platformctl` only: gRPC package `slotdemo.platform.v1` ([proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)) on port 9090 (`go run`: 9087), with the internal token (a wrong or missing one is `PermissionDenied`). The Gateway never routes it, and platform serves no `/internal` HTTP route. Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)). Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
 
-| Service | RPCs |
-|---|---|
-| `WalletService` | `GetWallet`, `Deposit` (payment), `AdjustWallet`, `ListLedger` |
-| `GameService` | `ListGames`, `PutGame`, `SetGameIcon`, `DeleteGame`, `TestLaunch` |
-| `AnnouncementService` | `ListAnnouncements`, `CreateAnnouncement`, `UpdateAnnouncement`, `DeleteAnnouncement` |
-| `ProviderService` | `ListProviders`, `PutProvider`, `SetProviderSecret`, `DeleteProvider`, `UnlinkPlayer`, `ListCallbacks`, `ResendCallback`, `ListTestPlayers`, `PutTestPlayer`, `DeleteTestPlayer` |
-| `ReportService` | Gaming reports and their rebuild, deposits for payment's reconciliation ([12-accounting.md](12-accounting.md#internal-report-api)) |
-
-Each RPC does what the HTTP route of the same name below does, with the same rules; enums replace the status and type names, and a refusal's code carries over (`FailedPrecondition` with `InsufficientBalance`, `Conflict`, or `Maintenance` for a test launch while the provider is suspended; `NotFound`; `InvalidArgument`).
-
-The same API over HTTP, kept until 7.5b for `providerctl`, the onboarding job and the end-to-end suites (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`):
-
-| Method | Path | Description |
+| Service | RPC | Description |
 |---|---|---|
-| GET | `/internal/v1/wallets/:uid` | A player's balance |
-| POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`: credit a paid top-up order |
-| POST | `/internal/v1/wallets/:uid/adjust` | `{kind, amount, reason, idempotency_key, operator}`: manual change. `kind` is `bonus` (a positive amount, written as `bonus`) or `correction` (signed, written as `admin_adjust`) |
-| GET | `/internal/v1/ledger` | All ledgers. `user_id`, `type`, `from`, `to`, `page`, `size` |
-| GET/POST | `/internal/v1/reports/*` | Gaming reports and their rebuild ([12-accounting.md](12-accounting.md#internal-report-api)) |
-| GET | `/internal/v1/games` | Every game, hidden ones included |
-| PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`409`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
-| PUT | `/internal/v1/games/:code/icon` | The image as the body: set the game's icon for its provider (rules in [13-provider-integration.md](13-provider-integration.md#game-icons)) |
-| DELETE | `/internal/v1/games/:code` | Remove a game and its icon from the catalog (`404` if there is none) |
-| POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`: a launch for a test player (`403` for any other), also of a hidden game or one in maintenance (`503` if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
-| GET | `/internal/v1/announcements` | Every announcement, past and future ones included |
-| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator, idempotency_key}`: add one; `ends_at` must be after `starts_at`. With a key (optional, 8–64 characters) a retry returns the first announcement, and the key with other content is `Conflict` |
-| PUT | `/internal/v1/announcements/:id` | Same body: replace every field |
-| DELETE | `/internal/v1/announcements/:id` | Remove one |
-| GET | `/internal/v1/providers` | Every provider: `{code, name, status, has_secret}` (never the secret) |
-| PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`: add a provider or replace these fields; `status` is `active` or `suspended`; `callback_url` (optional) receives its balance callbacks |
-| POST | `/internal/v1/providers/:code/secret` | `{secret}` imports one; an empty body makes a random one. Answers `{provider, secret}`, the only time it is shown; the old secret stops working |
-| DELETE | `/internal/v1/providers/:code` | Remove a provider without games (`409` while it has some) |
-| DELETE | `/internal/v1/providers/:code/players/:uid` | Take a player away from a provider: its calls on the player get `404` until the player opens one of its games. `409` while the player has an open round on the provider's games |
-| GET | `/internal/v1/test-players` | The player accounts kept for testing providers' games |
-| PUT | `/internal/v1/test-players/:uid` | `{operator, note}`: keep the account for testing (test launches are issued for these only) |
-| DELETE | `/internal/v1/test-players/:uid` | Stop keeping it |
-| GET | `/internal/v1/providers/:code/callbacks` | `?status=pending\|delivered\|failed&limit=` (default 50): the provider's latest balance callbacks |
-| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | Send a `failed` callback again (`404` for any other) |
+| `WalletService` | `GetWallet` | A player's balance (made, with the signup bonus, on the first look) |
+| | `Deposit` | `{user_id, order_id, amount, remark}`: credit a paid top-up order (payment). A retry answers the first entry; the order ID with another player or amount is `FailedPrecondition` (`Conflict`) |
+| | `AdjustWallet` | `{user_id, kind, amount, reason, idempotency_key, operator}`: manual change. `kind` is `BONUS` (a positive amount, written as `bonus`) or `CORRECTION` (signed, written as `admin_adjust`). A retry answers the first entry; too little balance is `FailedPrecondition` (`InsufficientBalance`) |
+| | `ListLedger` | All ledgers, newest first, paged. Filters `user_id`, `type`, `from`, `to` |
+| `GameService` | `ListGames` | Every game, hidden ones included |
+| | `PutGame` | `{code, provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`FailedPrecondition`, `Conflict`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
+| | `SetGameIcon` | `{code, image}`: set the game's icon for its provider (rules in [13-provider-integration.md](13-provider-integration.md#game-icons)) |
+| | `DeleteGame` | Remove a game and its icon from the catalog (`NotFound` if there is none) |
+| | `TestLaunch` | `{code, user_id, operator, lang}` → `{url, expires_in}`: a launch for a test player (`PermissionDenied`, `Forbidden`, for any other), also of a hidden game or one in maintenance (`FailedPrecondition`, `Maintenance`, if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
+| `AnnouncementService` | `ListAnnouncements` | Every announcement, past and future ones included |
+| | `CreateAnnouncement` | `{text, sort, starts_at, ends_at, operator, idempotency_key}`: add one; `ends_at` must be after `starts_at`. With a key (optional, 8–64 characters) a retry returns the first announcement, and the key with other content is `Conflict` |
+| | `UpdateAnnouncement` | `{id, ...}`, the same fields: replace every one |
+| | `DeleteAnnouncement` | Remove one |
+| `ProviderService` | `ListProviders` | Every provider: `code`, `name`, `status`, `has_secret` (never the secret), `callback_url` |
+| | `PutProvider` | `{code, name, status, callback_url}`: add a provider or replace these fields; `status` is `ACTIVE` or `SUSPENDED`; `callback_url` (optional) receives its balance callbacks |
+| | `SetProviderSecret` | `{code, secret}` imports one; without a secret it makes a random one. Answers the secret, the only time it is shown; the old secret stops working |
+| | `DeleteProvider` | Remove a provider without games (`FailedPrecondition`, `Conflict`, while it has some) |
+| | `UnlinkPlayer` | `{code, user_id}`: take a player away from a provider: its calls on the player get `404` until the player opens one of its games. `Conflict` while the player has an open round on the provider's games |
+| | `ListTestPlayers`, `PutTestPlayer`, `DeleteTestPlayer` | The player accounts kept for testing providers' games (`{user_id, operator, note}`); test launches are issued for these only |
+| | `ListCallbacks` | `{code, status, limit}` (default 50, at most 200): the provider's latest balance callbacks |
+| | `ResendCallback` | `{code, id}`: send a `FAILED` callback again (`NotFound` for any other) |
+| `ReportService` | | Gaming reports and their rebuild, deposits for payment's reconciliation ([12-accounting.md](12-accounting.md#internal-report-api)) |
+
+Refusals carry their code as over HTTP: `InvalidArgument` (`InvalidRequest`), `NotFound`, `PermissionDenied` (`Forbidden`), and `FailedPrecondition` with `Conflict`, `InsufficientBalance` or `Maintenance`.
+
+**`platformctl`** (`app/backend/platform/cmd/platformctl`, in the `platform-migrate` image) is the operators' client of this API: onboarding from a file (`platformctl apply -f`) and one change at a time ([13-provider-integration.md](13-provider-integration.md#onboarding)). Locally: `task provider:ctl -- <command>`, against `127.0.0.1:9087` with `.secrets/internal.token`.
 
 ## Database
 

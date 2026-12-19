@@ -4,7 +4,7 @@ English | [繁體中文](13-provider-integration.zh-TW.md)
 
 The platform runs no games of its own. Every game comes from a **game provider**, a third-party studio or one of our own, and reaches players through the same integration: the platform lists the game, opens it for a player, and keeps the player's money; the provider runs the game and asks the platform to take bets and pay wins. Slot Demo's own game service is the first provider (`slotdemo`, game `cosmic-cascade`) and has no access the next provider would not have.
 
-> **Phase 4.6.4.** 4.6.4a adds providers, the signed provider API and its scope checks; 4.6.4b adds balance callbacks to providers; 4.6.4c adds the onboarding command `providerctl` and the conformance checker `providercheck` (see [Tools](#tools)).
+> **Phase 4.6.4.** 4.6.4a adds providers, the signed provider API and its scope checks; 4.6.4b adds balance callbacks to providers; 4.6.4c adds the onboarding command (now `platformctl`, over platform's gRPC API since 7.5b) and the conformance checker `providercheck` (see [Tools](#tools)).
 
 ```mermaid
 sequenceDiagram
@@ -29,32 +29,55 @@ sequenceDiagram
 
 | Step | Who | How |
 |---|---|---|
-| 1. Create the provider | Platform | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`: `callback_url` (optional) receives its [balance callbacks](#balance-callbacks) |
-| 2. Issue its secret | Platform | `POST /internal/v1/providers/:code/secret`: platform makes a random secret and answers it once. Hand it over through a safe channel. Sending `{secret}` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
+| 1. Create the provider | Platform | `platformctl provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks` (`PutProvider`): `--callback-url` (optional) receives its [balance callbacks](#balance-callbacks) |
+| 2. Issue its secret | Platform | `platformctl provider secret acme` (`SetProviderSecret`): platform makes a random secret and shows it once. Hand it over through a safe channel. `--secret-file` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
 | 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden**. Then `PUT /provider/games/:code/icon` with the game's [icon](#game-icons) |
-| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a **test player** (`POST /internal/v1/games/:code/test-launch {user_id, operator}`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
-| 5. List the game | Platform | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
+| 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a **test player** (`platformctl game test-launch acme-slots --user 42 --operator ops-amy`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
+| 5. List the game | Platform | `platformctl game put acme-slots --provider acme --name "Acme Slots" --launch-url https://acme.example/play` (`PutGame`, status `active` by default) |
 
-A provider can be **suspended** (`status: "suspended"`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`DELETE /internal/v1/providers/:code`) only once it has no games.
+A provider can be **suspended** (`platformctl provider put acme --status suspended`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`platformctl provider delete acme`) only once it has no games.
 
-In the local stack, the one-shot `platform-onboard` service does steps 1, 2 and 5 for `slotdemo` on every `docker compose up`, and sets its game's icon (`app/infra/onboard/cosmic-cascade.png`), with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`). The catalog otherwise starts empty.
+Steps 1, 2 and 5 can also be written down in a file and applied with `platformctl apply -f FILE`: it puts each provider (with the secret in its `secret_file`), game (with its `icon`) and test player in place, and running it again puts the same values back. In the local stack, the one-shot `platform-onboard` service (and on Kubernetes the `platform-onboard` Job) runs it on every start with [`app/infra/onboard/slotdemo.yaml`](../app/infra/onboard/slotdemo.yaml): provider `slotdemo` with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`), and its game `cosmic-cascade` with its icon. The catalog otherwise starts empty.
 
 **Upgrading an existing stack.** The 4.6.4a migration removes every game and links each player who has rounds to `slotdemo`. Rounds left open by the upgrade finish only after `slotdemo` and its game are onboarded again: until then, game's recovery keeps retrying their credit or rollback and the platform refuses it with 404. Run onboarding (in compose, `platform-onboard`) right after the migration.
 
 ## Tools
 
-Both are in `app/backend/pkg/cmd` and run with `go run` (or the tasks below, from the repository root).
-
-**`providerctl`** is the platform's side of onboarding, through the internal API (the internal token in `.secrets/internal.token`, platform at `http://localhost:8087` unless `-platform` says otherwise):
+**`platformctl`** (`app/backend/platform/cmd/platformctl`) is the platform's side of onboarding, through platform's internal gRPC API ([10-platform.md](10-platform.md#api)). It reaches platform at `--addr` (`PLATFORM_GRPC_ADDR`, default `127.0.0.1:9087`) with the internal token in `--token-file` (`INTERNAL_TOKEN_FILE`, default `.secrets/internal.token`). Locally run it with `task provider:ctl` (file paths relative to `app/backend/platform`); in a stack it is in the `platform-migrate` image (`docker compose run --rm platform-onboard <command>`).
 
 ```bash
-task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # steps 1 and 2: prints the secret once (a new provider only)
-task provider:ctl -- test-player add 42 -operator ops-amy -note "acme sandbox"                       # once: account 42 is kept for testing
-task provider:ctl -- test-launch acme-slots -user 42 -operator ops-amy                            # step 4: a launch URL for test player 42, once, within an hour
-task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # step 5
-task provider:ctl -- icon acme-slots acme-slots.png                                                 # an icon the provider sent some other way
-task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | unlink acme 42 | delete acme
+task provider:ctl -- apply -f ../../infra/onboard/slotdemo.yaml                               # providers, games and test players from a file, as platform-onboard does
+task provider:ctl -- provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks   # step 1
+task provider:ctl -- provider secret acme                                                      # step 2: prints the secret once
+task provider:ctl -- test-player add 42 --operator ops-amy --note "acme sandbox"               # once: account 42 is kept for testing
+task provider:ctl -- game test-launch acme-slots --user 42 --operator ops-amy                  # step 4: a launch URL for test player 42, once, within an hour
+task provider:ctl -- game put acme-slots --provider acme --name "Acme Slots" --launch-url https://acme.example/play   # step 5
+task provider:ctl -- game icon acme-slots acme-slots.png                                       # an icon the provider sent some other way
+task provider:ctl -- provider list | provider callbacks acme --status failed | provider resend acme 17 | provider unlink acme 42 | provider delete acme | game list | game delete acme-slots
 ```
+
+An apply file names what to put in place; nothing it does not name is changed. `${VAR}` and `${VAR:-default}` take the environment's values:
+
+```yaml
+providers:
+  - code: acme
+    name: Acme Games
+    status: active                       # or suspended
+    callback_url: https://acme.example/callbacks
+    secret_file: /secrets/acme.key       # optional: imported on every apply
+games:
+  - code: acme-slots
+    provider: acme
+    name: Acme Slots
+    status: active                       # active, maintenance or hidden
+    sort: 10
+    launch_url: ${ACME_LAUNCH_URL:-https://acme.example/play}
+    icon: acme-slots.png                 # optional, relative to the file
+test_players:
+  - { user_id: 42, operator: ops-amy, note: acme sandbox }
+```
+
+`providercheck` is in `app/backend/pkg/cmd` and runs with `go run` (or the tasks below, from the repository root).
 
 **`providercheck`** is the provider's side: it runs the checks a provider must pass before its game is listed and prints one line per check (`PASS`, `FAIL` or `SKIP`), exiting 1 if one failed.
 
@@ -72,7 +95,7 @@ task provider:check:slotdemo    # our own game against the local stack
 | callback: bad signature, stale time, other provider | `-callback-url` | each is refused (any non-2xx; 401 is usual) |
 | money | `-game` and `-launch-token` | redeem (and a second redeem refused), wallet, debit and its retry (same answer), credit closing the round, a rollback before its debit (no money moved), the debit then refused and a final credit of 0 closing that round, settle and its retry. The test player bets and wins one credit, so its balance ends where it started |
 
-**Test players.** Test launches are issued only for player accounts kept for testing (`PUT /internal/v1/test-players/:uid {operator, note}`, `providerctl test-player add`); any other player gets `403`. Redeeming a launch links the player to the provider for good, so a mistyped ID must not hand a real player's wallet to a provider still being onboarded. Each test launch is logged with its `operator`. `DELETE /internal/v1/providers/:code/players/:uid` (`providerctl unlink`) takes a player away from a provider again; it is refused (`409`) while the player has an open round on the provider's games, since credit and rollback need the link.
+**Test players.** Test launches are issued only for player accounts kept for testing (`platformctl test-player add`, `PutTestPlayer`); any other player is refused (`Forbidden`). Redeeming a launch links the player to the provider for good, so a mistyped ID must not hand a real player's wallet to a provider still being onboarded. Each test launch is logged with its `operator`. `platformctl provider unlink` (`UnlinkPlayer`) takes a player away from a provider again; it is refused (`Conflict`) while the player has an open round on the provider's games, since credit and rollback need the link.
 
 The money checks make the calls themselves, so they show the provider's credential, scope and the platform's answers working; the provider's own game server is tested by playing the game through the test launch.
 
@@ -126,7 +149,7 @@ Each game has an icon the lobby shows: the provider uploads it (`PUT /provider/g
 
 A refused image gets `400` with the reason; a game of another provider, or none, gets `404`. A new icon replaces the old one at once, as a new name does.
 
-Players fetch an icon at `GET /api/platform/v1/games/:code/icon?v=<version>`, without signing in (an `<img>` sends no token). The lobby's `icon_url` gives that path, relative to platform's origin; `v` comes from the icon's hash, so a new icon has a new URL and browsers may keep each one for good (`Cache-Control: immutable`). The icon of a hidden game is not served: its art stays private until the game is listed. If the provider sent the image some other way, the platform sets it with `providerctl icon` (`PUT /internal/v1/games/:code/icon`).
+Players fetch an icon at `GET /api/platform/v1/games/:code/icon?v=<version>`, without signing in (an `<img>` sends no token). The lobby's `icon_url` gives that path, relative to platform's origin; `v` comes from the icon's hash, so a new icon has a new URL and browsers may keep each one for good (`Cache-Control: immutable`). The icon of a hidden game is not served: its art stays private until the game is listed. If the provider sent the image some other way, the platform sets it with `platformctl game icon` (`SetGameIcon`).
 
 ## Balance callbacks
 
@@ -144,10 +167,10 @@ A player's balance also changes outside the provider's rounds: a top-up, an admi
 
 Each callback is written in the same transaction as the ledger entry, one per provider, so it exists if and only if the change committed. Each provider's callbacks are sent by a delivery of its own, up to 10 at once, so callbacks to one provider do not wait for another's.
 
-| Method | Path (internal API) | |
+| Internal API (`ProviderService`) | `platformctl` | |
 |---|---|---|
-| GET | `/internal/v1/providers/:code/callbacks?status=&limit=` | The provider's latest callbacks: status (`pending`, `delivered`, `failed`), attempts, last error, payload |
-| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | Send a `failed` callback again, for another 24 hours |
+| `ListCallbacks {code, status, limit}` | `provider callbacks CODE [--status] [--limit]` | The provider's latest callbacks: status (`pending`, `delivered`, `failed`), attempts, last error, payload |
+| `ResendCallback {code, id}` | `provider resend CODE ID` | Send a `failed` callback again, for another 24 hours |
 
 ## Scope
 

@@ -68,7 +68,7 @@ flowchart LR
 帳變只會新增，每筆都帶著類型、金額與所屬的局。因此報表的列由帳變重算，而不是從事件累加：
 
 - **重算一天。** worker 從帳變重新計算某一天，並在同一個 transaction 中取代那天的報表列。跑兩次結果相同，所以重試或多個副本同時運作都沒有問題。transaction 一開始先鎖住 `report_days` 中那天的列（`SELECT ... FOR UPDATE`，不存在時先以 `open` 新增），因此兩個副本不會同時重算同一天。和具名鎖不同，列鎖隨 transaction 釋放，也不需要獨占一條連線。
-- **執行時機。** 啟動時一次，之後每 `PLATFORM_REPORT_INTERVAL`（預設 5 分鐘）重算今天與昨天，讓午夜前後寫入的帳變歸到正確的日子。因此報表中今天的數字最多延遲 5 分鐘。即時的畫面是儀表板（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#即時監控)），但它是從事件計算，數字可能略有出入。
+- **執行時機。** 啟動時一次，之後每 `PLATFORM_REPORT_INTERVAL`（預設 5 分鐘）重算今天與昨天，讓午夜前後寫入的帳變歸到正確的日子。因此報表中今天的數字最多延遲 5 分鐘（compose 設為 `5s`，讓頁面與 UI 測試很快看到新的局）。即時的畫面是儀表板（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#即時監控)），但它是從事件計算，數字可能略有出入。
 - **關帳日。** 一天結束一小時後（`PLATFORM_REPORT_CLOSE_AFTER`），下一次重算會在 `report_days` 把它標為 `closed`。worker 不再重算已關帳的日子，因此過去的帳不會再變。
 - **補算。** 整套服務可能停好幾天，本機 demo 很常這樣。因此每次執行也會重算並關帳所有比昨天早、仍是 `open` 的日子，以及 `report_days` 最後一天到昨天之間缺少的日子。一天一定在它結束之後重算過，才會關帳。
 - **第一次執行。** `report_days` 還沒有資料時，worker 從最早一筆帳變的那天開始（帳變為空則從今天），逐日建立。
@@ -87,15 +87,15 @@ flowchart LR
 
 ### 內部報表 API
 
-給 admin 與 payment 使用：platform 的 gRPC `slotdemo.platform.v1.ReportService`（[proto](../app/backend/proto/slotdemo/platform/v1/report.proto)），需要內部 token。`from` 與 `to` 是報表日（`YYYY-MM-DD`，兩端都包含）；格式錯誤、前後顛倒或超過上限的期間回 `InvalidArgument`。7.5b 之前，同樣的呼叫也以 HTTP 在所列路徑提供。
+給 admin 與 payment 使用：platform 的 gRPC `slotdemo.platform.v1.ReportService`（[proto](../app/backend/proto/slotdemo/platform/v1/report.proto)），需要內部 token。`from` 與 `to` 是報表日（`YYYY-MM-DD`，兩端都包含）；格式錯誤、前後顛倒或超過上限的期間回 `InvalidArgument`。
 
-| RPC（HTTP 路徑） | 回應 |
+| RPC | 回應 |
 |---|---|
-| `GetSummary`（`/internal/v1/reports/summary?from&to&group=day\|month\|year`） | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
-| `GetGameFigures`（`/internal/v1/reports/games?from&to&group`） | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標，加總整個範圍。`group`（`day`、`month` 或 `year`）是搭配的總表的分組，只決定範圍的上限 |
-| `GetTopPlayers`（`/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit`） | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
-| `ListDeposits`（`/internal/v1/reports/deposits?from&to&after&limit`） | 那些日子的 `deposit` 帳變，依帳變順序分頁：`{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`。`limit` ≤ 1000（預設 500）；把 `next_after` 當作下一頁的 `after`，直到它為空（gRPC 為 0）。以帳變 ID 而非 offset 分頁，不會重複。已關帳的日子（結束後超過 `PLATFORM_REPORT_CLOSE_AFTER`）也不會漏掉。尚未關帳的日子，即使剛過午夜，仍可能漏掉在較大 ID 已被讀到之後才提交的帳變：ID 在 INSERT 時配發，不是在提交時。供 payment 對帳使用，對帳在一天關帳後才檢查那一天（讀隔天的資料只是為了配對跨午夜的紀錄） |
-| `RebuildReport`（`POST /internal/v1/reports/rebuild`） | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |
+| `GetSummary` | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
+| `GetGameFigures` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標，加總整個範圍。`group`（`day`、`month` 或 `year`）是搭配的總表的分組，只決定範圍的上限 |
+| `GetTopPlayers` | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
+| `ListDeposits` | 那些日子的 `deposit` 帳變，依帳變順序分頁：`{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`。`limit` ≤ 1000（預設 500）；把 `next_after` 當作下一頁的 `after`，直到它為空（gRPC 為 0）。以帳變 ID 而非 offset 分頁，不會重複。已關帳的日子（結束後超過 `PLATFORM_REPORT_CLOSE_AFTER`）也不會漏掉。尚未關帳的日子，即使剛過午夜，仍可能漏掉在較大 ID 已被讀到之後才提交的帳變：ID 在 INSERT 時配發，不是在提交時。供 payment 對帳使用，對帳在一天關帳後才檢查那一天（讀隔天的資料只是為了配對跨午夜的紀錄） |
+| `RebuildReport` | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |
 
 `group` 預設 `day`，`sort` 預設 `ggr`，`limit` 預設 20。期間上限：按日 400 天、按月 36 個月、按年 10 年。
 

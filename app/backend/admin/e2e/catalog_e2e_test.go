@@ -4,16 +4,19 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/png"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -209,11 +212,12 @@ func TestCatalogAddRetryRecordsALostEntry(t *testing.T) {
 	path := "/games/" + code
 	in := map[string]any{"provider": p.Code, "name": "Late", "status": "hidden", "sort": 3, "launch_url": "http://localhost:5173/"}
 	// the first attempt's effect, without its entry
-	resp := e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/games/"+code, in, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err := e2ekit.PlatformGames(t).PutGame(context.Background(), &platformv1.PutGameRequest{Code: code, Provider: p.Code,
+		Name: "Late", Status: platformv1.GameStatus_GAME_STATUS_HIDDEN, Sort: 3, LaunchUrl: "http://localhost:5173/"})
+	require.NoError(t, err)
 
 	// other fields: the code is taken
-	resp = call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Other", "status": "hidden", "sort": 3,
+	resp := call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Other", "status": "hidden", "sort": 3,
 		"launch_url": "http://localhost:5173/", "create": true}, operator)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Conflict", resp.Error.Code)
@@ -245,8 +249,8 @@ func TestCatalogDeleteRetryRecordsALostEntry(t *testing.T) {
 	resp := call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Lost", "status": "active"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	// the first attempt's effect, without its entry
-	resp = e2ekit.Call(t, "DELETE", e2ekit.PlatformURL+"/internal/v1/games/"+code, nil, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err := e2ekit.PlatformGames(t).DeleteGame(context.Background(), &platformv1.DeleteGameRequest{Code: code})
+	require.NoError(t, err)
 
 	resp = call(t, "DELETE", path, map[string]any{"reason": "retry"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
@@ -343,8 +347,11 @@ func TestAnnouncements(t *testing.T) {
 	require.Equal(t, 201, r.Status, "%s", r.Raw)
 	var lost announcement
 	r.Into(t, &lost)
-	resp = e2ekit.Call(t, "DELETE", e2ekit.PlatformURL+"/internal/v1/announcements/"+lost.ID, nil, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	lostID, err := strconv.ParseUint(lost.ID, 10, 64)
+	require.NoError(t, err)
+	_, err = platformv1.NewAnnouncementServiceClient(e2ekit.Platform(t)).DeleteAnnouncement(context.Background(),
+		&platformv1.DeleteAnnouncementRequest{Id: lostID})
+	require.NoError(t, err)
 	resp = call(t, "DELETE", "/announcements/"+lost.ID, nil, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	logs := auditsOf(t, "announcement.delete", "announcement", lost.ID)

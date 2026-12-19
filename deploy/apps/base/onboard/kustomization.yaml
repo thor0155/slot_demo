@@ -1,11 +1,11 @@
 resources:
   - job.yaml
 
-# the script and the game's icon, as docker compose mounts them
+# the apply file and the game's icon, as docker compose mounts them
 configMapGenerator:
   - name: platform-onboard
     files:
-      - ../../../../app/infra/onboard/slotdemo.sh
+      - ../../../../app/infra/onboard/slotdemo.yaml
       - ../../../../app/infra/onboard/cosmic-cascade.png
     options:
       disableNameSuffixHash: true

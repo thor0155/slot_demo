@@ -1,10 +1,14 @@
 # Shared Dockerfile for every backend service.
 # Build context: app/backend
 #   docker build --build-arg SERVICE=auth --build-arg CMD=server -t slot-auth-server .
+# TOOLS names more commands of the service (cmd/<tool>, no wire) to put in
+# the image as /usr/local/bin/<tool>: platform's migrate image carries
+# platformctl, say.
 FROM golang:1.27 AS builder
 
 ARG SERVICE
 ARG CMD=server
+ARG TOOLS=""
 
 # Build each service as a standalone module: pkg is resolved via its replace
 # directive, go-framework is downloaded at the version in go.mod.
@@ -28,6 +32,7 @@ RUN wire ./cmd/${CMD}
 # links (-ldflags do not change the compiled packages).
 ENV CGO_ENABLED=0 GOOS=linux
 RUN go build -o /dev/null ./cmd/${CMD}
+RUN mkdir -p /out/tools && for t in ${TOOLS}; do go build -ldflags "-s -w" -o /out/tools/$t ./cmd/$t || exit 1; done
 # The build metadata comes last: every RUN after an ARG sees it, so a date or
 # commit that changes on each build would otherwise rebuild every layer above
 # from scratch, the wire install and the module download included.
@@ -55,6 +60,7 @@ ARG SERVICE
 ENV GIN_MODE="release"
 WORKDIR /
 COPY --from=builder /out/app /app
+COPY --from=builder /out/tools/ /usr/local/bin/
 COPY --from=builder /src/${SERVICE}/configs /configs
 USER nonroot:nonroot
 EXPOSE 8080 8081

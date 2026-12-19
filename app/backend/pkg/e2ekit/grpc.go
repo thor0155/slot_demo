@@ -7,6 +7,7 @@ import (
 	"time"
 
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/grpcx"
@@ -16,9 +17,10 @@ import (
 // The services' gRPC servers, which compose publishes on 127.0.0.1 only
 // (docs/07-protocol.md#internal-grpc-apis).
 var (
-	AuthGrpcAddr    = Env("AUTH_GRPC_ADDR", "127.0.0.1:9081")
-	GameGrpcAddr    = Env("GAME_GRPC_ADDR", "127.0.0.1:9082")
-	PaymentGrpcAddr = Env("PAYMENT_GRPC_ADDR", "127.0.0.1:9086")
+	AuthGrpcAddr     = Env("AUTH_GRPC_ADDR", "127.0.0.1:9081")
+	GameGrpcAddr     = Env("GAME_GRPC_ADDR", "127.0.0.1:9082")
+	PaymentGrpcAddr  = Env("PAYMENT_GRPC_ADDR", "127.0.0.1:9086")
+	PlatformGrpcAddr = Env("PLATFORM_GRPC_ADDR", "127.0.0.1:9087")
 )
 
 // Dial connects to a service's gRPC server at addr, closed when the test
@@ -54,6 +56,30 @@ func Game(t *testing.T) *grpcx.ClientConn {
 func Payment(t *testing.T) *grpcx.ClientConn {
 	t.Helper()
 	return Dial(t, PaymentGrpcAddr, InternalToken(t))
+}
+
+// Platform is a connection to platform's services, called as admin and
+// payment do.
+func Platform(t *testing.T) *grpcx.ClientConn {
+	t.Helper()
+	return Dial(t, PlatformGrpcAddr, InternalToken(t))
+}
+
+// PlatformWallets, PlatformGames and PlatformProviders are platform's
+// services, called as admin and payment do.
+func PlatformWallets(t *testing.T) platformv1.WalletServiceClient {
+	t.Helper()
+	return platformv1.NewWalletServiceClient(Platform(t))
+}
+
+func PlatformGames(t *testing.T) platformv1.GameServiceClient {
+	t.Helper()
+	return platformv1.NewGameServiceClient(Platform(t))
+}
+
+func PlatformProviders(t *testing.T) platformv1.ProviderServiceClient {
+	t.Helper()
+	return platformv1.NewProviderServiceClient(Platform(t))
 }
 
 // UserID is the numeric ID of a player's ID.

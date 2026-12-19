@@ -200,5 +200,5 @@ slot_demo/
    - **7.3** game：注單、統計、線上玩家與踢人、設定，由 admin 呼叫 ✅
    - **7.4** payment：訂單、金流報表與對帳，由 admin 呼叫 ✅
    - **7.5a** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家改走 gRPC，由 admin 與 payment 呼叫 ✅
-   - **7.5b** 遊戲商 CLI 移進 platform（`platformctl`，走 gRPC），上架改為 `platformctl apply`；端對端測試改走 gRPC，並移除 platform 的內部 HTTP 路由
+   - **7.5b** 遊戲商 CLI 移進 platform（`platformctl`，走 gRPC），上架改為 `platformctl apply`；端對端測試改走 gRPC，並移除 platform 的內部 HTTP 路由 ✅
    - **7.6** 收尾：移除內部 HTTP 路由與其 token middleware，更新文件

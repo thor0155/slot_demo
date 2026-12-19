@@ -3,45 +3,17 @@
 package e2e
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
-	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 )
-
-type reportFigures struct {
-	Bets    int64   `json:"bets"`
-	Wins    int64   `json:"wins"`
-	GGR     int64   `json:"ggr"`
-	RTP     float64 `json:"rtp"`
-	Rounds  int64   `json:"rounds"`
-	Players int64   `json:"players"`
-}
-
-type reportPeriod struct {
-	Period string `json:"period"`
-	reportFigures
-	Bonuses     int64 `json:"bonuses"`
-	NGR         int64 `json:"ngr"`
-	Adjustments int64 `json:"adjustments"`
-	Closed      bool  `json:"closed"`
-}
-
-type reportGame struct {
-	GameCode string `json:"game_code"`
-	Provider string `json:"provider"`
-	reportFigures
-}
-
-type reportPlayer struct {
-	UserID string `json:"user_id"`
-	Bets   int64  `json:"bets"`
-	Wins   int64  `json:"wins"`
-	GGR    int64  `json:"ggr"`
-	Rounds int64  `json:"rounds"`
-}
 
 // reportToday is today's report day (REPORT_TIMEZONE of the stack).
 func reportToday(t *testing.T) string {
@@ -62,102 +34,109 @@ func TestReports(t *testing.T) {
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	day := reportToday(t)
-	base := e2ekit.PlatformURL + "/internal/v1/reports"
-	r := internalCall(t, "POST", "/reports/rebuild", map[string]any{"from": day, "to": day})
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var rebuilt []struct {
-		Day    string `json:"day"`
-		Status string `json:"status"`
-	}
-	r.Into(t, &rebuilt)
-	require.Len(t, rebuilt, 1, "rebuild: %s", r.Raw)
-	require.EqualValues(t, day, rebuilt[0].Day, "rebuild: %s", r.Raw)
-	require.Equal(t, "open", rebuilt[0].Status, "rebuild: %s", r.Raw)
+	rc := reports(t)
+	rebuilt, err := rc.RebuildReport(ctx, &platformv1.RebuildReportRequest{From: day, To: day})
+	require.NoError(t, err)
+	require.Len(t, rebuilt.GetDays(), 1, "rebuild: %v", rebuilt)
+	require.Equal(t, day, rebuilt.GetDays()[0].GetDay(), "rebuild: %v", rebuilt)
+	require.Equal(t, "open", rebuilt.GetDays()[0].GetStatus(), "rebuild: %v", rebuilt)
 
-	h := e2ekit.Internal(t)
-	r = e2ekit.Call(t, "GET", base+"/games?from="+day+"&to="+day, nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var games []reportGame
-	r.Into(t, &games)
-	var g *reportGame
-	for i := range games {
-		if games[i].GameCode == s.game {
-			g = &games[i]
+	gs, err := rc.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: day, To: day})
+	require.NoError(t, err)
+	var g *platformv1.GameFigures
+	for _, x := range gs.GetGames() {
+		if x.GetGameCode() == s.game {
+			g = x
 		}
 	}
-	want := reportFigures{Bets: 9010 * credit, Wins: 25 * credit, GGR: 8985 * credit,
-		RTP: 25.0 / 9010, Rounds: 2, Players: 1}
-	require.NotNil(t, g, "game row of %s: %s", s.game, r.Raw)
-	require.EqualValues(t, want, g.reportFigures, "game row of: %s", r.Raw)
-	require.EqualValues(t, s.prov.Code, g.Provider, "game row of: %s", r.Raw)
+	want := &platformv1.Figures{Bets: 9010 * credit, Wins: 25 * credit, Ggr: 8985 * credit,
+		Rtp: 25.0 / 9010, Rounds: 2, Players: 1}
+	require.NotNil(t, g, "game row of %s: %v", s.game, gs)
+	require.True(t, proto.Equal(want, g.GetFigures()), "game row: %v", g)
+	require.Equal(t, s.prov.Code, g.GetProvider(), "game row: %v", g)
 
-	r = e2ekit.Call(t, "GET", base+"/summary?from="+day+"&to="+day, nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var sum []reportPeriod
-	r.Into(t, &sum)
-	require.Len(t, sum, 1, "summary: %s", r.Raw)
-	require.EqualValues(t, day, sum[0].Period, "summary: %s", r.Raw)
-	require.False(t, sum[0].Closed, "summary: %s", r.Raw)
-	require.True(t, sum[0].Bets >= want.Bets, "summary: %s", r.Raw)
-	require.True(t, sum[0].Rounds >= want.Rounds, "summary: %s", r.Raw)
-	require.True(t, sum[0].Bonuses >= signupBonus, "summary: %s", r.Raw)
-	require.EqualValues(t, sum[0].GGR-sum[0].Bonuses, sum[0].NGR, "summary: %s", r.Raw)
+	sum, err := rc.GetSummary(ctx, &platformv1.GetSummaryRequest{From: day, To: day})
+	require.NoError(t, err)
+	require.Len(t, sum.GetPeriods(), 1, "summary: %v", sum)
+	period := sum.GetPeriods()[0]
+	require.Equal(t, day, period.GetPeriod(), "summary: %v", sum)
+	require.False(t, period.GetClosed(), "summary: %v", sum)
+	require.GreaterOrEqual(t, period.GetFigures().GetBets(), want.GetBets(), "summary: %v", sum)
+	require.GreaterOrEqual(t, period.GetFigures().GetRounds(), want.GetRounds(), "summary: %v", sum)
+	require.GreaterOrEqual(t, period.GetBonuses(), int64(signupBonus), "summary: %v", sum)
+	require.Equal(t, period.GetFigures().GetGgr()-period.GetBonuses(), period.GetNgr(), "summary: %v", sum)
 
-	r = e2ekit.Call(t, "GET", base+"/players?from="+day+"&to="+day+"&sort=ggr&limit=100", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var players []reportPlayer
-	r.Into(t, &players)
+	top, err := rc.GetTopPlayers(ctx, &platformv1.GetTopPlayersRequest{From: day, To: day,
+		Sort: platformv1.PlayerSort_PLAYER_SORT_GGR, Limit: 100})
+	require.NoError(t, err)
 	found := false
-	for i, pl := range players {
+	for i, pl := range top.GetPlayers() {
 		if i > 0 {
-			require.LessOrEqual(t, pl.GGR, players[i-1].GGR, "players not by ggr: %s", r.Raw)
+			require.LessOrEqual(t, pl.GetGgr(), top.GetPlayers()[i-1].GetGgr(), "players not by ggr: %v", top)
 		}
-		if pl.UserID == p.ID {
-			found = pl.Bets == want.Bets && pl.Wins == want.Wins && pl.GGR == want.GGR && pl.Rounds == 2
+		if strconv.FormatUint(pl.GetUserId(), 10) == p.ID {
+			found = pl.GetBets() == want.GetBets() && pl.GetWins() == want.GetWins() && pl.GetGgr() == want.GetGgr() && pl.GetRounds() == 2
 		}
 	}
-	require.True(t, found, "player %s: %s", p.ID, r.Raw)
+	require.True(t, found, "player %s: %v", p.ID, top)
 
-	for _, bad := range []string{
-		"/summary?from=" + day,
-		"/summary?from=2026-13-01&to=" + day,
-		"/summary?from=" + day + "&to=2020-01-01",
-		"/summary?from=2020-01-01&to=2026-12-31&group=week",
-		"/games?from=2020-01-01&to=2026-12-31",
-		"/games?from=2020-01-01&to=2026-12-31&group=month",
-		"/games?from=2016-01-01&to=2026-12-31&group=year",
-		"/players?from=" + day + "&to=" + day + "&sort=rtp",
-		"/players?from=" + day + "&to=" + day + "&limit=101",
-		"/deposits?from=" + day + "&to=" + day + "&limit=1001",
-		"/deposits?from=" + day + "&to=" + day + "&after=x",
+	month, year := platformv1.ReportGroup_REPORT_GROUP_MONTH, platformv1.ReportGroup_REPORT_GROUP_YEAR
+	for name, call := range map[string]func() error{
+		"no to": func() error { _, err := rc.GetSummary(ctx, &platformv1.GetSummaryRequest{From: day}); return err },
+		"bad from": func() error {
+			_, err := rc.GetSummary(ctx, &platformv1.GetSummaryRequest{From: "2026-13-01", To: day})
+			return err
+		},
+		"reversed": func() error {
+			_, err := rc.GetSummary(ctx, &platformv1.GetSummaryRequest{From: day, To: "2020-01-01"})
+			return err
+		},
+		"unknown group": func() error {
+			_, err := rc.GetSummary(ctx, &platformv1.GetSummaryRequest{From: day, To: day, Group: 9})
+			return err
+		},
+		"days too long": func() error {
+			_, err := rc.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: "2020-01-01", To: "2026-12-31"})
+			return err
+		},
+		"months too long": func() error {
+			_, err := rc.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: "2020-01-01", To: "2026-12-31", Group: month})
+			return err
+		},
+		"years too long": func() error {
+			_, err := rc.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: "2016-01-01", To: "2026-12-31", Group: year})
+			return err
+		},
+		"unknown sort": func() error {
+			_, err := rc.GetTopPlayers(ctx, &platformv1.GetTopPlayersRequest{From: day, To: day, Sort: 9})
+			return err
+		},
+		"too many players": func() error {
+			_, err := rc.GetTopPlayers(ctx, &platformv1.GetTopPlayersRequest{From: day, To: day, Limit: 101})
+			return err
+		},
+		"too many deposits": func() error {
+			_, err := rc.ListDeposits(ctx, &platformv1.ListDepositsRequest{From: day, To: day, Limit: 1001})
+			return err
+		},
+		"rebuild the future": func() error {
+			_, err := rc.RebuildReport(ctx, &platformv1.RebuildReportRequest{From: day, To: "2999-01-01"})
+			return err
+		},
 	} {
-		resp := e2ekit.Call(t, "GET", base+bad, nil, h)
-		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-		require.Equal(t, "InvalidRequest", resp.Error.Code)
+		t.Run(name, func(t *testing.T) { requireRefused(t, call(), codes.InvalidArgument, errorx.ErrorCodeInvalidRequest) })
 	}
 	// the games of a summary by month or year: the range is limited as the
 	// summary's
-	for _, good := range []string{"/games?from=2024-01-01&to=2026-12-31&group=month",
-		"/games?from=2022-01-01&to=2026-12-31&group=year"} {
-		resp := e2ekit.Call(t, "GET", base+good, nil, h)
-		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err = rc.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: "2024-01-01", To: "2026-12-31", Group: month})
+	require.NoError(t, err)
+	_, err = rc.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: "2022-01-01", To: "2026-12-31", Group: year})
+	require.NoError(t, err)
+
+	deps, err := rc.ListDeposits(ctx, &platformv1.ListDepositsRequest{From: day, To: day, Limit: 1})
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(deps.GetDeposits()), 1, "deposits: %v", deps)
+	if deps.GetNextAfter() != 0 {
+		require.Equal(t, deps.GetDeposits()[0].GetLedgerId(), deps.GetNextAfter(), "deposits: %v", deps)
 	}
-	r = e2ekit.Call(t, "GET", base+"/deposits?from="+day+"&to="+day+"&limit=1", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var deps struct {
-		Deposits  []map[string]any `json:"deposits"`
-		NextAfter string           `json:"next_after"`
-	}
-	r.Into(t, &deps)
-	require.LessOrEqual(t, len(deps.Deposits), 1, "deposits: %s", r.Raw)
-	if deps.NextAfter != "" {
-		require.Equal(t, deps.Deposits[0]["ledger_id"], deps.NextAfter, "deposits: %s", r.Raw)
-	}
-	resp = internalCall(t, "POST", "/reports/rebuild",
-		map[string]any{"from": day, "to": "2999-01-01"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = e2ekit.Call(t, "GET", base+"/summary?from="+day+"&to="+day, nil, nil)
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
 }

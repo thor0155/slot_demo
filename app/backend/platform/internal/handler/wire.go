@@ -12,9 +12,7 @@ import (
 
 var ProvideSet = wire.NewSet(
 	NewPlayerController,
-	NewInternalController,
 	NewProviderController,
-	NewReportsController,
 	NewWalletsServer,
 	NewGamesServer,
 	NewAnnouncementsServer,
@@ -25,9 +23,10 @@ var ProvideSet = wire.NewSet(
 	ProvideGrpcInterceptors,
 )
 
-func ProvideHttpRouters(p *playerController, i *internalController, pv *providerController,
-	r *reportsController) httpserver.RouterRegistries {
-	return httpserver.RouterRegistries{p, i, pv, r}
+// ProvideHttpRouters: the player API and the provider API. The internal
+// API is gRPC only (internal_grpc.go).
+func ProvideHttpRouters(p *playerController, pv *providerController) httpserver.RouterRegistries {
+	return httpserver.RouterRegistries{p, pv}
 }
 
 func ProvideGrpcServices(w *walletsServer, g *gamesServer, a *announcementsServer, pv *providersServer,

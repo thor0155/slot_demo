@@ -68,7 +68,7 @@ Amounts are int64 cents, as everywhere ([07-protocol.md](07-protocol.md)). Cash 
 The ledger is append-only and every entry carries its type, amount and round. Report rows are therefore rebuilt from it, not counted from events:
 
 - **Rebuild a day.** A worker recomputes a day from the ledger and replaces that day's report rows in one transaction. Running it twice gives the same rows, so retries and several replicas are harmless. The transaction first locks the day's row in `report_days` (`SELECT ... FOR UPDATE`, inserted as `open` if missing), so two replicas never rebuild the same day at once. Unlike a named lock, the row lock is released with the transaction and needs no connection of its own.
-- **When it runs.** At start and then every `PLATFORM_REPORT_INTERVAL` (default 5 minutes), for today and yesterday, so entries written around midnight land in the right day. Today's figures in the reports can therefore be up to 5 minutes old. The live dashboard is the real-time view ([04-admin-service.md](04-admin-service.md#live-monitoring)), but it counts from events, so its figures can differ slightly.
+- **When it runs.** At start and then every `PLATFORM_REPORT_INTERVAL` (default 5 minutes), for today and yesterday, so entries written around midnight land in the right day. Today's figures in the reports can therefore be up to 5 minutes old (compose sets `5s`, so pages and UI tests show new rounds soon). The live dashboard is the real-time view ([04-admin-service.md](04-admin-service.md#live-monitoring)), but it counts from events, so its figures can differ slightly.
 - **Closed days.** One hour after a day ends (`PLATFORM_REPORT_CLOSE_AFTER`), the next rebuild marks it `closed` in `report_days`. Closed days are not rebuilt by the worker, so the books for a past day stop changing.
 - **Catching up.** The stack can be down for days, as a local demo often is. Each pass therefore also rebuilds and closes every day before yesterday that is still `open`, and every missing day from the last one in `report_days` up to yesterday. A day is never closed without a rebuild after its end.
 - **First run.** With no `report_days` yet, the worker starts at the day of the earliest ledger entry (today on an empty ledger) and builds every day from there.
@@ -87,15 +87,15 @@ Phase 4.6.4 adds providers to the catalog. The report rows keep `game_code`, and
 
 ### Internal report API
 
-For admin and payment: platform's gRPC `slotdemo.platform.v1.ReportService` ([proto](../app/backend/proto/slotdemo/platform/v1/report.proto)), with the internal token. `from` and `to` are reporting days (`YYYY-MM-DD`, both included); a malformed, reversed or too long range is `InvalidArgument`. Until 7.5b the same calls are also served over HTTP at the paths given.
+For admin and payment: platform's gRPC `slotdemo.platform.v1.ReportService` ([proto](../app/backend/proto/slotdemo/platform/v1/report.proto)), with the internal token. `from` and `to` are reporting days (`YYYY-MM-DD`, both included); a malformed, reversed or too long range is `InvalidArgument`.
 
-| RPC (HTTP path) | Answer |
+| RPC | Answer |
 |---|---|
-| `GetSummary` (`/internal/v1/reports/summary?from&to&group=day\|month\|year`) | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
-| `GetGameFigures` (`/internal/v1/reports/games?from&to&group`) | One row per game (per provider after 4.6.4) with the same gaming measures, over the whole range. `group` (`day`, `month` or `year`) is that of the summary it goes with and only sets the range's limit |
-| `GetTopPlayers` (`/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit`) | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
-| `ListDeposits` (`/internal/v1/reports/deposits?from&to&after&limit`) | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty (0 over gRPC). Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
-| `RebuildReport` (`POST /internal/v1/reports/rebuild`) | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
+| `GetSummary` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
+| `GetGameFigures` | One row per game (per provider after 4.6.4) with the same gaming measures, over the whole range. `group` (`day`, `month` or `year`) is that of the summary it goes with and only sets the range's limit |
+| `GetTopPlayers` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
+| `ListDeposits` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty (0 over gRPC). Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
+| `RebuildReport` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
 
 `group` defaults to `day`, `sort` to `ggr` and `limit` to 20. A range is limited to 400 days by day, 36 months by month and 10 years by year.
 

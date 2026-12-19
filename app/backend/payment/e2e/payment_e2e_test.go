@@ -33,7 +33,6 @@ func TestPacks(t *testing.T) {
 }
 
 func TestCheckoutCreditsWallet(t *testing.T) {
-	h := e2ekit.Internal(t)
 	p := e2ekit.NewPlayer(t, "pay")
 	before := e2ekit.Balance(t, p)
 
@@ -63,7 +62,7 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 	require.NotNil(t, o.PaidAt, "credited order without times: %+v", o)
 	require.NotNil(t, o.CreditedAt, "credited order without times: %+v", o)
 	require.EqualValues(t, before+1000*credit, e2ekit.Balance(t, p), "balance")
-	entries := depositEntries(t, h, p)
+	entries := depositEntries(t, p)
 	require.Len(t, entries, 1, "deposit ledger")
 	require.EqualValues(t, o.ID, entries[0].RefID, "deposit ledger")
 	require.EqualValues(t, 1000*credit, entries[0].Amount, "deposit ledger")
@@ -77,7 +76,6 @@ func TestCheckoutCreditsWallet(t *testing.T) {
 // A callback moves an order only once the provider's own records confirm
 // it: one with the real signature but no payment behind it is refused.
 func TestNotify(t *testing.T) {
-	h := e2ekit.Internal(t)
 	p := e2ekit.NewPlayer(t, "pay")
 	before := e2ekit.Balance(t, p)
 	o := createOrder(t, p, "pack_500")
@@ -112,7 +110,7 @@ func TestNotify(t *testing.T) {
 		require.Equal(t, "1|OK", body, "repeated notify %d", i)
 	}
 	require.EqualValues(t, want, e2ekit.Balance(t, p), "repeated callback credited again")
-	require.Len(t, depositEntries(t, h, p), 1, "want one deposit entry")
+	require.Len(t, depositEntries(t, p), 1, "want one deposit entry")
 }
 
 // The provider's query answers only signed questions.

@@ -4,7 +4,7 @@
 //
 //	go run ./cmd/providercheck -provider acme -secret-file acme.key \
 //	    -game acme-slots -callback-url https://acme.example/callbacks \
-//	    -launch-token <from providerctl test-launch>
+//	    -launch-token <from platformctl game test-launch>
 //
 // It exits 1 if a check failed.
 package main

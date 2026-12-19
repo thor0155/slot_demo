@@ -11,8 +11,11 @@ import (
 
 	"slotdemo/pkg/e2ekit"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
+	"google.golang.org/grpc/codes"
 )
 
 type launchView struct {
@@ -123,21 +126,21 @@ func TestLaunchRefusals(t *testing.T) {
 	resp = launchGame(t, p, code, nil)
 	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "NotFound", resp.Error.Code)
-	put("active", "https://games.example/e2e?skin=dark")
+	put(platformv1.GameStatus_GAME_STATUS_ACTIVE, "https://games.example/e2e?skin=dark")
 	u, _ := launchToken(t, p, code, nil)
 	require.Equal(t, "games.example", u.Host, "launch url keeps its own query")
 	require.Equal(t, "dark", u.Query().Get("skin"), "launch url keeps its own query")
 	require.NotEmpty(t, u.Query().Get("launch"), "launch url keeps its own query: %s", u)
-	put("maintenance", "https://games.example/e2e")
+	put(platformv1.GameStatus_GAME_STATUS_MAINTENANCE, "https://games.example/e2e")
 	resp = launchGame(t, p, code, nil)
 	require.Equal(t, 503, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Maintenance", resp.Error.Code)
-	put("hidden", "https://games.example/e2e")
+	put(platformv1.GameStatus_GAME_STATUS_HIDDEN, "https://games.example/e2e")
 	resp = launchGame(t, p, code, nil)
 	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "NotFound", resp.Error.Code)
 
-	resp = internalCall(t, "PUT", "/games/"+code, map[string]any{"name": "E2E", "status": "active", "launch_url": "javascript:alert(1)"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	_, err := games(t).PutGame(ctx, &platformv1.PutGameRequest{Code: code, Provider: "any", Name: "E2E",
+		Status: platformv1.GameStatus_GAME_STATUS_ACTIVE, LaunchUrl: "javascript:alert(1)"})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
 }
