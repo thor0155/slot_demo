@@ -27,5 +27,6 @@
 |---|---|
 | [code-review-guidelines.md](code-review-guidelines.md) | Code review 規範（人與 Claude 共用，CI 從 base branch 讀取） |
 | [github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md) | GitHub Actions 與 Claude Code workflow 說明（[English](github-actions-guide.md)） |
+| [protobuf-go-guide.zh-TW.md](protobuf-go-guide.zh-TW.md) | Go 的 Protobuf 與 gRPC 程式碼產生：buf、plugin、protovalidate、新增 RPC（[English](protobuf-go-guide.md)） |
 
 > 本專案為**虛擬點數**的技術示範，不涉及真實金錢；金流僅實作 Mock 流程（見 [03-payment.zh-TW.md](03-payment.zh-TW.md)）。

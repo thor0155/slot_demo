@@ -27,6 +27,7 @@ Development process:
 |---|---|
 | [code-review-guidelines.md](code-review-guidelines.md) | Code review guidelines, shared by people and Claude; CI reads them from the base branch |
 | [github-actions-guide.md](github-actions-guide.md) | GitHub Actions and the Claude Code workflows ([繁體中文](github-actions-guide.zh-TW.md)) |
+| [protobuf-go-guide.md](protobuf-go-guide.md) | Protobuf and gRPC code generation for Go: buf, the plugins, protovalidate, adding an RPC ([繁體中文](protobuf-go-guide.zh-TW.md)) |
 
 > This project is a technical demo that uses **virtual credits** only. No real money is involved; payments implement a mock flow only (see [03-payment.md](03-payment.md)).
 

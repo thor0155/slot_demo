@@ -75,6 +75,7 @@
 - buf 與 plugin（`protoc-gen-go`、`protoc-gen-go-grpc`）以 `go run` 加固定版本執行，和 wire、golangci-lint 的做法一樣。
 - CI 的 `proto` job 檢查格式、lint 規則（buf 的 `STANDARD`）、`pkg/pb` 是否與 `proto/` 產生的一致，以及相對於 base 分支的不相容修改（buf 的 `FILE` 規則）。最後一項可在本機用 `task backend:proto:breaking` 對 `main` 檢查。
 - 欄位規則（範圍、長度、必填）用 [protovalidate](https://github.com/bufbuild/protovalidate) 寫在 `.proto` 檔裡。server 在 handler 執行前檢查，不符合時回 `InvalidArgument`。
+- [protobuf-go-guide.zh-TW.md](protobuf-go-guide.zh-TW.md) 說明這些工具與設定，並逐步示範如何新增 RPC。
 
 **慣例。**
 
