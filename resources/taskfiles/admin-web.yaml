@@ -1,5 +1,5 @@
 # Tasks for the React back office (app/admin-web).
-#   task admin-web:dev   task admin-web:test   task admin-web:up   task admin-web:ui
+#   task admin-web:dev   task admin-web:test   task admin-web:up   task admin-web:test:browser
 version: "3"
 
 vars:
@@ -15,7 +15,7 @@ tasks:
       - npm ci
 
   dev:
-    desc: Vite dev server at http://localhost:5174, proxying /api/admin to the running admin service (task docker:up first)
+    desc: Vite dev server at http://localhost:5174, proxying /api/admin to the running admin service (task backend:up first; docker:up serves the built back office on this port)
     dir: "{{.WEB_DIR}}"
     deps: [install]
     cmds:
@@ -42,9 +42,9 @@ tasks:
     cmds:
       - docker compose --profile web up -d --build admin-web
 
-  ui:
-    desc: "Browser flows in Chrome (Playwright) against the served back office (task docker:up and admin-web:up first; WEB_URL, CHROME_PATH)"
+  test:browser:
+    desc: "Browser flows in Chrome (Playwright) against the served back office (task docker:up first, or backend:up and admin-web:up; WEB_URL, CHROME_PATH)"
     dir: "{{.WEB_DIR}}"
     deps: [install]
     cmds:
-      - npm run test:ui
+      - npm run test:browser

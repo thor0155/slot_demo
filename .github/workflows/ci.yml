@@ -313,7 +313,7 @@ jobs:
           cd app
           {
             echo "services:"
-            for s in $(docker compose --profile app config --format json | jq -r '.services | to_entries[] | select(.value.build) | .key'); do
+            for s in $(docker compose --profile backend config --format json | jq -r '.services | to_entries[] | select(.value.build) | .key'); do
               echo "  $s:"
               echo "    build:"
               echo "      cache_from: [\"type=gha,scope=$s\"]"
@@ -328,12 +328,12 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMPOSE_FILE: docker-compose.yaml:${{ runner.temp }}/compose.cache.yaml
           COMPOSE_BAKE: "true" # build with the buildx builder, which can use the cache
-        run: task docker:build ${VERSION:+BUILD_VERSION=$VERSION}
+        run: task backend:build ${VERSION:+BUILD_VERSION=$VERSION}
 
       - name: Start the stack
         id: stack
         run: |
-          task docker:up
+          task backend:up
           # The Cocos build needs a GUI, so CI has no game client image. The
           # conformance checks only need its launch URL to answer: an nginx
           # stands in on the client's port.
@@ -343,7 +343,7 @@ jobs:
           done
           # docker wait, not compose wait: it also answers for a container
           # that has already exited, with its exit code
-          onboard=$(docker compose -f app/docker-compose.yaml --profile app ps -a -q platform-onboard)
+          onboard=$(docker compose -f app/docker-compose.yaml --profile backend ps -a -q platform-onboard)
           test "$(docker wait "$onboard")" = 0
 
       # Each suite runs even when an earlier one failed, so one run shows
@@ -369,9 +369,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/logs"
           cd app
-          docker compose --profile app ps -a > "$RUNNER_TEMP/logs/ps.txt"
-          for s in $(docker compose --profile app config --services); do
-            docker compose --profile app logs --no-color "$s" > "$RUNNER_TEMP/logs/$s.log" 2>&1
+          docker compose --profile backend ps -a > "$RUNNER_TEMP/logs/ps.txt"
+          for s in $(docker compose --profile backend config --services); do
+            docker compose --profile backend logs --no-color "$s" > "$RUNNER_TEMP/logs/$s.log" 2>&1
           done
       - name: Upload the logs
         if: failure()
@@ -385,7 +385,7 @@ jobs:
       - name: Save the tested images
         if: inputs.version != ''
         run: |
-          images=$(docker compose -f app/docker-compose.yaml --profile app config --images | grep '^slot-')
+          images=$(docker compose -f app/docker-compose.yaml --profile backend config --images | grep '^slot-')
           docker save $images | gzip -1 > "$RUNNER_TEMP/backend-images.tar.gz"
       - name: Upload the tested images
         if: inputs.version != ''

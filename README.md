@@ -50,18 +50,18 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 
 ```bash
 cp .env.example .env          # optional: development defaults are built in
+task client:build             # optional: Cocos CLI build of the game client (desktop session)
 task docker:build
-task docker:up                # keys -> infra -> migrations -> auth / game / admin / payment / platform
+task docker:up                # the backend and every front end
 curl localhost:8081/readyz    # auth (game: 8082, admin: 8084, payment: 8086, platform: 8087)
 ```
 
-Front ends (each needs the stack above):
+`task docker:up` starts the backend (keys, data stores, migrations, then auth / game / admin / payment / platform), the platform site at http://localhost:5175 and the back office at http://localhost:5174. The game client at http://localhost:5173 starts only once `task client:build` has run, since its image copies that build. `task backend:build` and `task backend:up` do the backend alone. After a front-end change, rebuild and restart just that one:
 
 ```bash
-task web:up                   # platform site, http://localhost:5175
-task admin-web:up             # back office, http://localhost:5174
-task client:build             # Cocos CLI build (desktop session)
-task client:up                # game client, http://localhost:5173 (opened by Play on the platform site)
+task web:up                   # platform site
+task admin-web:up             # back office
+task client:up                # game client (opened by Play on the platform site)
 ```
 
 The compose stack creates the first super admin `admin@slotdemo.local` / `admin_dev_pw1`, already enrolled in TOTP with the secret in `.secrets/admin-bootstrap.totp`. Elsewhere, see [docs/04-admin-service.md](docs/04-admin-service.md) for `ADMIN_BOOTSTRAP_EMAIL` and the `admin create` command.
@@ -95,13 +95,13 @@ Point `platform.slot-demo.thorlinlab.cc`, `play.slot-demo.thorlinlab.cc` and `ad
 ### Tests
 
 ```bash
-task backend:test             # unit tests of every Go module (MySQL, Redis and NATS in testcontainers)
-task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
-task auth:e2e                 # end-to-end, against the running stack; also game, payment, platform, admin
-task provider:check:slotdemo  # conformance checks of our own game as a provider (docs/13)
-task web:test && task web:ui              # platform site: unit tests, Playwright flows
-task admin-web:test && task admin-web:ui  # back office: unit tests, Playwright flows
-task client:test && task client:e2e && task client:ui
+task backend:test                                   # unit tests of every Go module (MySQL, Redis and NATS in testcontainers)
+task backend:lint                                   # golangci-lint, the version CI runs; task backend:vuln for govulncheck
+task auth:e2e                                       # end-to-end, against the running stack; also game, payment, platform, admin
+task provider:check:slotdemo                        # conformance checks of our own game as a provider (docs/13)
+task web:test && task web:test:browser              # platform site: unit tests, Playwright flows
+task admin-web:test && task admin-web:test:browser  # back office: unit tests, Playwright flows
+task client:test && task client:e2e && task client:test:browser
 ```
 
 Run `task --list` for every task. [docs/08-infrastructure.md](docs/08-infrastructure.md#tests) lists the test options.

@@ -201,7 +201,7 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 ## 執行與測試
 
 ```bash
-task docker:up          # 包含 platform-migrate 與 platform（8087）
+task backend:up         # 包含 platform-migrate 與 platform（8087）
 task platform:e2e       # 對整個 stack 跑端對端測試
 
 # 事件測試需要在本機連到 NATS
@@ -210,4 +210,4 @@ NATS_URL=nats://127.0.0.1:14222 task platform:e2e
 task docker:forward:stop
 ```
 
-在既有的 MySQL volume 上，`task docker:mysql:init` 會建立 `platform_db` 與其使用者。請先重建 mysql 容器（`docker compose --profile app up -d mysql`），讓它取得 `PLATFORM_DB_PASSWORD`。
+在既有的 MySQL volume 上，`task docker:mysql:init` 會建立 `platform_db` 與其使用者。請先重建 mysql 容器（`docker compose --profile backend up -d mysql`），讓它取得 `PLATFORM_DB_PASSWORD`。

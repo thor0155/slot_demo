@@ -7,11 +7,22 @@ English | [繁體中文](08-infrastructure.zh-TW.md)
 ### A. Everything in docker-compose
 
 ```bash
-task docker:build      # build the backend service and migrate images
-task docker:up         # start infra + run migrations + start every service
+task docker:build      # build every image (the game client only once built)
+task docker:up         # the backend, both sites, and the game client once built
 task docker:logs
-task docker:down
+task docker:down       # stops every container, whichever profile started it
 ```
+
+The compose file groups its services into profiles:
+
+| Profile | Services | Tasks |
+|---|---|---|
+| `infra` | MySQL, Redis, NATS, Mailpit | `task docker:infra` |
+| `backend` | the data stores, every migration, the five services, provider onboarding | `task backend:build`, `task backend:up` |
+| `web` | `platform-web`, `admin-web` | `task web:up`, `task admin-web:up` |
+| `client` | `game-client` | `task client:up` |
+
+`task docker:up` enables `backend` and `web`, and `client` only when `app/game-client/build/web-mobile` exists (`task client:build`); otherwise it says it skipped the game client. `docker:down`, `docker:ps` and `docker:logs` cover every profile (`--profile "*"`). CI starts only the backend (`task backend:up`).
 
 ### B. Infra in compose, services with `go run` (recommended for backend work)
 
@@ -80,9 +91,9 @@ E2E_LONG=1 task game:e2e          # also plays a free spin feature through
 cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simulation
 task client:test                 # client type check and unit tests
 task client:e2e                  # client net layer against a running stack
-task client:ui                   # client UI smoke test in headless Chrome (after task client:up)
+task client:test:browser         # client UI smoke test in headless Chrome (after task docker:up, or backend:up and client:up)
 task web:test                    # platform site type check and unit tests
-task web:ui                      # platform site flows with Playwright in Chrome (after task web:up)
+task web:test:browser            # platform site flows with Playwright in Chrome (after task docker:up, or backend:up and web:up)
 task provider:check:slotdemo     # conformance checks of game as provider slotdemo (docs/13)
 ```
 

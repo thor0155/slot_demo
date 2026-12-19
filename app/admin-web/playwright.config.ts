@@ -1,5 +1,5 @@
 // Browser flows against the served back office and the running stack
-// (task docker:up, task admin-web:up). Uses the Chrome already installed
+// (task docker:up). Uses the Chrome already installed
 // (CHROME_PATH overrides), so no browser download is needed.
 import { defineConfig } from '@playwright/test';
 
