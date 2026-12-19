@@ -9,7 +9,7 @@ require (
 	github.com/go-sql-driver/mysql v1.8.1
 	github.com/google/wire v0.7.0
 	github.com/stretchr/testify v1.12.1
-	github.com/thor0155/go-framework v0.3.0
+	github.com/thor0155/go-framework v0.3.1
 	go.uber.org/zap v1.28.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12

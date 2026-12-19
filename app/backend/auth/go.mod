@@ -10,7 +10,7 @@ require (
 	github.com/google/wire v0.7.0
 	github.com/redis/go-redis/v9 v9.22.0
 	github.com/stretchr/testify v1.12.1
-	github.com/thor0155/go-framework v0.3.0
+	github.com/thor0155/go-framework v0.3.1
 	go.uber.org/zap v1.28.0
 	google.golang.org/grpc v1.86.0
 	gorm.io/gorm v1.31.2
