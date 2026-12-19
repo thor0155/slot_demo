@@ -185,7 +185,7 @@ app/backend/
 ```
 deploy/
 ├── bootstrap/   ClusterIssuer（Let's Encrypt，Cloudflare DNS-01）、萬用字元憑證
-│                *.slot-demo.thorlinlab.cc；local overlay 加上 secrets
+│                *.<K8S_DOMAIN>；local overlay 加上 secrets
 ├── data/        MySQL（StatefulSet）、Redis、Mailpit、NACK Stream 資源
 ├── migration/   各服務的 migration Job，使用發布的映像
 └── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
@@ -197,20 +197,31 @@ resources/helm/  NATS 與 NACK chart 的 values
 | bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、憑證 | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
 | data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。 |
 | migration | `auth-migrate` … `platform-migrate` Job，映像 tag 寫在 overlay 的 `images:` | Job 的 pod template 不能修改，所以 `k8s:apply:migration` 先刪除已完成的 Job，再執行該版本的 Job。admin 的 Job 與 compose 相同，會建立第一位超級管理員。 |
-| apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站的 nginx 映像以 root 啟動（port 80、啟動時寫入設定），worker 以 `nginx` 執行：只保留這些需要的 capability（`CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE`，啟動 script 要寫 `config.js` 的再加 `DAC_OVERRIDE`），並禁止提權。改用在高 port 執行的非特權 nginx 映像才能完全不用 root，這還是待辦。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.slot-demo.thorlinlab.cc`。 |
+| apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站的 nginx 映像以 root 啟動（port 80、啟動時寫入設定），worker 以 `nginx` 執行：只保留這些需要的 capability（`CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE`，啟動 script 要寫 `config.js` 的再加 `DAC_OVERRIDE`），並禁止提權。改用在高 port 執行的非特權 nginx 映像才能完全不用 root，這還是待辦。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.<K8S_DOMAIN>`。 |
 
 overlay 會讀取目錄外的檔案（init script、`.secrets/`），所以 task 以 `kubectl kustomize --load-restrictor LoadRestrictionsNone` 建置。
+
+**你的網域。** 網站放在你自己的網域下，該網域須位於你能管理的 Cloudflare zone：憑證在那裡以 DNS-01 驗證，所以網域不需要公開位址。在 `.env` 設定（見 `.env.example`）；bootstrap 與 apps overlay 中只有佔位字串 `K8S_DOMAIN` 與 `K8S_DNS_ZONE`，由 task 在套用時填入，因此 repository 裡不寫任何網域。
+
+```bash
+K8S_DOMAIN=slot-demo.example.com    # 網站：其下的 platform.、play.、admin.
+K8S_DNS_ZONE=example.com            # 它所在的 Cloudflare zone
+DNS_API_TOKEN=...                   # 對該 zone 有 Zone:DNS:Edit 權限的 Cloudflare token
+```
+
+任一個沒設定、或網域不在該 zone 底下時，task 會帶著說明停止。`task k8s:hosts` 會印出該網域要加到 hosts 檔的那一行。
 
 ```bash
 task k8s:apply                      # 依序 bootstrap、data、migration、apps，每一步都等待完成
 task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
 task k8s:upgrade                    # 發版後：同上，並讓服務與網站換用新映像
+task k8s:hosts                      # K8S_DOMAIN 要加到 hosts 檔的那一行
 task k8s:status                     # pod、volume、憑證、streams、Gateway 與路由
 task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
 task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、它們的 CRD 與 Cloudflare token（會先確認）
 ```
 
-**憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.slot-demo.thorlinlab.cc 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
+**憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.<K8S_DOMAIN> 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
 
 **刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
 
@@ -219,20 +230,20 @@ task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、�
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 
 ```
-127.0.0.1 platform.slot-demo.thorlinlab.cc play.slot-demo.thorlinlab.cc admin.slot-demo.thorlinlab.cc
+127.0.0.1 platform.<K8S_DOMAIN> play.<K8S_DOMAIN> admin.<K8S_DOMAIN>
 ```
 
-之後平台網站是 https://platform.slot-demo.thorlinlab.cc，後台是 https://admin.slot-demo.thorlinlab.cc（與 compose 相同的開發用超級管理員）。驗證信：`kubectl port-forward -n slot-demo svc/mailpit 8025`，再開 http://localhost:8025。
+之後平台網站是 https://platform.<K8S_DOMAIN>，後台是 https://admin.<K8S_DOMAIN>（與 compose 相同的開發用超級管理員）。驗證信：`kubectl port-forward -n slot-demo svc/mailpit 8025`，再開 http://localhost:8025。
 
 Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envoy:install` 安裝），專案有自己的 GatewayClass `slot-demo`，所以 Envoy 也是專案自己的，隨 namespace 一起移除。HTTPS 使用萬用字元憑證；HTTP 只轉址到 HTTPS。localhost 的 80 與 443 port 同一時間只能給一個專案的 Gateway 使用。
 
 | Host | Path | Backend |
 |---|---|---|
-| `platform.slot-demo.thorlinlab.cc` | `/api/auth`、`/api/platform`、`/api/payment` | auth、platform、payment |
-| `platform.slot-demo.thorlinlab.cc` | `/` | platform-web |
-| `play.slot-demo.thorlinlab.cc` | `/api/game`、`/ws` | game（`/ws` 走它的 realtime port，不設 request timeout） |
-| `play.slot-demo.thorlinlab.cc` | `/` | game-client |
-| `admin.slot-demo.thorlinlab.cc` | `/` | admin-web，它的 nginx 把 `/api/admin/` 與 `/ws` 轉給 admin（與 compose 相同：refresh cookie 維持同源） |
+| `platform.<K8S_DOMAIN>` | `/api/auth`、`/api/platform`、`/api/payment` | auth、platform、payment |
+| `platform.<K8S_DOMAIN>` | `/` | platform-web |
+| `play.<K8S_DOMAIN>` | `/api/game`、`/ws` | game（`/ws` 走它的 realtime port，不設 request timeout） |
+| `play.<K8S_DOMAIN>` | `/` | game-client |
+| `admin.<K8S_DOMAIN>` | `/` | admin-web，它的 nginx 把 `/api/admin/` 與 `/ws` 轉給 admin（與 compose 相同：refresh cookie 維持同源） |
 
 內部 API 是 port 9090 上的 gRPC，不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，NetworkPolicy（`deploy/apps/base/network-policies.yaml`、`deploy/data/base/network-policies.yaml`）只讓呼叫端連到 gRPC port 與資料儲存（[09-security.zh-TW.md](09-security.zh-TW.md)）。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
 

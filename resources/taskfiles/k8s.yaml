@@ -5,9 +5,11 @@
 #   task k8s:apply    task k8s:status    task k8s:delete
 #   task k8s:upgrade  after a release: k8s:apply, restarting the services on
 #                     the new latest images
-# The sites are https://{platform,play,admin}.slot-demo.thorlinlab.cc: point
-# them at 127.0.0.1 in the hosts file. The certificate comes from Let's
-# Encrypt staging unless ISSUER=production.
+# The sites are https://{platform,play,admin}.$K8S_DOMAIN, a domain of your
+# own set in .env with the Cloudflare zone it is in (K8S_DNS_ZONE, see
+# .env.example): point them at 127.0.0.1 in the hosts file (task k8s:hosts
+# prints the line). The certificate comes from Let's Encrypt staging unless
+# ISSUER=production.
 #   task k8s:delete       removes the project; task k8s:delete:all also the
 #                         shared add-ons (cert-manager, Envoy Gateway)
 version: "3"
@@ -21,6 +23,12 @@ vars:
   DEPLOY_DIR: deploy
   # the overlays read the secrets and init scripts outside their directory
   KUSTOMIZE: kubectl kustomize --load-restrictor LoadRestrictionsNone
+  # the bootstrap and apps overlays hold the placeholders K8S_DOMAIN and
+  # K8S_DNS_ZONE: the domain of .env goes in their place (plain words, as sed
+  # from Git Bash mangles brackets and braces Task hands it on Windows)
+  DOMAIN: '{{.K8S_DOMAIN | default ""}}'
+  DNS_ZONE: '{{.K8S_DNS_ZONE | default ""}}'
+  FILL_DOMAIN: sed -e 's/K8S_DNS_ZONE/{{.DNS_ZONE}}/g' -e 's/K8S_DOMAIN/{{.DOMAIN}}/g'
   NATS_CHARTS: https://nats-io.github.io/k8s/helm/charts/
   NATS_CHART_VERSION: 2.15.3
   NACK_CHART_VERSION: 0.36.0
@@ -52,6 +60,24 @@ tasks:
       - task: apply:apps
         vars: { RESTART: "true" }
 
+  domain:
+    desc: Check that .env names the sites' domain (K8S_DOMAIN) and its Cloudflare zone (K8S_DNS_ZONE)
+    internal: true
+    preconditions:
+      - sh: '{{if regexMatch "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$" .DOMAIN}}true{{else}}false{{end}}'
+        msg: "K8S_DOMAIN is not set or not a domain: put the sites' domain in .env, e.g. K8S_DOMAIN=slot-demo.example.com (see .env.example)"
+      - sh: '{{if regexMatch "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$" .DNS_ZONE}}true{{else}}false{{end}}'
+        msg: "K8S_DNS_ZONE is not set or not a domain: put the Cloudflare zone K8S_DOMAIN is in into .env, e.g. K8S_DNS_ZONE=example.com"
+      - sh: '{{if or (eq .DOMAIN .DNS_ZONE) (hasSuffix (print "." .DNS_ZONE) .DOMAIN)}}true{{else}}false{{end}}'
+        msg: "K8S_DOMAIN ({{.DOMAIN}}) is not in the zone K8S_DNS_ZONE ({{.DNS_ZONE}})"
+
+  hosts:
+    desc: Print the hosts file line that points the sites at the local cluster
+    deps: [domain]
+    cmds:
+      - cmd: echo "127.0.0.1 platform.{{.DOMAIN}} play.{{.DOMAIN}} admin.{{.DOMAIN}}"
+        silent: true
+
   namespace:
     desc: Create the slot-demo namespace
     status:
@@ -63,7 +89,7 @@ tasks:
   # ------------------------------------------------------------- bootstrap
   apply:bootstrap:
     desc: "The namespace, its secrets and the TLS certificate (waits until it is issued); ISSUER=production for a trusted one"
-    deps: [":keys:generate"]
+    deps: [":keys:generate", domain]
     preconditions:
       - sh: '[ "{{.ISSUER}}" = staging ] || [ "{{.ISSUER}}" = production ]'
         msg: "ISSUER is staging or production, not {{.ISSUER}}"
@@ -74,7 +100,7 @@ tasks:
       - task: cert-manager:install
       - task: cert:apitoken
       # changing the issuer makes cert-manager issue the certificate again
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | kubectl apply -f -"
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | {{.FILL_DOMAIN}} | kubectl apply -f -"
       # DNS-01 waits for the TXT record to propagate: a few minutes
       - kubectl wait -n {{.NS}} --for=condition=Ready certificate/slot-demo-tls --timeout=600s
 
@@ -89,7 +115,7 @@ tasks:
         --set crds.enabled=true --wait
 
   cert:apitoken:
-    desc: "Store the Cloudflare API token cert-manager answers DNS-01 with (DNS_API_TOKEN, from the environment or .env; Zone:DNS:Edit on thorlinlab.cc)"
+    desc: "Store the Cloudflare API token cert-manager answers DNS-01 with (DNS_API_TOKEN, from the environment or .env; Zone:DNS:Edit on the zone K8S_DNS_ZONE)"
     status:
       - kubectl get secret cloudflare-api-token -n cert-manager
     cmds:
@@ -139,6 +165,7 @@ tasks:
   # ------------------------------------------------------------- apps
   apply:apps:
     desc: The services, the sites and the Gateway, then onboard the game (waits until they are ready)
+    deps: [domain]
     vars:
       # the services and sites, which k8s:upgrade restarts; not the data
       # stores (Redis and Mailpit keep their data in memory)
@@ -149,7 +176,7 @@ tasks:
       - kubectl delete job -n {{.NS}} platform-onboard --ignore-not-found
       # everything but the onboarding Job, which runs once the services are
       # ready, so it never reaches an old or starting platform
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -"
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -"
       # k8s:upgrade: a Deployment whose manifest did not change keeps its
       # pods; restarted, they pull the new release's latest images (after the
       # apply, so they start with its configuration)
@@ -157,7 +184,7 @@ tasks:
         [ "{{.RESTART}}" != true ] || kubectl rollout restart -n {{.NS}} deployment -l '{{.APPS}}'
       - kubectl rollout status -n {{.NS}} deployment -l app.kubernetes.io/part-of=slot-demo --timeout=300s
       - kubectl wait -n {{.NS}} --for=condition=Programmed gateway/slot-demo --timeout=180s
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl apply -l app.kubernetes.io/name=platform-onboard -f -"
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l app.kubernetes.io/name=platform-onboard -f -"
       - kubectl wait -n {{.NS}} --for=condition=Complete job/platform-onboard --timeout=180s
 
   envoy:install:
