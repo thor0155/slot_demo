@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"strings"
@@ -61,6 +62,14 @@ func items(t *testing.T, rc paymentv1.ReconciliationServiceClient, runID uint64,
 	return out
 }
 
+// field is a field of a side's record (JSON as MySQL keeps it).
+func field(t *testing.T, record, name string) any {
+	t.Helper()
+	var m map[string]any
+	require.NoError(t, json.Unmarshal([]byte(record), &m), "record %q", record)
+	return m[name]
+}
+
 func requireRefused(t *testing.T, err error, code codes.Code) {
 	t.Helper()
 	r, ok := grpcx.AsRefused(err)
@@ -110,10 +119,10 @@ func TestReconciliation(t *testing.T) {
 	it, ok := open["not_paid_here "+lostTrade]
 	require.True(t, ok, "pay_lost issue %+v", it)
 	require.Equal(t, lost.ID, strconv.FormatUint(it.GetOrderId(), 10), "pay_lost issue")
-	require.Contains(t, it.GetOursJson(), `"status":"pending"`, "pay_lost issue %+v", it)
+	require.Equal(t, "pending", field(t, it.GetOursJson(), "status"), "pay_lost issue %+v", it)
 	w, ok := open["not_paid_here "+wrongTrade]
 	require.True(t, ok, "pay_wrong issue %+v", w)
-	require.Contains(t, w.GetTheirsJson(), `"amount":501`, "pay_wrong issue %+v", w)
+	require.EqualValues(t, 501, field(t, w.GetTheirsJson(), "amount"), "pay_wrong issue %+v", w)
 
 	// resolve one with a note; it stays resolved in the next run
 	_, err := rc.ResolveItem(ctx, &paymentv1.ResolveItemRequest{Id: w.GetId(), Note: "refunded at the provider", Operator: "admin:e2e"})
