@@ -202,8 +202,11 @@ slot_demo/
    - **7.5a** platform: wallets, ledger, catalog, providers, announcements, reports, test players over gRPC, called by admin and payment ✅
    - **7.5b** the provider CLI moves into platform (`platformctl`, over gRPC) and onboarding becomes `platformctl apply`; the end-to-end suites move to gRPC and platform's internal HTTP routes are removed ✅
    - **7.6** cleanup: admin's leftover HTTP client of the internal APIs removed (it now reads only platform's public icons), documents updated ✅
-8. Observability with Grafana: knowing when a service or an internal API goes wrong, on Kubernetes first (compose can run the same stack later)
-   - **8.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs
-   - **8.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs
-   - **8.3** central logs: Loki collects every pod's logs, searched from Grafana next to the metrics
-   - **8.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
+8. TOTP recovery codes for players: a player who loses the authenticator signs in and turns TOTP off without support
+   - **8.1** auth: turning TOTP on also issues 10 single-use recovery codes, shown once and stored as hashes; `/login/mfa` and `/me/totp/disable` take a recovery code in place of a TOTP code (the same attempt limits); the player can issue a new set (with a TOTP code), which voids the old one; the profile tells how many are left; using one is written to `login_logs` and emails the player
+   - **8.2** platform-web: the codes after turning TOTP on (copy, download), "use a recovery code" on the sign-in TOTP step, a new set and the count on the security page; UI tests
+9. Observability with Grafana: knowing when a service or an internal API goes wrong, on Kubernetes first (compose can run the same stack later)
+   - **9.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs
+   - **9.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs
+   - **9.3** central logs: Loki collects every pod's logs, searched from Grafana next to the metrics
+   - **9.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
