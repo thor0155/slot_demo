@@ -1,5 +1,5 @@
-# One route per site. Only the public APIs get a path: /internal/ (the
-# services' own API) has no route, so it is reachable inside the cluster only.
+# One route per site. Only the public APIs get a path: the services' internal
+# APIs are gRPC on port 9090, which no route reaches.
 #
 # platform: the platform site, and the APIs it calls (same origin, no CORS)
 apiVersion: gateway.networking.k8s.io/v1

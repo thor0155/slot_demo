@@ -81,7 +81,7 @@ flowchart TB
 | Client → service | Ordinary requests (login, queries, top-ups) | HTTPS REST/JSON |
 | Client ⇄ game | Spins, balance push, kicks | WebSocket (realtime framework, binary frames + msgpack) |
 | Admin web ⇄ admin | Live monitoring push | WebSocket (realtime framework) |
-| Service → service (sync) | admin looks up members and adjusts wallets; payment credits paid orders | Internal HTTP (`/internal/v1/*`, `X-Internal-Token`), moving to gRPC in phase 7 ([07](07-protocol.md#internal-grpc-apis)) |
+| Service → service (sync) | admin looks up members and adjusts wallets; payment credits paid orders | Internal gRPC (port 9090, the internal token; [07](07-protocol.md#internal-grpc-apis)) |
 | Game provider → platform | game, as provider `slotdemo`, redeems launches and debits and credits rounds ([13-provider-integration.md](13-provider-integration.md)) | Provider API (`/api/platform/v1/provider/*`, signed per provider) |
 | Service → service (async) | Round settlement and wallet change events | NATS (game and platform publish through a transactional outbox) |
 
@@ -113,7 +113,7 @@ flowchart TB
 ## Route prefixes
 
 - Each service's **public API carries its own prefix**: `/api/auth/v1/*`, `/api/game/v1/*`, `/api/payment/v1/*`, `/api/platform/v1/*`, `/api/admin/v1/*`. The gateway forwards by prefix only and **does not rewrite paths**.
-- **Internal APIs** live under `/internal/v1/*`. The gateway never forwards this prefix, and the services also check `X-Internal-Token`.
+- **Internal APIs** are gRPC on port 9090, never HTTP: the gateway has no route to them, and the services check the internal token ([07](07-protocol.md#internal-grpc-apis)).
 - Health checks: `/healthz`, `/readyz`, `/livez`.
 
 ## Directory layout
@@ -201,4 +201,4 @@ slot_demo/
    - **7.4** payment: orders, payment reports and reconciliation, called by admin ✅
    - **7.5a** platform: wallets, ledger, catalog, providers, announcements, reports, test players over gRPC, called by admin and payment ✅
    - **7.5b** the provider CLI moves into platform (`platformctl`, over gRPC) and onboarding becomes `platformctl apply`; the end-to-end suites move to gRPC and platform's internal HTTP routes are removed ✅
-   - **7.6** cleanup: the internal HTTP routes and their token middleware removed, documents updated
+   - **7.6** cleanup: admin's leftover HTTP client of the internal APIs removed (it now reads only platform's public icons), documents updated ✅

@@ -31,8 +31,9 @@ mention it as a finding.
   Redis, NATS. Errors use `github.com/cockroachdb/errors`, logging uses `zap`.
 - Service boundaries: each service owns its own MySQL database. No service may
   read or write another service's database; cross-service calls go through
-  `/internal/v1/*` HTTP (guarded by `X-Internal-Token`) or NATS events.
-  The game service is the only writer of wallets.
+  internal gRPC (port 9090, guarded by the internal token) or NATS events;
+  the provider API (signed per provider) is the one HTTP path from game to
+  platform. The platform service is the only writer of wallets.
 - `app/backend/game/internal/slot`: the slot math engine (6x5 pay-anywhere,
   cascades, multipliers, free spins). Pure functions, no I/O; its RTP is
   verified by a simulation test.
