@@ -124,6 +124,7 @@ func ProvideObjects(s *Services) Objects {
 	return out
 }
 
+// NewClient reads baseURL's public HTTP API with h, sending no token.
 func NewClient(name, baseURL string, h *http.Client) *Client {
 	return &Client{name: name, baseURL: strings.TrimRight(baseURL, "/"), http: h}
 }
@@ -158,8 +159,9 @@ type Raw struct {
 var rawHeaders = []string{"Content-Type", "ETag", "Cache-Control", "X-Content-Type-Options", "Content-Security-Policy"}
 
 // GetRaw reads path, sending the given request headers (If-None-Match, say),
-// and returns a 2xx or 304 answer as it is. Any other answer is an error,
-// a refusal as for Do.
+// and returns a 2xx or 304 answer as it is. Any other answer is an error: a
+// refusal handed on (400, 404 or 429 with an error code), or else our fault,
+// a 500.
 func (c *Client) GetRaw(ctx context.Context, path string, header http.Header) (*Raw, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
