@@ -4,7 +4,8 @@
 // players.
 //
 // AUTH_URL (http://localhost:8081), AUTH_GRPC_ADDR (127.0.0.1:9081),
-// GAME_GRPC_ADDR (127.0.0.1:9082), PLATFORM_URL (http://localhost:8087), MAILPIT_URL (http://127.0.0.1:8025)
+// GAME_GRPC_ADDR (127.0.0.1:9082), PAYMENT_GRPC_ADDR (127.0.0.1:9086),
+// PLATFORM_URL (http://localhost:8087), MAILPIT_URL (http://127.0.0.1:8025)
 // and SECRETS_DIR (<repo>/.secrets) can be overridden. Each service's tests
 // add their own URLs with Env.
 package e2ekit

@@ -28,8 +28,8 @@ flowchart LR
     orders -- reconcile --> recon
     pr -- "deposits by order" --> recon
     pr -- "/internal/v1/reports/*" --> admin["admin"]
-    payr -- "/internal/v1/reports/*" --> admin
-    recon -- "/internal/v1/reconciliations*" --> admin
+    payr -- "gRPC ReportService" --> admin
+    recon -- "gRPC ReconciliationService" --> admin
     admin --> web["admin web<br/>revenue, payments, reconciliation"]
 ```
 
@@ -147,18 +147,18 @@ Money is checked across both boundaries it crosses:
 
 ### Internal API
 
-For admin only (`X-Internal-Token`). Days are reporting days (`YYYY-MM-DD`).
+For admin only: gRPC package `slotdemo.payment.v1` ([proto/slotdemo/payment/v1](../app/backend/proto/slotdemo/payment/v1)), with the internal token. Days are reporting days (`YYYY-MM-DD`); a malformed, reversed or too long range is `InvalidArgument`.
 
-| Method | Path | Answer |
+| Service | RPC | Answer |
 |---|---|---|
-| GET | `/internal/v1/reports/payments?from&to&group=day\|month\|year&by=pack` | Per period (every period listed): orders `created`, `paid`, `credited`, `failed`, `expired`, `paid_amount` (TWD), `credited_credits` (cents), `closed`. With `by=pack`, one row per period and pack sold in it. Ranges as in platform's report API |
-| POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too |
-| GET | `/internal/v1/orders` | Every order, filtered by `user_id`, `status`, `from`, `to` (the admin order list) |
-| GET | `/internal/v1/reconciliations?from&to&kind&page&size` | Runs, newest first |
-| POST | `/internal/v1/reconciliations` | `{day, kind, operator}`: start a run. Answers the run, `running`; it goes on in the background. `409` while one for that day and kind is running |
-| GET | `/internal/v1/reconciliations/:id` | One run, to follow it until `done` or `failed` |
-| GET | `/internal/v1/reconciliations/:id/items?status` | The issues of the run's day and kind as they stand, each with `ours` and `theirs` (each side's record, or null) |
-| POST | `/internal/v1/reconciliations/items/:id/resolve` | `{note, operator}`: resolve an open issue; `409` if it is not open |
+| `ReportService` | `GetPaymentReport` | `{from, to, group, by_pack}`: per period (every period listed), orders `created`, `paid`, `credited`, `failed`, `expired`, `paid_amount` (TWD), `credited_credits` (cents), `closed`. With `by_pack`, one row per period and pack sold in it. Ranges as in platform's report API |
+| | `RebuildReport` | `{from, to}`: rebuild those days now, closed ones too; each day's `day`, `status` and totals |
+| `OrderService` | `ListOrders` | Every order, filtered by `id`, `user_id`, `status`, `from`, `to` (the admin order list) |
+| `ReconciliationService` | `ListRuns` | `{from, to, kind, page}`: runs, newest first |
+| | `StartRun` | `{day, kind, operator}`: start a run. Answers the run, `RUNNING`; it goes on in the background. `FailedPrecondition` (`Conflict`) while one for that day and kind is running |
+| | `GetRun` | One run, to follow it until `DONE` or `FAILED`; `NotFound` |
+| | `ListItems` | `{run_id, status}`: the issues of the run's day and kind as they stand, each with `ours_json` and `theirs_json` (each side's record, empty when it has none) |
+| | `ResolveItem` | `{id, note, operator}`: resolve an open issue; `FailedPrecondition` (`Conflict`) if it is not open |
 
 ## admin: finance pages
 

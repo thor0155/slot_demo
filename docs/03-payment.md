@@ -170,12 +170,14 @@ type Provider interface {
 | POST | `/mock/query` | The mock provider's order query (what payment calls back). Signed form order_id, nonce, sig; 403 when unsigned. Answers a signed form with order_id, nonce, status (paid/failed/none), amount, trade_no. Not rate limited |
 | POST | `/mock/statement` | The mock provider's statement. Signed form from, to (RFC 3339, at most 4 days apart), nonce, sig; 403 when unsigned. Answers the trades of `[from, to)` as JSON (`trade_no`, `order_id`, `amount`, `status`, `charged_at`), signed over the nonce and the body in `X-Mock-Signature`. Not rate limited |
 
-### Internal API (prefix `/internal/v1`, `X-Internal-Token`)
+### Internal API
 
-| Method | Path | Description |
+For admin only: gRPC package `slotdemo.payment.v1` ([proto/slotdemo/payment/v1](../app/backend/proto/slotdemo/payment/v1)) on port 9090 (`go run`: 9086), with the internal token. The Gateway never routes it, and payment serves no `/internal` HTTP route. Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
+
+| Service | RPC | Description |
 |---|---|---|
-| GET | `/orders` | Every player's orders for admin, newest first, paged. Filters `id`, `user_id`, `status`, and `from` / `to` (RFC 3339, `[from, to)` on the creation time). Each order adds `user_id`, `provider_trade_no`, `credit_attempts`, `next_credit_at`, `credit_error` and `updated_at` |
-| GET/POST | `/reports/*`, `/reconciliations*` | Cash report and reconciliation ([12-accounting.md](12-accounting.md#internal-api)) |
+| `OrderService` | `ListOrders` | Every player's orders, newest first, paged. Filters `id`, `user_id`, `status`, and `from` / `to` (`[from, to)` on the creation time). Each order also has `user_id`, `provider_trade_no`, `credit_attempts`, `next_credit_at`, `credit_error` and `updated_at` |
+| `ReportService`, `ReconciliationService` | | Cash report and reconciliation ([12-accounting.md](12-accounting.md#internal-api)) |
 
 Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, `pay_url` (only when created), `paid_at`, `credited_at` and `created_at`. Pack and order credits are in cents, like every amount; `price` / `amount` are in (simulated) TWD. Creating orders is limited to 10 per player per minute, and the mock pages to 60 per IP per minute.
 
@@ -194,7 +196,7 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 | `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000` (TWD) |
 | `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
 | `reportTimezone` | `REPORT_TIMEZONE` | `Asia/Taipei` (a report day runs midnight to midnight here; platform's too) |
-| `reportInterval` | `PAYMENT_REPORT_INTERVAL` | `5m` (how often open report days are rebuilt) |
+| `reportInterval` | `PAYMENT_REPORT_INTERVAL` | `5m` (how often open report days are rebuilt; compose sets `5s`, so pages and UI tests show new orders soon) |
 | `reportCloseAfter` | `PAYMENT_REPORT_CLOSE_AFTER` | `1h` (a report day closes this long after it ends) |
 | `reconAt` | `PAYMENT_RECON_AT` | `01:30` (each day, reconcile the day before; not before both sides closed it) |
 | `reconTimeout` | `PAYMENT_RECON_TIMEOUT` | `5m` (one run) |
@@ -220,5 +222,5 @@ Admin shows both (phase 5.5). See [12-accounting.md](12-accounting.md#payment-ca
 
 ## Tests
 
-- Unit: the platform client (token, path, body, error handling, paging the deposits), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first (and expiring an order charged another amount), late payments, deposit limits (refusal, own limits and their delay, each window's raise kept apart, validation, five parallel orders of which exactly the allowed ones pass).
-- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments (a stale page's Pay records nothing), deposit limits, order privacy, the cash report, the signed statement, and reconciliation of today with both odd buttons (found, resolved, kept resolved).
+- Unit: the platform client (token, path, body, error handling, paging the deposits), backoff, and the crediting state machine against MySQL in testcontainers (skipped with `-short` or without Docker): retry scheduling, crediting once, settled orders never credited, failure records never overwriting a credited order, leases and `SKIP LOCKED`, callbacks the provider does not confirm or cannot be asked about, expiry querying first (and expiring an order charged another amount), late payments, deposit limits (refusal, own limits and their delay, each window's raise kept apart, validation, five parallel orders of which exactly the allowed ones pass). `internal/handler`: the gRPC servers against a MySQL container: order filters and paging, the cash report and its rebuild, a reconciliation run with its issue resolved, the field rules, the error codes and the internal token.
+- End-to-end: `task payment:e2e` against a running stack: packs, order creation and validation, the checkout token, paying through the checkout page (platform balance and deposit ledger entry), forged, unconfirmed, mismatched, unknown and repeated callbacks, the signed query endpoint, failed payments (a stale page's Pay records nothing), deposit limits, order privacy, the cash report, the signed statement, and reconciliation of today with both odd buttons (found, resolved, kept resolved). The internal API is called over gRPC (`PAYMENT_GRPC_ADDR`, 127.0.0.1:9086): the order search, the cash report and reconciliation, outsiders refused and the old HTTP route gone.

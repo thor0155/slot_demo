@@ -137,17 +137,9 @@ func (s *Service) List(ctx context.Context, userID uint64, offset, limit int) ([
 	return views, total, nil
 }
 
-// Search lists every player's orders for admin.
-func (s *Service) Search(ctx context.Context, f orderd.Filter) ([]*model.AdminOrderView, int64, error) {
-	list, total, err := s.dao.List(s.db(ctx), f)
-	if err != nil {
-		return nil, 0, err
-	}
-	views := make([]*model.AdminOrderView, len(list))
-	for i, o := range list {
-		views[i] = model.NewAdminOrderView(o)
-	}
-	return views, total, nil
+// Search lists every player's orders for admin, newest first.
+func (s *Service) Search(ctx context.Context, f orderd.Filter) ([]*entity.PaymentOrder, int64, error) {
+	return s.dao.List(s.db(ctx), f)
 }
 
 // NotConfirmedError: the provider's records do not match the callback, which

@@ -9,7 +9,6 @@ package finance
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -19,6 +18,8 @@ import (
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/upstream"
+	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
@@ -159,16 +160,31 @@ type Payment struct {
 	Closed          bool   `json:"closed"`
 }
 
+// reportGroups are the groupings of a report; "" is by day.
+var reportGroups = map[string]paymentv1.ReportGroup{
+	"":      paymentv1.ReportGroup_REPORT_GROUP_DAY,
+	"day":   paymentv1.ReportGroup_REPORT_GROUP_DAY,
+	"month": paymentv1.ReportGroup_REPORT_GROUP_MONTH,
+	"year":  paymentv1.ReportGroup_REPORT_GROUP_YEAR,
+}
+
 // Payments is payment's cash report, by period, or by period and pack.
 func (s *Service) Payments(ctx context.Context, r Range, group string, byPack bool) ([]Payment, error) {
-	q := r.query()
-	q.Set("group", group)
-	if byPack {
-		q.Set("by", "pack")
+	g, ok := reportGroups[group]
+	if !ok {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "group: day, month or year")
 	}
-	out := []Payment{}
-	_, err := s.up.Payment.Get(ctx, "/internal/v1/reports/payments", q, &out)
-	return out, err
+	res, err := s.up.Reports.GetPaymentReport(ctx, &paymentv1.GetPaymentReportRequest{From: r.From, To: r.To, Group: g, ByPack: byPack})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Payment, len(res.GetRows()))
+	for i, x := range res.GetRows() {
+		out[i] = Payment{Period: x.GetPeriod(), PackCode: x.GetPackCode(), Created: x.GetCreated(), Paid: x.GetPaid(),
+			PaidAmount: x.GetPaidAmount(), Credited: x.GetCredited(), CreditedCredits: x.GetCreditedCredits(),
+			Failed: x.GetFailed(), Expired: x.GetExpired(), Closed: x.GetClosed()}
+	}
+	return out, nil
 }
 
 // Export records that an admin downloaded a report: what, and for which
@@ -218,6 +234,75 @@ type Item struct {
 	UpdatedAt  time.Time       `json:"updated_at"`
 }
 
+// Reconciliation kinds and statuses, as payment keeps them.
+var (
+	reconKinds = map[string]paymentv1.ReconKind{
+		"provider": paymentv1.ReconKind_RECON_KIND_PROVIDER,
+		"platform": paymentv1.ReconKind_RECON_KIND_PLATFORM,
+	}
+	runStatuses = map[string]paymentv1.ReconRunStatus{
+		"running": paymentv1.ReconRunStatus_RECON_RUN_STATUS_RUNNING,
+		"done":    paymentv1.ReconRunStatus_RECON_RUN_STATUS_DONE,
+		"failed":  paymentv1.ReconRunStatus_RECON_RUN_STATUS_FAILED,
+	}
+	itemStatuses = map[string]paymentv1.ReconItemStatus{
+		"open":     paymentv1.ReconItemStatus_RECON_ITEM_STATUS_OPEN,
+		"resolved": paymentv1.ReconItemStatus_RECON_ITEM_STATUS_RESOLVED,
+		"cleared":  paymentv1.ReconItemStatus_RECON_ITEM_STATUS_CLEARED,
+	}
+)
+
+// enum is the value of name; "" is UNSPECIFIED (any), an unknown name an
+// InvalidRequest.
+func enum[V ~int32](m map[string]V, field, name string) (V, error) {
+	if name == "" {
+		return 0, nil
+	}
+	v, ok := m[name]
+	if !ok {
+		return 0, errorx.Errorf(errorx.ErrorCodeInvalidRequest, field+": unknown "+strconv.Quote(name))
+	}
+	return v, nil
+}
+
+// nameOf is the name of v; "" when unknown.
+func nameOf[V comparable](m map[string]V, v V) string {
+	for name, x := range m {
+		if x == v {
+			return name
+		}
+	}
+	return ""
+}
+
+func runOf(r *paymentv1.ReconRun) Run {
+	return Run{ID: strconv.FormatUint(r.GetId(), 10), Day: r.GetDay(), Kind: nameOf(reconKinds, r.GetKind()),
+		Status: nameOf(runStatuses, r.GetStatus()), Matched: r.GetMatched(), Issues: r.GetIssues(), Cleared: r.GetCleared(),
+		StartedBy: r.GetStartedBy(), Error: r.GetError(), StartedAt: r.GetStartedAt().AsTime(),
+		FinishedAt: pbx.FromTimePtr(r.GetFinishedAt())}
+}
+
+// record is a side's record; null when that side has none.
+func record(s string) json.RawMessage {
+	if s == "" {
+		return json.RawMessage("null")
+	}
+	return json.RawMessage(s)
+}
+
+func itemOf(it *paymentv1.ReconItem) Item {
+	out := Item{ID: strconv.FormatUint(it.GetId(), 10), Day: it.GetDay(), Kind: nameOf(reconKinds, it.GetKind()),
+		Issue: it.GetIssue(), Key: it.GetKey(), TradeNo: it.GetTradeNo(), Ours: record(it.GetOursJson()),
+		Theirs: record(it.GetTheirsJson()), Status: nameOf(itemStatuses, it.GetStatus()),
+		FirstRunID: strconv.FormatUint(it.GetFirstRunId(), 10), LastRunID: strconv.FormatUint(it.GetLastRunId(), 10),
+		ResolvedBy: it.GetResolvedBy(), ResolvedAt: pbx.FromTimePtr(it.GetResolvedAt()), Note: it.GetNote(),
+		UpdatedAt: it.GetUpdatedAt().AsTime()}
+	if it.GetOrderId() != 0 {
+		out.OrderID = strconv.FormatUint(it.GetOrderId(), 10)
+	}
+	return out
+}
+
 // RunQuery filters the runs; From and To are days.
 type RunQuery struct {
 	From, To, Kind string
@@ -226,55 +311,68 @@ type RunQuery struct {
 
 // Runs is a page of runs, newest first.
 func (s *Service) Runs(ctx context.Context, f RunQuery) ([]Run, *upstream.Page, error) {
-	q := url.Values{"page": {strconv.Itoa(f.Page)}, "size": {strconv.Itoa(f.Size)}}
-	for k, v := range map[string]string{"from": f.From, "to": f.To, "kind": f.Kind} {
-		if v != "" {
-			q.Set(k, v)
-		}
+	kind, err := enum(reconKinds, "kind", f.Kind)
+	if err != nil {
+		return nil, nil, err
 	}
-	out := []Run{}
-	p, err := s.up.Payment.Get(ctx, "/internal/v1/reconciliations", q, &out)
-	return out, p, err
+	res, err := s.up.Recon.ListRuns(ctx, &paymentv1.ListRunsRequest{Page: pbx.Request(f.Page, f.Size), From: f.From, To: f.To, Kind: kind})
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]Run, len(res.GetRuns()))
+	for i, r := range res.GetRuns() {
+		out[i] = runOf(r)
+	}
+	p := res.GetPage()
+	return out, &upstream.Page{Page: int(p.GetPage()), Size: int(p.GetSize()), Total: p.GetTotal()}, nil
 }
-
-func runPath(id uint64) string { return "/internal/v1/reconciliations/" + strconv.FormatUint(id, 10) }
 
 // Run is one run, to follow it until it is done or failed.
 func (s *Service) Run(ctx context.Context, id uint64) (*Run, error) {
-	var r Run
-	if _, err := s.up.Payment.Get(ctx, runPath(id), nil, &r); err != nil {
+	res, err := s.up.Recon.GetRun(ctx, &paymentv1.GetRunRequest{Id: id})
+	if err != nil {
 		return nil, err
 	}
+	r := runOf(res.GetRun())
 	return &r, nil
 }
 
 // Items is the issues of a run's day and kind as they stand.
 func (s *Service) Items(ctx context.Context, runID uint64, status string) ([]Item, error) {
-	var q url.Values
-	if status != "" {
-		q = url.Values{"status": {status}}
+	st, err := enum(itemStatuses, "status", status)
+	if err != nil {
+		return nil, err
 	}
-	out := []Item{}
-	_, err := s.up.Payment.Get(ctx, runPath(runID)+"/items", q, &out)
-	return out, err
+	res, err := s.up.Recon.ListItems(ctx, &paymentv1.ListItemsRequest{RunId: runID, Status: st})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Item, len(res.GetItems()))
+	for i, it := range res.GetItems() {
+		out[i] = itemOf(it)
+	}
+	return out, nil
 }
 
 func operator(by admins.Actor) string { return "admin:" + strconv.FormatUint(by.Admin.ID, 10) }
 
 // Start starts a run of a day and kind; it goes on in payment, and the
-// answer is the run, running. payment refuses (409) while one of that day
-// and kind runs. The run, which names the admin, is recorded once payment
-// started it.
+// answer is the run, running. payment refuses (Conflict) while one of that
+// day and kind runs. The run, which names the admin, is recorded once
+// payment started it.
 func (s *Service) Start(ctx context.Context, by admins.Actor, day, kind string) (*Run, error) {
 	if _, err := time.Parse(time.DateOnly, day); err != nil {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "day: YYYY-MM-DD")
 	}
-	var r Run
-	_, err := s.up.Payment.Do(ctx, http.MethodPost, "/internal/v1/reconciliations",
-		map[string]string{"day": day, "kind": kind, "operator": operator(by)}, &r)
+	k, ok := reconKinds[kind]
+	if !ok {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "kind: provider or platform")
+	}
+	res, err := s.up.Recon.StartRun(ctx, &paymentv1.StartRunRequest{Day: day, Kind: k, Operator: operator(by)})
 	if err != nil {
 		return nil, err
 	}
+	r := runOf(res.GetRun())
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionReconStart,
 		TargetType: audit.TargetReconRun, TargetID: r.ID, After: map[string]string{"day": r.Day, "kind": r.Kind}, IP: by.IP})
 	if err != nil {
@@ -284,19 +382,18 @@ func (s *Service) Start(ctx context.Context, by admins.Actor, day, kind string) 
 }
 
 // Resolve resolves an open issue with a note, which is also the audit
-// entry's reason. payment refuses (409) an issue that is not open, and
+// entry's reason. payment refuses (Conflict) an issue that is not open, and
 // keeps who resolved it, when and why.
 func (s *Service) Resolve(ctx context.Context, by admins.Actor, id uint64, note string) (*Item, error) {
 	note = strings.TrimSpace(note)
 	if note == "" {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a note is required")
 	}
-	var it Item
-	_, err := s.up.Payment.Do(ctx, http.MethodPost, "/internal/v1/reconciliations/items/"+strconv.FormatUint(id, 10)+"/resolve",
-		map[string]string{"note": note, "operator": operator(by)}, &it)
+	res, err := s.up.Recon.ResolveItem(ctx, &paymentv1.ResolveItemRequest{Id: id, Note: note, Operator: operator(by)})
 	if err != nil {
 		return nil, err
 	}
+	it := itemOf(res.GetItem())
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionReconResolve,
 		TargetType: audit.TargetReconItem, TargetID: it.ID, Before: map[string]string{"status": "open"},
 		After:  map[string]string{"status": it.Status, "day": it.Day, "kind": it.Kind, "issue": it.Issue, "key": it.Key},

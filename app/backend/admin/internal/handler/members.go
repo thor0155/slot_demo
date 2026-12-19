@@ -177,13 +177,10 @@ func (ctrl *membersController) adjust(c *gin.Context) error {
 	return nil
 }
 
-// Each record query over HTTP hands on only the filters its service knows;
-// the service validates them. The bet search (game, over gRPC) reads its
-// own: roundsQuery.
-var (
-	ledgerFilters  = []string{"user_id", "type", "from", "to"}
-	paymentFilters = []string{"id", "user_id", "status", "from", "to"}
-)
+// The ledger query (platform, over HTTP) hands on only the filters platform
+// knows, and platform validates them. The bet and order searches (game and
+// payment, over gRPC) read their own: roundsQuery, paymentsQuery.
+var ledgerFilters = []string{"user_id", "type", "from", "to"}
 
 // filters copies the paging and the named filters of the request.
 func filters(c *gin.Context, names []string) (url.Values, httpx.PageQuery, error) {
@@ -255,16 +252,28 @@ func (ctrl *membersController) round(c *gin.Context) error {
 	return nil
 }
 
+// paymentsQuery is the top-up order search; from and to are RFC 3339 times.
+type paymentsQuery struct {
+	httpx.PageQuery
+	ID     uint64     `form:"id"`
+	UserID uint64     `form:"user_id"`
+	Status string     `form:"status" binding:"omitempty,oneof=pending paid credited failed expired"`
+	From   *time.Time `form:"from" time_format:"2006-01-02T15:04:05Z07:00"`
+	To     *time.Time `form:"to" time_format:"2006-01-02T15:04:05Z07:00"`
+}
+
 func (ctrl *membersController) payments(c *gin.Context) error {
-	q, p, err := filters(c, paymentFilters)
+	var q paymentsQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	q.Normalize()
+	list, page, err := ctrl.records.Payments(c.Request.Context(), members.OrderFilter{
+		Page: q.Page, Size: q.Size, ID: q.ID, UserID: q.UserID, Status: q.Status, From: q.From, To: q.To})
 	if err != nil {
 		return err
 	}
-	data, page, err := ctrl.records.Payments(c.Request.Context(), q)
-	if err != nil {
-		return err
-	}
-	httpx.List(c, data, pageOr(page, p))
+	httpx.List(c, list, *page)
 	return nil
 }
 

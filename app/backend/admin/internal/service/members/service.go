@@ -23,7 +23,9 @@ import (
 	"slotdemo/admin/internal/service/rbac"
 	"slotdemo/admin/internal/service/upstream"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
+	commonv1 "slotdemo/pkg/pb/slotdemo/common/v1"
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
+	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
@@ -437,8 +439,11 @@ func (r *Records) Rounds(ctx context.Context, f RoundFilter) ([]Round, *upstream
 	for i, x := range res.GetRounds() {
 		out[i] = roundOf(x)
 	}
-	p := res.GetPage()
-	return out, &upstream.Page{Page: int(p.GetPage()), Size: int(p.GetSize()), Total: p.GetTotal()}, nil
+	return out, pageOf(res.GetPage()), nil
+}
+
+func pageOf(p *commonv1.PageInfo) *upstream.Page {
+	return &upstream.Page{Page: int(p.GetPage()), Size: int(p.GetSize()), Total: p.GetTotal()}
 }
 
 // Round is one round with its result.
@@ -451,6 +456,75 @@ func (r *Records) Round(ctx context.Context, id uint64) (*Round, error) {
 	return &out, nil
 }
 
-func (r *Records) Payments(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {
-	return list(ctx, r.up.Payment, "/internal/v1/orders", q)
+// OrderFilter is the top-up order search, any of the filters set.
+type OrderFilter struct {
+	Page, Size int
+	ID, UserID uint64
+	Status     string // pending, paid, credited, failed or expired; "" for any
+	From, To   *time.Time
+}
+
+// Order statuses, as payment keeps them.
+var orderStatuses = map[string]paymentv1.OrderStatus{
+	"pending":  paymentv1.OrderStatus_ORDER_STATUS_PENDING,
+	"paid":     paymentv1.OrderStatus_ORDER_STATUS_PAID,
+	"credited": paymentv1.OrderStatus_ORDER_STATUS_CREDITED,
+	"failed":   paymentv1.OrderStatus_ORDER_STATUS_FAILED,
+	"expired":  paymentv1.OrderStatus_ORDER_STATUS_EXPIRED,
+}
+
+// Order is a top-up order with how crediting went. Amount is (simulated)
+// TWD; Credits are cents.
+type Order struct {
+	ID              string     `json:"id"`
+	UserID          string     `json:"user_id"`
+	PackCode        string     `json:"pack_code"`
+	Amount          int64      `json:"amount"`
+	Credits         int64      `json:"credits"`
+	Status          string     `json:"status"`
+	Provider        string     `json:"provider"`
+	ProviderTradeNo string     `json:"provider_trade_no"`
+	CreditAttempts  int        `json:"credit_attempts"`
+	NextCreditAt    *time.Time `json:"next_credit_at,omitempty"`
+	CreditError     string     `json:"credit_error,omitempty"`
+	PaidAt          *time.Time `json:"paid_at,omitempty"`
+	CreditedAt      *time.Time `json:"credited_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func orderOf(o *paymentv1.Order) Order {
+	out := Order{
+		ID: strconv.FormatUint(o.GetId(), 10), UserID: strconv.FormatUint(o.GetUserId(), 10), PackCode: o.GetPackCode(),
+		Amount: o.GetAmount(), Credits: o.GetCredits(), Provider: o.GetProvider(), ProviderTradeNo: o.GetProviderTradeNo(),
+		CreditAttempts: int(o.GetCreditAttempts()), NextCreditAt: pbx.FromTimePtr(o.GetNextCreditAt()),
+		CreditError: o.GetCreditError(), PaidAt: pbx.FromTimePtr(o.GetPaidAt()), CreditedAt: pbx.FromTimePtr(o.GetCreditedAt()),
+		CreatedAt: o.GetCreatedAt().AsTime(), UpdatedAt: o.GetUpdatedAt().AsTime(),
+	}
+	for name, s := range orderStatuses {
+		if s == o.GetStatus() {
+			out.Status = name
+		}
+	}
+	return out
+}
+
+// Payments is the top-up order search, newest first.
+func (r *Records) Payments(ctx context.Context, f OrderFilter) ([]Order, *upstream.Page, error) {
+	status, ok := orderStatuses[f.Status]
+	if !ok && f.Status != "" {
+		return nil, nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "status: pending, paid, credited, failed or expired")
+	}
+	res, err := r.up.Orders.ListOrders(ctx, &paymentv1.ListOrdersRequest{
+		Page: pbx.Request(f.Page, f.Size), Id: f.ID, UserId: f.UserID, Status: status,
+		From: pbx.TimePtr(f.From), To: pbx.TimePtr(f.To),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]Order, len(res.GetOrders()))
+	for i, o := range res.GetOrders() {
+		out[i] = orderOf(o)
+	}
+	return out, pageOf(res.GetPage()), nil
 }

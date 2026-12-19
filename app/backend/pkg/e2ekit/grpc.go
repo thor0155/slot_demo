@@ -16,8 +16,9 @@ import (
 // The services' gRPC servers, which compose publishes on 127.0.0.1 only
 // (docs/07-protocol.md#internal-grpc-apis).
 var (
-	AuthGrpcAddr = Env("AUTH_GRPC_ADDR", "127.0.0.1:9081")
-	GameGrpcAddr = Env("GAME_GRPC_ADDR", "127.0.0.1:9082")
+	AuthGrpcAddr    = Env("AUTH_GRPC_ADDR", "127.0.0.1:9081")
+	GameGrpcAddr    = Env("GAME_GRPC_ADDR", "127.0.0.1:9082")
+	PaymentGrpcAddr = Env("PAYMENT_GRPC_ADDR", "127.0.0.1:9086")
 )
 
 // Dial connects to a service's gRPC server at addr, closed when the test
@@ -47,6 +48,12 @@ func AuthUsers(t *testing.T) authv1.UserServiceClient {
 func Game(t *testing.T) *grpcx.ClientConn {
 	t.Helper()
 	return Dial(t, GameGrpcAddr, InternalToken(t))
+}
+
+// Payment is a connection to payment's services, called as admin does.
+func Payment(t *testing.T) *grpcx.ClientConn {
+	t.Helper()
+	return Dial(t, PaymentGrpcAddr, InternalToken(t))
 }
 
 // UserID is the numeric ID of a player's ID.

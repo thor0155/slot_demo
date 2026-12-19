@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package slotdemo.payment.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "slotdemo/common/v1/page.proto";
+
+// OrderService is payment's top-up orders for the back office (admin):
+// every player's orders, with how crediting went (docs/03-payment.md).
+service OrderService {
+  // ListOrders lists orders, newest first.
+  rpc ListOrders(ListOrdersRequest) returns (ListOrdersResponse);
+}
+
+// OrderStatus is where an order is.
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  // Waiting for the player to pay.
+  ORDER_STATUS_PENDING = 1;
+  // The provider confirmed; waiting for platform to credit.
+  ORDER_STATUS_PAID = 2;
+  // platform credited the wallet.
+  ORDER_STATUS_CREDITED = 3;
+  ORDER_STATUS_FAILED = 4;
+  ORDER_STATUS_EXPIRED = 5;
+}
+
+// Order is a top-up order. amount is the price in (simulated) TWD; credits
+// are cents.
+message Order {
+  uint64 id = 1;
+  uint64 user_id = 2;
+  string pack_code = 3;
+  int64 amount = 4;
+  int64 credits = 5;
+  OrderStatus status = 6;
+  // The payment provider (mock).
+  string provider = 7;
+  string provider_trade_no = 8;
+  uint32 credit_attempts = 9;
+  // Set while a failed credit waits to be tried again.
+  google.protobuf.Timestamp next_credit_at = 10;
+  string credit_error = 11;
+  google.protobuf.Timestamp paid_at = 12;
+  google.protobuf.Timestamp credited_at = 13;
+  google.protobuf.Timestamp created_at = 14;
+  google.protobuf.Timestamp updated_at = 15;
+}
+
+message ListOrdersRequest {
+  slotdemo.common.v1.PageRequest page = 1;
+  // Unset (0) for any; set, at most one order.
+  uint64 id = 2;
+  uint64 user_id = 3;
+  // UNSPECIFIED lists every status.
+  OrderStatus status = 4 [(buf.validate.field).enum.defined_only = true];
+  // Orders created in [from, to); either may be unset.
+  google.protobuf.Timestamp from = 5;
+  google.protobuf.Timestamp to = 6;
+}
+
+message ListOrdersResponse {
+  repeated Order orders = 1;
+  slotdemo.common.v1.PageInfo page = 2;
+}
