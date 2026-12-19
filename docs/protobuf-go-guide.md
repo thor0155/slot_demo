@@ -1,107 +1,519 @@
-# Protobuf and gRPC code generation for Go
+# Protobuf tools for Go
 
 English | [繁體中文](protobuf-go-guide.zh-TW.md)
 
-This guide explains how this repository turns `.proto` files into Go code. It covers the tools, what each configuration file does, and how to add or change an RPC step by step. Links to the official rules are given in each section and collected in [References](#references). The design decisions behind the internal APIs (unary calls, errors, the internal token, ports) are in [07-protocol.md](07-protocol.md#internal-grpc-apis).
+This guide covers the tools that generate Go code from `.proto` files: the compiler protoc, the two Go plugins protoc-gen-go and protoc-gen-go-grpc, and buf, which brings this work together. It describes each tool's commands and options and what they produce. The outputs shown were produced with buf v1.76.0, protoc-gen-go v1.36.12 and protoc-gen-go-grpc v1.6.2.
 
 ## Contents
 
-- [The pieces](#the-pieces)
-- [Where things live](#where-things-live)
-- [The configuration files](#the-configuration-files)
-- [Tutorial: add an RPC](#tutorial-add-an-rpc)
-- [Writing .proto files](#writing-proto-files)
-- [The generated Go code](#the-generated-go-code)
-- [Changing an API without breaking callers](#changing-an-api-without-breaking-callers)
-- [What CI checks](#what-ci-checks)
-- [Troubleshooting](#troubleshooting)
+- [The tools](#the-tools)
+- [Installing and running](#installing-and-running)
+- [protoc and plugins](#protoc-and-plugins)
+- [buf concepts](#buf-concepts)
+- [Recommended layout](#recommended-layout)
+- [buf commands](#buf-commands)
+- [buf.gen.yaml and code generation](#bufgenyaml-and-code-generation)
+- [Dependencies and the BSR](#dependencies-and-the-bsr)
+- [This project's setup](#this-projects-setup)
+- [Common errors](#common-errors)
 - [References](#references)
 
-## The pieces
+## The tools
 
-A `.proto` file is the contract: the messages and the services (RPCs). Tools read it and write code for each language. For Go, a call goes through these pieces:
+| Tool | Role |
+|---|---|
+| **protoc** | The official Protobuf compiler (C++). It parses `.proto` files and hands the result to plugins, which write code for each language. |
+| **protoc-gen-go** | Go plugin that writes the message and enum types (`*.pb.go`). Part of protobuf-go. |
+| **protoc-gen-go-grpc** | Go plugin that writes the gRPC client and server interfaces (`*_grpc.pb.go`). Part of grpc-go. |
+| **buf** | A command-line tool that replaces protoc. It has its own compiler, runs the same plugins, and adds formatting, lint, breaking-change checks and dependency management. |
+| **BSR** (Buf Schema Registry) | buf's registry. It serves `.proto` modules others publish (for example protovalidate) and can run plugins remotely (remote plugins). |
 
-```mermaid
-flowchart LR
-  proto[".proto files<br/>app/backend/proto"] --> buf["buf<br/>(compiler + format, lint, breaking)"]
-  buf --> pgo["protoc-gen-go<br/>messages, enums"]
-  buf --> pgrpc["protoc-gen-go-grpc<br/>clients, servers"]
-  pgo --> pb["*.pb.go"]
-  pgrpc --> grpcpb["*_grpc.pb.go"]
-  pb & grpcpb --> dir["app/backend/pkg/pb<br/>(committed)"]
-```
-
-| Piece | What it does | Version here |
-|---|---|---|
-| [buf](https://buf.build/docs/cli/) | Compiles `.proto` files and runs the plugins. It replaces `protoc` and its long command lines, and adds formatting, lint rules and breaking-change checks. | v1.76.0 |
-| [protoc-gen-go](https://pkg.go.dev/google.golang.org/protobuf/cmd/protoc-gen-go) | Plugin that writes the message and enum types (`*.pb.go`). Part of [protobuf-go](https://github.com/protocolbuffers/protobuf-go). | v1.36.12 |
-| [protoc-gen-go-grpc](https://pkg.go.dev/google.golang.org/grpc/cmd/protoc-gen-go-grpc) | Plugin that writes the client and server code for each service (`*_grpc.pb.go`). Part of grpc-go. | v1.6.2 |
-| [protovalidate](https://protovalidate.com/) | Field rules (lengths, ranges, enums) written in the `.proto` file, checked at run time. Not a code generator: it is a buf dependency plus a Go library. | `buf.build/go/protovalidate` v1.4.1 |
-| [grpc-go](https://pkg.go.dev/google.golang.org/grpc) | The run-time library the generated code calls. go-framework's `grpcserver` and `grpcx` wrap it. | v1.86.0 |
-
-**Why buf and not protoc.** With `protoc`, every machine needs the same `protoc` binary, the same plugins on `PATH`, and the import paths spelled out on the command line. buf reads its configuration from two YAML files, fetches dependencies such as protovalidate itself, and checks formatting, lint and breaking changes with the same tool. See [buf's quickstart](https://buf.build/docs/generate/tutorial/).
-
-**Nothing to install.** `task backend:proto` runs buf with `go run github.com/bufbuild/buf/cmd/buf@v1.76.0`. buf.gen.yaml runs the two plugins the same way, at pinned versions. Any machine with Go generates byte-for-byte the same code. This is also how the repository runs wire and golangci-lint.
-
-## Where things live
+There are two ways to generate code:
 
 ```text
-app/backend/
-├── buf.yaml            # the module: where the .proto files are, dependencies, lint and breaking rules
-├── buf.gen.yaml        # code generation: plugins, output directory, managed mode
-├── buf.lock            # the dependencies' pinned versions (written by buf, do not edit)
-├── proto/              # the source: one buf module
-│   └── slotdemo/
-│       ├── common/v1/page.proto          # messages several services use
-│       ├── auth/v1/user.proto            # package slotdemo.auth.v1
-│       ├── game/v1/{round,player,settings}.proto
-│       └── payment/v1/{order,report,reconciliation}.proto
-└── pkg/pb/             # generated Go code only (committed)
-    └── slotdemo/auth/v1/
-        ├── user.pb.go        # messages and enums  (protoc-gen-go)
-        └── user_grpc.pb.go   # UserServiceClient / UserServiceServer  (protoc-gen-go-grpc)
+protoc: .proto ──protoc──▶ CodeGeneratorRequest ──▶ protoc-gen-go / protoc-gen-go-grpc ──▶ *.pb.go
+buf:    .proto ──buf (built-in compiler)──▶ the same request ──▶ the same plugins ──▶ *.pb.go
 ```
 
-- A service's API is the package `slotdemo.<service>.v1`, in the directory `proto/slotdemo/<service>/v1/`. The directory must match the package (lint rule `PACKAGE_DIRECTORY_MATCH`).
-- The Go import path is `slotdemo/pkg/pb/slotdemo/<service>/v1` and the Go package name is `<service>v1`, for example `authv1`. buf's managed mode derives both, so the `.proto` files contain no `option go_package`.
-- **The generated code is committed.** A `go build` or a Docker build then needs no buf, and a review shows how a `.proto` change changes the Go API. CI fails when `pkg/pb` is not what `proto/` generates.
-- Helpers that convert between generated messages and the services' own types (pages, times) are in `pkg/pbx`, not in `pkg/pb`, because generation empties `pkg/pb` first.
+A plugin does not know whether protoc or buf runs it. Both send a `CodeGeneratorRequest` (the parsed file descriptors) on stdin, and the plugin answers with a `CodeGeneratorResponse` (the files to write) on stdout. The same plugin with the same options therefore writes the same code either way.
 
-## The configuration files
+## Installing and running
 
-### buf.yaml: the module
+**protoc:** download `protoc-<version>-<platform>.zip` from the [GitHub releases](https://github.com/protocolbuffers/protobuf/releases), or use a package manager (`brew install protobuf`, `apt install protobuf-compiler`). See the [official installation guide](https://protobuf.dev/installation/).
+
+**Go plugins:** `go install` puts them in `$GOBIN` (by default `~/go/bin`). That directory must be on `PATH` for protoc to find them:
+
+```bash
+go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+```
+
+**buf:** install it with `go install`, Homebrew, npm, or a downloaded binary; see [buf's installation guide](https://buf.build/docs/cli/installation/).
+
+```bash
+go install github.com/bufbuild/buf/cmd/buf@v1.76.0
+buf --version
+```
+
+**Without installing: `go run` at a pinned version.** buf and the plugins are Go programs, so `go run <package>@<version>` runs them without installing. The first run downloads and compiles them; later runs use Go's cache. Every machine then runs the same version, and nothing depends on `PATH`:
+
+```bash
+go run github.com/bufbuild/buf/cmd/buf@v1.76.0 lint
+```
+
+buf.gen.yaml can run plugins the same way; see [buf.gen.yaml and code generation](#bufgenyaml-and-code-generation). This project does so.
+
+## protoc and plugins
+
+### The command line
+
+protoc finds a plugin by the flag's name: `--<NAME>_out` runs the program `protoc-gen-<NAME>` from `PATH`, and `--<NAME>_opt` passes it options.
+
+```bash
+protoc \
+  -I proto \
+  --go_out=gen --go_opt=paths=source_relative \
+  --go-grpc_out=gen --go-grpc_opt=paths=source_relative \
+  proto/demo/v1/order.proto
+```
+
+| Flag | Effect |
+|---|---|
+| `-I` / `--proto_path` | A root that imports are searched from. `import "demo/v1/order.proto"` is looked up under these directories. The files to compile must be under one of them too. |
+| `--go_out=DIR` | Runs `protoc-gen-go`, writing to `DIR`. |
+| `--go_opt=OPT` | An option for `protoc-gen-go`; may be repeated. |
+| `--go-grpc_out` / `--go-grpc_opt` | The same, for `protoc-gen-go-grpc`. |
+| `--plugin=protoc-gen-NAME=PATH` | Runs the plugin from this path instead of `PATH`. |
+| `--descriptor_set_out=FILE` | Writes the parsed files as a binary `FileDescriptorSet` for other tools. |
+
+protoc's drawbacks: every machine needs the same protoc and plugin versions, the `-I` paths must be right, and third-party `.proto` files (such as `buf/validate/validate.proto`) must be downloaded by hand and added to `-I`. These are the problems buf solves.
+
+### protoc-gen-go options
+
+protoc-gen-go must know the Go import path of every `.proto` file. It takes it from one of two places:
+
+1. `option go_package = "example.com/demo/gen/demo/v1;demov1";` in the `.proto` file (the package name after the semicolon is optional).
+2. An `M` option on the command line: `--go_opt=Mdemo/v1/order.proto=example.com/demo/gen/demo/v1`.
+
+With neither, the plugin refuses to generate (see [Common errors](#common-errors)). buf's managed mode can set it, so the `.proto` files need no `go_package`.
+
+`paths` decides where the files go:
+
+| Option | Output location | For `demo/v1/order.proto`, `go_package` `example.com/demo/gen/demo/v1`, `out` `gen` |
+|---|---|---|
+| `paths=import` (default) | By Go import path | `gen/example.com/demo/gen/demo/v1/order.pb.go` |
+| `paths=source_relative` | By the `.proto` file's relative path | `gen/demo/v1/order.pb.go` |
+| `module=example.com/demo/gen` | By import path, with this prefix removed | `gen/demo/v1/order.pb.go` |
+
+When the output directory is a folder inside a Go module, `source_relative` and `module=` both put the files in the right place. `source_relative` requires the directory layout to match the `.proto` paths; `module=` places files by `go_package`.
+
+### protoc-gen-go-grpc options
+
+- `paths`, `module`, `M`: as for protoc-gen-go. Give both plugins the same settings so their files land in the same directory.
+- `require_unimplemented_servers` (default `true`): the generated server interface requires implementations to embed `Unimplemented<Service>Server`. When a `.proto` file gains an RPC, servers that do not implement it yet still compile and answer `Unimplemented`. `false` drops the requirement.
+
+The full lists are in the [protoc-gen-go-grpc README](https://github.com/grpc/grpc-go/blob/master/cmd/protoc-gen-go-grpc/README.md) and the [Go generated code guide](https://protobuf.dev/reference/go/go-generated/).
+
+## buf concepts
+
+| Term | Meaning |
+|---|---|
+| **module** | A set of `.proto` files with one root directory that imports are relative to (like one protoc `-I`). |
+| **workspace** | One or more modules managed by one `buf.yaml`. A v2 file lists them under `modules:`. |
+| **buf.yaml** | Module and workspace configuration: where the modules are, dependencies, lint and breaking rules. |
+| **buf.gen.yaml** | Code generation configuration: plugins, output directories, managed mode, inputs. |
+| **buf.lock** | The dependencies' pinned versions (commit and digest), written by `buf dep update`. Do not edit it. |
+| **input** | What a command works on: a local directory, a git repository, a BSR module, an image file and so on. By default, the current directory. |
+| **image** | A compiled result (a `FileDescriptorSet` plus buf's own data). It can be saved to a file for breaking checks or other tools. |
+
+`buf.yaml`, `buf.gen.yaml` and `buf.lock` sit side by side, usually at the repository root (or a backend subdirectory). buf reads them from the current directory.
+
+## Recommended layout
+
+buf recommends this layout (see [Files and packages](https://buf.build/docs/reference/protobuf-files-and-packages/) and the [style guide](https://buf.build/docs/best-practices/style-guide/)):
+
+```text
+<repo>/
+├── buf.yaml
+├── buf.gen.yaml
+├── buf.lock
+├── proto/                      # the module root: .proto files only
+│   └── acme/
+│       ├── weather/v1/
+│       │   ├── weather.proto   # package acme.weather.v1
+│       │   └── forecast.proto  # same directory, same package
+│       └── billing/v1/
+│           └── invoice.proto   # package acme.billing.v1
+└── gen/                        # generated code, kept apart from the sources
+    └── acme/weather/v1/weather.pb.go
+```
+
+Most of the rules behind it are checked by lint's `MINIMAL` category:
+
+- **The directory matches the package:** `acme.weather.v1` lives in `acme/weather/v1/` (`PACKAGE_DIRECTORY_MATCH`). Import paths, package names and Go output paths can then be derived from each other.
+- **One package per directory** (`DIRECTORY_SAME_PACKAGE`), and one directory per package (`PACKAGE_SAME_DIRECTORY`).
+- **Packages end in a version** (`PACKAGE_VERSION_SUFFIX`, category `STANDARD`): `v1`, `v1beta1`, `v2`. An incompatible change goes into a new version instead of changing the old one.
+- **Packages start with the organization or project** (`acme`), so they do not clash with other modules.
+- **Sources and generated code are apart:** the generated directory can be emptied and rebuilt (`clean: true`) without touching `.proto` files.
+- **The module root is not the repository root:** under `proto/`, buf does not pick up unrelated `.proto` files (vendored or test data).
+
+## buf commands
+
+The examples run on a practice module with this `buf.yaml`:
 
 ```yaml
 version: v2
 modules:
-  - path: proto                          # the .proto files; imports are relative to it
-deps:
-  - buf.build/bufbuild/protovalidate     # buf/validate/validate.proto, from the Buf Schema Registry
+  - path: proto
 lint:
-  use: [STANDARD]                        # buf's recommended rule set
+  use: [STANDARD]
 breaking:
-  use: [FILE]                            # the strictest set: also catches changes that break generated Go code
+  use: [FILE]
 ```
 
-- `modules[].path`: the root of the import paths. `import "slotdemo/common/v1/page.proto";` resolves to `proto/slotdemo/common/v1/page.proto`.
-- `deps`: modules from the [Buf Schema Registry](https://buf.build/bufbuild/protovalidate). buf downloads them and pins their versions in `buf.lock`. Run `buf dep update` to move to a newer version. Well-known types such as `google/protobuf/timestamp.proto` are built in and need no dependency.
-- `lint.use`: the rule set. `STANDARD` contains `MINIMAL` and `BASIC` plus naming rules. Rules can be added with `except` or `ignore`, but this repository uses the set as it is.
-- `breaking.use`: `FILE` catches everything that breaks callers at the wire, JSON or generated-code level, including moving a message to another file. Lighter sets are `PACKAGE`, `WIRE_JSON` and `WIRE`.
+### buf config: create and inspect configuration
 
-Official rules: [buf.yaml reference](https://buf.build/docs/configuration/v2/buf-yaml/), [lint rules and categories](https://buf.build/docs/lint/rules/), [breaking rules and categories](https://buf.build/docs/breaking/rules/), [managing dependencies](https://buf.build/docs/bsr/module/dependency-management/), [buf.lock](https://buf.build/docs/configuration/v2/buf-lock/).
+```bash
+buf config init                                  # write a buf.yaml in the current directory
+buf config ls-lint-rules --configured-only       # the lint rules buf.yaml enables
+buf config ls-breaking-rules --configured-only   # the breaking rules it enables
+buf config ls-modules                            # the workspace's modules
+buf config migrate                               # turn v1 buf.yaml / buf.gen.yaml / buf.lock into v2
+```
 
-### buf.gen.yaml: code generation
+The file `buf config init` writes (no `modules:`, so the current directory is the module root):
+
+```yaml
+# For details on buf.yaml configuration, visit https://buf.build/docs/configuration/v2/buf-yaml
+version: v2
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE
+```
+
+`ls-lint-rules` shows which categories each rule belongs to:
+
+```text
+ID                                CATEGORIES                DEFAULT  PURPOSE
+DIRECTORY_SAME_PACKAGE            MINIMAL, BASIC, STANDARD  *        Checks that all files in a given directory are in the same package.
+PACKAGE_DEFINED                   MINIMAL, BASIC, STANDARD  *        Checks that all files have a package defined.
+PACKAGE_DIRECTORY_MATCH           MINIMAL, BASIC, STANDARD  *        Checks that all files are in a directory that matches their package name.
+```
+
+### buf build: compile
+
+```bash
+buf build                      # compile only: syntax and imports, no output
+buf build -o image.binpb       # write the image (the extension picks the format: binpb, json, txtpb, yaml)
+buf build --as-file-descriptor-set -o fds.binpb   # a plain FileDescriptorSet, for tools from the protoc world
+buf ls-files                   # list the module's .proto files
+```
+
+The other commands compile first, internally. `buf build` is the quickest way to see whether the files compile.
+
+### buf format: formatting
+
+```bash
+buf format -d                  # show a diff, change nothing
+buf format -w                  # rewrite the files
+buf format -d --exit-code      # exit non-zero when something differs (for checks)
+```
+
+`buf format -d` output (one-line messages expanded):
+
+```diff
+-message GetOrderRequest { uint64 id = 1; }
+-message GetOrderResponse { Order order = 1; }
++message GetOrderRequest {
++  uint64 id = 1;
++}
++message GetOrderResponse {
++  Order order = 1;
++}
+```
+
+The format is fixed and has no options, so everyone's files come out the same.
+
+### buf lint: rule checks
+
+```bash
+buf lint                               # check against buf.yaml's lint settings
+buf lint --path proto/demo/v1          # only some files
+buf lint --error-format json           # output: text, json, msvs, junit, github-actions, ...
+```
+
+It prints each violation with its position and exits with **code 100**:
+
+```text
+proto/demo/v1/order.proto:14:3:Enum value name "PENDING" should be prefixed with "STATUS_".
+proto/demo/v1/order.proto:14:3:Enum zero value name "PENDING" should be suffixed with "_UNSPECIFIED".
+proto/demo/v1/order.proto:15:3:Enum value name "PAID" should be prefixed with "STATUS_".
+```
+
+**Categories**, from loose to strict: `MINIMAL` (file and package structure), `BASIC` (plus naming style), `STANDARD` (plus version suffixes, enum zero values, RPC request and response names and so on; buf's default). Other categories are off by default, such as `COMMENTS` (messages, fields, RPCs and so on must have comments).
+
+**Adjusting the rules** (under `lint:` in buf.yaml):
+
+```yaml
+lint:
+  use: [STANDARD]
+  except: [ENUM_VALUE_PREFIX]          # drop this rule for the whole module
+  ignore: [proto/legacy]               # do not check these paths
+  ignore_only:
+    ENUM_ZERO_VALUE_SUFFIX: [proto/legacy/v1/old.proto]   # skip this rule for these paths
+  enum_zero_value_suffix: _UNSPECIFIED # some rules take parameters
+```
+
+**Syntax that matters here: ignore comments.** A `// buf:lint:ignore <rule ID>` comment above an element ignores the rule there only. v2 allows it by default; `disallow_comment_ignores: true` turns it off:
+
+```proto
+// buf:lint:ignore ENUM_VALUE_PREFIX
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  PENDING = 1;
+}
+```
+
+### buf breaking: compatibility checks
+
+Compares the current files with a reference (`--against`) and reports changes that would break older callers or generated code.
+
+```bash
+buf breaking --against '.git#branch=main'                 # against the local git branch main
+buf breaking --against '.git#ref=HEAD~1'                  # against a commit
+buf breaking --against '.git#ref=main,subdir=backend'     # when buf.yaml is not at the repository root
+buf breaking --against image.binpb                        # against an image saved by buf build
+buf breaking --against-registry                           # against the latest version published to the BSR
+```
+
+`.git#...` clones that ref from the local `.git`, so the ref must exist locally (a shallow CI clone needs `fetch-depth: 0` or a separate fetch).
+
+Example: delete the field `trade_no`, rename `id` to `order_id`, and change `status` from an enum to `int32`. With the `FILE` rules:
+
+```text
+proto/demo/v1/order.proto:12:1:Previously present field "2" with name "trade_no" on message "Order" was deleted.
+proto/demo/v1/order.proto:13:3:Field "1" with name "order_id" on message "Order" changed option "json_name" from "id" to "orderId".
+proto/demo/v1/order.proto:13:10:Field "1" on message "Order" changed name from "id" to "order_id".
+proto/demo/v1/order.proto:14:3:Field "3" with name "status" on message "Order" changed type from "enum" to "int32".
+```
+
+With the `WIRE` rules, only two remain, because a rename does not change the binary format:
+
+```text
+proto/demo/v1/order.proto:12:1:Previously present field "2" with name "trade_no" on message "Order" was deleted without reserving the number "2".
+proto/demo/v1/order.proto:14:3:Field "3" with name "status" on message "Order" changed type from "enum" to "int32". See https://developers.google.com/protocol-buffers/docs/proto3#updating for wire compatibility rules.
+```
+
+**Categories**, from strict to loose:
+
+| Category | Protects | When |
+|---|---|---|
+| `FILE` | Generated code (per file), JSON, the binary format | The default. Generated code is imported by other code |
+| `PACKAGE` | The same, but types may move between files of one package | Generated code is per package (Go, for example) |
+| `WIRE_JSON` | The binary format and JSON | Only the transport matters, and JSON is used |
+| `WIRE` | The binary format only | Only the transport matters |
+
+Violations exit with code 100 here too. `except`, `ignore` and `ignore_only` work as for lint.
+
+### Other commands
+
+| Command | Use |
+|---|---|
+| `buf convert --type demo.v1.Order --from x.json --to x.binpb` | Convert one message between binary, JSON and text formats. `--validate` also applies the protovalidate rules. |
+| `buf curl` | Call a gRPC or Connect endpoint, like grpcurl. |
+| `buf export -o DIR` | Copy a module's `.proto` files (dependencies included) to a directory, for example for protoc. |
+| `buf stats` | Count files, messages, RPCs and so on. |
+| `buf dep update` / `prune` / `graph` | Dependency management; see [Dependencies and the BSR](#dependencies-and-the-bsr). |
+| `buf lsp` | The language server for editors (the Buf extension for VS Code uses it). |
+
+`buf convert --validate` with a `size` that breaks its rule:
+
+```text
+$ echo '{"page":1,"size":500}' | buf convert --type slotdemo.common.v1.PageRequest --from -#format=json --to -#format=json --validate
+Failure: --from: validation error: size: must be greater than or equal to 0 and less than or equal to 100
+```
+
+## buf.gen.yaml and code generation
+
+`buf generate` reads buf.gen.yaml, compiles the inputs, and runs each plugin in turn.
+
+```bash
+buf generate                                 # with buf.gen.yaml in the current directory
+buf generate --template other.gen.yaml       # with another configuration
+buf generate --path proto/demo/v1            # only some files
+buf generate --clean                         # empty the output directories first (like clean: true)
+buf generate -o build                        # put build/ in front of every out directory
+```
+
+### The fields
 
 ```yaml
 version: v2
-clean: true                              # empty the output directories before generating
+clean: true
 managed:
   enabled: true
   override:
     - file_option: go_package_prefix
-      value: slotdemo/pkg/pb             # go_package = slotdemo/pkg/pb/<directory>;<name>v1
+      value: example.com/demo/gen
+plugins:
+  - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]
+    out: gen
+    opt: paths=source_relative
+  - local: [go, run, google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2]
+    out: gen
+    opt: paths=source_relative
+inputs:
+  - directory: proto
+```
+
+| Field | Effect |
+|---|---|
+| `clean` | Deletes each plugin's `out` directory before generating, so a deleted or renamed `.proto` file leaves no stale generated file. Keep hand-written files out of `out` directories. |
+| `managed` | Managed mode; see the next section. |
+| `plugins[].local` | A local plugin: a name (`protoc-gen-go`, found on `PATH`), a path, or a command as a list (as above, `go run` at a pinned version). |
+| `plugins[].remote` | A plugin on the BSR, such as `buf.build/protocolbuffers/go`, optionally `:v<version>`. It runs on the BSR: nothing to install, but it needs the network. |
+| `plugins[].protoc_builtin` | A generator built into protoc (such as `java` or `python`); needs protoc locally. |
+| `plugins[].out` | The output directory, like `--go_out`. |
+| `plugins[].opt` | Plugin options, like `--go_opt`; a string or a list. |
+| `plugins[].include_imports` / `include_wkt` | Also generate the imported files (and the well-known types). Go rarely needs it: each dependency ships its own generated code. |
+| `plugins[].strategy` | `directory` (default: one plugin call per directory) or `all` (one call for everything). |
+| `inputs` | What to generate from: a `directory`, a `git_repo`, a BSR `module` and so on. By default, the workspace in the current directory. |
+
+### Managed mode
+
+Managed mode sets file options while generating, so the `.proto` files need no per-language `option` lines (such as `go_package`). For Go, `go_package_prefix` is what matters:
+
+- `go_package` = the prefix + `/` + the file's directory.
+- The package name is the directory's last two elements when the last is a version: `demo/v1` gives `package demov1`.
+
+Side by side:
+
+**No managed mode and no `go_package` in the `.proto` file:** the plugin fails:
+
+```text
+protoc-gen-go: unable to determine Go import path for "demo/v1/order.proto"
+
+Please specify either:
+	• a "go_package" option in the .proto source file, or
+	• a "M" argument on the command line.
+```
+
+**Managed mode with `paths=source_relative`:**
+
+```text
+gen/demo/v1/order.pb.go          // package demov1
+gen/demo/v1/order_grpc.pb.go     // package demov1
+```
+
+**Managed mode with `paths=import`:** the files follow the import path:
+
+```text
+gen/example.com/demo/gen/demo/v1/order.pb.go
+gen/example.com/demo/gen/demo/v1/order_grpc.pb.go
+```
+
+`managed.disable` leaves out some files or modules. Most often that is a BSR dependency: it already publishes generated code under its own `go_package`, which must not be pointed under your prefix:
+
+```yaml
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: example.com/demo/gen
   disable:
-    - file_option: go_package            # keep protovalidate's own go_package
+    - file_option: go_package
+      module: buf.build/bufbuild/protovalidate
+```
+
+## Dependencies and the BSR
+
+Declare a dependency in buf.yaml; buf downloads it from the BSR and pins its version in buf.lock:
+
+```yaml
+# buf.yaml
+deps:
+  - buf.build/bufbuild/protovalidate
+```
+
+```bash
+buf dep update      # resolve deps; write or update buf.lock
+buf dep prune       # drop unused dependencies from buf.lock
+buf dep graph       # print the dependency graph (DOT)
+```
+
+buf.lock after `buf dep update`:
+
+```yaml
+# Generated by buf. DO NOT EDIT.
+version: v2
+deps:
+  - name: buf.build/bufbuild/protovalidate
+    commit: 474a40234d2e4b0b8fb926d19160f307
+    digest: b5:a6b4f095704eaafb025aedc5268b0f2c539a5d43a9b6474d9d7672d6bb66adfa8cdd388e274ddd84ba9c7d6ac429605deded6f629c8c5b6a883e1d38433503e1
+```
+
+- A dependency that no `.proto` file imports gets the warning `declared in your buf.yaml deps but is unused`.
+- Commit buf.lock, so everyone and CI use the same commit.
+- Downloaded modules live in buf's cache (`~/.cache/buf`; on Windows `%LocalAppData%\buf`), not in the repository.
+
+**Syntax that matters here.** A dependency's files are imported by their path within that module, for example protovalidate's:
+
+```proto
+import "buf/validate/validate.proto";
+```
+
+buf finds it in the dependency. With protoc you download these files yourself and add them to `-I` (or export them with `buf export`).
+
+protovalidate itself generates no code. Its rules are field options; `protoc-gen-go` keeps them in the generated descriptors, and a run-time library (for Go, `buf.build/go/protovalidate`) reads and checks them.
+
+## This project's setup
+
+This project keeps its buf configuration in the backend directory `app/backend/`, following the recommended layout:
+
+```text
+app/backend/
+├── buf.yaml            # module proto/, dependency protovalidate, lint STANDARD, breaking FILE
+├── buf.gen.yaml        # both plugins with go run at pinned versions, into pkg/pb
+├── buf.lock
+├── proto/              # the module root
+│   └── slotdemo/       # package prefix = the project's name
+│       ├── common/v1/page.proto                       # slotdemo.common.v1: shared by several services
+│       ├── auth/v1/user.proto                         # slotdemo.auth.v1
+│       ├── game/v1/{round,player,settings}.proto      # slotdemo.game.v1
+│       └── payment/v1/{order,report,reconciliation}.proto
+└── pkg/pb/             # generated Go code, inside the Go module slotdemo/pkg
+    └── slotdemo/auth/v1/{user.pb.go,user_grpc.pb.go}  # Go package authv1
+```
+
+buf.yaml:
+
+```yaml
+version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/bufbuild/protovalidate
+lint:
+  use: [STANDARD]
+breaking:
+  use: [FILE]
+```
+
+buf.gen.yaml:
+
+```yaml
+version: v2
+clean: true
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: slotdemo/pkg/pb
+  disable:
+    - file_option: go_package
       module: buf.build/bufbuild/protovalidate
 plugins:
   - local: [go, run, google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12]
@@ -114,279 +526,63 @@ inputs:
   - directory: proto
 ```
 
-- `clean: true`: a deleted or renamed `.proto` file leaves no stale `.pb.go` behind.
-- **Managed mode** sets file options that would otherwise be repeated in every `.proto` file. Here it sets only `go_package`, from `go_package_prefix` plus the file's directory. The `disable` entry keeps protovalidate's own Go package (`buf.build/gen/go/...`, which the Go library imports); otherwise managed mode would point it into `pkg/pb`.
-- `local`: the command that runs the plugin. A `go run ...@version` command pins the version without installing anything. Remote plugins (`remote: buf.build/protocolbuffers/go`) are the alternative; they run on the Buf Schema Registry.
-- `opt: paths=source_relative`: an output file goes where its `.proto` file is, relative to `out`. `proto/slotdemo/auth/v1/user.proto` becomes `pkg/pb/slotdemo/auth/v1/user.pb.go`. The default (`paths=import`) would place it by its Go import path instead.
-- protoc-gen-go-grpc's default `require_unimplemented_servers=true` is kept. A server must then embed `Unimplemented<Service>Server`, so adding an RPC to the `.proto` file does not break the build of servers that do not implement it yet.
+What these settings do:
 
-Official rules: [buf.gen.yaml reference](https://buf.build/docs/configuration/v2/buf-gen-yaml/), [managed mode](https://buf.build/docs/generate/managed-mode/), [inputs](https://buf.build/docs/reference/inputs/), [Go generated code guide (`paths`, `go_package`)](https://protobuf.dev/reference/go/go-generated/), [protoc-gen-go-grpc options](https://github.com/grpc/grpc-go/blob/master/cmd/protoc-gen-go-grpc/README.md).
+- **One package per service:** `slotdemo.<service>.v1` in `proto/slotdemo/<service>/v1/`. Shared messages are in `slotdemo.common.v1`.
+- **No `go_package` in the `.proto` files:** managed mode derives it with the prefix `slotdemo/pkg/pb`. For `proto/slotdemo/auth/v1/user.proto` the import path is `slotdemo/pkg/pb/slotdemo/auth/v1` and the package name `authv1`.
+- **`paths=source_relative` with `out: pkg/pb`:** the generated files follow the `.proto` directories and land under `pb/` in the Go module `slotdemo/pkg`, so the import paths and the file locations agree.
+- **`clean: true`:** `pkg/pb` holds generated code only and is rebuilt each time. Hand-written helpers live in another package (`pkg/pbx`).
+- **protovalidate is left out of managed mode:** its Go code comes from the `buf.build/go/protovalidate` packages, not from `pkg/pb`.
+- **Plugins run with `go run` at pinned versions:** no buf, protoc or plugin to install, only Go. buf itself runs as `go run github.com/bufbuild/buf/cmd/buf@v1.76.0`.
+- **The generated code is committed:** building a Go service needs no Protobuf tool.
+- **Breaking checks against git:** buf.yaml is in `app/backend`, so the reference is `'../../.git#ref=main,subdir=app/backend'` (run from `app/backend`, pointing at the `.git` in the repository root).
 
-### The tasks
+## Common errors
 
-| Task | Runs |
+| Message | Cause and fix |
 |---|---|
-| `task backend:proto` | `buf format -w` (rewrite the files in buf's style), `buf lint`, `buf generate` |
-| `task backend:proto:breaking` | `buf breaking --against '../../.git#ref=main,subdir=app/backend'`; `AGAINST=<ref>` compares with another branch or commit |
-
-`backend:proto` always runs, even when no `.proto` file changed, so it also repairs a `pkg/pb` that was edited by hand or merged wrongly. CLI references: [buf format](https://buf.build/docs/reference/cli/buf/format/), [buf lint](https://buf.build/docs/reference/cli/buf/lint/), [buf generate](https://buf.build/docs/reference/cli/buf/generate/), [buf breaking](https://buf.build/docs/reference/cli/buf/breaking/).
-
-## Tutorial: add an RPC
-
-The example adds `CountUsers` to auth's `UserService`. It counts the members with a given status. It is only an example; the repository does not have this RPC.
-
-### 1. Write the contract
-
-In `app/backend/proto/slotdemo/auth/v1/user.proto`:
-
-```proto
-service UserService {
-  // ...
-  // CountUsers counts the members with a status; UNSPECIFIED counts them all.
-  rpc CountUsers(CountUsersRequest) returns (CountUsersResponse);
-}
-
-message CountUsersRequest {
-  UserStatus status = 1 [(buf.validate.field).enum.defined_only = true];
-}
-
-message CountUsersResponse {
-  int64 count = 1;
-}
-```
-
-- Every RPC has its own `<Rpc>Request` and `<Rpc>Response`, even a tiny one. Lint requires this (`RPC_REQUEST_STANDARD_NAME`, `RPC_RESPONSE_STANDARD_NAME`, `RPC_REQUEST_RESPONSE_UNIQUE`), so a field can be added later without touching other RPCs.
-- The field rule is checked by the server before the handler runs; see [Validation](#validation).
-- The comments become the Go doc comments of the generated code. Write them, in English, for the caller: what the RPC does and which codes it refuses with.
-
-### 2. Generate
-
-```bash
-task backend:proto
-git status app/backend/pkg/pb      # user.pb.go and user_grpc.pb.go changed
-```
-
-`UserServiceClient` now has `CountUsers`. `UnimplementedUserServiceServer` answers it with `Unimplemented`, so auth still builds before the handler exists.
-
-### 3. Implement the server
-
-auth's handler is in `app/backend/auth/internal/handler/users_grpc.go`. It embeds the generated base and registers itself:
-
-```go
-type usersServer struct {
-	authv1.UnimplementedUserServiceServer // by value: answers RPCs not implemented yet
-	members *members.Service
-}
-
-func (s *usersServer) Register(r grpc.ServiceRegistrar) { authv1.RegisterUserServiceServer(r, s) }
-
-func (s *usersServer) CountUsers(ctx context.Context, req *authv1.CountUsersRequest) (*authv1.CountUsersResponse, error) {
-	n, err := s.members.Count(ctx, statusName(req.GetStatus()))
-	if err != nil {
-		return nil, err // an errorx error; grpcx turns it into a gRPC status
-	}
-	return &authv1.CountUsersResponse{Count: n}, nil
-}
-```
-
-- `Register` satisfies go-framework's `grpcserver.ServiceRegistry`. The service's `handler/wire.go` lists the servers in `ProvideGrpcServices`, so a new RPC on an existing service needs no wiring.
-- Return errors as an HTTP handler does (`errorx`). go-framework maps the codes to gRPC codes; see [07-protocol.md](07-protocol.md#internal-grpc-apis).
-- Read fields with the getters (`req.GetStatus()`). They return the zero value on a nil message, so a missing nested message cannot panic.
-
-### 4. Call it
-
-admin's clients are built in `app/backend/admin/internal/service/upstream/upstream.go` from one connection per service:
-
-```go
-cc, err := grpcx.Dial("auth", cfg.AuthGrpcAddr, cfg.UpstreamTimeout, grpcx.WithInternalToken(token))
-users := authv1.NewUserServiceClient(cc)
-
-res, err := users.CountUsers(ctx, &authv1.CountUsersRequest{Status: authv1.UserStatus_USER_STATUS_ACTIVE})
-if r, ok := grpcx.AsRefused(err); ok {
-	// the server refused the call: r.Status, r.ErrorCode, r.Message
-}
-```
-
-A new RPC on a service admin already calls only needs the method call. A new service also needs an address in admin's config and a client in `upstream.Services`.
-
-### 5. Test
-
-- **Handler test:** start the server on an in-memory listener ([`bufconn`](https://pkg.go.dev/google.golang.org/grpc/test/bufconn)), dial `passthrough:///bufnet`, and call through the generated client, as `auth/internal/handler/users_grpc_test.go` does. The call then goes through the real interceptors: the internal token, protovalidate and error mapping.
-- **By hand:** compose serves [reflection](https://grpc.io/docs/guides/reflection/) on 127.0.0.1, so [grpcurl](https://github.com/fullstorydev/grpcurl) needs no `.proto` files:
-
-  ```bash
-  grpcurl -plaintext 127.0.0.1:9081 list slotdemo.auth.v1.UserService
-  grpcurl -plaintext -H "authorization: Bearer $(cat .secrets/internal.token)" \
-    -d '{"status":"USER_STATUS_ACTIVE"}' 127.0.0.1:9081 slotdemo.auth.v1.UserService/CountUsers
-  ```
-
-- **End to end:** the service's `e2e` suite calls it through `e2ekit` (`e2ekit.AuthUsers(t)`, `e2ekit.Payment(t)` and the like).
-
-### 6. Check and commit
-
-```bash
-task backend:proto:breaking        # adding an RPC or a field is not breaking
-git add app/backend/proto app/backend/pkg/pb
-```
-
-Commit the `.proto` change and the generated code together, in the same commit as the handler.
-
-## Writing .proto files
-
-### Naming and layout (lint `STANDARD`)
-
-| Rule | Example here |
-|---|---|
-| The package ends in a version, and the directory matches it | `slotdemo.payment.v1` in `proto/slotdemo/payment/v1/` |
-| A service name ends in `Service` | `ReconciliationService` |
-| Requests and responses are named after the RPC, one pair per RPC | `StartRunRequest` / `StartRunResponse` |
-| Messages and enums use `PascalCase`, fields use `lower_snake_case` | `message ReconItem { string ours_json = 9; }` |
-| Enum values use `UPPER_SNAKE_CASE`, prefixed by the enum's name | `RECON_KIND_PROVIDER` |
-| An enum's zero value is `<ENUM>_UNSPECIFIED` | `ORDER_STATUS_UNSPECIFIED = 0;` |
-
-`buf format -w` fixes indentation and spacing, so the style does not need checking by eye. Official rules: [protobuf style guide](https://protobuf.dev/programming-guides/style/), [buf lint rules](https://buf.build/docs/lint/rules/), [buf format](https://buf.build/docs/format/).
-
-### Fields and numbers
-
-- A field's **number** identifies it on the wire. Its name does not. Never reuse or change a number. To remove a field, mark the number and name `reserved`.
-- Numbers 1–15 take one byte on the wire. Give them to the fields set most often.
-- proto3 has three kinds of scalar fields. A plain scalar field (`string`, `int64`, `bool`) has no "unset": `0`, `""` and `false` are not sent and read back as the zero value. Mark it `optional` when "not set" must differ from zero. Go then generates a pointer and a `Has` method. A message field always has presence (nil or not). This repository uses `UNSPECIFIED` enums and the zero value ("0 means the first page") instead of `optional` where it can.
-- **Times** are `google.protobuf.Timestamp`, not strings. In Go use `timestamppb.New(t)` and `ts.AsTime()`; `pbx.Time` makes the zero time an unset field. Plain dates (`2026-12-01`) stay strings with a rule on their format, as the reports do.
-- **Money and credits** are integers in the smallest unit (`int64`), never `float` or `double`.
-- **IDs** are `uint64`. JSON (grpcurl, ProtoJSON) prints 64-bit integers as strings, which is why admin's web API sends IDs as strings too.
-
-Official rules: [proto3 language guide](https://protobuf.dev/programming-guides/proto3/), [field presence](https://protobuf.dev/programming-guides/field_presence/), [enum behavior](https://protobuf.dev/programming-guides/enum/), [well-known types](https://protobuf.dev/reference/protobuf/google.protobuf/), [ProtoJSON mapping](https://protobuf.dev/programming-guides/json/), [proto best practices (dos and don'ts)](https://protobuf.dev/best-practices/dos-donts/).
-
-### Validation
-
-Field rules come from `buf/validate/validate.proto` (the `deps` entry in buf.yaml). go-framework's `grpcserver` runs the [protovalidate interceptor](https://github.com/grpc-ecosystem/go-grpc-middleware) on every call. A request that breaks a rule gets `InvalidArgument` with the field's path, and the handler never runs. Examples from this repository:
-
-```proto
-string keyword = 2 [(buf.validate.field).string.max_len = 254];
-UserStatus status = 3 [(buf.validate.field).enum.defined_only = true];   // no number outside the enum
-int32 size = 2 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
-uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
-repeated uint64 ids = 4 [(buf.validate.field).repeated = {
-  max_items: 100
-  items: {uint64: {gt: 0}}
-}];
-ReconKind kind = 2 [(buf.validate.field).enum = {in: [1, 2]}];           // a value is required
-```
-
-- Put the rules that describe the shape of a value (lengths, ranges, a required enum) in the `.proto` file, so every caller sees them. Rules that need data, such as "the order exists", stay in the service and return its own codes.
-- When a rule cannot be written with the standard rules, protovalidate also accepts [CEL expressions](https://protovalidate.com/schemas/custom-rules/).
-
-Official rules: [standard rules](https://protovalidate.com/schemas/standard-rules/), [rules reference](https://protovalidate.com/reference/rules/), [protovalidate with grpc-go](https://protovalidate.com/quickstart/grpc-go/), [protovalidate-go](https://github.com/bufbuild/protovalidate-go).
-
-## The generated Go code
-
-For `message User` and `service UserService` in package `slotdemo.auth.v1`:
-
-| Generated | Use |
-|---|---|
-| `type User struct { Id uint64; Email string; ... }` | Build with a literal: `&authv1.User{Id: 1}`. Always use it as a pointer. |
-| `func (x *User) GetEmail() string` | Read through getters: they are nil-safe. |
-| `type UserStatus int32` with constants such as `UserStatus_USER_STATUS_ACTIVE` | `.String()` gives the name. An unknown number from a newer server is kept as is (proto3 enums are open). |
-| `UserServiceClient`, `NewUserServiceClient(cc)` | The client interface and its constructor. Tests can fake the interface. |
-| `UserServiceServer`, `UnimplementedUserServiceServer`, `RegisterUserServiceServer` | What a server implements, the base it embeds, and how it registers. |
-| `UserService_ListUsers_FullMethodName` | The method's full name, e.g. for interceptors and logs. |
-
-Rules for working with messages:
-
-- **Do not copy a message by value**, and do not compare messages with `==` or `reflect.DeepEqual`. Messages hold internal state; `go vet` warns about copies. Use `proto.Clone`, `proto.Equal`, and in tests `protocmp.Transform()` with go-cmp, or compare the getters.
-- **Never edit `pkg/pb` by hand.** The next `task backend:proto` overwrites it, and CI rejects the difference.
-- Put conversions between messages and the services' own types in the service (`userMessage(u)`, `orderOf(o)`) or in `pkg/pbx`, not in the generated packages.
-- protobuf-go also offers an "opaque" API that hides the struct fields behind getters and setters (`api_level`). This repository uses the default open structs.
-
-Official rules: [Go generated code guide](https://protobuf.dev/reference/go/go-generated/), [Go FAQ](https://protobuf.dev/reference/go/faq/), [opaque API](https://protobuf.dev/reference/go/go-generated-opaque/), [gRPC Go basics](https://grpc.io/docs/languages/go/basics/).
-
-## Changing an API without breaking callers
-
-Callers and servers are deployed separately, so for a while an older caller talks to a newer server or the reverse. `buf breaking` with the `FILE` rules catches what would break them.
-
-| Safe | Breaking |
-|---|---|
-| Add a field with a new number | Change a field's number or type |
-| Add an RPC, a message or an enum value | Remove a field, an RPC, a message or an enum value (a removed field's number and name become `reserved`) |
-| Relax a validation rule | Rename anything, even a field that keeps its number: the wire is unaffected, but the Go code and JSON change |
-| | Move a message to another file or package (`FILE` rules), or reuse a reserved number |
-
-To remove a field:
-
-```proto
-message Order {
-  reserved 8;
-  reserved "provider_trade_no";
-  // ...
-}
-```
-
-When a change really must break, add a new version (`slotdemo.payment.v2`) next to `v1`, move the callers, then remove `v1`. Tightening a validation rule is not detected by `buf breaking`, but it can refuse requests that worked before: treat it as a breaking change.
-
-Official rules: [breaking rules and categories](https://buf.build/docs/breaking/rules/), [updating a message type](https://protobuf.dev/programming-guides/proto3/#updating), [Google AIP-180: backwards compatibility](https://google.aip.dev/180).
-
-## What CI checks
-
-When `app/backend/proto/`, the buf files or `pkg/pb` change, CI's `proto` job runs:
-
-1. `buf format --diff --exit-code`: the files are formatted.
-2. `buf lint`: the `STANDARD` rules.
-3. `buf generate`, then `git status pkg/pb`: the committed code is what the `.proto` files generate.
-4. `buf breaking` against the pull request's base commit (on a push, the commit before).
-
-`task backend:proto` and `task backend:proto:breaking` run the same checks locally. See [github-actions-guide.md](github-actions-guide.md) for the workflow itself.
-
-## Troubleshooting
-
-| Symptom | Cause and fix |
-|---|---|
-| CI: `pkg/pb is not what proto/ generates` | The `.proto` file changed without regenerating, or `pkg/pb` was edited. Run `task backend:proto` and commit `pkg/pb`. |
-| `buf lint`: `Enum zero value name "..." should be suffixed with "_UNSPECIFIED"` and similar | Follow the rule's message. The [rules page](https://buf.build/docs/lint/rules/) explains each rule ID. |
-| `buf breaking`: `Previously present field "8" ... was deleted` | Mark the number and name `reserved`, or bring the field back. |
-| `import "buf/validate/validate.proto": file does not exist` | The dependency is not in the cache yet: buf fetches it on the next `buf generate` (needs network). After editing `deps`, run `buf dep update`. |
-| VS Code / gopls in the go.work: `ambiguous import: found package google.golang.org/genproto/googleapis/rpc/status in multiple modules` | cockroachdb/errors still requires the old, monolithic `google.golang.org/genproto`. In a workspace, both it and the split `googleapis/rpc` module provide the package. Copy the `replace` in `go.work.example` into your `go.work`; see [08-infrastructure.md](08-infrastructure.md#go-workspace). Modules built alone (CI, Docker) are not affected. |
-| A call answers `Unimplemented` | The server runs an older build that does not have the RPC yet: its embedded `Unimplemented...Server` answers. Rebuild and restart the service. |
-| A call answers `Unauthenticated` | The `authorization: Bearer <internal token>` metadata is missing or wrong (`.secrets/internal.token`). |
-| A call answers `InvalidArgument` and the handler never ran | A protovalidate rule refused the request. The status message names the field and the rule. |
+| `unable to determine Go import path for "x.proto"` | The `.proto` file has no `go_package`, and there is no `M` option or managed mode. Turn on managed mode with `go_package_prefix`, or write `go_package` in the file. |
+| `protoc-gen-go: program not found or is not executable` | protoc cannot find the plugin on `PATH`. Put `$GOBIN` on `PATH`, or use a `go run` command list in buf.gen.yaml. |
+| `import "buf/validate/validate.proto": file does not exist` | The dependency is not in buf.yaml's `deps`, or not in buf.lock. Add it to `deps` and run `buf dep update`. With protoc, add it to `-I`. |
+| `declared in buf.yaml deps but not present in buf.lock; run "buf dep update"` | `deps` changed but buf.lock did not. Run `buf dep update`. |
+| `could not clone file://.../.git ... couldn't find remote ref main` | The ref in `buf breaking --against '.git#branch=main'` does not exist locally. `git fetch` first, or use a ref that exists (`ref=HEAD~1`, a commit SHA). |
+| lint or breaking exits with code 100 | Violations, not a tool failure. Fix them as the messages say, or adjust with `except`, `ignore` or an ignore comment. |
+| The two plugins write to different directories | Their `paths` / `module` options differ. Give both the same settings. |
+| Wrong import paths or package names in `.pb.go` | `go_package_prefix` does not match the Go module. The prefix must be the Go module path plus the subdirectory of `out` within the module. |
 
 ## References
 
-**Protocol Buffers (language and Go)**
+**protoc and the Go plugins**
 
-- [proto3 language guide](https://protobuf.dev/programming-guides/proto3/)
-- [Editions overview](https://protobuf.dev/programming-guides/editions/) (the successor of `syntax = "proto3"`; this repository stays on proto3)
-- [Style guide](https://protobuf.dev/programming-guides/style/)
-- [Dos and don'ts](https://protobuf.dev/best-practices/dos-donts/)
-- [Field presence](https://protobuf.dev/programming-guides/field_presence/) · [Enum behavior](https://protobuf.dev/programming-guides/enum/)
-- [Well-known types](https://protobuf.dev/reference/protobuf/google.protobuf/) · [ProtoJSON mapping](https://protobuf.dev/programming-guides/json/)
-- [Go tutorial](https://protobuf.dev/getting-started/gotutorial/) · [Go generated code guide](https://protobuf.dev/reference/go/go-generated/) · [Go FAQ](https://protobuf.dev/reference/go/faq/) · [Opaque API](https://protobuf.dev/reference/go/go-generated-opaque/)
-- [protobuf-go repository](https://github.com/protocolbuffers/protobuf-go) · [protoc-gen-go](https://pkg.go.dev/google.golang.org/protobuf/cmd/protoc-gen-go) · [timestamppb](https://pkg.go.dev/google.golang.org/protobuf/types/known/timestamppb)
+- [Installing protoc](https://protobuf.dev/installation/) · [protoc releases](https://github.com/protocolbuffers/protobuf/releases)
+- [Go generated code guide](https://protobuf.dev/reference/go/go-generated/) (`go_package`, `M`, `paths`, `module`) · [Go FAQ](https://protobuf.dev/reference/go/faq/)
+- [protoc-gen-go](https://pkg.go.dev/google.golang.org/protobuf/cmd/protoc-gen-go) · [protobuf-go repository](https://github.com/protocolbuffers/protobuf-go)
+- [protoc-gen-go-grpc](https://pkg.go.dev/google.golang.org/grpc/cmd/protoc-gen-go-grpc) · [protoc-gen-go-grpc options](https://github.com/grpc/grpc-go/blob/master/cmd/protoc-gen-go-grpc/README.md)
+- [The plugin protocol: pluginpb (CodeGeneratorRequest / Response)](https://pkg.go.dev/google.golang.org/protobuf/types/pluginpb)
+- [gRPC Go quickstart](https://grpc.io/docs/languages/go/quickstart/) (protoc with both plugins, end to end)
 
-**gRPC**
+**buf: getting started and configuration**
 
-- [Go quickstart](https://grpc.io/docs/languages/go/quickstart/) · [Go basics tutorial](https://grpc.io/docs/languages/go/basics/)
-- [protoc-gen-go-grpc options](https://github.com/grpc/grpc-go/blob/master/cmd/protoc-gen-go-grpc/README.md) · [package grpc](https://pkg.go.dev/google.golang.org/grpc)
-- [Status codes](https://grpc.io/docs/guides/status-codes/) · [Error handling](https://grpc.io/docs/guides/error/) · [Deadlines](https://grpc.io/docs/guides/deadlines/) · [Metadata](https://grpc.io/docs/guides/metadata/)
-- [Health checking](https://grpc.io/docs/guides/health-checking/) · [Keepalive](https://grpc.io/docs/guides/keepalive/) · [Reflection](https://grpc.io/docs/guides/reflection/) ([Go tutorial](https://github.com/grpc/grpc-go/blob/master/Documentation/server-reflection-tutorial.md))
-- [go-grpc-middleware](https://github.com/grpc-ecosystem/go-grpc-middleware) · [grpcurl](https://github.com/fullstorydev/grpcurl)
+- [Introduction](https://buf.build/docs/cli/) · [Installation](https://buf.build/docs/cli/installation/) · [Quickstart](https://buf.build/docs/generate/tutorial/)
+- [Modules and workspaces](https://buf.build/docs/cli/modules-workspaces/) · [Files and packages](https://buf.build/docs/reference/protobuf-files-and-packages/) · [Style guide](https://buf.build/docs/best-practices/style-guide/)
+- [buf.yaml](https://buf.build/docs/configuration/v2/buf-yaml/) · [buf.gen.yaml](https://buf.build/docs/configuration/v2/buf-gen-yaml/) · [buf.lock](https://buf.build/docs/configuration/v2/buf-lock/)
+- [Inputs](https://buf.build/docs/reference/inputs/) · [Images](https://buf.build/docs/reference/images/) · [Migrating to v2 configuration](https://buf.build/docs/migration-guides/migrate-v2-config-files/)
 
-**buf**
+**buf: features**
 
-- [Installation](https://buf.build/docs/cli/installation/) · [Quickstart](https://buf.build/docs/generate/tutorial/)
-- [buf.yaml](https://buf.build/docs/configuration/v2/buf-yaml/) · [buf.gen.yaml](https://buf.build/docs/configuration/v2/buf-gen-yaml/) · [buf.lock](https://buf.build/docs/configuration/v2/buf-lock/) · [Inputs](https://buf.build/docs/reference/inputs/)
-- [Generating code](https://buf.build/docs/generate/) · [Managed mode](https://buf.build/docs/generate/managed-mode/)
-- [Linting](https://buf.build/docs/lint/) · [Lint rules](https://buf.build/docs/lint/rules/)
-- [Breaking changes](https://buf.build/docs/breaking/) · [Breaking rules](https://buf.build/docs/breaking/rules/)
-- [Formatting](https://buf.build/docs/format/) · [Managing dependencies](https://buf.build/docs/bsr/module/dependency-management/)
-- CLI: [buf format](https://buf.build/docs/reference/cli/buf/format/) · [buf lint](https://buf.build/docs/reference/cli/buf/lint/) · [buf generate](https://buf.build/docs/reference/cli/buf/generate/) · [buf breaking](https://buf.build/docs/reference/cli/buf/breaking/)
+- [Generating code](https://buf.build/docs/generate/) · [Managed mode](https://buf.build/docs/generate/managed-mode/) · [Remote plugins](https://buf.build/docs/bsr/remote-plugins/) · [Plugin catalog](https://buf.build/plugins)
+- [Lint](https://buf.build/docs/lint/) · [Lint quickstart](https://buf.build/docs/lint/quickstart/) · [Lint rules and categories](https://buf.build/docs/lint/rules/)
+- [Breaking changes](https://buf.build/docs/breaking/) · [Breaking rules and categories](https://buf.build/docs/breaking/rules/)
+- [Formatting](https://buf.build/docs/format/)
+- [BSR](https://buf.build/docs/bsr/) · [Managing dependencies](https://buf.build/docs/bsr/module/dependency-management/)
 
-**protovalidate**
+**buf: command reference**
 
-- [Overview](https://protovalidate.com/) · [Quickstart](https://protovalidate.com/quickstart/) · [With grpc-go](https://protovalidate.com/quickstart/grpc-go/)
-- [Standard rules](https://protovalidate.com/schemas/standard-rules/) · [Custom (CEL) rules](https://protovalidate.com/schemas/custom-rules/) · [Rules reference](https://protovalidate.com/reference/rules/)
-- [protovalidate](https://github.com/bufbuild/protovalidate) · [protovalidate-go](https://github.com/bufbuild/protovalidate-go) · [BSR module](https://buf.build/bufbuild/protovalidate)
+- [buf build](https://buf.build/docs/reference/cli/buf/build/) · [buf format](https://buf.build/docs/reference/cli/buf/format/) · [buf lint](https://buf.build/docs/reference/cli/buf/lint/) · [buf breaking](https://buf.build/docs/reference/cli/buf/breaking/) · [buf generate](https://buf.build/docs/reference/cli/buf/generate/)
+- [buf config init](https://buf.build/docs/reference/cli/buf/config/init/) · [buf config ls-lint-rules](https://buf.build/docs/reference/cli/buf/config/ls-lint-rules/)
+- [buf dep update](https://buf.build/docs/reference/cli/buf/dep/update/) · [buf dep prune](https://buf.build/docs/reference/cli/buf/dep/prune/) · [buf dep graph](https://buf.build/docs/reference/cli/buf/dep/graph/)
+- [buf convert](https://buf.build/docs/reference/cli/buf/convert/) · [buf curl](https://buf.build/docs/reference/cli/buf/curl/) · [buf export](https://buf.build/docs/reference/cli/buf/export/) · [buf stats](https://buf.build/docs/reference/cli/buf/stats/)
 
-**API design**
+**protovalidate (an example of a BSR dependency)**
 
-- [Google AIP index](https://google.aip.dev/) · [AIP-158: pagination](https://google.aip.dev/158) · [AIP-180: backwards compatibility](https://google.aip.dev/180) · [AIP-193: errors](https://google.aip.dev/193)
-- [Google Cloud API naming conventions](https://cloud.google.com/apis/design/naming_convention)
+- [protovalidate](https://protovalidate.com/) · [BSR module](https://buf.build/bufbuild/protovalidate) · [protovalidate-go](https://github.com/bufbuild/protovalidate-go)
