@@ -91,9 +91,9 @@ E2E_LONG=1 task game:e2e          # 一併完整玩一輪 Free Spin
 cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot 數學模擬
 task client:test                 # 客戶端型別檢查與單元測試
 task client:e2e                  # 客戶端 net 層對執行中的 stack 測試
-task client:ui                   # 客戶端 UI 冒煙測試，headless Chrome（需先 task client:up）
+task client:test:browser         # 客戶端 UI 冒煙測試，headless Chrome（需先 task client:up）
 task web:test                    # 平台網站型別檢查與單元測試
-task web:ui                      # 以 Chrome 執行平台網站的 Playwright 流程（需先 task web:up）
+task web:test:browser            # 以 Chrome 執行平台網站的 Playwright 流程（需先 task web:up）
 task provider:check:slotdemo     # 以遊戲商 slotdemo 的身分對 game 執行串接檢查（docs/13）
 ```
 

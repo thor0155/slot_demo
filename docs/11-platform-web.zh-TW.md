@@ -46,10 +46,10 @@ flowchart LR
 **執行期設定。** nginx 映像在容器啟動時，依 `AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL` 產生 `config.js`（`window.__APP_CONFIG__`），同一個映像可用於各個環境。值為空時沿用 localhost 上的 docker-compose 預設。compose 中以 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL` 設定。遊戲的位址不在其中：那是 platform 遊戲目錄中該遊戲的 `launch_url`。nginx 會把不存在的路徑都導向 `index.html`（前端路由），且不快取 `config.js`。
 
 ```bash
-task web:dev     # Vite 開發伺服器 http://localhost:5175（需先以 task backend:up 啟動後端；task docker:up 會以建置好的網站占用此埠）
-task web:test    # 型別檢查與單元測試（session、HTTP refresh、i18n、登入、大廳、遊戲頁）
-task web:up      # nginx 映像 http://localhost:5175（compose profile web）
-task web:ui      # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉
+task web:dev           # Vite 開發伺服器 http://localhost:5175（需先以 task backend:up 啟動後端；task docker:up 會以建置好的網站占用此埠）
+task web:test          # 型別檢查與單元測試（session、HTTP refresh、i18n、登入、大廳、遊戲頁）
+task web:up            # nginx 映像 http://localhost:5175（compose profile web）
+task web:test:browser  # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉
 ```
 
 ## 遊戲啟動

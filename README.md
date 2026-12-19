@@ -95,13 +95,13 @@ Point `platform.slot-demo.thorlinlab.cc`, `play.slot-demo.thorlinlab.cc` and `ad
 ### Tests
 
 ```bash
-task backend:test             # unit tests of every Go module (MySQL, Redis and NATS in testcontainers)
-task backend:lint             # golangci-lint, the version CI runs; task backend:vuln for govulncheck
-task auth:e2e                 # end-to-end, against the running stack; also game, payment, platform, admin
-task provider:check:slotdemo  # conformance checks of our own game as a provider (docs/13)
-task web:test && task web:ui              # platform site: unit tests, Playwright flows
-task admin-web:test && task admin-web:ui  # back office: unit tests, Playwright flows
-task client:test && task client:e2e && task client:ui
+task backend:test                                   # unit tests of every Go module (MySQL, Redis and NATS in testcontainers)
+task backend:lint                                   # golangci-lint, the version CI runs; task backend:vuln for govulncheck
+task auth:e2e                                       # end-to-end, against the running stack; also game, payment, platform, admin
+task provider:check:slotdemo                        # conformance checks of our own game as a provider (docs/13)
+task web:test && task web:test:browser              # platform site: unit tests, Playwright flows
+task admin-web:test && task admin-web:test:browser  # back office: unit tests, Playwright flows
+task client:test && task client:e2e && task client:test:browser
 ```
 
 Run `task --list` for every task. [docs/08-infrastructure.md](docs/08-infrastructure.md#tests) lists the test options.

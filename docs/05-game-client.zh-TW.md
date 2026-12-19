@@ -119,7 +119,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
 |---|---|
 | `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式、遊戲 session（重新整理、token 被拒時結束）、啟動參數、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試 |
 | `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：以 platform 的啟動 token 換取遊戲 session（只能一次）、遊戲設定、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、下注紀錄與單局明細、auth 的玩家 token 被拒、握手被拒 |
-| `task client:ui` | 以 headless Chrome 從真正的啟動網址開啟已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：token 從網址列移除、Slot、賠率表、下注、Spin（餘額須與 platform 錢包一致）、快速模式、自動中途停止、下注紀錄、關閉。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄）。平台網站的 iframe 由 `task web:ui` 測試 |
+| `task client:test:browser` | 以 headless Chrome 從真正的啟動網址開啟已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：token 從網址列移除、Slot、賠率表、下注、Spin（餘額須與 platform 錢包一致）、快速模式、自動中途停止、下注紀錄、關閉。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄）。平台網站的 iframe 由 `task web:test:browser` 測試 |
 
 ## 引擎注意事項
 

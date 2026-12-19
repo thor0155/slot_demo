@@ -1,5 +1,5 @@
 # Tasks for the React back office (app/admin-web).
-#   task admin-web:dev   task admin-web:test   task admin-web:up   task admin-web:ui
+#   task admin-web:dev   task admin-web:test   task admin-web:up   task admin-web:test:browser
 version: "3"
 
 vars:
@@ -42,7 +42,7 @@ tasks:
     cmds:
       - docker compose --profile web up -d --build admin-web
 
-  ui:
+  test:browser:
     desc: "Browser flows in Chrome (Playwright) against the served back office (task docker:up first, or backend:up and admin-web:up; WEB_URL, CHROME_PATH)"
     dir: "{{.WEB_DIR}}"
     deps: [install]

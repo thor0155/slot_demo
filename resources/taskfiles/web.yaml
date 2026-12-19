@@ -1,5 +1,5 @@
 # Tasks for the React platform site (app/platform-web).
-#   task web:dev   task web:test   task web:up   task web:ui
+#   task web:dev   task web:test   task web:up   task web:test:browser
 version: "3"
 
 vars:
@@ -42,7 +42,7 @@ tasks:
     cmds:
       - docker compose --profile web up -d --build platform-web
 
-  ui:
+  test:browser:
     desc: "Browser flows in Chrome (Playwright) against the served site (task docker:up first, or backend:up and web:up; WEB_URL, CHROME_PATH, MAILPIT_URL)"
     dir: "{{.WEB_DIR}}"
     deps: [install]
