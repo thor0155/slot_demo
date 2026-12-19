@@ -233,7 +233,7 @@ Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs
 | `play.slot-demo.thorlinlab.cc` | `/` | game-client |
 | `admin.slot-demo.thorlinlab.cc` | `/` | admin-web, whose nginx proxies `/api/admin/` and `/ws` to admin (as in compose: the refresh cookie stays same-origin) |
 
-`/internal` gets no route at all. Services call each other through ClusterIP Services, and a NetworkPolicy can restrict the internal APIs to their callers. The sites call the APIs on their own host, so CORS stays off.
+The internal APIs are gRPC on port 9090, which gets no route at all. Services call each other through ClusterIP Services, and NetworkPolicies (`deploy/apps/base/network-policies.yaml`, `deploy/data/base/network-policies.yaml`) let only their callers reach the gRPC ports and the data stores ([09-security.md](09-security.md)). The sites call the APIs on their own host, so CORS stays off.
 
 ## CI (GitHub Actions)
 

@@ -1,0 +1,66 @@
+# Who may call each service's internal gRPC API (port grpc, 9090): only the
+# services that do (docs/07-protocol.md#internal-grpc-apis). The internal
+# token still has to be right; these keep everyone else from even connecting,
+# a pod of the sites, say, or one that was broken into.
+#
+# The HTTP ports stay open to every pod: Envoy (in envoy-gateway-system)
+# routes the public APIs to them, kubelet probes them, game calls platform's
+# provider API and platform sends game its balance callbacks. A pod selected
+# here gets only the ingress listed, so each policy names them too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: auth-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: auth }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: http }]
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
+      ports: [{ port: grpc }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: game-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: game }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: http }, { port: ws }]
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
+      ports: [{ port: grpc }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payment-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: payment }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: http }]
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
+      ports: [{ port: grpc }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: platform-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: platform }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: http }]
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: payment } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: platform-onboard } }
+      ports: [{ port: grpc }]

@@ -233,7 +233,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | `play.slot-demo.thorlinlab.cc` | `/` | game-client |
 | `admin.slot-demo.thorlinlab.cc` | `/` | admin-web，它的 nginx 把 `/api/admin/` 與 `/ws` 轉給 admin（與 compose 相同：refresh cookie 維持同源） |
 
-`/internal` 不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，並可加上 NetworkPolicy 限制內部 API 只給呼叫端存取。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
+內部 API 是 port 9090 上的 gRPC，不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，NetworkPolicy（`deploy/apps/base/network-policies.yaml`、`deploy/data/base/network-policies.yaml`）只讓呼叫端連到 gRPC port 與資料儲存（[09-security.zh-TW.md](09-security.zh-TW.md)）。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
 
 ## CI（GitHub Actions）
 

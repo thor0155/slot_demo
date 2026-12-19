@@ -30,7 +30,7 @@ A summary of the security measures across systems; see each service's document f
 |---|---|
 | Internal APIs | gRPC on port 9090, which the gateway never routes; requires the internal token (`authorization: Bearer`, compared in constant time) |
 | Provider API | Each game provider signs every request with its own secret (HMAC-SHA256 over provider, time, method, path and body; 5-minute window). Secrets are sealed at rest with AES-256-GCM. A provider reaches only its own games and the players who opened them ([13-provider-integration.md](13-provider-integration.md)) |
-| K8s | NetworkPolicy restricts callers; secrets live in Secrets |
+| K8s | NetworkPolicies: each service's gRPC port accepts only its callers (platform: admin, payment and the onboarding Job; auth, game and payment: admin), MySQL only the services and their migration Jobs, Redis only the services, Mailpit's SMTP only auth; the HTTP ports stay open for the Gateway, probes and the provider API. They need a network plugin that enforces them (Docker Desktop's kind runs kindnet, which does). NATS, from its Helm chart, has none. Secrets live in Secrets |
 | Events | NATS is reachable only inside the cluster; can add username/password |
 
 ## Game and wallet
