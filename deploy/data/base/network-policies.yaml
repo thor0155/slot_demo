@@ -1,0 +1,56 @@
+# Who may reach the data stores: the backend services and their migration
+# Jobs for MySQL, the services for Redis, auth for Mailpit's SMTP. Each
+# service still logs in to its own database only; these keep every other pod
+# (the sites, say, or one that was broken into) from connecting at all.
+# MySQL and Redis are probed by exec, so no probe needs a port. Mailpit's web
+# UI (8025) stays open: kubelet probes it, and it is reached by port-forward.
+# NATS is the Helm chart's (task k8s:nats:install), with its own pods and
+# ports, and has no policy here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mysql }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [auth, game, admin, payment, platform,
+                  auth-migrate, game-migrate, admin-migrate, payment-migrate, platform-migrate]
+      ports: [{ port: 3306 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: redis }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [auth, game, admin, payment, platform]
+      ports: [{ port: 6379 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit-ingress
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mailpit }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 8025 }]
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: auth } }
+      ports: [{ port: 1025 }]

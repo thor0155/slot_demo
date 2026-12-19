@@ -12,3 +12,4 @@ resources:
   - redis
   - mailpit
   - nats
+  - network-policies.yaml
