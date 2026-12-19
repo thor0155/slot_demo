@@ -100,7 +100,8 @@ admin:
   authGrpcAddr: ${AUTH_GRPC_ADDR:auth:9090}
   gameGrpcAddr: ${GAME_GRPC_ADDR:game:9090}
   paymentGrpcAddr: ${PAYMENT_GRPC_ADDR:payment:9090}
-  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080}
+  platformGrpcAddr: ${PLATFORM_GRPC_ADDR:platform:9090}
+  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080} # the game icons
   upstreamTimeout: ${ADMIN_UPSTREAM_TIMEOUT:5s}
   adjustLimit: ${ADMIN_ADJUST_LIMIT:100000} # credits per wallet adjustment, unless unlimited
   # the live dashboard

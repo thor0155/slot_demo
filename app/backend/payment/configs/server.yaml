@@ -58,7 +58,7 @@ payment:
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
   mockSecretFile: ${PAYMENT_MOCK_SECRET_FILE:/secrets/payment-mock.key}
   publicBaseURL: ${PAYMENT_PUBLIC_BASE_URL:http://localhost:8086} # where browsers reach this service
-  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://platform:8080} # credits paid orders
+  platformGrpcAddr: ${PLATFORM_GRPC_ADDR:platform:9090} # credits paid orders (gRPC, docs/07-protocol.md#internal-grpc-apis)
   mockAPIURL: ${PAYMENT_MOCK_API_URL:http://localhost:8080} # the mock provider's API (this service): order queries
   queryTimeout: ${PAYMENT_QUERY_TIMEOUT:5s}
   depositLimits: # the platform's, in TWD, over the last 24 hours / 7 days / 30 days

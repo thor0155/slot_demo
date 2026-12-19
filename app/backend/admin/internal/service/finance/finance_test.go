@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"slotdemo/admin/internal/service/upstream"
+	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 	commonv1 "slotdemo/pkg/pb/slotdemo/common/v1"
 	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -91,4 +93,84 @@ func TestReconRefusesUnknownNames(t *testing.T) {
 	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err))
 	r.AssertNotCalled(t, "ListRuns", mock.Anything, mock.Anything)
 	r.AssertNotCalled(t, "ListItems", mock.Anything, mock.Anything)
+}
+
+// gameReports is platform's reports, as a mock.
+type gameReports struct {
+	platformv1.ReportServiceClient
+	mock.Mock
+}
+
+func (r *gameReports) GetSummary(ctx context.Context, req *platformv1.GetSummaryRequest, _ ...grpc.CallOption) (*platformv1.GetSummaryResponse, error) {
+	args := r.Called(ctx, req)
+	return args.Get(0).(*platformv1.GetSummaryResponse), args.Error(1)
+}
+
+func (r *gameReports) GetTopPlayers(ctx context.Context, req *platformv1.GetTopPlayersRequest, _ ...grpc.CallOption) (*platformv1.GetTopPlayersResponse, error) {
+	args := r.Called(ctx, req)
+	return args.Get(0).(*platformv1.GetTopPlayersResponse), args.Error(1)
+}
+
+// users is auth's members, as a mock.
+type users struct {
+	authv1.UserServiceClient
+	mock.Mock
+}
+
+func (u *users) ListUsers(ctx context.Context, req *authv1.ListUsersRequest, _ ...grpc.CallOption) (*authv1.ListUsersResponse, error) {
+	args := u.Called(ctx, req)
+	return args.Get(0).(*authv1.ListUsersResponse), args.Error(1)
+}
+
+// The gaming reports read as the admin web reads them: the figures flat in
+// a period, a player's rank and account.
+func TestGameReportsAsTheWebReadsThem(t *testing.T) {
+	r := &gameReports{}
+	r.On("GetSummary", mock.Anything, &platformv1.GetSummaryRequest{From: "2026-12-01", To: "2026-12-31",
+		Group: platformv1.ReportGroup_REPORT_GROUP_MONTH}).
+		Return(&platformv1.GetSummaryResponse{Periods: []*platformv1.Period{{Period: "2026-12",
+			Figures: &platformv1.Figures{Bets: 1000, Wins: 900, Ggr: 100, Rtp: 0.9, Rounds: 10, Players: 2},
+			Bonuses: 30, Ngr: 70, Adjustments: -5, Deposits: 5000, NewWallets: 2}}}, nil).Once()
+	r.On("GetTopPlayers", mock.Anything, &platformv1.GetTopPlayersRequest{From: "2026-12-01", To: "2026-12-31",
+		Sort: platformv1.PlayerSort_PLAYER_SORT_BETS, Limit: 5}).
+		Return(&platformv1.GetTopPlayersResponse{Players: []*platformv1.PlayerFigures{
+			{UserId: 7, Bets: 800, Wins: 100, Ggr: 700, Rounds: 8}, {UserId: 8, Bets: 200}}}, nil).Once()
+	u := &users{}
+	u.On("ListUsers", mock.Anything, mock.MatchedBy(func(req *authv1.ListUsersRequest) bool {
+		return assert.ObjectsAreEqual([]uint64{7, 8}, req.GetIds())
+	})).Return(&authv1.ListUsersResponse{Users: []*authv1.User{{Id: 7, Email: "a@example.com", Nickname: "A"}}}, nil).Once()
+	s := NewService(&upstream.Services{GameReports: r, Users: u}, nil)
+	ctx := context.Background()
+	rng := Range{From: "2026-12-01", To: "2026-12-31"}
+
+	periods, err := s.Revenue(ctx, rng, "month")
+	require.NoError(t, err)
+	b, err := json.Marshal(periods)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"period":"2026-12","bets":1000,"wins":900,"ggr":100,"rtp":0.9,"rounds":10,"players":2,
+		"bonuses":30,"ngr":70,"adjustments":-5,"deposits":5000,"new_wallets":2,"closed":false}]`, string(b))
+
+	players, err := s.Players(ctx, rng, "bets", 5)
+	require.NoError(t, err)
+	assert.Equal(t, []Player{
+		{Rank: 1, UserID: "7", Email: "a@example.com", Nickname: "A", Bets: 800, Wins: 100, GGR: 700, Rounds: 8},
+		{Rank: 2, UserID: "8", Bets: 200},
+	}, players, "a member that is gone keeps its figures")
+	r.AssertExpectations(t)
+	u.AssertExpectations(t)
+}
+
+// An unknown grouping or sort is refused before platform is asked.
+func TestGameReportsRefuseUnknownNames(t *testing.T) {
+	r := &gameReports{}
+	s := NewService(&upstream.Services{GameReports: r}, nil)
+	rng := Range{From: "2026-12-01", To: "2026-12-01"}
+	_, err := s.Revenue(context.Background(), rng, "week")
+	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err))
+	_, err = s.Games(context.Background(), rng, "week")
+	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err))
+	_, err = s.Players(context.Background(), rng, "rounds", 5)
+	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err))
+	r.AssertNotCalled(t, "GetSummary", mock.Anything, mock.Anything)
+	r.AssertNotCalled(t, "GetTopPlayers", mock.Anything, mock.Anything)
 }

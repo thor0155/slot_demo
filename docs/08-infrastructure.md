@@ -72,8 +72,9 @@ With `go run`, each service reads `configs/*.local.yaml` (pointing at the forwar
 | payment HTTP | 8086 | 8086 |
 | payment gRPC (internal; compose: 127.0.0.1 only) | 9086 | 9086 |
 | platform HTTP | 8087 | 8087 |
+| platform gRPC (internal; compose: 127.0.0.1 only) | 9087 | 9087 |
 
-The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `PLATFORM_INTERNAL_URL` (default `http://platform:8080`) is where payment credits paid orders; game calls platform's provider API at `PLATFORM_URL` (same default). The one-shot `platform-onboard` service (image `curlimages/curl`, script `app/infra/onboard/slotdemo.sh`) onboards provider `slotdemo` and its game `cosmic-cascade` after platform starts, on every `up` ([13-provider-integration.md](13-provider-integration.md#onboarding)).
+The development stacks set `AUTH_RATE_LIMIT_MULTIPLIER`, `GAME_RATE_LIMIT_MULTIPLIER` and `PAYMENT_RATE_LIMIT_MULTIPLIER` to 20, so repeated test runs are not throttled. `PAYMENT_PUBLIC_BASE_URL` (default `http://localhost:8086`) is where browsers reach the payment service; the mock checkout links are built from it. `PLATFORM_GRPC_ADDR` (default `platform:9090`) is where payment credits paid orders and admin reaches platform; game calls platform's provider API at `PLATFORM_URL` (default `http://platform:8080`). The one-shot `platform-onboard` service (image `curlimages/curl`, script `app/infra/onboard/slotdemo.sh`) onboards provider `slotdemo` and its game `cosmic-cascade` after platform starts, on every `up` ([13-provider-integration.md](13-provider-integration.md#onboarding)).
 
 ### Tests
 

@@ -27,7 +27,7 @@ flowchart LR
     provider["mock provider<br/>daily statement"] -- reconcile --> recon[("payment_db<br/>recon runs and items")]
     orders -- reconcile --> recon
     pr -- "deposits by order" --> recon
-    pr -- "/internal/v1/reports/*" --> admin["admin"]
+    pr -- "gRPC ReportService" --> admin["admin"]
     payr -- "gRPC ReportService" --> admin
     recon -- "gRPC ReconciliationService" --> admin
     admin --> web["admin web<br/>revenue, payments, reconciliation"]
@@ -72,7 +72,7 @@ The ledger is append-only and every entry carries its type, amount and round. Re
 - **Closed days.** One hour after a day ends (`PLATFORM_REPORT_CLOSE_AFTER`), the next rebuild marks it `closed` in `report_days`. Closed days are not rebuilt by the worker, so the books for a past day stop changing.
 - **Catching up.** The stack can be down for days, as a local demo often is. Each pass therefore also rebuilds and closes every day before yesterday that is still `open`, and every missing day from the last one in `report_days` up to yesterday. A day is never closed without a rebuild after its end.
 - **First run.** With no `report_days` yet, the worker starts at the day of the earliest ledger entry (today on an empty ledger) and builds every day from there.
-- **Rebuild a range.** `POST /internal/v1/reports/rebuild {from, to}` rebuilds closed days too, after a fix or a restore, or to see today's figures without waiting for the next pass. A day after today is refused. Rebuilding a closed day writes a line to the log with the old and new totals.
+- **Rebuild a range.** `RebuildReport {from, to}` rebuilds closed days too, after a fix or a restore, or to see today's figures without waiting for the next pass. A day after today is refused. Rebuilding a closed day writes a line to the log with the old and new totals.
 - **Game on the entry.** The ledger has a `game_code` column (empty for entries without a round), written by every round entry. The migration filled it for older entries from `ref_id` (`{game}:{round_id}`), so the rebuild needs no join with `rounds` for the amounts. Rounds are counted from `rounds`, by `created_at` (indexed).
 
 Phase 4.6.4 adds providers to the catalog. The report rows keep `game_code`, and the report API also groups by provider: per-provider GGR is what a platform's revenue share with each provider is billed on.
@@ -87,15 +87,15 @@ Phase 4.6.4 adds providers to the catalog. The report rows keep `game_code`, and
 
 ### Internal report API
 
-For admin only (`X-Internal-Token`). `from` and `to` are reporting days (`YYYY-MM-DD`, both included).
+For admin and payment: platform's gRPC `slotdemo.platform.v1.ReportService` ([proto](../app/backend/proto/slotdemo/platform/v1/report.proto)), with the internal token. `from` and `to` are reporting days (`YYYY-MM-DD`, both included); a malformed, reversed or too long range is `InvalidArgument`. Until 7.5b the same calls are also served over HTTP at the paths given.
 
-| Method | Path | Answer |
-|---|---|---|
-| GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
-| GET | `/internal/v1/reports/games?from&to&group` | One row per game (per provider after 4.6.4) with the same gaming measures, over the whole range. `group` (`day`, `month` or `year`) is that of the summary it goes with and only sets the range's limit |
-| GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
-| GET | `/internal/v1/reports/deposits?from&to&after&limit` | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty. Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
-| POST | `/internal/v1/reports/rebuild` | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
+| RPC (HTTP path) | Answer |
+|---|---|
+| `GetSummary` (`/internal/v1/reports/summary?from&to&group=day\|month\|year`) | One row per period: `bets`, `wins`, `ggr`, `rtp`, `bonuses`, `ngr`, `adjustments`, `deposits`, `rounds`, `players`, `new_wallets`, `closed` |
+| `GetGameFigures` (`/internal/v1/reports/games?from&to&group`) | One row per game (per provider after 4.6.4) with the same gaming measures, over the whole range. `group` (`day`, `month` or `year`) is that of the summary it goes with and only sets the range's limit |
+| `GetTopPlayers` (`/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit`) | Top players for the range: `user_id`, `bets`, `wins`, `ggr`, `rounds`. `limit` ≤ 100 |
+| `ListDeposits` (`/internal/v1/reports/deposits?from&to&after&limit`) | The `deposit` entries of those days in ledger order, a page at a time: `{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`. `limit` ≤ 1000 (default 500); pass `next_after` as `after` for the next page, until it is empty (0 over gRPC). Paged by ledger ID, not offset, so no entry is seen twice. On closed days (over for `PLATFORM_REPORT_CLOSE_AFTER`) none is skipped either. A day not yet closed, even one just past midnight, can miss an entry that commits after a later ID was read: IDs are given at insert, not at commit. Used by payment's reconciliation, which checks a day after it closes (its look at the next day is only to match records across midnight) |
+| `RebuildReport` (`POST /internal/v1/reports/rebuild`) | `{from, to}`: rebuild those days now, closed ones too. Answers each day's `day`, `status` and totals |
 
 `group` defaults to `day`, `sort` to `ggr` and `limit` to 20. A range is limited to 400 days by day, 36 months by month and 10 years by year.
 
@@ -126,7 +126,7 @@ Money is checked across both boundaries it crosses:
 - **Provider statement.** The `Provider` interface has `Statement(ctx, from, to) ([]StatementLine, error)`: the trades of a span, each with the trade number, the order ID, the amount, the status and the time. A run asks for D−1 to D+1 and compares the paid ones.
   - Real providers publish a settlement file each day.
   - The mock provider answers from its own records, `mock_trades`, written when its checkout page charges; not from our orders. This keeps the two sides independent. Its statement endpoint is signed like its order query.
-- **Platform deposits.** A run reads platform's deposits of D−1 to D+1 a page at a time (`/internal/v1/reports/deposits`). They are complete for D, which platform has closed by the time the run starts.
+- **Platform deposits.** A run reads platform's deposits of D−1 to D+1 a page at a time (`ListDeposits`). They are complete for D, which platform has closed by the time the run starts.
 - **Making mismatches on purpose.** So reconciliation has something to find, the mock checkout page has two more buttons ([03-payment.md](03-payment.md#confirming-with-the-provider)):
   - **Pay, lose the callback**: charged, but no callback arrives. The order stays pending until expiry asks the provider, after its TTL (30 minutes), and then is paid and credited. A run in between reports `not_paid_here`; the next run clears it.
   - **Pay a wrong amount**: charged 1 more than the price. The callback is rejected and the order expires. Runs report `not_paid_here` until an admin resolves it.

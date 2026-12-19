@@ -1,0 +1,213 @@
+syntax = "proto3";
+
+package slotdemo.platform.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// ProviderService is how platform's operators onboard and run game
+// providers (docs/13-provider-integration.md): the providers and their
+// secrets, the players linked to them, their balance callbacks, and the
+// test players their test launches are for. A provider code follows the
+// game code rule (1-32 characters of [a-z0-9-], InvalidArgument).
+service ProviderService {
+  // ListProviders lists every provider.
+  rpc ListProviders(ListProvidersRequest) returns (ListProvidersResponse);
+  // PutProvider adds a provider or replaces its name, status and callback
+  // URL. A new provider has no secret: set one with SetProviderSecret.
+  rpc PutProvider(PutProviderRequest) returns (PutProviderResponse);
+  // SetProviderSecret replaces a provider's API secret and answers it, the
+  // only time platform shows it. The previous secret stops working at once.
+  // NotFound for an unknown provider.
+  rpc SetProviderSecret(SetProviderSecretRequest) returns (SetProviderSecretResponse);
+  // DeleteProvider removes a provider whose games are all gone
+  // (FailedPrecondition otherwise). NotFound when there is none.
+  rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
+  // UnlinkPlayer takes a player away from a provider, which reaches the
+  // player again only after the player opens one of its games.
+  // FailedPrecondition while the player has open rounds on its games.
+  rpc UnlinkPlayer(UnlinkPlayerRequest) returns (UnlinkPlayerResponse);
+  // ListCallbacks lists a provider's latest balance callbacks, newest
+  // first.
+  rpc ListCallbacks(ListCallbacksRequest) returns (ListCallbacksResponse);
+  // ResendCallback sends a failed callback again. NotFound when the
+  // provider has no such failed callback.
+  rpc ResendCallback(ResendCallbackRequest) returns (ResendCallbackResponse);
+  // ListTestPlayers lists the player accounts kept for testing.
+  rpc ListTestPlayers(ListTestPlayersRequest) returns (ListTestPlayersResponse);
+  // PutTestPlayer keeps a player account for testing: test launches are
+  // issued for these only.
+  rpc PutTestPlayer(PutTestPlayerRequest) returns (PutTestPlayerResponse);
+  // DeleteTestPlayer stops keeping a player account for testing.
+  rpc DeleteTestPlayer(DeleteTestPlayerRequest) returns (DeleteTestPlayerResponse);
+}
+
+// ProviderStatus says whether a provider may call platform.
+enum ProviderStatus {
+  PROVIDER_STATUS_UNSPECIFIED = 0;
+  PROVIDER_STATUS_ACTIVE = 1;
+  // Its calls are refused and its games cannot be launched.
+  PROVIDER_STATUS_SUSPENDED = 2;
+}
+
+// CallbackStatus is where a balance callback's delivery is.
+enum CallbackStatus {
+  CALLBACK_STATUS_UNSPECIFIED = 0;
+  CALLBACK_STATUS_PENDING = 1;
+  CALLBACK_STATUS_DELIVERED = 2;
+  // Still undelivered when it expired.
+  CALLBACK_STATUS_FAILED = 3;
+}
+
+message Provider {
+  string code = 1;
+  string name = 2;
+  ProviderStatus status = 3;
+  bool has_secret = 4;
+  // Receives the provider's balance callbacks; empty: none.
+  string callback_url = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+// Callback is one balance change to deliver to a provider.
+message Callback {
+  uint64 id = 1;
+  uint64 ledger_id = 2;
+  CallbackStatus status = 3;
+  uint32 attempts = 4;
+  google.protobuf.Timestamp next_attempt_at = 5;
+  google.protobuf.Timestamp expires_at = 6;
+  string last_error = 7;
+  // The JSON body sent.
+  string payload_json = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp delivered_at = 10;
+}
+
+message TestPlayer {
+  uint64 user_id = 1;
+  string operator = 2;
+  string note = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message ListProvidersRequest {}
+
+message ListProvidersResponse {
+  repeated Provider providers = 1;
+}
+
+message PutProviderRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  ProviderStatus status = 3 [(buf.validate.field).enum = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // An http or https URL, or empty for none.
+  string callback_url = 4 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string = {
+      max_len: 255
+      uri: true
+      pattern: "^https?://"
+    }
+  ];
+}
+
+message PutProviderResponse {
+  Provider provider = 1;
+}
+
+message SetProviderSecretRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  // A secret to import (32-128 printable ASCII characters); empty asks
+  // platform for a new random one.
+  string secret = 2 [(buf.validate.field).string.max_len = 128];
+}
+
+message SetProviderSecretResponse {
+  string secret = 1;
+}
+
+message DeleteProviderRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+}
+
+message DeleteProviderResponse {}
+
+message UnlinkPlayerRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  uint64 user_id = 2 [(buf.validate.field).uint64.gt = 0];
+}
+
+message UnlinkPlayerResponse {}
+
+message ListCallbacksRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  // UNSPECIFIED lists every status.
+  CallbackStatus status = 2 [(buf.validate.field).enum.defined_only = true];
+  // At most 200; 0 means 50.
+  int32 limit = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }];
+}
+
+message ListCallbacksResponse {
+  repeated Callback callbacks = 1;
+}
+
+message ResendCallbackRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  uint64 id = 2 [(buf.validate.field).uint64.gt = 0];
+}
+
+message ResendCallbackResponse {}
+
+message ListTestPlayersRequest {}
+
+message ListTestPlayersResponse {
+  repeated TestPlayer test_players = 1;
+}
+
+message PutTestPlayerRequest {
+  uint64 user_id = 1 [(buf.validate.field).uint64.gt = 0];
+  string operator = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  string note = 3 [(buf.validate.field).string.max_len = 255];
+}
+
+message PutTestPlayerResponse {}
+
+message DeleteTestPlayerRequest {
+  uint64 user_id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message DeleteTestPlayerResponse {}

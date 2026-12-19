@@ -14,6 +14,8 @@ import (
 	"slotdemo/admin/internal/service/admins"
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/upstream"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
+	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
@@ -102,21 +104,62 @@ func (g *Game) adminIcon() {
 	g.IconURL = &p
 }
 
-func gamePath(code string) string { return "/internal/v1/games/" + url.PathEscape(code) }
-
 func operator(by Actor) string { return "admin:" + strconv.FormatUint(by.Admin.ID, 10) }
+
+// gameStatuses and providerStatuses are the statuses as platform keeps them.
+var (
+	gameStatuses = map[string]platformv1.GameStatus{
+		"active":      platformv1.GameStatus_GAME_STATUS_ACTIVE,
+		"maintenance": platformv1.GameStatus_GAME_STATUS_MAINTENANCE,
+		"hidden":      platformv1.GameStatus_GAME_STATUS_HIDDEN,
+	}
+	providerStatuses = map[string]platformv1.ProviderStatus{
+		"active":    platformv1.ProviderStatus_PROVIDER_STATUS_ACTIVE,
+		"suspended": platformv1.ProviderStatus_PROVIDER_STATUS_SUSPENDED,
+	}
+)
+
+// nameOf is the name of an enum value in names.
+func nameOf[E comparable](names map[string]E, v E) string {
+	for n, x := range names {
+		if x == v {
+			return n
+		}
+	}
+	return ""
+}
+
+// gameOf is platform's game with admin's icon path.
+func gameOf(g *platformv1.Game) Game {
+	out := Game{
+		Code: g.GetCode(), Provider: g.GetProvider(), Name: g.GetName(), Status: nameOf(gameStatuses, g.GetStatus()),
+		Sort: int(g.GetSort()), LaunchURL: g.GetLaunchUrl(),
+		CreatedAt: g.GetCreatedAt().AsTime(), UpdatedAt: g.GetUpdatedAt().AsTime(),
+	}
+	if u := g.GetIconUrl(); u != "" {
+		out.IconURL = &u
+	}
+	out.adminIcon()
+	return out
+}
+
+func announcementOf(a *platformv1.Announcement) Announcement {
+	return Announcement{
+		ID: strconv.FormatUint(a.GetId(), 10), Text: a.GetText(), Sort: int(a.GetSort()),
+		StartsAt: pbx.FromTimePtr(a.GetStartsAt()), EndsAt: pbx.FromTimePtr(a.GetEndsAt()), Operator: a.GetOperator(),
+		CreatedAt: a.GetCreatedAt().AsTime(), UpdatedAt: a.GetUpdatedAt().AsTime(),
+	}
+}
 
 // Games lists every game, hidden ones included.
 func (s *Service) Games(ctx context.Context) ([]Game, error) {
-	var list []Game
-	if _, err := s.up.Platform.Get(ctx, "/internal/v1/games", nil, &list); err != nil {
+	res, err := s.up.Games.ListGames(ctx, &platformv1.ListGamesRequest{})
+	if err != nil {
 		return nil, err
 	}
-	for i := range list {
-		list[i].adminIcon()
-	}
-	if list == nil {
-		list = []Game{}
+	list := make([]Game, len(res.GetGames()))
+	for i, g := range res.GetGames() {
+		list[i] = gameOf(g)
 	}
 	return list, nil
 }
@@ -136,12 +179,13 @@ func (s *Service) game(ctx context.Context, code string) (*Game, error) {
 
 // Providers lists the providers a game can belong to.
 func (s *Service) Providers(ctx context.Context) ([]Provider, error) {
-	var list []Provider
-	if _, err := s.up.Platform.Get(ctx, "/internal/v1/providers", nil, &list); err != nil {
+	res, err := s.up.Providers.ListProviders(ctx, &platformv1.ListProvidersRequest{})
+	if err != nil {
 		return nil, err
 	}
-	if list == nil {
-		list = []Provider{}
+	list := make([]Provider, len(res.GetProviders()))
+	for i, p := range res.GetProviders() {
+		list[i] = Provider{Code: p.GetCode(), Name: p.GetName(), Status: nameOf(providerStatuses, p.GetStatus())}
 	}
 	return list, nil
 }
@@ -166,11 +210,16 @@ func (s *Service) PutGame(ctx context.Context, by Actor, code string, in GameInp
 	if create && before != nil {
 		return s.lostCreate(ctx, by, before, in, reason)
 	}
-	var after Game
-	if _, err := s.up.Platform.Do(ctx, http.MethodPut, gamePath(code), in, &after); err != nil {
+	status, ok := gameStatuses[in.Status]
+	if !ok {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "status must be active, maintenance or hidden")
+	}
+	res, err := s.up.Games.PutGame(ctx, &platformv1.PutGameRequest{Code: code, Provider: in.Provider, Name: in.Name,
+		Status: status, Sort: int32(in.Sort), LaunchUrl: in.LaunchURL}) //nolint:gosec // the handler bounds sort to int32
+	if err != nil {
 		return nil, err
 	}
-	after.adminIcon()
+	after := gameOf(res.GetGame())
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGamePut, TargetType: audit.TargetGame,
 		TargetID: code, Before: gameFields(before), After: gameFields(&after), Reason: strings.TrimSpace(reason), IP: by.IP})
 	if err != nil {
@@ -222,13 +271,13 @@ func (s *Service) lostCreate(ctx context.Context, by Actor, g *Game, in GameInpu
 }
 
 // PutIcon replaces a game's icon; platform checks the image.
-func (s *Service) PutIcon(ctx context.Context, by Actor, code, contentType string, data []byte) (*Game, error) {
-	var after Game
-	if _, err := s.up.Platform.Send(ctx, http.MethodPut, gamePath(code)+"/icon", contentType, data, &after); err != nil {
+func (s *Service) PutIcon(ctx context.Context, by Actor, code string, data []byte) (*Game, error) {
+	res, err := s.up.Games.SetGameIcon(ctx, &platformv1.SetGameIconRequest{Code: code, Image: data})
+	if err != nil {
 		return nil, err
 	}
-	after.adminIcon()
-	err := s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGameIcon, TargetType: audit.TargetGame,
+	after := gameOf(res.GetGame())
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGameIcon, TargetType: audit.TargetGame,
 		TargetID: code, After: map[string]any{"icon_url": after.IconURL, "bytes": len(data)}, IP: by.IP})
 	if err != nil {
 		return nil, err
@@ -255,7 +304,7 @@ func (s *Service) DeleteGame(ctx context.Context, by Actor, code, reason string)
 		return s.lostDelete(ctx, by, audit.TargetGame, code, audit.ActionGameDelete, reason, "game not found",
 			audit.ActionGamePut, audit.ActionGameIcon)
 	}
-	if _, err := s.up.Platform.Do(ctx, http.MethodDelete, gamePath(code), nil, nil); err != nil {
+	if _, err := s.up.Games.DeleteGame(ctx, &platformv1.DeleteGameRequest{Code: code}); err != nil {
 		return err
 	}
 	return s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionGameDelete, TargetType: audit.TargetGame,
@@ -285,12 +334,13 @@ func (s *Service) lostDelete(ctx context.Context, by Actor, targetType, targetID
 
 // Announcements lists every announcement, past and future ones included.
 func (s *Service) Announcements(ctx context.Context) ([]Announcement, error) {
-	var list []Announcement
-	if _, err := s.up.Platform.Get(ctx, "/internal/v1/announcements", nil, &list); err != nil {
+	res, err := s.up.Announcements.ListAnnouncements(ctx, &platformv1.ListAnnouncementsRequest{})
+	if err != nil {
 		return nil, err
 	}
-	if list == nil {
-		list = []Announcement{}
+	list := make([]Announcement, len(res.GetAnnouncements()))
+	for i, a := range res.GetAnnouncements() {
+		list[i] = announcementOf(a)
 	}
 	return list, nil
 }
@@ -313,19 +363,14 @@ func noticeFields(a *Announcement) map[string]any {
 	return map[string]any{"text": a.Text, "sort": a.Sort, "starts_at": a.StartsAt, "ends_at": a.EndsAt}
 }
 
-type noticeReq struct {
-	AnnouncementInput
-	Operator string `json:"operator"`
-}
-
-func noticePath(id uint64) string { return "/internal/v1/announcements/" + strconv.FormatUint(id, 10) }
-
 func (s *Service) CreateAnnouncement(ctx context.Context, by Actor, in AnnouncementInput) (*Announcement, error) {
-	var a Announcement
-	req := noticeReq{AnnouncementInput: in, Operator: operator(by)}
-	if _, err := s.up.Platform.Do(ctx, http.MethodPost, "/internal/v1/announcements", req, &a); err != nil {
+	res, err := s.up.Announcements.CreateAnnouncement(ctx, &platformv1.CreateAnnouncementRequest{
+		Text: in.Text, Sort: int32(in.Sort), StartsAt: pbx.TimePtr(in.StartsAt), EndsAt: pbx.TimePtr(in.EndsAt), //nolint:gosec // the handler bounds sort to int32
+		Operator: operator(by), IdempotencyKey: in.IdempotencyKey})
+	if err != nil {
 		return nil, err
 	}
+	a := announcementOf(res.GetAnnouncement())
 	// a retry gets the first announcement back: recorded once
 	if done, err := s.audit.Exists(ctx, audit.ActionNoticeCreate, audit.TargetNotice, a.ID); err != nil || done {
 		if err != nil {
@@ -333,7 +378,7 @@ func (s *Service) CreateAnnouncement(ctx context.Context, by Actor, in Announcem
 		}
 		return &a, nil
 	}
-	err := s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeCreate,
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeCreate,
 		TargetType: audit.TargetNotice, TargetID: a.ID, After: noticeFields(&a), IP: by.IP})
 	if err != nil {
 		return nil, err
@@ -346,11 +391,13 @@ func (s *Service) UpdateAnnouncement(ctx context.Context, by Actor, id uint64, i
 	if err != nil {
 		return nil, err
 	}
-	var a Announcement
-	req := noticeReq{AnnouncementInput: in, Operator: operator(by)}
-	if _, err := s.up.Platform.Do(ctx, http.MethodPut, noticePath(id), req, &a); err != nil {
+	res, err := s.up.Announcements.UpdateAnnouncement(ctx, &platformv1.UpdateAnnouncementRequest{
+		Id: id, Text: in.Text, Sort: int32(in.Sort), StartsAt: pbx.TimePtr(in.StartsAt), EndsAt: pbx.TimePtr(in.EndsAt), //nolint:gosec // the handler bounds sort to int32
+		Operator: operator(by)})
+	if err != nil {
 		return nil, err
 	}
+	a := announcementOf(res.GetAnnouncement())
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeUpdate,
 		TargetType: audit.TargetNotice, TargetID: a.ID, Before: noticeFields(before), After: noticeFields(&a), IP: by.IP})
 	if err != nil {
@@ -368,7 +415,7 @@ func (s *Service) DeleteAnnouncement(ctx context.Context, by Actor, id uint64) e
 	if err != nil {
 		return err
 	}
-	if _, err := s.up.Platform.Do(ctx, http.MethodDelete, noticePath(id), nil, nil); err != nil {
+	if _, err := s.up.Announcements.DeleteAnnouncement(ctx, &platformv1.DeleteAnnouncementRequest{Id: id}); err != nil {
 		return err
 	}
 	return s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionNoticeDelete,

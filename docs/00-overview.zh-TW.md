@@ -101,6 +101,7 @@ flowchart TB
 | payment HTTP | 8086 | 8080 | 8086 |
 | payment gRPC（內部） | 9086 | 9090 | 127.0.0.1:9086 |
 | platform HTTP | 8087 | 8080 | 8087 |
+| platform gRPC（內部） | 9087 | 9090 | 127.0.0.1:9087 |
 | game-client（Cocos web build，nginx） | 7456（Cocos 預覽） | 80 | 5173 |
 | platform-web（React，nginx） | 5175（Vite） | 80 | 5175 |
 | admin-web（React） | 5174（Vite） | 80 | 5174 |
@@ -198,5 +199,6 @@ slot_demo/
    - **7.2** auth：會員查詢與狀態，由 admin 呼叫 ✅
    - **7.3** game：注單、統計、線上玩家與踢人、設定，由 admin 呼叫 ✅
    - **7.4** payment：訂單、金流報表與對帳，由 admin 呼叫 ✅
-   - **7.5** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家，由 admin 與 payment 呼叫；上架遊戲的 Job 改為 platform 的 CLI 指令
+   - **7.5a** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家改走 gRPC，由 admin 與 payment 呼叫 ✅
+   - **7.5b** 遊戲商 CLI 移進 platform（`platformctl`，走 gRPC），上架改為 `platformctl apply`；端對端測試改走 gRPC，並移除 platform 的內部 HTTP 路由
    - **7.6** 收尾：移除內部 HTTP 路由與其 token middleware，更新文件

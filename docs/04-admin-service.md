@@ -98,13 +98,13 @@ The **finance** role came with the finance pages in phase 5.5 ([12-accounting.md
 | Feature | Data source |
 |---|---|
 | Member list/details, ban/unban | auth gRPC `slotdemo.auth.v1.UserService` |
-| Wallet balance, credit/debit | platform `/internal/v1/wallets*` |
-| Ledger and bet queries | platform `/internal/v1/ledger`, game gRPC `slotdemo.game.v1.RoundService` |
-| Game catalog, announcements | platform `/internal/v1/games*`, `/internal/v1/announcements*` |
+| Wallet balance, credit/debit | platform gRPC `slotdemo.platform.v1.WalletService` |
+| Ledger and bet queries | platform gRPC `WalletService.ListLedger`, game gRPC `slotdemo.game.v1.RoundService` |
+| Game catalog, announcements | platform gRPC `GameService`, `AnnouncementService`, `ProviderService` (the provider choice); icons from platform's public `/api/platform/v1/games/:code/icon` |
 | Top-up orders | payment gRPC `slotdemo.payment.v1.OrderService` |
 | Online players, kick | game gRPC `slotdemo.game.v1.PlayerService` |
 | Live monitoring | NATS `platform.round.closed`; players online from game `ListOnlinePlayers` |
-| Revenue and payment reports, reconciliation | platform `/internal/v1/reports/*`, payment gRPC `ReportService` and `ReconciliationService` ([12-accounting.md](12-accounting.md)) |
+| Revenue and payment reports, reconciliation | platform gRPC `ReportService`, payment gRPC `ReportService` and `ReconciliationService` ([12-accounting.md](12-accounting.md)) |
 | Audit logs | admin's own `audit_logs` |
 
 Every write (ban, wallet adjustment, settings change, admin account change) is written to `audit_logs`: who, what, target, before/after values, reason, IP and time. A change to admin's own data is written in the same transaction as its entry, so there is never one without the other. Phase 5.1 records sign-ins (`auth.login`), password changes (`self.password_change`) and admin account changes (`admin.create`, `admin.update`, `admin.totp_reset`, and `admin.password_reset` from the admin CLI); later phases add theirs. Phase 5.5 adds report exports (`report.export`), reconciliation runs started (`recon.start`) and issues resolved (`recon.resolve`).
@@ -117,7 +117,7 @@ Such an entry outlives the request, so a client that gives up does not cancel it
 
 ### Members and wallets (phase 5.2a)
 
-admin calls the internal APIs with the internal token (`INTERNAL_TOKEN_FILE`): auth, game and payment over gRPC at `AUTH_GRPC_ADDR`, `GAME_GRPC_ADDR` and `PAYMENT_GRPC_ADDR` (`<service>:9090` by default; [07-protocol.md](07-protocol.md#internal-grpc-apis)), platform over HTTP with `X-Internal-Token` at `PLATFORM_INTERNAL_URL` (`http://platform:8080` by default). `ADMIN_UPSTREAM_TIMEOUT` (5s) bounds each call. A refusal for something the admin asked (HTTP 400, 404, 409 or 429; gRPC `InvalidArgument`, `NotFound`, `FailedPrecondition`, `AlreadyExists`, `Aborted`, `OutOfRange` or `ResourceExhausted`) reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
+admin calls the internal APIs with the internal token (`INTERNAL_TOKEN_FILE`): auth, game, payment and platform over gRPC at `AUTH_GRPC_ADDR`, `GAME_GRPC_ADDR`, `PAYMENT_GRPC_ADDR` and `PLATFORM_GRPC_ADDR` (`<service>:9090` by default; [07-protocol.md](07-protocol.md#internal-grpc-apis)). The game icons are read over HTTP from platform at `PLATFORM_INTERNAL_URL` (`http://platform:8080` by default). `ADMIN_UPSTREAM_TIMEOUT` (5s) bounds each call. A refusal for something the admin asked (HTTP 400, 404, 409 or 429; gRPC `InvalidArgument`, `NotFound`, `FailedPrecondition`, `AlreadyExists`, `Aborted`, `OutOfRange` or `ResourceExhausted`) reaches the admin with its code and message (`InsufficientBalance`, say). Any other failure, such as a refused internal token, is a 500, so the admin web never mistakes it for its own session ending.
 
 - **Members:** the list searches the email and nickname and filters by status (pending, active, banned). A member's details add the sign-in state, the latest 20 sign-ins and the wallet. A pending member has no wallet yet: platform opens a wallet, with the signup bonus, on its first read, so admin does not read one before the email is verified.
 - **Ban and unban:** need a reason. A ban ends the member's sessions at once: auth revokes every token, and admin then asks game to close the member's game sessions (reason `banned`). game would otherwise notice only at the member's next message; a failed kick is logged and does not undo the ban, since the revoked tokens already keep the member out. A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.

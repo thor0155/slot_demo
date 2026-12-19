@@ -57,7 +57,7 @@ sequenceDiagram
         Note over Pay: one transaction
         Pay->>Pay: order FOR UPDATE, pending → paid, lease next_credit_at
     end
-    Pay->>G: POST /internal/v1/wallets/:uid/deposit (idempotent on payment:{order_id})
+    Pay->>G: gRPC WalletService.Deposit (idempotent on payment:{order_id})
     alt platform credited it
         G-->>Pay: 200 ledger entry
         Pay->>Pay: paid → credited
@@ -133,7 +133,7 @@ Every top-up counts against rolling windows: the last 24 hours, 7 days and 30 da
 | Don't trust the client | The client's "payment finished" only triggers a query. Only the server-side callback marks an order paid |
 | Checkout link | `pay_url` carries `t`, an HMAC of the order ID. Without it the checkout page answers 403, so nobody can pay or fail another player's order by guessing IDs |
 | Notify answers | `1|OK` when accepted, including repeats and when crediting is still pending. `0|<code>` with 403 for a bad signature, 400 for bad fields, an amount mismatch or a callback the provider does not confirm, 404 for an unknown order, 503 when the provider cannot be asked and 500 for an internal error (the provider should retry both). Any other error code gets the same HTTP status as in the player API |
-| Service boundary | payment has its own database and DB user and never touches another service's database. The wallet changes only through platform's `/internal/v1` API with `X-Internal-Token` |
+| Service boundary | payment has its own database and DB user and never touches another service's database. The wallet changes only through platform's internal gRPC API (`slotdemo.platform.v1.WalletService`) with the internal token |
 
 ## Provider interface
 
@@ -186,7 +186,7 @@ Order views carry `id`, `pack_code`, `amount`, `credits`, `status`, `provider`, 
 | Setting | Env | Default |
 |---|---|---|
 | `publicBaseURL` | `PAYMENT_PUBLIC_BASE_URL` | `http://localhost:8086` (where browsers reach the checkout page) |
-| `platformInternalURL` | `PLATFORM_INTERNAL_URL` | `http://platform:8080` |
+| `platformGrpcAddr` | `PLATFORM_GRPC_ADDR` | `platform:9090` (`go run`: `127.0.0.1:9087`) |
 | `orderTTL` | `PAYMENT_ORDER_TTL` | `30m` |
 | `creditInterval` | `PAYMENT_CREDIT_INTERVAL` | `2s` |
 | `creditTimeout` | `PAYMENT_CREDIT_TIMEOUT` | `5s` |

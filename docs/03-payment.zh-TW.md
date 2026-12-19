@@ -57,7 +57,7 @@ sequenceDiagram
         Note over Pay: 同一個交易
         Pay->>Pay: 訂單 FOR UPDATE，pending → paid，設定 next_credit_at 租約
     end
-    Pay->>G: POST /internal/v1/wallets/:uid/deposit（以 payment:{order_id} 冪等）
+    Pay->>G: gRPC WalletService.Deposit（以 payment:{order_id} 冪等）
     alt platform 入帳成功
         G-->>Pay: 200 帳變紀錄
         Pay->>Pay: paid → credited
@@ -133,7 +133,7 @@ mock 金流商在 payment 內扮演金流商那一端：付款頁的［付款］
 | 不信任前端 | 客戶端「付款完成」只觸發查詢，只有伺服器端回呼能把訂單標記為已付款 |
 | 付款頁連結 | `pay_url` 帶有 `t`（訂單編號的 HMAC）：少了它付款頁回 403，無法靠猜訂單編號替別人付款或讓訂單失敗 |
 | 回呼回應 | 接受時回 `1|OK`（包含重複回呼，以及入帳尚未完成的情況）；簽章錯誤回 403、欄位錯誤、金額不符或金流商未確認的回呼回 400、訂單不存在回 404，無法查詢金流商回 503、內部錯誤回 500（這兩種金流商應稍後重試）；其他錯誤碼的 HTTP status 與玩家 API 相同。內容皆為 `0|<code>` |
-| 服務邊界 | payment 有自己的資料庫和 DB 使用者，不會碰其他服務的資料庫；錢包只透過 platform 的 `/internal/v1` API（帶 `X-Internal-Token`）變動 |
+| 服務邊界 | payment 有自己的資料庫和 DB 使用者，不會碰其他服務的資料庫；錢包只透過 platform 的內部 gRPC API（`slotdemo.platform.v1.WalletService`，帶內部 token）變動 |
 
 ## Provider 介面
 
@@ -186,7 +186,7 @@ type Provider interface {
 | 設定 | 環境變數 | 預設值 |
 |---|---|---|
 | `publicBaseURL` | `PAYMENT_PUBLIC_BASE_URL` | `http://localhost:8086`（瀏覽器開啟付款頁的位址） |
-| `platformInternalURL` | `PLATFORM_INTERNAL_URL` | `http://platform:8080` |
+| `platformGrpcAddr` | `PLATFORM_GRPC_ADDR` | `platform:9090`（`go run`：`127.0.0.1:9087`） |
 | `orderTTL` | `PAYMENT_ORDER_TTL` | `30m` |
 | `creditInterval` | `PAYMENT_CREDIT_INTERVAL` | `2s` |
 | `creditTimeout` | `PAYMENT_CREDIT_TIMEOUT` | `5s` |

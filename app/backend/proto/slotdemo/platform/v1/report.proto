@@ -1,0 +1,177 @@
+syntax = "proto3";
+
+package slotdemo.platform.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// ReportService is platform's gaming reports, for the back office (admin),
+// and its deposits, for payment's reconciliation (docs/12-accounting.md).
+// Days are report days, YYYY-MM-DD in the report timezone; a range
+// includes both days and is checked by platform (InvalidArgument when
+// malformed, reversed or too long for its grouping). Amounts are cents.
+service ReportService {
+  // GetSummary is one row per period of the range, every period listed,
+  // with or without play.
+  rpc GetSummary(GetSummaryRequest) returns (GetSummaryResponse);
+  // GetGameFigures is each game played in the range, the most bet first.
+  rpc GetGameFigures(GetGameFiguresRequest) returns (GetGameFiguresResponse);
+  // GetTopPlayers is the top players of the range.
+  rpc GetTopPlayers(GetTopPlayersRequest) returns (GetTopPlayersResponse);
+  // ListDeposits pages through the deposit entries of the range's days, in
+  // ledger order. Only a closed day's list is final: reconcile a day once
+  // it is closed.
+  rpc ListDeposits(ListDepositsRequest) returns (ListDepositsResponse);
+  // RebuildReport rebuilds every day of the range now, closed days too:
+  // after a fix to the data, or to see today's figures before the next
+  // run.
+  rpc RebuildReport(RebuildReportRequest) returns (RebuildReportResponse);
+}
+
+// ReportGroup is a summary's period.
+enum ReportGroup {
+  // DAY.
+  REPORT_GROUP_UNSPECIFIED = 0;
+  REPORT_GROUP_DAY = 1;
+  REPORT_GROUP_MONTH = 2;
+  REPORT_GROUP_YEAR = 3;
+}
+
+// PlayerSort is what the top players are ranked by.
+enum PlayerSort {
+  // GGR.
+  PLAYER_SORT_UNSPECIFIED = 0;
+  PLAYER_SORT_GGR = 1;
+  PLAYER_SORT_BETS = 2;
+  PLAYER_SORT_WINS = 3;
+}
+
+// Figures are the gaming figures of a period or a game. Bets are net of
+// rollbacks; GGR is bets - wins; RTP is wins / bets (0 without bets).
+message Figures {
+  int64 bets = 1;
+  int64 wins = 2;
+  int64 ggr = 3;
+  double rtp = 4;
+  int64 rounds = 5;
+  int64 players = 6;
+}
+
+// Period is one row of the summary. Bonuses are the signup bonuses and
+// the bonuses admins gave; NGR is GGR - bonuses. Adjustments (corrections)
+// are apart and not in NGR.
+message Period {
+  // 2026-12-14, 2026-12 or 2026, as grouped.
+  string period = 1;
+  Figures figures = 2;
+  int64 bonuses = 3;
+  int64 ngr = 4;
+  int64 adjustments = 5;
+  int64 deposits = 6;
+  int64 new_wallets = 7;
+  // Every day of the period is closed: its figures no longer change.
+  bool closed = 8;
+}
+
+// GameFigures is one game's figures; provider is empty for a game no
+// longer in the catalog.
+message GameFigures {
+  string game_code = 1;
+  string provider = 2;
+  Figures figures = 3;
+}
+
+// PlayerFigures is one player's figures over a range.
+message PlayerFigures {
+  uint64 user_id = 1;
+  int64 bets = 2;
+  int64 wins = 3;
+  int64 ggr = 4;
+  int64 rounds = 5;
+}
+
+// Deposit is a top-up credited to a wallet.
+message Deposit {
+  // payment's order ID.
+  string order_id = 1;
+  uint64 user_id = 2;
+  int64 amount = 3;
+  uint64 ledger_id = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+// RebuiltDay is a day rebuilt, with its play.
+message RebuiltDay {
+  string day = 1;
+  // open or closed.
+  string status = 2;
+  // Net of rollbacks.
+  int64 bets = 3;
+  int64 wins = 4;
+  int64 rounds = 5;
+  int64 players = 6;
+}
+
+message GetSummaryRequest {
+  string from = 1;
+  string to = 2;
+  ReportGroup group = 3 [(buf.validate.field).enum.defined_only = true];
+}
+
+message GetSummaryResponse {
+  repeated Period periods = 1;
+}
+
+message GetGameFiguresRequest {
+  string from = 1;
+  string to = 2;
+  // The grouping of the summary the figures go with, for the range's limit
+  // only: the games are summed over the whole range.
+  ReportGroup group = 3 [(buf.validate.field).enum.defined_only = true];
+}
+
+message GetGameFiguresResponse {
+  repeated GameFigures games = 1;
+}
+
+message GetTopPlayersRequest {
+  string from = 1;
+  string to = 2;
+  PlayerSort sort = 3 [(buf.validate.field).enum.defined_only = true];
+  // At most 100; 0 means 20.
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+}
+
+message GetTopPlayersResponse {
+  repeated PlayerFigures players = 1;
+}
+
+message ListDepositsRequest {
+  string from = 1;
+  string to = 2;
+  // The ledger ID the page starts after; 0 from the first.
+  uint64 after = 3;
+  // At most 1000; 0 means 500.
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+}
+
+message ListDepositsResponse {
+  repeated Deposit deposits = 1;
+  // The after of the next page; 0 on the last one.
+  uint64 next_after = 2;
+}
+
+message RebuildReportRequest {
+  string from = 1;
+  string to = 2;
+}
+
+message RebuildReportResponse {
+  repeated RebuiltDay days = 1;
+}

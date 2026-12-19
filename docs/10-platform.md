@@ -149,7 +149,19 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 
 `GET /api/platform/v1/games/:code/icon?v=` needs no token: a listed game's icon (`404` for a hidden game or one without an icon), cached for good when `v` is the current version.
 
-Internal API, for payment and admin only (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`). Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)):
+Internal API, for payment and admin only: gRPC package `slotdemo.platform.v1` ([proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)) on port 9090 (`go run`: 9087), with the internal token (a wrong or missing one is `PermissionDenied`). The Gateway never routes it. Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)). Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
+
+| Service | RPCs |
+|---|---|
+| `WalletService` | `GetWallet`, `Deposit` (payment), `AdjustWallet`, `ListLedger` |
+| `GameService` | `ListGames`, `PutGame`, `SetGameIcon`, `DeleteGame`, `TestLaunch` |
+| `AnnouncementService` | `ListAnnouncements`, `CreateAnnouncement`, `UpdateAnnouncement`, `DeleteAnnouncement` |
+| `ProviderService` | `ListProviders`, `PutProvider`, `SetProviderSecret`, `DeleteProvider`, `UnlinkPlayer`, `ListCallbacks`, `ResendCallback`, `ListTestPlayers`, `PutTestPlayer`, `DeleteTestPlayer` |
+| `ReportService` | Gaming reports and their rebuild, deposits for payment's reconciliation ([12-accounting.md](12-accounting.md#internal-report-api)) |
+
+Each RPC does what the HTTP route of the same name below does, with the same rules; enums replace the status and type names, and a refusal's code carries over (`FailedPrecondition` with `InsufficientBalance`, `Conflict`, or `Maintenance` for a test launch while the provider is suspended; `NotFound`; `InvalidArgument`).
+
+The same API over HTTP, kept until 7.5b for `providerctl`, the onboarding job and the end-to-end suites (`X-Internal-Token`, never routed by the gateway; a wrong or missing token is `403`):
 
 | Method | Path | Description |
 |---|---|---|

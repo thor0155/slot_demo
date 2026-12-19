@@ -1,13 +1,16 @@
 // Package apierr holds the error codes of the slot platform on top of the
-// generic ones in go-framework's errorx, and maps each to its HTTP status.
-// Clients branch on the code, never on the message (see docs/07-protocol.md).
+// generic ones in go-framework's errorx, and maps each to its HTTP status (and
+// those an internal gRPC API answers with to a gRPC code). Clients branch on
+// the code, never on the message (see docs/07-protocol.md).
 package apierr
 
 import (
 	"net/http"
 
 	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/httpx"
+	"google.golang.org/grpc/codes"
 )
 
 const (
@@ -69,5 +72,13 @@ func init() {
 		CodeProviderUnavailable:   http.StatusServiceUnavailable,
 	} {
 		httpx.RegisterStatus(code, status)
+	}
+	// The codes an internal gRPC API answers with (docs/07-protocol.md#internal-grpc-apis):
+	// a wallet change refused for the balance or the round, and a test
+	// launch refused while the game's provider is suspended. Each is a
+	// refusal (FailedPrecondition), so the caller gets the code; Unavailable
+	// would leave the outcome unknown and lose it.
+	for _, code := range []errorx.ErrorCode{CodeInsufficientBalance, CodeRoundClosed, CodeTransactionRolledBack, CodeMaintenance} {
+		grpcx.RegisterCode(code, codes.FailedPrecondition)
 	}
 }

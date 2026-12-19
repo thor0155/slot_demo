@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package slotdemo.platform.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "slotdemo/common/v1/page.proto";
+
+// WalletService is platform's player wallets for the other services: admin
+// reads balances and the ledger and adjusts balances; payment credits paid
+// top-ups (docs/10-platform.md). Amounts are cents.
+service WalletService {
+  // GetWallet reads a player's wallet; a player without one gets a new,
+  // empty wallet.
+  rpc GetWallet(GetWalletRequest) returns (GetWalletResponse);
+  // AdjustWallet gives a bonus or makes a correction. Idempotent on the
+  // key: a retry answers the first entry. FailedPrecondition (Conflict)
+  // when a debit would take the balance below zero, or the key was used
+  // for another change.
+  rpc AdjustWallet(AdjustWalletRequest) returns (AdjustWalletResponse);
+  // Deposit credits a paid top-up order. Idempotent on the order: a retry
+  // answers the first entry.
+  rpc Deposit(DepositRequest) returns (DepositResponse);
+  // ListLedger pages through the ledger, newest first.
+  rpc ListLedger(ListLedgerRequest) returns (ListLedgerResponse);
+}
+
+// LedgerType is what a ledger entry records.
+enum LedgerType {
+  LEDGER_TYPE_UNSPECIFIED = 0;
+  LEDGER_TYPE_SIGNUP_BONUS = 1;
+  LEDGER_TYPE_BET = 2;
+  LEDGER_TYPE_PAYOUT = 3;
+  LEDGER_TYPE_BET_ROLLBACK = 4;
+  LEDGER_TYPE_DEPOSIT = 5;
+  // A correction by an admin.
+  LEDGER_TYPE_ADMIN_ADJUST = 6;
+  // Credits an admin gave away.
+  LEDGER_TYPE_BONUS = 7;
+}
+
+// AdjustKind is what an admin's adjustment is.
+enum AdjustKind {
+  ADJUST_KIND_UNSPECIFIED = 0;
+  // A credit given away (a ledger BONUS).
+  ADJUST_KIND_BONUS = 1;
+  // A credit or debit setting a balance right (a ledger ADMIN_ADJUST).
+  ADJUST_KIND_CORRECTION = 2;
+}
+
+message Wallet {
+  uint64 user_id = 1;
+  int64 balance = 2;
+  google.protobuf.Timestamp updated_at = 3;
+}
+
+// LedgerEntry is one change of a balance.
+message LedgerEntry {
+  uint64 id = 1;
+  uint64 user_id = 2;
+  LedgerType type = 3;
+  // Signed: a debit is negative.
+  int64 amount = 4;
+  int64 balance_after = 5;
+  // What the entry belongs to: round, payment, admin or wallet, and its ID.
+  string ref_type = 6;
+  string ref_id = 7;
+  // Who made it, for an admin's change ("admin:<id>").
+  string operator = 8;
+  string remark = 9;
+  google.protobuf.Timestamp created_at = 10;
+}
+
+message GetWalletRequest {
+  uint64 user_id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message GetWalletResponse {
+  Wallet wallet = 1;
+}
+
+message AdjustWalletRequest {
+  uint64 user_id = 1 [(buf.validate.field).uint64.gt = 0];
+  AdjustKind kind = 2 [(buf.validate.field).enum = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // Signed; not zero.
+  int64 amount = 3 [(buf.validate.field).int64 = {
+    not_in: [0]
+  }];
+  string reason = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  string idempotency_key = 5 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 64
+  }];
+  string operator = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message AdjustWalletResponse {
+  LedgerEntry entry = 1;
+}
+
+message DepositRequest {
+  uint64 user_id = 1 [(buf.validate.field).uint64.gt = 0];
+  // payment's order ID.
+  string order_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  int64 amount = 3 [(buf.validate.field).int64.gt = 0];
+  string remark = 4 [(buf.validate.field).string.max_len = 255];
+}
+
+message DepositResponse {
+  LedgerEntry entry = 1;
+}
+
+message ListLedgerRequest {
+  slotdemo.common.v1.PageRequest page = 1;
+  // 0 lists every player.
+  uint64 user_id = 2;
+  // UNSPECIFIED lists every type.
+  LedgerType type = 3 [(buf.validate.field).enum.defined_only = true];
+  // [from, to); either may be unset.
+  google.protobuf.Timestamp from = 4;
+  google.protobuf.Timestamp to = 5;
+}
+
+message ListLedgerResponse {
+  repeated LedgerEntry entries = 1;
+  slotdemo.common.v1.PageInfo page = 2;
+}

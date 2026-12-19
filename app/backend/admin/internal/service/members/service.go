@@ -10,8 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +24,7 @@ import (
 	commonv1 "slotdemo/pkg/pb/slotdemo/common/v1"
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
 	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
@@ -91,9 +90,40 @@ type LedgerEntry struct {
 	BalanceAfter int64     `json:"balance_after"`
 	RefType      string    `json:"ref_type"`
 	RefID        string    `json:"ref_id"`
-	Operator     string    `json:"operator"`
-	Remark       string    `json:"remark"`
+	Operator     string    `json:"operator,omitempty"`
+	Remark       string    `json:"remark,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+// ledgerTypes are the ledger entry types, as platform keeps them.
+var ledgerTypes = map[string]platformv1.LedgerType{
+	"signup_bonus": platformv1.LedgerType_LEDGER_TYPE_SIGNUP_BONUS,
+	"bet":          platformv1.LedgerType_LEDGER_TYPE_BET,
+	"payout":       platformv1.LedgerType_LEDGER_TYPE_PAYOUT,
+	"bet_rollback": platformv1.LedgerType_LEDGER_TYPE_BET_ROLLBACK,
+	"deposit":      platformv1.LedgerType_LEDGER_TYPE_DEPOSIT,
+	"admin_adjust": platformv1.LedgerType_LEDGER_TYPE_ADMIN_ADJUST,
+	"bonus":        platformv1.LedgerType_LEDGER_TYPE_BONUS,
+}
+
+func ledgerEntryOf(e *platformv1.LedgerEntry) LedgerEntry {
+	out := LedgerEntry{
+		ID: strconv.FormatUint(e.GetId(), 10), UserID: strconv.FormatUint(e.GetUserId(), 10),
+		Amount: e.GetAmount(), BalanceAfter: e.GetBalanceAfter(), RefType: e.GetRefType(), RefID: e.GetRefId(),
+		Operator: e.GetOperator(), Remark: e.GetRemark(), CreatedAt: e.GetCreatedAt().AsTime(),
+	}
+	for name, t := range ledgerTypes {
+		if t == e.GetType() {
+			out.Type = name
+		}
+	}
+	return out
+}
+
+// adjustKinds are the adjustment kinds, as platform takes them.
+var adjustKinds = map[string]platformv1.AdjustKind{
+	AdjustBonus:      platformv1.AdjustKind_ADJUST_KIND_BONUS,
+	AdjustCorrection: platformv1.AdjustKind_ADJUST_KIND_CORRECTION,
 }
 
 // Actor is the admin making a change.
@@ -109,8 +139,6 @@ type Service struct {
 func NewService(cfg *config.Config, up *upstream.Services, au *audit.Service, logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, up: up, audit: au, logger: logger.Named("members")}
 }
-
-func walletPath(id uint64) string { return "/internal/v1/wallets/" + strconv.FormatUint(id, 10) }
 
 // List pages through members; keyword matches the email or nickname.
 func (s *Service) List(ctx context.Context, keyword, status string, page, size int) ([]Member, *upstream.Page, error) {
@@ -145,11 +173,11 @@ func (s *Service) Get(ctx context.Context, id uint64) (*Detail, error) {
 		return nil, err
 	}
 	if d.Status != StatusPending {
-		var w Wallet
-		if _, err := s.up.Platform.Get(ctx, walletPath(id), nil, &w); err != nil {
+		res, err := s.up.Wallets.GetWallet(ctx, &platformv1.GetWalletRequest{UserId: id})
+		if err != nil {
 			return nil, err
 		}
-		d.Wallet = &w
+		d.Wallet = &Wallet{Balance: res.GetWallet().GetBalance(), UpdatedAt: res.GetWallet().GetUpdatedAt().AsTime()}
 	}
 	if d.RecentLogins == nil {
 		d.RecentLogins = []Login{}
@@ -335,13 +363,13 @@ func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInpu
 	if m.Status == StatusPending {
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the member is not verified yet")
 	}
-	var e LedgerEntry
-	_, err = s.up.Platform.Do(ctx, http.MethodPost, walletPath(id)+"/adjust", map[string]any{
-		"kind": in.Kind, "amount": in.Amount, "reason": reason, "idempotency_key": in.IdempotencyKey,
-		"operator": "admin:" + strconv.FormatUint(by.Admin.ID, 10)}, &e)
+	res, err := s.up.Wallets.AdjustWallet(ctx, &platformv1.AdjustWalletRequest{
+		UserId: id, Kind: adjustKinds[in.Kind], Amount: in.Amount, Reason: reason, IdempotencyKey: in.IdempotencyKey,
+		Operator: "admin:" + strconv.FormatUint(by.Admin.ID, 10)})
 	if err != nil {
 		return nil, err
 	}
+	e := ledgerEntryOf(res.GetEntry())
 	done, err := s.audit.Has(ctx, audit.ActionWalletAdjust, audit.TargetMember, m.ID, "$.ledger_id", e.ID)
 	if err != nil || done {
 		return &e, err
@@ -373,23 +401,39 @@ func needReason(r string) (string, error) {
 	return r, nil
 }
 
-// Records serves the record queries: they are handed on to the owning
-// service as they are, with only the filters it knows.
+// Records serves the record queries of the services owning the records.
 type Records struct {
 	up *upstream.Services
 }
 
 func NewRecords(up *upstream.Services) *Records { return &Records{up: up} }
 
-// list reads a list from c at path with the query; data stays raw.
-func list(ctx context.Context, c *upstream.Client, path string, q url.Values) (json.RawMessage, *upstream.Page, error) {
-	var data json.RawMessage
-	p, err := c.Get(ctx, path, q, &data)
-	return data, p, err
+// LedgerFilter is the ledger search, any of the filters set.
+type LedgerFilter struct {
+	Page, Size int
+	UserID     uint64
+	Type       string // a ledger entry type; "" for any
+	From, To   *time.Time
 }
 
-func (r *Records) Ledger(ctx context.Context, q url.Values) (json.RawMessage, *upstream.Page, error) {
-	return list(ctx, r.up.Platform, "/internal/v1/ledger", q)
+// Ledger is the ledger search, newest first.
+func (r *Records) Ledger(ctx context.Context, f LedgerFilter) ([]LedgerEntry, *upstream.Page, error) {
+	t, ok := ledgerTypes[f.Type]
+	if !ok && f.Type != "" {
+		return nil, nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest,
+			"type: signup_bonus, bet, payout, bet_rollback, deposit, admin_adjust or bonus")
+	}
+	res, err := r.up.Wallets.ListLedger(ctx, &platformv1.ListLedgerRequest{
+		Page: pbx.Request(f.Page, f.Size), UserId: f.UserID, Type: t, From: pbx.TimePtr(f.From), To: pbx.TimePtr(f.To),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]LedgerEntry, len(res.GetEntries()))
+	for i, e := range res.GetEntries() {
+		out[i] = ledgerEntryOf(e)
+	}
+	return out, pageOf(res.GetPage()), nil
 }
 
 // RoundFilter is the bet search: settled rounds, any of the filters set.
