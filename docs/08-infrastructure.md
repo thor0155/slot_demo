@@ -91,9 +91,9 @@ E2E_LONG=1 task game:e2e          # also plays a free spin feature through
 cd app/backend/game && go run ./cmd/rtpsim -rounds 100000000   # slot math simulation
 task client:test                 # client type check and unit tests
 task client:e2e                  # client net layer against a running stack
-task client:test:browser         # client UI smoke test in headless Chrome (after task client:up)
+task client:test:browser         # client UI smoke test in headless Chrome (after task docker:up, or backend:up and client:up)
 task web:test                    # platform site type check and unit tests
-task web:test:browser            # platform site flows with Playwright in Chrome (after task web:up)
+task web:test:browser            # platform site flows with Playwright in Chrome (after task docker:up, or backend:up and web:up)
 task provider:check:slotdemo     # conformance checks of game as provider slotdemo (docs/13)
 ```
 
