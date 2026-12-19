@@ -99,6 +99,7 @@ flowchart TB
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
 | payment HTTP | 8086 | 8080 | 8086 |
+| payment gRPC（內部） | 9086 | 9090 | 127.0.0.1:9086 |
 | platform HTTP | 8087 | 8080 | 8087 |
 | game-client（Cocos web build，nginx） | 7456（Cocos 預覽） | 80 | 5173 |
 | platform-web（React，nginx） | 5175（Vite） | 80 | 5175 |
@@ -196,6 +197,6 @@ slot_demo/
    - **7.1** 工具鏈：buf 模組 `proto/`、產生的 `pkg/pb`、`task backend:proto`、CI 檢查（格式、lint、產生的程式碼、不相容修改） ✅
    - **7.2** auth：會員查詢與狀態，由 admin 呼叫 ✅
    - **7.3** game：注單、統計、線上玩家與踢人、設定，由 admin 呼叫 ✅
-   - **7.4** payment：訂單、金流報表與對帳，由 admin 呼叫
+   - **7.4** payment：訂單、金流報表與對帳，由 admin 呼叫 ✅
    - **7.5** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家，由 admin 與 payment 呼叫；上架遊戲的 Job 改為 platform 的 CLI 指令
    - **7.6** 收尾：移除內部 HTTP 路由與其 token middleware，更新文件

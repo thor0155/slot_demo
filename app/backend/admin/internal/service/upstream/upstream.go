@@ -1,6 +1,7 @@
 // Package upstream calls the internal APIs of the services that own the
-// members (auth, over gRPC), rounds and online players (game, over gRPC),
-// wallets and ledger (platform) and top-up orders (payment). admin never reads their
+// members (auth), rounds and online players (game), top-up orders, the cash
+// report and reconciliation (payment), all over gRPC, and wallets and ledger
+// (platform). admin never reads their
 // databases (docs/04-admin-service.md). Phase 7 moves the HTTP ones to gRPC
 // one service at a time (docs/07-protocol.md#internal-grpc-apis).
 package upstream
@@ -17,6 +18,7 @@ import (
 	"slotdemo/admin/internal/config"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
+	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
@@ -45,8 +47,10 @@ type Services struct {
 	Users    authv1.UserServiceClient
 	Rounds   gamev1.RoundServiceClient
 	Players  gamev1.PlayerServiceClient
+	Orders   paymentv1.OrderServiceClient
+	Reports  paymentv1.ReportServiceClient
+	Recon    paymentv1.ReconciliationServiceClient
 	Platform *Client
-	Payment  *Client
 
 	conns []*grpcx.ClientConn
 }
@@ -60,22 +64,39 @@ func New(cfg *config.Config) (*Services, error) {
 	c := func(name, base string) *Client {
 		return &Client{name: name, baseURL: strings.TrimRight(base, "/"), token: token, http: h}
 	}
-	auth, err := Dial("auth", cfg.AuthGrpcAddr, cfg.UpstreamTimeout, token)
+	var conns []*grpcx.ClientConn
+	dial := func(name, addr string) (*grpcx.ClientConn, error) {
+		cc, err := Dial(name, addr, cfg.UpstreamTimeout, token)
+		if err != nil {
+			for _, c := range conns {
+				_ = c.Close(context.Background())
+			}
+			return nil, err
+		}
+		conns = append(conns, cc)
+		return cc, nil
+	}
+	auth, err := dial("auth", cfg.AuthGrpcAddr)
 	if err != nil {
 		return nil, err
 	}
-	game, err := Dial("game", cfg.GameGrpcAddr, cfg.UpstreamTimeout, token)
+	game, err := dial("game", cfg.GameGrpcAddr)
 	if err != nil {
-		_ = auth.Close(context.Background())
+		return nil, err
+	}
+	payment, err := dial("payment", cfg.PaymentGrpcAddr)
+	if err != nil {
 		return nil, err
 	}
 	return &Services{
 		Users:    authv1.NewUserServiceClient(auth),
 		Rounds:   gamev1.NewRoundServiceClient(game),
 		Players:  gamev1.NewPlayerServiceClient(game),
+		Orders:   paymentv1.NewOrderServiceClient(payment),
+		Reports:  paymentv1.NewReportServiceClient(payment),
+		Recon:    paymentv1.NewReconciliationServiceClient(payment),
 		Platform: c("platform", cfg.PlatformInternalURL),
-		Payment:  c("payment", cfg.PaymentInternalURL),
-		conns:    []*grpcx.ClientConn{auth, game},
+		conns:    conns,
 	}, nil
 }
 

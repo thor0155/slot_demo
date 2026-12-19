@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+package slotdemo.payment.v1;
+
+import "buf/validate/validate.proto";
+
+// ReportService is payment's cash report for the back office (admin)
+// (docs/12-accounting.md). Days are report days, YYYY-MM-DD in the report
+// timezone; a range includes both days and is checked by payment
+// (InvalidArgument when malformed, reversed or too long for its grouping).
+service ReportService {
+  // GetPaymentReport is the cash report: one row per period, every period
+  // listed; or, by_pack, one row per period and pack sold in it.
+  rpc GetPaymentReport(GetPaymentReportRequest) returns (GetPaymentReportResponse);
+  // RebuildReport rebuilds every day of the range now, closed days too:
+  // after a fix to the data. A day after today is InvalidArgument.
+  rpc RebuildReport(RebuildReportRequest) returns (RebuildReportResponse);
+}
+
+// ReportGroup is a report's period.
+enum ReportGroup {
+  // DAY.
+  REPORT_GROUP_UNSPECIFIED = 0;
+  REPORT_GROUP_DAY = 1;
+  REPORT_GROUP_MONTH = 2;
+  REPORT_GROUP_YEAR = 3;
+}
+
+message GetPaymentReportRequest {
+  string from = 1;
+  string to = 2;
+  ReportGroup group = 3 [(buf.validate.field).enum.defined_only = true];
+  bool by_pack = 4;
+}
+
+// PaymentRow is one row of the cash report. paid_amount is (simulated) TWD;
+// credited_credits are cents.
+message PaymentRow {
+  // 2026-12-14, 2026-12 or 2026, as grouped.
+  string period = 1;
+  // Set by pack only.
+  string pack_code = 2;
+  int64 created = 3;
+  int64 paid = 4;
+  int64 paid_amount = 5;
+  int64 credited = 6;
+  int64 credited_credits = 7;
+  int64 failed = 8;
+  int64 expired = 9;
+  // Every day of the period is closed: its figures no longer change.
+  bool closed = 10;
+}
+
+message GetPaymentReportResponse {
+  repeated PaymentRow rows = 1;
+}
+
+message RebuildReportRequest {
+  string from = 1;
+  string to = 2;
+}
+
+// RebuiltDay is a day rebuilt, with its totals.
+message RebuiltDay {
+  string day = 1;
+  // open or closed.
+  string status = 2;
+  int64 created = 3;
+  int64 paid = 4;
+  int64 paid_amount = 5;
+  int64 credited = 6;
+  int64 credited_credits = 7;
+}
+
+message RebuildReportResponse {
+  repeated RebuiltDay days = 1;
+}

@@ -14,7 +14,11 @@ const internal = () => ({ 'X-Internal-Token': readFileSync(process.env.INTERNAL_
 /** Today's report day (REPORT_TIMEZONE of the stack). */
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
 
-/** Rebuilds today's report of a service, so the pages show it now. */
+/**
+ * Rebuilds today's report of platform, so the pages show it now. payment's
+ * internal API is gRPC only; the stack rebuilds its report every 5 seconds
+ * (PAYMENT_REPORT_INTERVAL), and the payments page is reloaded until it shows.
+ */
 async function rebuild(request: APIRequestContext, base: string) {
     const r = await request.post(`${base}/internal/v1/reports/rebuild`, { headers: internal(), data: { from: today(), to: today() } });
     expect(r.status()).toBe(200);
@@ -41,7 +45,6 @@ test('the finance pages show the books and reconcile a wrong charge', async ({ p
         await provider.settle(player, 500, 0);
         const order = await wrongCharge(request, player);
         await rebuild(request, platformURL);
-        await rebuild(request, paymentURL);
 
         // revenue: today is still changing; the game played is listed; CSV export
         await signInSuper(page, '/revenue');
@@ -70,7 +73,10 @@ test('the finance pages show the books and reconcile a wrong charge', async ({ p
         // payments by pack
         await page.getByTestId('nav').getByText('Payments', { exact: true }).click();
         await page.getByTestId('by-pack').click();
-        await expect(page.getByTestId('payments-report-table').getByRole('row', { name: /pack_100/ }).first()).toBeVisible();
+        await expect(async () => {
+            await page.getByRole('button', { name: 'Reload' }).click();
+            await expect(page.getByTestId('payments-report-table').getByRole('row', { name: /pack_100/ }).first()).toBeVisible({ timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
 
         // reconcile today with the provider: the wrong charge is an open issue
         await page.getByTestId('nav').getByText('Reconciliation').click();

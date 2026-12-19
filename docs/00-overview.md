@@ -99,6 +99,7 @@ flowchart TB
 | admin HTTP | 8084 | 8080 | 8084 |
 | admin WebSocket | 8085 | 8081 | 8085 |
 | payment HTTP | 8086 | 8080 | 8086 |
+| payment gRPC (internal) | 9086 | 9090 | 127.0.0.1:9086 |
 | platform HTTP | 8087 | 8080 | 8087 |
 | game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 80 | 5173 |
 | platform-web (React, nginx) | 5175 (Vite) | 80 | 5175 |
@@ -196,6 +197,6 @@ slot_demo/
    - **7.1** tooling: buf module `proto/`, generated `pkg/pb`, `task backend:proto`, CI checks (format, lint, generated code, breaking changes) ✅
    - **7.2** auth: user queries and status, called by admin ✅
    - **7.3** game: rounds, statistics, online players and kicks, settings, called by admin ✅
-   - **7.4** payment: orders, payment reports and reconciliation, called by admin
+   - **7.4** payment: orders, payment reports and reconciliation, called by admin ✅
    - **7.5** platform: wallets, ledger, catalog, providers, announcements, reports, test players, called by admin and payment; the onboarding Job becomes a platform CLI command
    - **7.6** cleanup: the internal HTTP routes and their token middleware removed, documents updated

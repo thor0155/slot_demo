@@ -1,0 +1,164 @@
+syntax = "proto3";
+
+package slotdemo.payment.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "slotdemo/common/v1/page.proto";
+
+// ReconciliationService is payment's reconciliation for the back office
+// (admin): a day's orders against the provider's statement or platform's
+// deposits, and the issues found (docs/12-accounting.md). Days are
+// YYYY-MM-DD in the report timezone.
+service ReconciliationService {
+  // ListRuns lists runs, newest first.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  // GetRun reads a run, to follow it until it is done or failed. NotFound
+  // when there is no such run.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+  // StartRun starts a run of a day and kind and answers at once with it,
+  // running. FailedPrecondition (Conflict) while one of that day and kind
+  // runs.
+  rpc StartRun(StartRunRequest) returns (StartRunResponse);
+  // ListItems lists the issues of a run's day and kind as they stand now.
+  // NotFound when there is no such run.
+  rpc ListItems(ListItemsRequest) returns (ListItemsResponse);
+  // ResolveItem resolves an open issue with a note. NotFound when there is
+  // no such issue; FailedPrecondition (Conflict) when it is not open.
+  rpc ResolveItem(ResolveItemRequest) returns (ResolveItemResponse);
+}
+
+// ReconKind is what a day's orders are reconciled with.
+enum ReconKind {
+  RECON_KIND_UNSPECIFIED = 0;
+  // The payment provider's statement.
+  RECON_KIND_PROVIDER = 1;
+  // platform's deposits.
+  RECON_KIND_PLATFORM = 2;
+}
+
+enum ReconRunStatus {
+  RECON_RUN_STATUS_UNSPECIFIED = 0;
+  RECON_RUN_STATUS_RUNNING = 1;
+  RECON_RUN_STATUS_DONE = 2;
+  RECON_RUN_STATUS_FAILED = 3;
+}
+
+enum ReconItemStatus {
+  RECON_ITEM_STATUS_UNSPECIFIED = 0;
+  // Found, not resolved.
+  RECON_ITEM_STATUS_OPEN = 1;
+  // Resolved by an admin, with a note.
+  RECON_ITEM_STATUS_RESOLVED = 2;
+  // No longer found by a later run.
+  RECON_ITEM_STATUS_CLEARED = 3;
+}
+
+// ReconRun is one reconciliation of a day and kind.
+message ReconRun {
+  uint64 id = 1;
+  string day = 2;
+  ReconKind kind = 3;
+  ReconRunStatus status = 4;
+  int64 matched = 5;
+  int64 issues = 6;
+  int64 cleared = 7;
+  // "schedule", or the admin ("admin:<id>").
+  string started_by = 8;
+  // Why a failed run failed.
+  string error = 9;
+  google.protobuf.Timestamp started_at = 10;
+  google.protobuf.Timestamp finished_at = 11;
+}
+
+// ReconItem is one issue of a day and kind, kept across runs.
+message ReconItem {
+  uint64 id = 1;
+  string day = 2;
+  ReconKind kind = 3;
+  // not_paid_here, not_on_statement, amount_differs (provider);
+  // no_deposit, no_credited_order, credits_differ, not_credited (platform).
+  string issue = 4;
+  string key = 5;
+  // 0 when there is no order here.
+  uint64 order_id = 6;
+  string trade_no = 7;
+  // Each side's record as JSON; empty when that side has none.
+  string ours_json = 8;
+  string theirs_json = 9;
+  ReconItemStatus status = 10;
+  uint64 first_run_id = 11;
+  uint64 last_run_id = 12;
+  string resolved_by = 13;
+  google.protobuf.Timestamp resolved_at = 14;
+  string note = 15;
+  google.protobuf.Timestamp updated_at = 16;
+}
+
+message ListRunsRequest {
+  slotdemo.common.v1.PageRequest page = 1;
+  // Runs of the days from and to, both included; either may be empty.
+  string from = 2;
+  string to = 3;
+  // UNSPECIFIED lists both kinds.
+  ReconKind kind = 4 [(buf.validate.field).enum.defined_only = true];
+}
+
+message ListRunsResponse {
+  repeated ReconRun runs = 1;
+  slotdemo.common.v1.PageInfo page = 2;
+}
+
+message GetRunRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message GetRunResponse {
+  ReconRun run = 1;
+}
+
+message StartRunRequest {
+  string day = 1;
+  ReconKind kind = 2 [(buf.validate.field).enum = {
+    in: [
+      1,
+      2
+    ]
+  }];
+  // Who starts it ("admin:<id>"); not "schedule", which is the scheduled
+  // runs'.
+  string operator = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message StartRunResponse {
+  ReconRun run = 1;
+}
+
+message ListItemsRequest {
+  uint64 run_id = 1 [(buf.validate.field).uint64.gt = 0];
+  // UNSPECIFIED lists every status.
+  ReconItemStatus status = 2 [(buf.validate.field).enum.defined_only = true];
+}
+
+message ListItemsResponse {
+  repeated ReconItem items = 1;
+}
+
+message ResolveItemRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+  string note = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  string operator = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message ResolveItemResponse {
+  ReconItem item = 1;
+}

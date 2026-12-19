@@ -32,12 +32,14 @@ type Config struct {
 	// InternalTokenFile holds the shared token of the other services'
 	// internal APIs, where members, wallets and records live.
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
-	// AuthGrpcAddr and GameGrpcAddr are the gRPC servers (host:port) of auth,
-	// where members live, and game, where rounds and online players live.
+	// AuthGrpcAddr, GameGrpcAddr and PaymentGrpcAddr are the gRPC servers
+	// (host:port) of auth, where members live, game, where rounds and online
+	// players live, and payment, where top-up orders, the cash report and
+	// reconciliation live.
 	AuthGrpcAddr        string        `mapstructure:"authGrpcAddr"`
 	GameGrpcAddr        string        `mapstructure:"gameGrpcAddr"`
+	PaymentGrpcAddr     string        `mapstructure:"paymentGrpcAddr"`
 	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
-	PaymentInternalURL  string        `mapstructure:"paymentInternalURL"`
 	UpstreamTimeout     time.Duration `mapstructure:"upstreamTimeout"`
 
 	// AdjustLimit caps one wallet adjustment, in credits, for the roles
@@ -71,7 +73,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		AuthGrpcAddr:        "auth:9090",
 		GameGrpcAddr:        "game:9090",
 		PlatformInternalURL: "http://platform:8080",
-		PaymentInternalURL:  "http://payment:8080",
+		PaymentGrpcAddr:     "payment:9090",
 		UpstreamTimeout:     5 * time.Second,
 		AdjustLimit:         100000,
 		RateLimitMultiplier: 1,

@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -98,10 +100,15 @@ type paymentRow struct {
 	PaidAmount int64  `json:"paid_amount"`
 }
 
-func rebuildToday(t *testing.T, base, day string) {
+// rebuildToday rebuilds today's report of platform (over HTTP) and payment
+// (over gRPC), so the reports show it now.
+func rebuildToday(t *testing.T, day string) {
 	t.Helper()
-	r := e2ekit.Call(t, "POST", base+"/internal/v1/reports/rebuild", map[string]any{"from": day, "to": day}, e2ekit.Internal(t))
+	r := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/reports/rebuild", map[string]any{"from": day, "to": day}, e2ekit.Internal(t))
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	_, err := paymentv1.NewReportServiceClient(e2ekit.Payment(t)).RebuildReport(context.Background(),
+		&paymentv1.RebuildReportRequest{From: day, To: day})
+	require.NoError(t, err)
 }
 
 // The reports are platform's and payment's figures, each also as CSV; an
@@ -112,8 +119,7 @@ func TestFinanceReports(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "adm-rep")
 	resp := bonus(t, superAdmin(t), p.ID, 5*credit, "e2e-rep-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	rebuildToday(t, e2ekit.PlatformURL, day)
-	rebuildToday(t, paymentURL, day)
+	rebuildToday(t, day)
 
 	r := call(t, "GET", "/reports/revenue?from="+day+"&to="+day, nil, fin)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)

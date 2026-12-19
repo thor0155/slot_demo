@@ -3,7 +3,7 @@
 package e2e
 
 import (
-	"encoding/json"
+	"context"
 	"net/url"
 	"strconv"
 	"strings"
@@ -11,31 +11,14 @@ import (
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	"slotdemo/pkg/pbx"
 
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/grpcx"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 )
-
-type reconRun struct {
-	ID      string `json:"id"`
-	Day     string `json:"day"`
-	Kind    string `json:"kind"`
-	Status  string `json:"status"`
-	Matched int64  `json:"matched"`
-	Issues  int64  `json:"issues"`
-	Error   string `json:"error"`
-}
-
-type reconItem struct {
-	ID      string          `json:"id"`
-	Issue   string          `json:"issue"`
-	Key     string          `json:"key"`
-	OrderID string          `json:"order_id"`
-	TradeNo string          `json:"trade_no"`
-	Status  string          `json:"status"`
-	Note    string          `json:"note"`
-	Ours    json.RawMessage `json:"ours"`
-	Theirs  json.RawMessage `json:"theirs"`
-}
 
 // reportToday is today's report day (REPORT_TIMEZONE of the stack).
 func reportToday(t *testing.T) string {
@@ -46,38 +29,43 @@ func reportToday(t *testing.T) string {
 }
 
 // reconcile starts a run and waits for it to finish.
-func reconcile(t *testing.T, h map[string]string, day, kind string) reconRun {
+func reconcile(t *testing.T, rc paymentv1.ReconciliationServiceClient, day string, kind paymentv1.ReconKind) *paymentv1.ReconRun {
 	t.Helper()
-	r := e2ekit.Call(t, "POST", paymentURL+"/internal/v1/reconciliations",
-		map[string]any{"day": day, "kind": kind, "operator": "admin:e2e"}, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var run reconRun
-	r.Into(t, &run)
+	ctx := context.Background()
+	res, err := rc.StartRun(ctx, &paymentv1.StartRunRequest{Day: day, Kind: kind, Operator: "admin:e2e"})
+	require.NoError(t, err)
+	run := res.GetRun()
 	deadline := time.Now().Add(30 * time.Second)
-	for run.Status == "running" {
-		require.False(t, time.Now().After(deadline), "run %s still running", run.ID)
+	for run.GetStatus() == paymentv1.ReconRunStatus_RECON_RUN_STATUS_RUNNING {
+		require.False(t, time.Now().After(deadline), "run %d still running", run.GetId())
 		time.Sleep(200 * time.Millisecond)
-		r = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations/"+run.ID, nil, h)
-		require.Equal(t, 200, r.Status, "%s", r.Raw)
-		r.Into(t, &run)
+		got, err := rc.GetRun(ctx, &paymentv1.GetRunRequest{Id: run.GetId()})
+		require.NoError(t, err)
+		run = got.GetRun()
 	}
-	require.Equal(t, "done", run.Status, "run")
-	require.EqualValues(t, day, run.Day, "run")
-	require.EqualValues(t, kind, run.Kind, "run")
+	require.Equal(t, paymentv1.ReconRunStatus_RECON_RUN_STATUS_DONE, run.GetStatus(), "run %v", run)
+	require.Equal(t, day, run.GetDay(), "run")
+	require.Equal(t, kind, run.GetKind(), "run")
 	return run
 }
 
-func items(t *testing.T, h map[string]string, runID, status string) map[string]reconItem {
+// items is a run's issues of a status (UNSPECIFIED for all) by issue and key.
+func items(t *testing.T, rc paymentv1.ReconciliationServiceClient, runID uint64, status paymentv1.ReconItemStatus) map[string]*paymentv1.ReconItem {
 	t.Helper()
-	r := e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations/"+runID+"/items?status="+status, nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var list []reconItem
-	r.Into(t, &list)
-	out := map[string]reconItem{}
-	for _, it := range list {
-		out[it.Issue+" "+it.Key] = it
+	res, err := rc.ListItems(context.Background(), &paymentv1.ListItemsRequest{RunId: runID, Status: status})
+	require.NoError(t, err)
+	out := map[string]*paymentv1.ReconItem{}
+	for _, it := range res.GetItems() {
+		out[it.GetIssue()+" "+it.GetKey()] = it
 	}
 	return out
+}
+
+func requireRefused(t *testing.T, err error, code codes.Code) {
+	t.Helper()
+	r, ok := grpcx.AsRefused(err)
+	require.True(t, ok, "want a refusal, got %v", err)
+	require.Equal(t, code, r.Status, "%v", err)
 }
 
 // The two odd checkout buttons charge at the provider without a paid order
@@ -85,9 +73,14 @@ func items(t *testing.T, h map[string]string, runID, status string) map[string]r
 // matches. A platform reconciliation matches the credited order with its
 // deposit.
 func TestReconciliation(t *testing.T) {
+	ctx := context.Background()
 	p := e2ekit.NewPlayer(t, "recon")
-	h := e2ekit.Internal(t)
+	rc := paymentv1.NewReconciliationServiceClient(e2ekit.Payment(t))
 	day := reportToday(t)
+	const (
+		provider = paymentv1.ReconKind_RECON_KIND_PROVIDER
+		platform = paymentv1.ReconKind_RECON_KIND_PLATFORM
+	)
 
 	paid := createOrder(t, p, "pack_100")
 	checkout(t, paid, "pay")
@@ -110,62 +103,90 @@ func TestReconciliation(t *testing.T) {
 	require.Equal(t, "paid", status, "pay_wrong: provider")
 	require.Equal(t, "pending", getOrder(t, p, wrong.ID).Status, "pay_wrong: provider")
 
-	run := reconcile(t, h, day, "provider")
-	open := items(t, h, run.ID, "open")
+	run := reconcile(t, rc, day, provider)
+	open := items(t, rc, run.GetId(), paymentv1.ReconItemStatus_RECON_ITEM_STATUS_OPEN)
 	_, ok := open["not_paid_here "+paidTrade]
 	require.False(t, ok, "the paid order is an issue: %+v", open)
 	it, ok := open["not_paid_here "+lostTrade]
 	require.True(t, ok, "pay_lost issue %+v", it)
-	require.EqualValues(t, lost.ID, it.OrderID, "pay_lost issue")
-	require.Contains(t, string(it.Ours), `"status":"pending"`, "pay_lost issue %+v", it)
+	require.Equal(t, lost.ID, strconv.FormatUint(it.GetOrderId(), 10), "pay_lost issue")
+	require.Contains(t, it.GetOursJson(), `"status":"pending"`, "pay_lost issue %+v", it)
 	w, ok := open["not_paid_here "+wrongTrade]
 	require.True(t, ok, "pay_wrong issue %+v", w)
-	require.Contains(t, string(w.Theirs), `"amount":501`, "pay_wrong issue %+v", w)
+	require.Contains(t, w.GetTheirsJson(), `"amount":501`, "pay_wrong issue %+v", w)
 
 	// resolve one with a note; it stays resolved in the next run
-	r := e2ekit.Call(t, "POST", paymentURL+"/internal/v1/reconciliations/items/"+w.ID+"/resolve",
-		map[string]any{"note": "refunded at the provider", "operator": "admin:e2e"}, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	resp := e2ekit.Call(t, "POST", paymentURL+"/internal/v1/reconciliations/items/"+w.ID+"/resolve",
-		map[string]any{"note": "again", "operator": "admin:e2e"}, h)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
-	run = reconcile(t, h, day, "provider")
-	resolved := items(t, h, run.ID, "resolved")
-	require.Equal(t, "refunded at the provider", resolved["not_paid_here "+wrongTrade].Note, "resolved")
+	_, err := rc.ResolveItem(ctx, &paymentv1.ResolveItemRequest{Id: w.GetId(), Note: "refunded at the provider", Operator: "admin:e2e"})
+	require.NoError(t, err)
+	_, err = rc.ResolveItem(ctx, &paymentv1.ResolveItemRequest{Id: w.GetId(), Note: "again", Operator: "admin:e2e"})
+	requireRefused(t, err, codes.FailedPrecondition)
+	run = reconcile(t, rc, day, provider)
+	resolved := items(t, rc, run.GetId(), paymentv1.ReconItemStatus_RECON_ITEM_STATUS_RESOLVED)
+	require.Equal(t, "refunded at the provider", resolved["not_paid_here "+wrongTrade].GetNote(), "resolved")
 
-	run = reconcile(t, h, day, "platform")
-	all := items(t, h, run.ID, "")
+	run = reconcile(t, rc, day, platform)
+	all := items(t, rc, run.GetId(), paymentv1.ReconItemStatus_RECON_ITEM_STATUS_UNSPECIFIED)
 	for k := range all {
 		require.False(t, strings.HasSuffix(k, " "+paid.ID), "the credited order is an issue: %s", k)
 	}
-	require.True(t, run.Matched >= 1, "platform run %+v", run)
+	require.True(t, run.GetMatched() >= 1, "platform run %+v", run)
 
 	// the run list has them, newest first
-	r = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations?from="+day+"&to="+day+"&kind=provider&size=5", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var runs []reconRun
-	r.Into(t, &runs)
+	list, err := rc.ListRuns(ctx, &paymentv1.ListRunsRequest{From: day, To: day, Kind: provider, Page: pbx.Request(1, 5)})
+	require.NoError(t, err)
+	runs := list.GetRuns()
 	require.True(t, len(runs) >= 2, "runs %+v", runs)
-	require.Equal(t, "provider", runs[0].Kind, "runs")
-	id0, _ := strconv.ParseUint(runs[0].ID, 10, 64)
-	id1, _ := strconv.ParseUint(runs[1].ID, 10, 64)
-	require.True(t, id0 > id1, "not newest first: %+v", runs)
+	require.Equal(t, provider, runs[0].GetKind(), "runs")
+	require.Greater(t, runs[0].GetId(), runs[1].GetId(), "not newest first: %+v", runs)
 
-	for _, bad := range []map[string]any{
-		{"day": day, "kind": "bank", "operator": "admin:e2e"},
-		{"day": "2999-01-01", "kind": "provider", "operator": "admin:e2e"},
-		{"day": day, "kind": "provider", "operator": "schedule"},
-		{"day": day, "kind": "provider"},
+	for _, bad := range []*paymentv1.StartRunRequest{
+		{Day: day, Kind: 99, Operator: "admin:e2e"},
+		{Day: "2999-01-01", Kind: provider, Operator: "admin:e2e"},
+		{Day: day, Kind: provider, Operator: "schedule"},
+		{Day: day, Kind: provider},
 	} {
-		resp := e2ekit.Call(t, "POST", paymentURL+"/internal/v1/reconciliations", bad, h)
-		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-		require.Equal(t, "InvalidRequest", resp.Error.Code)
+		_, err := rc.StartRun(ctx, bad)
+		requireRefused(t, err, codes.InvalidArgument)
 	}
-	resp = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations/999999999", nil, h)
-	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
-	resp = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reconciliations", nil, nil)
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
+	_, err = rc.GetRun(ctx, &paymentv1.GetRunRequest{Id: 999999999})
+	requireRefused(t, err, codes.NotFound)
+}
+
+// The internal API takes the internal token, over gRPC only.
+func TestInternalAPIRefusesOutsiders(t *testing.T) {
+	ctx := context.Background()
+	resp := e2ekit.Call(t, "GET", paymentURL+"/internal/v1/orders", nil, e2ekit.Internal(t))
+	require.Equal(t, 404, resp.Status, "the HTTP route is gone: %s", resp.Raw)
+
+	for name, opts := range map[string][]grpc.DialOption{
+		"no token":     nil,
+		"wrong token":  {grpcx.WithInternalToken("wrong")},
+		"player token": {grpcx.WithInternalToken(e2ekit.NewPlayer(t, "outsider").Access)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cc := e2ekit.Dial(t, e2ekit.PaymentGrpcAddr, opts...)
+			_, err := paymentv1.NewReconciliationServiceClient(cc).ListRuns(ctx, &paymentv1.ListRunsRequest{})
+			requireRefused(t, err, codes.PermissionDenied)
+		})
+	}
+}
+
+// The order search finds a player's orders, as admin's records page asks.
+func TestOrderSearch(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "search")
+	o := createOrder(t, p, "pack_100")
+	orders := paymentv1.NewOrderServiceClient(e2ekit.Payment(t))
+	res, err := orders.ListOrders(context.Background(), &paymentv1.ListOrdersRequest{UserId: e2ekit.UserID(t, p.ID)})
+	require.NoError(t, err)
+	require.Len(t, res.GetOrders(), 1)
+	got := res.GetOrders()[0]
+	require.Equal(t, o.ID, strconv.FormatUint(got.GetId(), 10))
+	require.Equal(t, paymentv1.OrderStatus_ORDER_STATUS_PENDING, got.GetStatus())
+	require.Equal(t, "pack_100", got.GetPackCode())
+	res, err = orders.ListOrders(context.Background(), &paymentv1.ListOrdersRequest{UserId: e2ekit.UserID(t, p.ID),
+		Status: paymentv1.OrderStatus_ORDER_STATUS_CREDITED})
+	require.NoError(t, err)
+	require.Empty(t, res.GetOrders())
 }
 
 // The statement, like the order query, answers signed requests only.
@@ -182,59 +203,42 @@ func TestStatementIsSigned(t *testing.T) {
 
 // The cash report, rebuilt on demand, counts today's orders.
 func TestCashReport(t *testing.T) {
+	ctx := context.Background()
 	p := e2ekit.NewPlayer(t, "cash")
-	h := e2ekit.Internal(t)
+	reports := paymentv1.NewReportServiceClient(e2ekit.Payment(t))
 	day := reportToday(t)
 	o := createOrder(t, p, "pack_1000")
 	checkout(t, o, "pay")
 	waitStatus(t, p, o.ID, "credited", 10*time.Second)
 
-	r := e2ekit.Call(t, "POST", paymentURL+"/internal/v1/reports/rebuild", map[string]any{"from": day, "to": day}, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var rebuilt []struct {
-		Day    string `json:"day"`
-		Status string `json:"status"`
-	}
-	r.Into(t, &rebuilt)
-	require.Len(t, rebuilt, 1, "rebuild: %s", r.Raw)
-	require.EqualValues(t, day, rebuilt[0].Day, "rebuild: %s", r.Raw)
-	require.Equal(t, "open", rebuilt[0].Status, "rebuild: %s", r.Raw)
-	type cash struct {
-		Period          string `json:"period"`
-		PackCode        string `json:"pack_code"`
-		Created         int64  `json:"created"`
-		Paid            int64  `json:"paid"`
-		PaidAmount      int64  `json:"paid_amount"`
-		CreditedCredits int64  `json:"credited_credits"`
-		Closed          bool   `json:"closed"`
-	}
-	r = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reports/payments?from="+day+"&to="+day, nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var days []cash
-	r.Into(t, &days)
-	require.Len(t, days, 1, "payments: %s", r.Raw)
-	require.EqualValues(t, day, days[0].Period, "payments: %s", r.Raw)
-	require.False(t, days[0].Closed, "payments: %s", r.Raw)
-	require.True(t, days[0].PaidAmount >= 1000, "payments: %s", r.Raw)
-	require.True(t, days[0].CreditedCredits >= 12000*credit, "payments: %s", r.Raw)
-	require.True(t, days[0].Created >= 1, "payments: %s", r.Raw)
-	r = e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reports/payments?from="+day+"&to="+day+"&by=pack", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var packs []cash
-	r.Into(t, &packs)
+	rb, err := reports.RebuildReport(ctx, &paymentv1.RebuildReportRequest{From: day, To: day})
+	require.NoError(t, err)
+	require.Len(t, rb.GetDays(), 1, "rebuild: %v", rb)
+	require.Equal(t, day, rb.GetDays()[0].GetDay(), "rebuild: %v", rb)
+	require.Equal(t, "open", rb.GetDays()[0].GetStatus(), "rebuild: %v", rb)
+
+	res, err := reports.GetPaymentReport(ctx, &paymentv1.GetPaymentReportRequest{From: day, To: day})
+	require.NoError(t, err)
+	days := res.GetRows()
+	require.Len(t, days, 1, "payments: %v", res)
+	require.Equal(t, day, days[0].GetPeriod(), "payments: %v", res)
+	require.False(t, days[0].GetClosed(), "payments: %v", res)
+	require.True(t, days[0].GetPaidAmount() >= 1000, "payments: %v", res)
+	require.True(t, days[0].GetCreditedCredits() >= 12000*credit, "payments: %v", res)
+	require.True(t, days[0].GetCreated() >= 1, "payments: %v", res)
+	res, err = reports.GetPaymentReport(ctx, &paymentv1.GetPaymentReportRequest{From: day, To: day, ByPack: true})
+	require.NoError(t, err)
 	found := false
-	for _, c := range packs {
-		found = found || (c.PackCode == "pack_1000" && c.PaidAmount >= 1000)
+	for _, c := range res.GetRows() {
+		found = found || (c.GetPackCode() == "pack_1000" && c.GetPaidAmount() >= 1000)
 	}
-	require.True(t, found, "by pack: %s", r.Raw)
-	for _, bad := range []string{
-		"?from=" + day,
-		"?from=" + day + "&to=" + day + "&group=week",
-		"?from=" + day + "&to=" + day + "&by=user",
-		"?from=2020-01-01&to=2026-12-31",
+	require.True(t, found, "by pack: %v", res)
+	for _, bad := range []*paymentv1.GetPaymentReportRequest{
+		{From: day},
+		{From: day, To: day, Group: 99},
+		{From: "2020-01-01", To: "2026-12-31"},
 	} {
-		resp := e2ekit.Call(t, "GET", paymentURL+"/internal/v1/reports/payments"+bad, nil, h)
-		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-		require.Equal(t, "InvalidRequest", resp.Error.Code)
+		_, err := reports.GetPaymentReport(ctx, bad)
+		requireRefused(t, err, codes.InvalidArgument)
 	}
 }

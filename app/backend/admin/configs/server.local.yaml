@@ -31,7 +31,7 @@ admin:
   authGrpcAddr: ${AUTH_GRPC_ADDR:127.0.0.1:9081}
   gameGrpcAddr: ${GAME_GRPC_ADDR:127.0.0.1:9082}
   platformInternalURL: ${PLATFORM_INTERNAL_URL:http://127.0.0.1:8087}
-  paymentInternalURL: ${PAYMENT_INTERNAL_URL:http://127.0.0.1:8086}
+  paymentGrpcAddr: ${PAYMENT_GRPC_ADDR:127.0.0.1:9086}
 
 log:
   level: debug

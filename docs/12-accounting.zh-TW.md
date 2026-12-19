@@ -28,8 +28,8 @@ flowchart LR
     orders -- 對帳 --> recon
     pr -- "依訂單的入帳" --> recon
     pr -- "/internal/v1/reports/*" --> admin["admin"]
-    payr -- "/internal/v1/reports/*" --> admin
-    recon -- "/internal/v1/reconciliations*" --> admin
+    payr -- "gRPC ReportService" --> admin
+    recon -- "gRPC ReconciliationService" --> admin
     admin --> web["管理後台<br/>營收、金流、對帳"]
 ```
 
@@ -147,18 +147,18 @@ flowchart LR
 
 ### 內部 API
 
-只給 admin 使用（`X-Internal-Token`）。日期是報表日（`YYYY-MM-DD`）。
+只給 admin 使用：gRPC package `slotdemo.payment.v1`（[proto/slotdemo/payment/v1](../app/backend/proto/slotdemo/payment/v1)），需要內部 token。日期是報表日（`YYYY-MM-DD`）；格式錯誤、前後顛倒或超過上限的期間回 `InvalidArgument`。
 
-| 方法 | 路徑 | 回應 |
+| Service | RPC | 回應 |
 |---|---|---|
-| GET | `/internal/v1/reports/payments?from&to&group=day\|month\|year&by=pack` | 每期一列（每期都列出）：訂單 `created`、`paid`、`credited`、`failed`、`expired`、`paid_amount`（TWD）、`credited_credits`（分）、`closed`。帶 `by=pack` 時每期每個賣出的方案一列。期間上限與 platform 報表 API 相同 |
-| POST | `/internal/v1/reports/rebuild` | `{from, to}`：立即重算那些日子，包含已關帳的 |
-| GET | `/internal/v1/orders` | 所有訂單，可依 `user_id`、`status`、`from`、`to` 篩選（admin 的訂單列表） |
-| GET | `/internal/v1/reconciliations?from&to&kind&page&size` | 批次，由新到舊 |
-| POST | `/internal/v1/reconciliations` | `{day, kind, operator}`：啟動批次。回應執行中（`running`）的批次，它在背景繼續執行。該天該種類有批次執行中時回 `409` |
-| GET | `/internal/v1/reconciliations/:id` | 單一批次，用來追蹤到 `done` 或 `failed` |
-| GET | `/internal/v1/reconciliations/:id/items?status` | 該批次的日期與種類目前的差異，各帶 `ours` 與 `theirs`（兩邊各自的紀錄，沒有則為 null） |
-| POST | `/internal/v1/reconciliations/items/:id/resolve` | `{note, operator}`：處理未處理的差異；不是未處理時回 `409` |
+| `ReportService` | `GetPaymentReport` | `{from, to, group, by_pack}`：每期一列（每期都列出），訂單 `created`、`paid`、`credited`、`failed`、`expired`、`paid_amount`（TWD）、`credited_credits`（分）、`closed`。帶 `by_pack` 時每期每個賣出的方案一列。期間上限與 platform 報表 API 相同 |
+| | `RebuildReport` | `{from, to}`：立即重算那些日子，包含已關帳的；回應每天的 `day`、`status` 與總額 |
+| `OrderService` | `ListOrders` | 所有訂單，可依 `id`、`user_id`、`status`、`from`、`to` 篩選（admin 的訂單列表） |
+| `ReconciliationService` | `ListRuns` | `{from, to, kind, page}`：批次，由新到舊 |
+| | `StartRun` | `{day, kind, operator}`：啟動批次。回應執行中（`RUNNING`）的批次，它在背景繼續執行。該天該種類有批次執行中時回 `FailedPrecondition`（`Conflict`） |
+| | `GetRun` | 單一批次，用來追蹤到 `DONE` 或 `FAILED`；`NotFound` |
+| | `ListItems` | `{run_id, status}`：該批次的日期與種類目前的差異，各帶 `ours_json` 與 `theirs_json`（兩邊各自的紀錄，沒有則為空字串） |
+| | `ResolveItem` | `{id, note, operator}`：處理未處理的差異；不是未處理時回 `FailedPrecondition`（`Conflict`） |
 
 ## admin：財務頁面
 

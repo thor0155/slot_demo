@@ -170,12 +170,14 @@ type Provider interface {
 | POST | `/mock/query` | mock 金流商的訂單查詢（payment 會呼叫它）；簽章表單 order_id、nonce、sig，未簽章回 403。回應為簽章表單 order_id、nonce、status（paid/failed/none）、amount、trade_no。不限流 |
 | POST | `/mock/statement` | mock 金流商的對帳單；簽章表單 from、to（RFC 3339，最多相隔 4 天）、nonce、sig，未簽章回 403。以 JSON 回應 `[from, to)` 的交易（`trade_no`、`order_id`、`amount`、`status`、`charged_at`），並在 `X-Mock-Signature` 對 nonce 與 body 簽章。不限流 |
 
-### 內部 API（前綴 `/internal/v1`，需 `X-Internal-Token`）
+### 內部 API
 
-| Method | Path | 說明 |
+只給 admin 使用：gRPC package `slotdemo.payment.v1`（[proto/slotdemo/payment/v1](../app/backend/proto/slotdemo/payment/v1)），port 9090（`go run`：9086），需要內部 token。Gateway 不會路由到它，payment 也沒有 `/internal` HTTP 路由。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
+
+| Service | RPC | 說明 |
 |---|---|---|
-| GET | `/orders` | 供 admin 查詢所有玩家的訂單，由新到舊、分頁。篩選 `id`、`user_id`、`status`，以及 `from` / `to`（RFC 3339，依建立時間 `[from, to)`）。每筆訂單另含 `user_id`、`provider_trade_no`、`credit_attempts`、`next_credit_at`、`credit_error` 與 `updated_at` |
-| GET/POST | `/reports/*`、`/reconciliations*` | 金流報表與對帳（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部-api)） |
+| `OrderService` | `ListOrders` | 所有玩家的訂單，由新到舊、分頁。篩選 `id`、`user_id`、`status`，以及 `from` / `to`（依建立時間 `[from, to)`）。每筆訂單另含 `user_id`、`provider_trade_no`、`credit_attempts`、`next_credit_at`、`credit_error` 與 `updated_at` |
+| `ReportService`、`ReconciliationService` | | 金流報表與對帳（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部-api)） |
 
 訂單內容包含 `id`、`pack_code`、`amount`、`credits`、`status`、`provider`、`pay_url`（僅建立時）、`paid_at`、`credited_at`、`created_at`。方案與訂單的 credits 和其他金額一樣以「分」為單位；`price` / `amount` 為（模擬的）新台幣。建立訂單每位玩家每分鐘最多 10 次；mock 頁面每 IP 每分鐘 60 次。
 
@@ -194,7 +196,7 @@ type Provider interface {
 | `depositLimits.daily` / `.weekly` / `.monthly` | `PAYMENT_LIMIT_DAILY` / `_WEEKLY` / `_MONTHLY` | `10000` / `30000` / `60000`（TWD） |
 | `limitIncreaseDelay` | `PAYMENT_LIMIT_INCREASE_DELAY` | `24h` |
 | `reportTimezone` | `REPORT_TIMEZONE` | `Asia/Taipei`（報表日以此時區的午夜為界，與 platform 相同） |
-| `reportInterval` | `PAYMENT_REPORT_INTERVAL` | `5m`（多久重算一次未關帳的報表日） |
+| `reportInterval` | `PAYMENT_REPORT_INTERVAL` | `5m`（多久重算一次未關帳的報表日；compose 設為 `5s`，讓頁面與 UI 測試很快看到新訂單） |
 | `reportCloseAfter` | `PAYMENT_REPORT_CLOSE_AFTER` | `1h`（報表日結束多久後關帳） |
 | `reconAt` | `PAYMENT_RECON_AT` | `01:30`（每天對前一天對帳；不可早於兩邊都關帳的時間） |
 | `reconTimeout` | `PAYMENT_RECON_TIMEOUT` | `5m`（單次對帳） |
@@ -220,5 +222,5 @@ type Provider interface {
 
 ## 測試
 
-- 單元測試：platform client（token、路徑、body、錯誤處理、入帳紀錄分頁讀取）、backoff，以及在 testcontainers MySQL 上測試入帳狀態機（`-short` 或沒有 Docker 時跳過）：重試排程、只入帳一次、已結束的訂單不會入帳、失敗紀錄不會蓋掉已入帳的訂單、租約與 `SKIP LOCKED`、金流商未確認或無法查詢的回呼、逾時前先查詢（以及扣款金額不符的訂單會逾時）、逾時後付款、儲值上限（拒絕、自訂上限與冷靜期、各區間的調高互不影響、驗證、五筆並行訂單只有允許的筆數通過）。
-- 端對端：`task payment:e2e`，對執行中的 stack 測試：儲值方案、建立訂單與驗證、付款頁 token、透過付款頁付款（platform 餘額與 deposit 帳變）、偽造／未經確認／金額不符／不存在／重複的回呼、簽章查詢 API、付款失敗（舊頁面的［付款］不會留下扣款）、儲值上限、訂單隱私、金流報表、簽章的對帳單，以及用兩個製造不一致的按鈕對今天對帳（找到、處理、下一次仍維持已處理）。
+- 單元測試：platform client（token、路徑、body、錯誤處理、入帳紀錄分頁讀取）、backoff，以及在 testcontainers MySQL 上測試入帳狀態機（`-short` 或沒有 Docker 時跳過）：重試排程、只入帳一次、已結束的訂單不會入帳、失敗紀錄不會蓋掉已入帳的訂單、租約與 `SKIP LOCKED`、金流商未確認或無法查詢的回呼、逾時前先查詢（以及扣款金額不符的訂單會逾時）、逾時後付款、儲值上限（拒絕、自訂上限與冷靜期、各區間的調高互不影響、驗證、五筆並行訂單只有允許的筆數通過）。`internal/handler`：以 MySQL 容器測試 gRPC server：訂單篩選與分頁、金流報表與重算、一次對帳批次與處理差異、欄位規則、錯誤碼與內部 token。
+- 端對端：`task payment:e2e`，對執行中的 stack 測試：儲值方案、建立訂單與驗證、付款頁 token、透過付款頁付款（platform 餘額與 deposit 帳變）、偽造／未經確認／金額不符／不存在／重複的回呼、簽章查詢 API、付款失敗（舊頁面的［付款］不會留下扣款）、儲值上限、訂單隱私、金流報表、簽章的對帳單，以及用兩個製造不一致的按鈕對今天對帳（找到、處理、下一次仍維持已處理）。內部 API 透過 gRPC 呼叫（`PAYMENT_GRPC_ADDR`，127.0.0.1:9086）：訂單查詢、金流報表與對帳、外部呼叫被拒、舊的 HTTP 路由已移除。

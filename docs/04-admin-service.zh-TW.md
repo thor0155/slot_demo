@@ -101,10 +101,10 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 | 錢包餘額、加減款 | platform `/internal/v1/wallets*` |
 | 帳變查詢、下注查詢 | platform `/internal/v1/ledger`、game gRPC `slotdemo.game.v1.RoundService` |
 | 遊戲目錄、公告 | platform `/internal/v1/games*`、`/internal/v1/announcements*` |
-| 儲值訂單 | payment `/internal/v1/orders` |
+| 儲值訂單 | payment gRPC `slotdemo.payment.v1.OrderService` |
 | 線上玩家、踢線 | game gRPC `slotdemo.game.v1.PlayerService` |
 | 即時監控 | NATS `platform.round.closed`；線上玩家數來自 game 的 `ListOnlinePlayers` |
-| 營收與金流報表、對帳 | platform 與 payment 的 `/internal/v1/reports/*`、payment 的 `/internal/v1/reconciliations*`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
+| 營收與金流報表、對帳 | platform 的 `/internal/v1/reports/*`、payment gRPC `ReportService` 與 `ReconciliationService`（[12-accounting.zh-TW.md](12-accounting.zh-TW.md)） |
 | 稽核紀錄 | admin 自己的 `audit_logs` |
 
 所有寫入操作（封鎖、調整錢包、修改設定、管理員異動）都寫入 `audit_logs`：操作者、動作、目標、前後值、原因、IP、時間。admin 自己資料的異動與紀錄寫在同一個交易，不會只有其中之一。5.1 階段記錄登入（`auth.login`）、變更密碼（`self.password_change`）與管理員帳號異動（`admin.create`、`admin.update`、`admin.totp_reset`，以及管理指令的 `admin.password_reset`），之後的階段再加入各自的動作。5.5 階段加入報表匯出（`report.export`）、啟動對帳（`recon.start`）與處理差異（`recon.resolve`）。
@@ -117,12 +117,12 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 
 ### 會員與錢包（5.2a 階段）
 
-admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth 與 game 透過 gRPC，位址為 `AUTH_GRPC_ADDR` 與 `GAME_GRPC_ADDR`（預設 `<服務>:9090`；見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)）；其他服務透過 HTTP 加 `X-Internal-Token`，位址為 `PLATFORM_INTERNAL_URL` 與 `PAYMENT_INTERNAL_URL`（預設 `http://<服務>:8080`）。每次呼叫上限為 `ADMIN_UPSTREAM_TIMEOUT`（5s）。針對 admin 請求內容的拒絕（HTTP 400、404、409 或 429；gRPC `InvalidArgument`、`NotFound`、`FailedPrecondition`、`AlreadyExists`、`Aborted`、`OutOfRange` 或 `ResourceExhausted`）會連同錯誤碼與訊息轉給管理員（例如 `InsufficientBalance`）。其他失敗，例如內部 token 被拒，一律回 500，管理後台不會誤以為是自己的登入失效。
+admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game 與 payment 透過 gRPC，位址為 `AUTH_GRPC_ADDR`、`GAME_GRPC_ADDR` 與 `PAYMENT_GRPC_ADDR`（預設 `<服務>:9090`；見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)）；platform 透過 HTTP 加 `X-Internal-Token`，位址為 `PLATFORM_INTERNAL_URL`（預設 `http://platform:8080`）。每次呼叫上限為 `ADMIN_UPSTREAM_TIMEOUT`（5s）。針對 admin 請求內容的拒絕（HTTP 400、404、409 或 429；gRPC `InvalidArgument`、`NotFound`、`FailedPrecondition`、`AlreadyExists`、`Aborted`、`OutOfRange` 或 `ResourceExhausted`）會連同錯誤碼與訊息轉給管理員（例如 `InsufficientBalance`）。其他失敗，例如內部 token 被拒，一律回 500，管理後台不會誤以為是自己的登入失效。
 
 - **會員：** 列表可搜尋 Email 與暱稱，並依狀態（pending、active、banned）篩選。會員詳情另含登入狀態、最近 20 筆登入紀錄與錢包。未驗證的會員還沒有錢包：platform 在第一次讀取時開立錢包並發放註冊贈點，所以 Email 驗證前 admin 不讀取錢包。
 - **封鎖與解封：** 需填原因。封鎖會立即結束會員的所有登入：auth 撤銷全部 token，接著 admin 請 game 關閉該會員的遊戲連線（原因 `banned`）。否則 game 要等會員送出下一則訊息才會發現；踢線失敗只記 log、不會撤回封鎖，因為 token 已撤銷，會員本來就進不來。未驗證的會員不能封鎖（409）。設定成會員目前的狀態不會有任何變更，也不記錄。
 - **調整：** 類型、金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。類型為 `bonus`（贈點，報表會從 NGR 扣除，只能加款）或 `correction`（更正錯誤，可加可扣）；platform 分別寫入 `bonus` 與 `admin_adjust` 帳變。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。
-- **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。帳變與儲值查詢轉給 platform 與 payment，只帶各服務認得的篩選，由該服務驗證。下注查詢的篩選由 admin 自己解析（不合法時回 `400 InvalidRequest`），再透過 gRPC 向 game 查詢。時間為 RFC 3339，`[from, to)`。
+- **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。帳變查詢轉給 platform，只帶它認得的篩選，由 platform 驗證。下注與儲值查詢的篩選由 admin 自己解析（不合法時回 `400 InvalidRequest`），再透過 gRPC 向 game 與 payment 查詢。時間為 RFC 3339，`[from, to)`。
 
 稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{kind, balance, amount, ledger_id}`），目標類型為 `member`。
 
