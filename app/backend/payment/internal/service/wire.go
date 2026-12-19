@@ -27,6 +27,7 @@ type Objects obj.Objects
 
 // ProvideServiceObjects lists the background workers the lifecycle starts
 // and stops. A worker nothing depends on is only built if it is listed here.
-func ProvideServiceObjects(cw *orders.CreditWorker, ew *orders.ExpiryWorker, rw *reports.Worker, rs *recon.Scheduler) Objects {
-	return Objects{cw, ew, rw, rs}
+func ProvideServiceObjects(cw *orders.CreditWorker, ew *orders.ExpiryWorker, rw *reports.Worker, rs *recon.Scheduler,
+	pc platformclient.Objects) Objects {
+	return append(Objects{cw, ew, rw, rs}, pc...)
 }

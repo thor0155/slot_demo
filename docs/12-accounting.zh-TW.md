@@ -27,7 +27,7 @@ flowchart LR
     provider["mock 金流商<br/>每日對帳單"] -- 對帳 --> recon[("payment_db<br/>對帳批次與差異")]
     orders -- 對帳 --> recon
     pr -- "依訂單的入帳" --> recon
-    pr -- "/internal/v1/reports/*" --> admin["admin"]
+    pr -- "gRPC ReportService" --> admin["admin"]
     payr -- "gRPC ReportService" --> admin
     recon -- "gRPC ReconciliationService" --> admin
     admin --> web["管理後台<br/>營收、金流、對帳"]
@@ -72,7 +72,7 @@ flowchart LR
 - **關帳日。** 一天結束一小時後（`PLATFORM_REPORT_CLOSE_AFTER`），下一次重算會在 `report_days` 把它標為 `closed`。worker 不再重算已關帳的日子，因此過去的帳不會再變。
 - **補算。** 整套服務可能停好幾天，本機 demo 很常這樣。因此每次執行也會重算並關帳所有比昨天早、仍是 `open` 的日子，以及 `report_days` 最後一天到昨天之間缺少的日子。一天一定在它結束之後重算過，才會關帳。
 - **第一次執行。** `report_days` 還沒有資料時，worker 從最早一筆帳變的那天開始（帳變為空則從今天），逐日建立。
-- **重算一段期間。** `POST /internal/v1/reports/rebuild {from, to}` 連已關帳的日子也會重算，用於修正錯誤或還原資料之後，或不想等下一輪就要看今天的數字。晚於今天的日子會被拒絕。重算已關帳的日子會在日誌寫下新舊總額。
+- **重算一段期間。** `RebuildReport {from, to}` 連已關帳的日子也會重算，用於修正錯誤或還原資料之後，或不想等下一輪就要看今天的數字。晚於今天的日子會被拒絕。重算已關帳的日子會在日誌寫下新舊總額。
 - **帳變帶遊戲代碼。** 帳變有 `game_code` 欄位（沒有所屬局的帳變為空），每筆局的帳變都會寫入。較早的帳變由 migration 從 `ref_id`（`{game}:{round_id}`）補上，因此計算金額不需要 join `rounds`。局數從 `rounds` 依 `created_at`（有索引）計算。
 
 4.6.4 階段會在遊戲目錄加入遊戲商。報表列保留 `game_code`，報表 API 也能依遊戲商分組：平台與各遊戲商的營收分成，就是依各遊戲商的 GGR 計算。
@@ -87,15 +87,15 @@ flowchart LR
 
 ### 內部報表 API
 
-只給 admin 使用（`X-Internal-Token`）。`from` 與 `to` 是報表日（`YYYY-MM-DD`，兩端都包含）。
+給 admin 與 payment 使用：platform 的 gRPC `slotdemo.platform.v1.ReportService`（[proto](../app/backend/proto/slotdemo/platform/v1/report.proto)），需要內部 token。`from` 與 `to` 是報表日（`YYYY-MM-DD`，兩端都包含）；格式錯誤、前後顛倒或超過上限的期間回 `InvalidArgument`。7.5b 之前，同樣的呼叫也以 HTTP 在所列路徑提供。
 
-| 方法 | 路徑 | 回應 |
-|---|---|---|
-| GET | `/internal/v1/reports/summary?from&to&group=day\|month\|year` | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
-| GET | `/internal/v1/reports/games?from&to&group` | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標，加總整個範圍。`group`（`day`、`month` 或 `year`）是搭配的總表的分組，只決定範圍的上限 |
-| GET | `/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit` | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
-| GET | `/internal/v1/reports/deposits?from&to&after&limit` | 那些日子的 `deposit` 帳變，依帳變順序分頁：`{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`。`limit` ≤ 1000（預設 500）；把 `next_after` 當作下一頁的 `after`，直到它為空。以帳變 ID 而非 offset 分頁，不會重複。已關帳的日子（結束後超過 `PLATFORM_REPORT_CLOSE_AFTER`）也不會漏掉。尚未關帳的日子，即使剛過午夜，仍可能漏掉在較大 ID 已被讀到之後才提交的帳變：ID 在 INSERT 時配發，不是在提交時。供 payment 對帳使用，對帳在一天關帳後才檢查那一天（讀隔天的資料只是為了配對跨午夜的紀錄） |
-| POST | `/internal/v1/reports/rebuild` | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |
+| RPC（HTTP 路徑） | 回應 |
+|---|---|
+| `GetSummary`（`/internal/v1/reports/summary?from&to&group=day\|month\|year`） | 每期一列：`bets`、`wins`、`ggr`、`rtp`、`bonuses`、`ngr`、`adjustments`、`deposits`、`rounds`、`players`、`new_wallets`、`closed` |
+| `GetGameFigures`（`/internal/v1/reports/games?from&to&group`） | 每個遊戲一列（4.6.4 之後也可按遊戲商），同樣的遊戲指標，加總整個範圍。`group`（`day`、`month` 或 `year`）是搭配的總表的分組，只決定範圍的上限 |
+| `GetTopPlayers`（`/internal/v1/reports/players?from&to&sort=ggr\|bets\|wins&limit`） | 期間內的前幾名玩家：`user_id`、`bets`、`wins`、`ggr`、`rounds`。`limit` ≤ 100 |
+| `ListDeposits`（`/internal/v1/reports/deposits?from&to&after&limit`） | 那些日子的 `deposit` 帳變，依帳變順序分頁：`{deposits: [{order_id, user_id, amount, ledger_id, created_at}], next_after}`。`limit` ≤ 1000（預設 500）；把 `next_after` 當作下一頁的 `after`，直到它為空（gRPC 為 0）。以帳變 ID 而非 offset 分頁，不會重複。已關帳的日子（結束後超過 `PLATFORM_REPORT_CLOSE_AFTER`）也不會漏掉。尚未關帳的日子，即使剛過午夜，仍可能漏掉在較大 ID 已被讀到之後才提交的帳變：ID 在 INSERT 時配發，不是在提交時。供 payment 對帳使用，對帳在一天關帳後才檢查那一天（讀隔天的資料只是為了配對跨午夜的紀錄） |
+| `RebuildReport`（`POST /internal/v1/reports/rebuild`） | `{from, to}`：立即重算那些日子，包含已關帳的。回應每天的 `day`、`status` 與總額 |
 
 `group` 預設 `day`，`sort` 預設 `ggr`，`limit` 預設 20。期間上限：按日 400 天、按月 36 個月、按年 10 年。
 
@@ -126,7 +126,7 @@ flowchart LR
 - **金流商對帳單。** `Provider` 介面有 `Statement(ctx, from, to) ([]StatementLine, error)`：一段時間內的交易，每筆含交易編號、訂單 ID、金額、狀態與時間。批次取 D−1 到 D+1，比對其中已付款的交易。
   - 真實金流商每天提供結算檔。
   - mock 金流商依自己的紀錄 `mock_trades`（付款頁扣款時寫入）回答，而不是依我方訂單，讓兩邊互相獨立。它的對帳單 API 與訂單查詢一樣需要簽章。
-- **platform 入帳。** 批次分頁讀取 platform 在 D−1 到 D+1 的入帳（`/internal/v1/reports/deposits`）。批次開始時 platform 已關帳 D 日，所以 D 日的資料是完整的。
+- **platform 入帳。** 批次分頁讀取 platform 在 D−1 到 D+1 的入帳（`ListDeposits`）。批次開始時 platform 已關帳 D 日，所以 D 日的資料是完整的。
 - **刻意製造差異。** 為了讓對帳有東西可找，mock 付款頁多了兩個按鈕（[03-payment.zh-TW.md](03-payment.zh-TW.md#向金流商查詢確認)）：
   - **付款但遺失回呼**：已扣款，但沒有回呼。訂單維持 pending，直到 TTL（30 分鐘）後逾時處理查詢金流商，才付款並入帳。在這之間的批次會回報 `not_paid_here`，下一次批次則把它標為已消除。
   - **付款金額錯誤**：比價格多扣 1。回呼被拒絕，訂單逾時。批次會持續回報 `not_paid_here`，直到管理員處理。

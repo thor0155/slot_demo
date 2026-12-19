@@ -101,6 +101,7 @@ flowchart TB
 | payment HTTP | 8086 | 8080 | 8086 |
 | payment gRPC (internal) | 9086 | 9090 | 127.0.0.1:9086 |
 | platform HTTP | 8087 | 8080 | 8087 |
+| platform gRPC (internal) | 9087 | 9090 | 127.0.0.1:9087 |
 | game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 80 | 5173 |
 | platform-web (React, nginx) | 5175 (Vite) | 80 | 5175 |
 | admin-web (React) | 5174 (Vite) | 80 | 5174 |
@@ -198,5 +199,6 @@ slot_demo/
    - **7.2** auth: user queries and status, called by admin ✅
    - **7.3** game: rounds, statistics, online players and kicks, settings, called by admin ✅
    - **7.4** payment: orders, payment reports and reconciliation, called by admin ✅
-   - **7.5** platform: wallets, ledger, catalog, providers, announcements, reports, test players, called by admin and payment; the onboarding Job becomes a platform CLI command
+   - **7.5a** platform: wallets, ledger, catalog, providers, announcements, reports, test players over gRPC, called by admin and payment ✅
+   - **7.5b** the provider CLI moves into platform (`platformctl`, over gRPC) and onboarding becomes `platformctl apply`; the end-to-end suites move to gRPC and platform's internal HTTP routes are removed
    - **7.6** cleanup: the internal HTTP routes and their token middleware removed, documents updated

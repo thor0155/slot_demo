@@ -114,7 +114,7 @@ func (ctrl *catalogController) putIcon(c *gin.Context) error {
 	if len(data) > maxIconUpload {
 		return errorx.Errorf(errorx.ErrorCodeInvalidRequest, "icon: too large")
 	}
-	g, err := ctrl.catalog.PutIcon(c.Request.Context(), actor(c), c.Param("code"), c.ContentType(), data)
+	g, err := ctrl.catalog.PutIcon(c.Request.Context(), actor(c), c.Param("code"), data)
 	if err != nil {
 		return err
 	}

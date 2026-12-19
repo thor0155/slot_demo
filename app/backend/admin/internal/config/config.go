@@ -32,13 +32,17 @@ type Config struct {
 	// InternalTokenFile holds the shared token of the other services'
 	// internal APIs, where members, wallets and records live.
 	InternalTokenFile string `mapstructure:"internalTokenFile"`
-	// AuthGrpcAddr, GameGrpcAddr and PaymentGrpcAddr are the gRPC servers
-	// (host:port) of auth, where members live, game, where rounds and online
-	// players live, and payment, where top-up orders, the cash report and
-	// reconciliation live.
-	AuthGrpcAddr        string        `mapstructure:"authGrpcAddr"`
-	GameGrpcAddr        string        `mapstructure:"gameGrpcAddr"`
-	PaymentGrpcAddr     string        `mapstructure:"paymentGrpcAddr"`
+	// AuthGrpcAddr, GameGrpcAddr, PaymentGrpcAddr and PlatformGrpcAddr are
+	// the gRPC servers (host:port) of auth, where members live, game, where
+	// rounds and online players live, payment, where top-up orders, the cash
+	// report and reconciliation live, and platform, where wallets, ledger,
+	// catalog, providers and the game reports live.
+	AuthGrpcAddr     string `mapstructure:"authGrpcAddr"`
+	GameGrpcAddr     string `mapstructure:"gameGrpcAddr"`
+	PaymentGrpcAddr  string `mapstructure:"paymentGrpcAddr"`
+	PlatformGrpcAddr string `mapstructure:"platformGrpcAddr"`
+	// PlatformInternalURL is platform's HTTP server, where admin reads the
+	// game icons (public) for the admin web.
 	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
 	UpstreamTimeout     time.Duration `mapstructure:"upstreamTimeout"`
 
@@ -74,6 +78,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		GameGrpcAddr:        "game:9090",
 		PlatformInternalURL: "http://platform:8080",
 		PaymentGrpcAddr:     "payment:9090",
+		PlatformGrpcAddr:    "platform:9090",
 		UpstreamTimeout:     5 * time.Second,
 		AdjustLimit:         100000,
 		RateLimitMultiplier: 1,

@@ -20,7 +20,7 @@ servers:
 
 payment:
   rateLimitMultiplier: ${PAYMENT_RATE_LIMIT_MULTIPLIER:20}
-  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://127.0.0.1:8087} # platform via `task platform:run` or the stack
+  platformGrpcAddr: ${PLATFORM_GRPC_ADDR:127.0.0.1:9087} # platform via `task platform:run` or the stack
   mockAPIURL: ${PAYMENT_MOCK_API_URL:http://127.0.0.1:8086} # this service, on its local port
   # <repo>/.secrets, created by `task keys:generate`
   jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:../../../.secrets/auth-jwt.pub}

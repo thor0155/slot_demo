@@ -244,7 +244,6 @@ services:
       DB_MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
       PAYMENT_RATE_LIMIT_MULTIPLIER: ${PAYMENT_RATE_LIMIT_MULTIPLIER:-20}
       PAYMENT_PUBLIC_BASE_URL: ${PAYMENT_PUBLIC_BASE_URL:-http://localhost:8086}
-      PLATFORM_INTERNAL_URL: http://platform:8080
       # rebuild today's cash report every few seconds (5m by default), so the
       # pages and the UI tests show new orders soon
       PAYMENT_REPORT_INTERVAL: ${PAYMENT_REPORT_INTERVAL:-5s}
@@ -267,8 +266,10 @@ services:
       <<: *backend-env
       POD_NAME: platform
       DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+      GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
-    ports: ["8087:8080"]
+    # gRPC (internal APIs) on 127.0.0.1 only: for the e2e suites and grpcurl
+    ports: ["8087:8080", "127.0.0.1:9087:9090"]
     # The platform e2e suite receives callbacks on the host. Docker Desktop
     # provides host.docker.internal; Linux Docker needs this line.
     extra_hosts: ["host.docker.internal:host-gateway"]

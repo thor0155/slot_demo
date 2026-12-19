@@ -9,7 +9,6 @@ package finance
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/upstream"
 	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/pbx"
 
 	"github.com/google/wire"
@@ -42,8 +42,6 @@ type Range struct {
 	From string
 	To   string
 }
-
-func (r Range) query() url.Values { return url.Values{"from": {r.From}, "to": {r.To}} }
 
 // Figures are the gaming figures of a period or a game, in cents. RTP is
 // Wins / Bets.
@@ -69,13 +67,42 @@ type Period struct {
 	Closed      bool  `json:"closed"`
 }
 
+func figuresOf(f *platformv1.Figures) Figures {
+	return Figures{Bets: f.GetBets(), Wins: f.GetWins(), GGR: f.GetGgr(), RTP: f.GetRtp(), Rounds: f.GetRounds(), Players: f.GetPlayers()}
+}
+
+// gameGroups are the groupings of platform's reports; "" is by day.
+var gameGroups = map[string]platformv1.ReportGroup{
+	"":      platformv1.ReportGroup_REPORT_GROUP_DAY,
+	"day":   platformv1.ReportGroup_REPORT_GROUP_DAY,
+	"month": platformv1.ReportGroup_REPORT_GROUP_MONTH,
+	"year":  platformv1.ReportGroup_REPORT_GROUP_YEAR,
+}
+
+func gameGroup(group string) (platformv1.ReportGroup, error) {
+	g, ok := gameGroups[group]
+	if !ok {
+		return 0, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "group: day, month or year")
+	}
+	return g, nil
+}
+
 // Revenue is platform's summary: one row per period, every period listed.
 func (s *Service) Revenue(ctx context.Context, r Range, group string) ([]Period, error) {
-	q := r.query()
-	q.Set("group", group)
-	out := []Period{}
-	_, err := s.up.Platform.Get(ctx, "/internal/v1/reports/summary", q, &out)
-	return out, err
+	g, err := gameGroup(group)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.up.GameReports.GetSummary(ctx, &platformv1.GetSummaryRequest{From: r.From, To: r.To, Group: g})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Period, len(res.GetPeriods()))
+	for i, p := range res.GetPeriods() {
+		out[i] = Period{Period: p.GetPeriod(), Figures: figuresOf(p.GetFigures()), Bonuses: p.GetBonuses(), NGR: p.GetNgr(),
+			Adjustments: p.GetAdjustments(), Deposits: p.GetDeposits(), NewWallets: p.GetNewWallets(), Closed: p.GetClosed()}
+	}
+	return out, nil
 }
 
 // Game is one game's figures over a range.
@@ -89,11 +116,27 @@ type Game struct {
 // the revenue report's grouping it goes with: the range is limited as for
 // that grouping (10 years by year, say).
 func (s *Service) Games(ctx context.Context, r Range, group string) ([]Game, error) {
-	q := r.query()
-	q.Set("group", group)
-	out := []Game{}
-	_, err := s.up.Platform.Get(ctx, "/internal/v1/reports/games", q, &out)
-	return out, err
+	g, err := gameGroup(group)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.up.GameReports.GetGameFigures(ctx, &platformv1.GetGameFiguresRequest{From: r.From, To: r.To, Group: g})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Game, len(res.GetGames()))
+	for i, x := range res.GetGames() {
+		out[i] = Game{GameCode: x.GetGameCode(), Provider: x.GetProvider(), Figures: figuresOf(x.GetFigures())}
+	}
+	return out, nil
+}
+
+// playerSorts are what the ranking is by; "" is ggr.
+var playerSorts = map[string]platformv1.PlayerSort{
+	"":     platformv1.PlayerSort_PLAYER_SORT_GGR,
+	"ggr":  platformv1.PlayerSort_PLAYER_SORT_GGR,
+	"bets": platformv1.PlayerSort_PLAYER_SORT_BETS,
+	"wins": platformv1.PlayerSort_PLAYER_SORT_WINS,
 }
 
 // Player is one player of the ranking, with the member's email and
@@ -112,21 +155,25 @@ type Player struct {
 // Players is platform's ranking of the range by sort (ggr, bets or wins),
 // with each member's account from auth.
 func (s *Service) Players(ctx context.Context, r Range, sort string, limit int) ([]Player, error) {
-	q := r.query()
-	q.Set("sort", sort)
-	q.Set("limit", strconv.Itoa(limit))
-	out := []Player{}
-	if _, err := s.up.Platform.Get(ctx, "/internal/v1/reports/players", q, &out); err != nil {
+	by, ok := playerSorts[sort]
+	if !ok {
+		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "sort: ggr, bets or wins")
+	}
+	res, err := s.up.GameReports.GetTopPlayers(ctx, &platformv1.GetTopPlayersRequest{From: r.From, To: r.To,
+		Sort: by, Limit: int32(limit)}) //nolint:gosec // the handler takes 1 to 100
+	if err != nil {
 		return nil, err
 	}
+	out := make([]Player, len(res.GetPlayers()))
 	if len(out) == 0 {
 		return out, nil
 	}
 	ids := make([]uint64, 0, len(out))
-	for i := range out {
-		out[i].Rank = i + 1
-		if id, err := strconv.ParseUint(out[i].UserID, 10, 64); err == nil && id > 0 {
-			ids = append(ids, id)
+	for i, x := range res.GetPlayers() {
+		out[i] = Player{Rank: i + 1, UserID: strconv.FormatUint(x.GetUserId(), 10),
+			Bets: x.GetBets(), Wins: x.GetWins(), GGR: x.GetGgr(), Rounds: x.GetRounds()}
+		if x.GetUserId() > 0 {
+			ids = append(ids, x.GetUserId())
 		}
 	}
 	list, err := members.ByIDs(ctx, s.up, ids)

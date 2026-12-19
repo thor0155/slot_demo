@@ -149,7 +149,19 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 
 `GET /api/platform/v1/games/:code/icon?v=` 不需要 token：已上架遊戲的圖示（隱藏或沒有圖示的遊戲回 `404`），`v` 是目前版本時可永久快取。
 
-內部 API，僅供 payment 與 admin 使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）：
+內部 API，僅供 payment 與 admin 使用：gRPC package `slotdemo.platform.v1`（[proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)），port 9090（`go run`：9087），需要內部 token（錯誤或缺少時回 `PermissionDenied`）。Gateway 不會路由到它。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
+
+| Service | RPC |
+|---|---|
+| `WalletService` | `GetWallet`、`Deposit`（payment）、`AdjustWallet`、`ListLedger` |
+| `GameService` | `ListGames`、`PutGame`、`SetGameIcon`、`DeleteGame`、`TestLaunch` |
+| `AnnouncementService` | `ListAnnouncements`、`CreateAnnouncement`、`UpdateAnnouncement`、`DeleteAnnouncement` |
+| `ProviderService` | `ListProviders`、`PutProvider`、`SetProviderSecret`、`DeleteProvider`、`UnlinkPlayer`、`ListCallbacks`、`ResendCallback`、`ListTestPlayers`、`PutTestPlayer`、`DeleteTestPlayer` |
+| `ReportService` | 遊戲報表與重算，以及給 payment 對帳的入帳資料（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部報表-api)） |
+
+每個 RPC 的行為與規則都與下方同名的 HTTP 路由相同；狀態與類型名稱改用 enum，拒絕的錯誤碼照樣帶回（`InsufficientBalance` 等 `FailedPrecondition` 錯誤碼、`NotFound`、`InvalidArgument`）。
+
+同一套 API 的 HTTP 版本保留到 7.5b，給 `providerctl`、上架 Job 與端對端測試使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）：
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|

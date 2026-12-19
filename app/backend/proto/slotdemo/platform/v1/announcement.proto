@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package slotdemo.platform.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// AnnouncementService is the lines the lobby shows, for the back office
+// (admin) (docs/10-platform.md).
+service AnnouncementService {
+  // ListAnnouncements lists every announcement, past and future ones
+  // included, in lobby order.
+  rpc ListAnnouncements(ListAnnouncementsRequest) returns (ListAnnouncementsResponse);
+  // CreateAnnouncement adds one. With an idempotency key, a retry answers
+  // the first announcement.
+  rpc CreateAnnouncement(CreateAnnouncementRequest) returns (CreateAnnouncementResponse);
+  // UpdateAnnouncement replaces every field of one. NotFound when there is
+  // none.
+  rpc UpdateAnnouncement(UpdateAnnouncementRequest) returns (UpdateAnnouncementResponse);
+  // DeleteAnnouncement removes one. NotFound when there is none.
+  rpc DeleteAnnouncement(DeleteAnnouncementRequest) returns (DeleteAnnouncementResponse);
+}
+
+// Announcement is shown from starts_at to ends_at; either may be unset.
+message Announcement {
+  uint64 id = 1;
+  string text = 2;
+  int32 sort = 3;
+  google.protobuf.Timestamp starts_at = 4;
+  google.protobuf.Timestamp ends_at = 5;
+  // Who last wrote it ("admin:<id>").
+  string operator = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message ListAnnouncementsRequest {}
+
+message ListAnnouncementsResponse {
+  repeated Announcement announcements = 1;
+}
+
+message CreateAnnouncementRequest {
+  string text = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 500
+  }];
+  int32 sort = 2;
+  google.protobuf.Timestamp starts_at = 3;
+  google.protobuf.Timestamp ends_at = 4;
+  string operator = 5 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Empty, or 8-64 characters.
+  string idempotency_key = 6 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string = {
+      min_len: 8
+      max_len: 64
+    }
+  ];
+}
+
+message CreateAnnouncementResponse {
+  Announcement announcement = 1;
+}
+
+message UpdateAnnouncementRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+  string text = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 500
+  }];
+  int32 sort = 3;
+  google.protobuf.Timestamp starts_at = 4;
+  google.protobuf.Timestamp ends_at = 5;
+  string operator = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message UpdateAnnouncementResponse {
+  Announcement announcement = 1;
+}
+
+message DeleteAnnouncementRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message DeleteAnnouncementResponse {}

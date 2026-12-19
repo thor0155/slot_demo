@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"net/url"
-	"strconv"
 	"time"
 
 	"slotdemo/admin/internal/service/members"
@@ -177,40 +175,27 @@ func (ctrl *membersController) adjust(c *gin.Context) error {
 	return nil
 }
 
-// The ledger query (platform, over HTTP) hands on only the filters platform
-// knows, and platform validates them. The bet and order searches (game and
-// payment, over gRPC) read their own: roundsQuery, paymentsQuery.
-var ledgerFilters = []string{"user_id", "type", "from", "to"}
-
-// filters copies the paging and the named filters of the request.
-func filters(c *gin.Context, names []string) (url.Values, httpx.PageQuery, error) {
-	var p httpx.PageQuery
-	if err := httpx.BindQuery(c, &p); err != nil {
-		return nil, p, err
-	}
-	p.Normalize()
-	in := c.Request.URL.Query()
-	out := url.Values{}
-	for _, n := range names {
-		if v := in.Get(n); v != "" {
-			out.Set(n, v)
-		}
-	}
-	out.Set("page", itoa(p.Page))
-	out.Set("size", itoa(p.Size))
-	return out, p, nil
+// ledgerQuery is the ledger search; from and to are RFC 3339 times.
+type ledgerQuery struct {
+	httpx.PageQuery
+	UserID uint64     `form:"user_id"`
+	Type   string     `form:"type" binding:"omitempty,oneof=signup_bonus bet payout bet_rollback deposit admin_adjust bonus"`
+	From   *time.Time `form:"from" time_format:"2006-01-02T15:04:05Z07:00"`
+	To     *time.Time `form:"to" time_format:"2006-01-02T15:04:05Z07:00"`
 }
 
 func (ctrl *membersController) ledger(c *gin.Context) error {
-	q, p, err := filters(c, ledgerFilters)
+	var q ledgerQuery
+	if err := httpx.BindQuery(c, &q); err != nil {
+		return err
+	}
+	q.Normalize()
+	list, page, err := ctrl.records.Ledger(c.Request.Context(), members.LedgerFilter{
+		Page: q.Page, Size: q.Size, UserID: q.UserID, Type: q.Type, From: q.From, To: q.To})
 	if err != nil {
 		return err
 	}
-	data, page, err := ctrl.records.Ledger(c.Request.Context(), q)
-	if err != nil {
-		return err
-	}
-	httpx.List(c, data, pageOr(page, p))
+	httpx.List(c, list, *page)
 	return nil
 }
 
@@ -293,5 +278,3 @@ func pageOr(p *upstream.Page, q httpx.PageQuery) httpx.Page {
 	}
 	return httpx.Page{Page: q.Page, Size: q.Size}
 }
-
-func itoa(n int) string { return strconv.Itoa(n) }

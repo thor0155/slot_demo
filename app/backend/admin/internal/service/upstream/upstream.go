@@ -1,9 +1,10 @@
 // Package upstream calls the internal APIs of the services that own the
 // members (auth), rounds and online players (game), top-up orders, the cash
-// report and reconciliation (payment), all over gRPC, and wallets and ledger
-// (platform). admin never reads their
-// databases (docs/04-admin-service.md). Phase 7 moves the HTTP ones to gRPC
-// one service at a time (docs/07-protocol.md#internal-grpc-apis).
+// report and reconciliation (payment), and wallets, ledger, catalog,
+// providers and the game reports (platform), all over gRPC
+// (docs/07-protocol.md#internal-grpc-apis); the game icons are read from
+// platform's HTTP server. admin never reads their databases
+// (docs/04-admin-service.md).
 package upstream
 
 import (
@@ -19,6 +20,7 @@ import (
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
 	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
@@ -44,12 +46,19 @@ type Client struct {
 
 // Services are the clients of every service admin calls.
 type Services struct {
-	Users    authv1.UserServiceClient
-	Rounds   gamev1.RoundServiceClient
-	Players  gamev1.PlayerServiceClient
-	Orders   paymentv1.OrderServiceClient
-	Reports  paymentv1.ReportServiceClient
-	Recon    paymentv1.ReconciliationServiceClient
+	Users   authv1.UserServiceClient
+	Rounds  gamev1.RoundServiceClient
+	Players gamev1.PlayerServiceClient
+	Orders  paymentv1.OrderServiceClient
+	Reports paymentv1.ReportServiceClient
+	Recon   paymentv1.ReconciliationServiceClient
+
+	Wallets       platformv1.WalletServiceClient
+	Games         platformv1.GameServiceClient
+	Announcements platformv1.AnnouncementServiceClient
+	Providers     platformv1.ProviderServiceClient
+	GameReports   platformv1.ReportServiceClient
+	// Platform is platform's HTTP server, for the game icons.
 	Platform *Client
 
 	conns []*grpcx.ClientConn
@@ -88,15 +97,25 @@ func New(cfg *config.Config) (*Services, error) {
 	if err != nil {
 		return nil, err
 	}
+	platform, err := dial("platform", cfg.PlatformGrpcAddr)
+	if err != nil {
+		return nil, err
+	}
 	return &Services{
-		Users:    authv1.NewUserServiceClient(auth),
-		Rounds:   gamev1.NewRoundServiceClient(game),
-		Players:  gamev1.NewPlayerServiceClient(game),
-		Orders:   paymentv1.NewOrderServiceClient(payment),
-		Reports:  paymentv1.NewReportServiceClient(payment),
-		Recon:    paymentv1.NewReconciliationServiceClient(payment),
-		Platform: c("platform", cfg.PlatformInternalURL),
-		conns:    conns,
+		Users:   authv1.NewUserServiceClient(auth),
+		Rounds:  gamev1.NewRoundServiceClient(game),
+		Players: gamev1.NewPlayerServiceClient(game),
+		Orders:  paymentv1.NewOrderServiceClient(payment),
+		Reports: paymentv1.NewReportServiceClient(payment),
+		Recon:   paymentv1.NewReconciliationServiceClient(payment),
+
+		Wallets:       platformv1.NewWalletServiceClient(platform),
+		Games:         platformv1.NewGameServiceClient(platform),
+		Announcements: platformv1.NewAnnouncementServiceClient(platform),
+		Providers:     platformv1.NewProviderServiceClient(platform),
+		GameReports:   platformv1.NewReportServiceClient(platform),
+		Platform:      c("platform", cfg.PlatformInternalURL),
+		conns:         conns,
 	}, nil
 }
 

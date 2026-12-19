@@ -1,0 +1,146 @@
+syntax = "proto3";
+
+package slotdemo.platform.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// GameService is platform's game catalog for the back office (admin) and
+// platform's operators (docs/10-platform.md). A game belongs to a provider
+// and never moves to another (docs/13-provider-integration.md). A game
+// code is 1-32 characters of [a-z0-9-], checked by platform
+// (InvalidArgument).
+service GameService {
+  // ListGames lists every game, hidden ones included, in lobby order.
+  rpc ListGames(ListGamesRequest) returns (ListGamesResponse);
+  // PutGame adds a game or replaces its name, status, sort and launch URL.
+  // InvalidArgument for a provider that does not exist; FailedPrecondition
+  // (Conflict) for a code another provider's game has.
+  rpc PutGame(PutGameRequest) returns (PutGameResponse);
+  // SetGameIcon replaces a game's icon, for its provider: a square PNG,
+  // JPEG or WebP, 256 to 1024 pixels a side, at most 256 KB, which platform
+  // decodes to check (InvalidArgument otherwise).
+  rpc SetGameIcon(SetGameIconRequest) returns (SetGameIconResponse);
+  // DeleteGame removes a game and its icon. NotFound when there is none.
+  rpc DeleteGame(DeleteGameRequest) returns (DeleteGameResponse);
+  // TestLaunch issues a launch of any game, listed or not, for a test
+  // player, so its provider can test it before it is listed.
+  // PermissionDenied (Forbidden) for a player who is not a test player.
+  rpc TestLaunch(TestLaunchRequest) returns (TestLaunchResponse);
+}
+
+// GameStatus is how the lobby shows a game.
+enum GameStatus {
+  GAME_STATUS_UNSPECIFIED = 0;
+  // Listed and playable.
+  GAME_STATUS_ACTIVE = 1;
+  // Listed, not playable.
+  GAME_STATUS_MAINTENANCE = 2;
+  // Not listed.
+  GAME_STATUS_HIDDEN = 3;
+}
+
+message Game {
+  string code = 1;
+  string provider = 2;
+  string name = 3;
+  GameStatus status = 4;
+  int32 sort = 5;
+  // Where a launch sends the player; empty: the game cannot be launched.
+  string launch_url = 6;
+  // platform's public path to the icon, with its version; empty without one.
+  string icon_url = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message ListGamesRequest {}
+
+message ListGamesResponse {
+  repeated Game games = 1;
+}
+
+message PutGameRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  string provider = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  string name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  GameStatus status = 4 [(buf.validate.field).enum = {
+    in: [
+      1,
+      2,
+      3
+    ]
+  }];
+  int32 sort = 5;
+  // An http or https URL, or empty.
+  string launch_url = 6 [
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (buf.validate.field).string = {
+      max_len: 255
+      uri: true
+      pattern: "^https?://"
+    }
+  ];
+}
+
+message PutGameResponse {
+  Game game = 1;
+}
+
+message SetGameIconRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  // The image itself.
+  bytes image = 2 [(buf.validate.field).bytes.min_len = 1];
+}
+
+message SetGameIconResponse {
+  Game game = 1;
+}
+
+message DeleteGameRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+}
+
+message DeleteGameResponse {}
+
+message TestLaunchRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  uint64 user_id = 2 [(buf.validate.field).uint64.gt = 0];
+  // en or zh-TW; empty is en.
+  string lang = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "en",
+      "zh-TW"
+    ]
+  }];
+  // Who asked, logged.
+  string operator = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+}
+
+message TestLaunchResponse {
+  // The launch URL; its token is redeemed once, within expires_in seconds.
+  string url = 1;
+  int32 expires_in = 2;
+}

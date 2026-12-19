@@ -26,9 +26,9 @@ type Config struct {
 	// PublicBaseURL is where browsers reach this service; the mock checkout
 	// page URL is built from it.
 	PublicBaseURL string `mapstructure:"publicBaseURL"`
-	// PlatformInternalURL is the platform service's internal HTTP address,
-	// which credits paid orders.
-	PlatformInternalURL string `mapstructure:"platformInternalURL"`
+	// PlatformGrpcAddr is the platform service's gRPC server (host:port),
+	// which credits paid orders and lists its deposits.
+	PlatformGrpcAddr string `mapstructure:"platformGrpcAddr"`
 	// MockAPIURL is where payment reaches the mock provider's API (its order
 	// query): this service itself, as the provider is simulated here.
 	MockAPIURL string `mapstructure:"mockAPIURL"`
@@ -106,7 +106,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 	cfg := Config{
 		AuthIssuer:          "slotdemo-auth",
 		PublicBaseURL:       "http://localhost:8086",
-		PlatformInternalURL: "http://platform:8080",
+		PlatformGrpcAddr:    "platform:9090",
 		MockAPIURL:          "http://localhost:8080",
 		QueryTimeout:        5 * time.Second,
 		DepositLimits:       Limits{Daily: 10000, Weekly: 30000, Monthly: 60000},
