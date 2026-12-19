@@ -66,7 +66,9 @@ func Secret(t *testing.T, name string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// Internal returns the header of service-to-service calls.
+// Internal returns the internal token as the old X-Internal-Token header,
+// for checking that no internal HTTP route is left: the internal APIs are
+// gRPC only, and even with the token an /internal path is 404.
 func Internal(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{"X-Internal-Token": Secret(t, "internal.token")}

@@ -28,7 +28,7 @@
 
 | 項目 | 做法 |
 |---|---|
-| 內部 API | `/internal/v1/*` 不經 Gateway；需要 `X-Internal-Token`（以常數時間比對） |
+| 內部 API | port 9090 上的 gRPC，Gateway 不會路由到它；需要內部 token（`authorization: Bearer`，以常數時間比對） |
 | 遊戲商 API | 每家遊戲商以自己的密鑰為每個請求簽名（HMAC-SHA256，涵蓋遊戲商、時間、方法、路徑與 body；5 分鐘時間窗）。密鑰以 AES-256-GCM 加密保存。遊戲商只能存取自己的遊戲與開啟過這些遊戲的玩家（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)） |
 | K8s | NetworkPolicy 限制來源；機密放 Secret |
 | 事件 | NATS 只在叢集內部；可加帳號密碼 |

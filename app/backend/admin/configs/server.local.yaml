@@ -30,7 +30,7 @@ admin:
   internalTokenFile: ${INTERNAL_TOKEN_FILE:../../../.secrets/internal.token}
   authGrpcAddr: ${AUTH_GRPC_ADDR:127.0.0.1:9081}
   gameGrpcAddr: ${GAME_GRPC_ADDR:127.0.0.1:9082}
-  platformInternalURL: ${PLATFORM_INTERNAL_URL:http://127.0.0.1:8087}
+  platformURL: ${PLATFORM_URL:http://127.0.0.1:8087}
   paymentGrpcAddr: ${PAYMENT_GRPC_ADDR:127.0.0.1:9086}
   platformGrpcAddr: ${PLATFORM_GRPC_ADDR:127.0.0.1:9087}
 

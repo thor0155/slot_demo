@@ -41,10 +41,10 @@ type Config struct {
 	GameGrpcAddr     string `mapstructure:"gameGrpcAddr"`
 	PaymentGrpcAddr  string `mapstructure:"paymentGrpcAddr"`
 	PlatformGrpcAddr string `mapstructure:"platformGrpcAddr"`
-	// PlatformInternalURL is platform's HTTP server, where admin reads the
-	// game icons (public) for the admin web.
-	PlatformInternalURL string        `mapstructure:"platformInternalURL"`
-	UpstreamTimeout     time.Duration `mapstructure:"upstreamTimeout"`
+	// PlatformURL is platform's HTTP server, where admin reads the game
+	// icons (public) for the admin web.
+	PlatformURL     string        `mapstructure:"platformURL"`
+	UpstreamTimeout time.Duration `mapstructure:"upstreamTimeout"`
 
 	// AdjustLimit caps one wallet adjustment, in credits, for the roles
 	// without the unlimited permission.
@@ -76,7 +76,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		CookieSecure:        true,
 		AuthGrpcAddr:        "auth:9090",
 		GameGrpcAddr:        "game:9090",
-		PlatformInternalURL: "http://platform:8080",
+		PlatformURL:         "http://platform:8080",
 		PaymentGrpcAddr:     "payment:9090",
 		PlatformGrpcAddr:    "platform:9090",
 		UpstreamTimeout:     5 * time.Second,

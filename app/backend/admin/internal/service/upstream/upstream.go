@@ -3,17 +3,15 @@
 // report and reconciliation (payment), and wallets, ledger, catalog,
 // providers and the game reports (platform), all over gRPC
 // (docs/07-protocol.md#internal-grpc-apis); the game icons are read from
-// platform's HTTP server. admin never reads their databases
+// platform's public HTTP API, as the lobby reads them. admin never reads their databases
 // (docs/04-admin-service.md).
 package upstream
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"slotdemo/admin/internal/config"
@@ -36,11 +34,11 @@ var ProvideSet = wire.NewSet(New, ProvideObjects)
 // Page is the paging of a list answer.
 type Page = httpx.Page
 
-// Client calls one service.
+// Client reads a service's public HTTP API: platform's game icons. It sends
+// no token, as the internal APIs are gRPC only.
 type Client struct {
 	name    string
 	baseURL string
-	token   string
 	http    *http.Client
 }
 
@@ -58,7 +56,7 @@ type Services struct {
 	Announcements platformv1.AnnouncementServiceClient
 	Providers     platformv1.ProviderServiceClient
 	GameReports   platformv1.ReportServiceClient
-	// Platform is platform's HTTP server, for the game icons.
+	// Platform is platform's public HTTP API, for the game icons.
 	Platform *Client
 
 	conns []*grpcx.ClientConn
@@ -68,10 +66,6 @@ func New(cfg *config.Config) (*Services, error) {
 	token, err := security.ReadSecretFile(cfg.InternalTokenFile)
 	if err != nil {
 		return nil, err
-	}
-	h := &http.Client{Timeout: cfg.UpstreamTimeout}
-	c := func(name, base string) *Client {
-		return &Client{name: name, baseURL: strings.TrimRight(base, "/"), token: token, http: h}
 	}
 	var conns []*grpcx.ClientConn
 	dial := func(name, addr string) (*grpcx.ClientConn, error) {
@@ -114,7 +108,7 @@ func New(cfg *config.Config) (*Services, error) {
 		Announcements: platformv1.NewAnnouncementServiceClient(platform),
 		Providers:     platformv1.NewProviderServiceClient(platform),
 		GameReports:   platformv1.NewReportServiceClient(platform),
-		Platform:      c("platform", cfg.PlatformInternalURL),
+		Platform:      NewClient("platform", cfg.PlatformURL, &http.Client{Timeout: cfg.UpstreamTimeout}),
 		conns:         conns,
 	}, nil
 }
@@ -130,21 +124,17 @@ func ProvideObjects(s *Services) Objects {
 	return out
 }
 
-// NewClient is for tests.
-func NewClient(name, baseURL, token string, h *http.Client) *Client {
-	return &Client{name: name, baseURL: strings.TrimRight(baseURL, "/"), token: token, http: h}
+func NewClient(name, baseURL string, h *http.Client) *Client {
+	return &Client{name: name, baseURL: strings.TrimRight(baseURL, "/"), http: h}
 }
 
 // passed are the statuses of a refusal handed on to the admin with its code
-// and message: the admin asked for something invalid, missing, in conflict
-// (InsufficientBalance, say) or too often. Any other refusal (401 or 403 for
-// a wrong internal token) is our fault: a 500, never mistaken by the admin
-// web for its own session ending. The pkg/apierr codes are registered with
-// the same statuses here.
+// and message: the admin asked for something invalid, missing (an icon, say)
+// or too often. Any other refusal is our fault: a 500, never mistaken by the
+// admin web for its own session ending (401 or 403).
 var passed = map[int]bool{
 	http.StatusBadRequest:      true,
 	http.StatusNotFound:        true,
-	http.StatusConflict:        true,
 	http.StatusTooManyRequests: true,
 }
 
@@ -156,81 +146,6 @@ type refusal struct {
 func (r *refusal) Code() errorx.ErrorCode { return r.error.(errorx.CodeError).Code() }
 
 const maxBody = 4 << 20
-
-// Get reads path with the query and decodes the answer's data into out; the
-// page is there for a list answer, nil otherwise.
-func (c *Client) Get(ctx context.Context, path string, query url.Values, out any) (*Page, error) {
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.Do(ctx, http.MethodGet, path, nil, out)
-}
-
-// Do sends body (when not nil) as JSON and decodes the answer's data into
-// out (when not nil). A 4xx answer is the service's refusal: nothing was
-// applied. Any other error leaves the outcome unknown.
-func (c *Client) Do(ctx context.Context, method, path string, body, out any) (*Page, error) {
-	if body == nil {
-		return c.Send(ctx, method, path, "", nil, out)
-	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	return c.Send(ctx, method, path, "application/json", b, out)
-}
-
-// Send is Do with a body of any type (an image, say): body is sent as it is
-// with contentType, when not nil.
-func (c *Client) Send(ctx context.Context, method, path, contentType string, body []byte, out any) (*Page, error) {
-	var rd io.Reader
-	if body != nil {
-		rd = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, rd)
-	if err != nil {
-		return nil, errors.WithStack(err)
-	}
-	req.Header.Set(httpx.InternalTokenHeader, c.token)
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", contentType)
-	}
-	res, err := c.http.Do(req)
-	if err != nil {
-		return nil, errors.Wrapf(err, "%s %s %s", c.name, method, path)
-	}
-	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
-	if err != nil {
-		return nil, errors.Wrapf(err, "%s %s %s: read answer", c.name, method, path)
-	}
-	var env struct {
-		Data  json.RawMessage `json:"data"`
-		Page  *Page           `json:"page"`
-		Error *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	envErr := json.Unmarshal(raw, &env)
-	switch {
-	case res.StatusCode >= 200 && res.StatusCode < 300:
-		if envErr != nil {
-			return nil, errors.Wrapf(envErr, "%s %s %s: decode answer", c.name, method, path)
-		}
-		if out != nil {
-			if err := json.Unmarshal(env.Data, out); err != nil {
-				return nil, errors.Wrapf(err, "%s %s %s: decode data", c.name, method, path)
-			}
-		}
-		return env.Page, nil
-	case passed[res.StatusCode] && envErr == nil && env.Error != nil && env.Error.Code != "":
-		return nil, &refusal{errorx.NewCodeError(env.Error.Code, env.Error.Message)}
-	default:
-		return nil, errors.Newf("%s %s %s: %d %s", c.name, method, path, res.StatusCode, snippet(raw))
-	}
-}
 
 // Raw is a non-JSON answer passed through as it is (an icon).
 type Raw struct {
@@ -253,7 +168,6 @@ func (c *Client) GetRaw(ctx context.Context, path string, header http.Header) (*
 	for k, v := range header {
 		req.Header[k] = v
 	}
-	req.Header.Set(httpx.InternalTokenHeader, c.token)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return nil, errors.Wrapf(err, "%s GET %s", c.name, path)

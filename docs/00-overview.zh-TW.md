@@ -81,7 +81,7 @@ flowchart TB
 | 客戶端 → 服務 | 一般請求（登入、查詢、儲值） | HTTPS REST/JSON |
 | 客戶端 ⇄ game | Spin、餘額推播、踢線 | WebSocket（realtime 框架，二進位 frame + msgpack） |
 | 後台 ⇄ admin | 即時監控推送 | WebSocket（realtime 框架） |
-| 服務 → 服務（同步） | admin 查會員、調錢包；payment 為已付款訂單入帳 | 內部 HTTP（`/internal/v1/*`，`X-Internal-Token`），階段 7 改為 gRPC（[07](07-protocol.zh-TW.md#內部-grpc-api)） |
+| 服務 → 服務（同步） | admin 查會員、調錢包；payment 為已付款訂單入帳 | 內部 gRPC（port 9090，內部 token；[07](07-protocol.zh-TW.md#內部-grpc-api)） |
 | 遊戲商 → platform | game 以遊戲商 `slotdemo` 的身分兌換啟動 token、為遊戲局扣款與派彩（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)） | 遊戲商 API（`/api/platform/v1/provider/*`，每家遊戲商各自簽名） |
 | 服務 → 服務（非同步） | 局結算、錢包變動事件 | NATS（game 與 platform 以 transactional outbox 發布） |
 
@@ -113,7 +113,7 @@ flowchart TB
 ## 路由前綴規則
 
 - 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/payment/v1/*`、`/api/platform/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
-- **內部 API** 固定在 `/internal/v1/*`，Gateway 永遠不轉送此前綴，並額外驗證 `X-Internal-Token`。
+- **內部 API** 一律是 port 9090 上的 gRPC，沒有 HTTP 版本：Gateway 沒有路由到它，服務也會驗證內部 token（[07](07-protocol.zh-TW.md#內部-grpc-api)）。
 - 健康檢查：`/healthz`、`/readyz`、`/livez`。
 
 ## 目錄結構
@@ -201,4 +201,4 @@ slot_demo/
    - **7.4** payment：訂單、金流報表與對帳，由 admin 呼叫 ✅
    - **7.5a** platform：錢包、帳本、遊戲目錄、遊戲商、公告、報表、測試玩家改走 gRPC，由 admin 與 payment 呼叫 ✅
    - **7.5b** 遊戲商 CLI 移進 platform（`platformctl`，走 gRPC），上架改為 `platformctl apply`；端對端測試改走 gRPC，並移除 platform 的內部 HTTP 路由 ✅
-   - **7.6** 收尾：移除內部 HTTP 路由與其 token middleware，更新文件
+   - **7.6** 收尾：移除 admin 殘留的內部 API HTTP client（現在只讀 platform 公開的遊戲圖示），更新文件 ✅

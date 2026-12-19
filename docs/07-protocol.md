@@ -60,7 +60,7 @@ Failure (HTTP status 4xx/5xx):
 
 ## Internal gRPC APIs
 
-Phase 7 moves the internal service-to-service APIs (`/internal/v1/*`) from HTTP to gRPC, one service at a time (see the [roadmap](00-overview.md#development-phases)). Until a service moves, its internal API stays as described in this document's REST conventions.
+The internal service-to-service APIs are gRPC only. Phase 7 moved them from HTTP (`/internal/v1/*`, `X-Internal-Token`) one service at a time (see the [roadmap](00-overview.md#development-phases)); no service serves an internal HTTP route any more.
 
 **What moves and what stays.** gRPC serves calls between our own services: admin to auth, game, payment and platform, and payment to platform. These stay as they are:
 

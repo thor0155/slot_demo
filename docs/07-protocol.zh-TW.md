@@ -60,7 +60,7 @@
 
 ## 內部 gRPC API
 
-階段 7 把服務之間的內部 API（`/internal/v1/*`）從 HTTP 改為 gRPC，一次一個服務（見 [roadmap](00-overview.zh-TW.md#開發階段)）。服務改完之前，它的內部 API 仍依本文件的 REST 慣例。
+服務之間的內部 API 只走 gRPC。階段 7 把它們從 HTTP（`/internal/v1/*`、`X-Internal-Token`）一次一個服務地改過來（見 [roadmap](00-overview.zh-TW.md#開發階段)）；現在沒有任何服務提供內部 HTTP 路由。
 
 **哪些改、哪些不改。** gRPC 用在我們自己的服務之間：admin 呼叫 auth、game、payment、platform，以及 payment 呼叫 platform。以下維持原樣：
 
