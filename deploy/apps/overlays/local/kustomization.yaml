@@ -1,6 +1,8 @@
-# The local cluster (Docker Desktop's kind): the sites at *.slot-demo.thorlinlab.cc,
-# which the hosts file points at 127.0.0.1 (Docker Desktop serves the
-# Gateway's LoadBalancer on localhost).
+# The local cluster (Docker Desktop's kind): the sites at
+# {platform,play,admin}.K8S_DOMAIN, which the hosts file points at 127.0.0.1
+# (Docker Desktop serves the Gateway's LoadBalancer on localhost).
+# K8S_DOMAIN is a placeholder: the k8s tasks put the domain of .env in its
+# place when they apply (each developer uses a domain of their own).
 namespace: slot-demo
 
 resources:
@@ -19,53 +21,53 @@ patches:
     patch: |-
       - op: replace
         path: /spec/listeners/0/hostname
-        value: "*.slot-demo.thorlinlab.cc"
+        value: "*.K8S_DOMAIN"
       - op: replace
         path: /spec/listeners/1/hostname
-        value: "*.slot-demo.thorlinlab.cc"
+        value: "*.K8S_DOMAIN"
   - target: { kind: HTTPRoute, name: platform }
     patch: |-
       - op: replace
         path: /spec/hostnames
-        value: ["platform.slot-demo.thorlinlab.cc"]
+        value: ["platform.K8S_DOMAIN"]
   - target: { kind: HTTPRoute, name: play }
     patch: |-
       - op: replace
         path: /spec/hostnames
-        value: ["play.slot-demo.thorlinlab.cc"]
+        value: ["play.K8S_DOMAIN"]
   - target: { kind: HTTPRoute, name: admin }
     patch: |-
       - op: replace
         path: /spec/hostnames
-        value: ["admin.slot-demo.thorlinlab.cc"]
+        value: ["admin.K8S_DOMAIN"]
   # the sites' runtime config: the public URLs
   - target: { kind: Deployment, name: platform-web }
     patch: |-
       - op: add
         path: /spec/template/spec/containers/0/env
         value:
-          - { name: AUTH_URL, value: "https://platform.slot-demo.thorlinlab.cc/api/auth/v1" }
-          - { name: PLATFORM_URL, value: "https://platform.slot-demo.thorlinlab.cc/api/platform/v1" }
-          - { name: PAYMENT_URL, value: "https://platform.slot-demo.thorlinlab.cc/api/payment/v1" }
+          - { name: AUTH_URL, value: "https://platform.K8S_DOMAIN/api/auth/v1" }
+          - { name: PLATFORM_URL, value: "https://platform.K8S_DOMAIN/api/platform/v1" }
+          - { name: PAYMENT_URL, value: "https://platform.K8S_DOMAIN/api/payment/v1" }
   - target: { kind: Deployment, name: game-client }
     patch: |-
       - op: add
         path: /spec/template/spec/containers/0/env
         value:
-          - { name: GAME_URL, value: "https://play.slot-demo.thorlinlab.cc/api/game/v1" }
-          - { name: GAME_WS_URL, value: "wss://play.slot-demo.thorlinlab.cc/ws" }
+          - { name: GAME_URL, value: "https://play.K8S_DOMAIN/api/game/v1" }
+          - { name: GAME_WS_URL, value: "wss://play.K8S_DOMAIN/ws" }
   # the mock checkout page, which browsers open on the platform site
   - target: { kind: Deployment, name: payment }
     patch: |-
       - op: add
         path: /spec/template/spec/containers/0/env/-
-        value: { name: PAYMENT_PUBLIC_BASE_URL, value: "https://platform.slot-demo.thorlinlab.cc" }
+        value: { name: PAYMENT_PUBLIC_BASE_URL, value: "https://platform.K8S_DOMAIN" }
   # where the platform site opens the game
   - target: { kind: Job, name: platform-onboard }
     patch: |-
       - op: add
         path: /spec/template/spec/containers/0/env/-
-        value: { name: SLOTDEMO_LAUNCH_URL, value: "https://play.slot-demo.thorlinlab.cc" }
+        value: { name: SLOTDEMO_LAUNCH_URL, value: "https://play.K8S_DOMAIN" }
 
 # The release the cluster runs (.github/workflows/release.yml and
 # task client:release push it).

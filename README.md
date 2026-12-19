@@ -96,7 +96,7 @@ task k8s:upgrade              # after a release: the same, with the services res
 task k8s:status
 ```
 
-Point `platform.slot-demo.thorlinlab.cc`, `play.slot-demo.thorlinlab.cc` and `admin.slot-demo.thorlinlab.cc` at `127.0.0.1` in the hosts file, then open https://platform.slot-demo.thorlinlab.cc (back office: https://admin.slot-demo.thorlinlab.cc). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager and Envoy Gateway. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
+First set your own domain in `.env`: `K8S_DOMAIN` (the sites go under it), `K8S_DNS_ZONE` (the Cloudflare zone it is in) and `DNS_API_TOKEN` (see `.env.example`). Point `platform.<K8S_DOMAIN>`, `play.<K8S_DOMAIN>` and `admin.<K8S_DOMAIN>` at `127.0.0.1` in the hosts file (`task k8s:hosts` prints the line), then open https://platform.<K8S_DOMAIN> (back office: https://admin.<K8S_DOMAIN>). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager and Envoy Gateway. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
 
 ### Tests
 
