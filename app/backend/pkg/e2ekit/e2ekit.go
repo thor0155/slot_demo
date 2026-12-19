@@ -5,13 +5,14 @@
 //
 // AUTH_URL (http://localhost:8081), AUTH_GRPC_ADDR (127.0.0.1:9081),
 // GAME_GRPC_ADDR (127.0.0.1:9082), PAYMENT_GRPC_ADDR (127.0.0.1:9086),
-// PLATFORM_URL (http://localhost:8087), MAILPIT_URL (http://127.0.0.1:8025)
+// PLATFORM_GRPC_ADDR (127.0.0.1:9087), PLATFORM_URL (http://localhost:8087), MAILPIT_URL (http://127.0.0.1:8025)
 // and SECRETS_DIR (<repo>/.secrets) can be overridden. Each service's tests
 // add their own URLs with Env.
 package e2ekit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/providerapi"
 
 	"github.com/stretchr/testify/require"
@@ -267,24 +269,23 @@ func SlotDemo(t *testing.T) Provider {
 func NewProvider(t *testing.T) Provider {
 	t.Helper()
 	code := fmt.Sprintf("e2e-p%d", time.Now().UnixNano()%1e12)
-	resp := Call(t, "PUT", PlatformURL+"/internal/v1/providers/"+code,
-		map[string]any{"name": "E2E Provider", "status": "active"}, Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	r := Call(t, "POST", PlatformURL+"/internal/v1/providers/"+code+"/secret", nil, Internal(t))
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var s struct{ Secret string }
-	r.Into(t, &s)
-	p := Provider{Code: code, Secret: s.Secret}
+	ctx := context.Background()
+	providers, games := PlatformProviders(t), PlatformGames(t)
+	_, err := providers.PutProvider(ctx, &platformv1.PutProviderRequest{Code: code, Name: "E2E Provider",
+		Status: platformv1.ProviderStatus_PROVIDER_STATUS_ACTIVE})
+	require.NoError(t, err)
+	s, err := providers.SetProviderSecret(ctx, &platformv1.SetProviderSecretRequest{Code: code})
+	require.NoError(t, err)
+	p := Provider{Code: code, Secret: s.GetSecret()}
 	t.Cleanup(func() {
-		r := Call(t, "GET", PlatformURL+"/internal/v1/games", nil, Internal(t))
-		var games []struct{ Code, Provider string }
-		_ = json.Unmarshal(r.Data, &games)
-		for _, g := range games {
-			if g.Provider == code {
-				Call(t, "DELETE", PlatformURL+"/internal/v1/games/"+g.Code, nil, Internal(t))
+		if list, err := games.ListGames(ctx, &platformv1.ListGamesRequest{}); err == nil {
+			for _, g := range list.GetGames() {
+				if g.GetProvider() == code {
+					_, _ = games.DeleteGame(ctx, &platformv1.DeleteGameRequest{Code: g.GetCode()})
+				}
 			}
 		}
-		Call(t, "DELETE", PlatformURL+"/internal/v1/providers/"+code, nil, Internal(t))
+		_, _ = providers.DeleteProvider(ctx, &platformv1.DeleteProviderRequest{Code: code})
 	})
 	return p
 }
@@ -315,9 +316,9 @@ func (p Provider) AddGame(t *testing.T, launchURL string) string {
 	code := fmt.Sprintf("e2e-g%d", time.Now().UnixNano()%1e12)
 	resp := p.Call(t, "PUT", "/games/"+code, map[string]any{"name": "E2E Game", "launch_url": launchURL})
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = Call(t, "PUT", PlatformURL+"/internal/v1/games/"+code, map[string]any{"provider": p.Code,
-		"name": "E2E Game", "status": "active", "sort": 99, "launch_url": launchURL}, Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err := PlatformGames(t).PutGame(context.Background(), &platformv1.PutGameRequest{Code: code, Provider: p.Code,
+		Name: "E2E Game", Status: platformv1.GameStatus_GAME_STATUS_ACTIVE, Sort: 99, LaunchUrl: launchURL})
+	require.NoError(t, err)
 	return code
 }
 

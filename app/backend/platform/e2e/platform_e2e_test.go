@@ -6,15 +6,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestHealth(t *testing.T) {
@@ -31,34 +36,19 @@ func TestWalletNeedsLogin(t *testing.T) {
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 }
 
-func TestInternalNeedsToken(t *testing.T) {
-	p := e2ekit.NewPlayer(t, "platform")
-	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, nil)
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
-	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, map[string]string{"X-Internal-Token": "wrong"})
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
-	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	// the money calls are the provider API's, not internal ones any more
-	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/rounds/settle", map[string]any{}, e2ekit.Internal(t))
-	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
-}
-
 // A new player's first game requests reach the wallet together (game's
 // Hello and the platform site's lobby): the signup bonus is paid once.
 func TestWalletConcurrentFirstUse(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
-	h := e2ekit.Internal(t)
+	w, uid := wallets(t), e2ekit.UserID(t, p.ID)
 	const n = 16
 	var wg sync.WaitGroup
 	for range n {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, h)
-			assert.Equal(t, 200, r.Status, "first wallet read failed: %s", r.Raw)
+			_, err := w.GetWallet(ctx, &platformv1.GetWalletRequest{UserId: uid})
+			assert.NoError(t, err, "first wallet read failed")
 		}()
 	}
 	wg.Wait()
@@ -70,16 +60,14 @@ func TestWalletConcurrentFirstUse(t *testing.T) {
 
 // Ids start at 1: user 0 must not get a wallet (the first look creates one).
 func TestInternalRejectsZeroID(t *testing.T) {
-	h := e2ekit.Internal(t)
-	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/0", nil, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/adjust", map[string]any{"amount": 1, "remark": "x"}, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/0/deposit", map[string]any{"order_id": "zero-id", "amount": 1}, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	w := wallets(t)
+	_, err := w.GetWallet(ctx, &platformv1.GetWalletRequest{})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
+	_, err = w.AdjustWallet(ctx, &platformv1.AdjustWalletRequest{Kind: platformv1.AdjustKind_ADJUST_KIND_BONUS, Amount: 1,
+		Reason: "x", IdempotencyKey: "zero-id-adjust", Operator: "e2e"})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
+	_, err = w.Deposit(ctx, &platformv1.DepositRequest{OrderId: "zero-id", Amount: 1})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
 }
 
 // The first look at a wallet creates it with the signup bonus, once.
@@ -92,12 +80,10 @@ func TestSignupBonus(t *testing.T) {
 	require.Equal(t, "signup_bonus", list[0].Type, "ledger")
 	require.EqualValues(t, signupBonus, list[0].Amount, "ledger")
 	require.EqualValues(t, signupBonus, list[0].BalanceAfter, "ledger")
-	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID, nil, e2ekit.Internal(t))
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var w wallet
-	r.Into(t, &w)
-	require.EqualValues(t, p.ID, w.UserID, "internal wallet")
-	require.EqualValues(t, signupBonus, w.Balance, "internal wallet")
+	w, err := wallets(t).GetWallet(ctx, &platformv1.GetWalletRequest{UserId: e2ekit.UserID(t, p.ID)})
+	require.NoError(t, err)
+	require.EqualValues(t, p.ID, strconv.FormatUint(w.GetWallet().GetUserId(), 10), "internal wallet")
+	require.EqualValues(t, signupBonus, w.GetWallet().GetBalance(), "internal wallet")
 }
 
 func TestSettle(t *testing.T) {
@@ -346,92 +332,79 @@ func TestSettleValidation(t *testing.T) {
 
 func TestDeposit(t *testing.T) {
 	p, other := e2ekit.NewPlayer(t, "platform"), e2ekit.NewPlayer(t, "platform")
-	h := e2ekit.Internal(t)
-	url := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/deposit"
+	w, uid := wallets(t), e2ekit.UserID(t, p.ID)
 	order := fmt.Sprintf("e2e-%d", time.Now().UnixNano())
-	body := map[string]any{"order_id": order, "amount": 500 * credit, "remark": "top-up"}
-	r := e2ekit.Call(t, "POST", url, body, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var first entry
-	r.Into(t, &first)
-	require.Equal(t, "deposit", first.Type, "deposit")
-	require.EqualValues(t, 500*credit, first.Amount, "deposit")
-	require.EqualValues(t, signupBonus+500*credit, first.BalanceAfter, "deposit")
-	require.Equal(t, "payment", first.RefType, "deposit")
-	require.EqualValues(t, order, first.RefID, "deposit")
-	var again entry
-	r = e2ekit.Call(t, "POST", url, body, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	r.Into(t, &again)
-	require.EqualValues(t, first.ID, again.ID, "retry wrote entry")
-	resp := e2ekit.Call(t, "POST", url, map[string]any{"order_id": order, "amount": 400 * credit}, h)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
-	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/"+other.ID+"/deposit", body, h)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
-	resp = e2ekit.Call(t, "POST", url, map[string]any{"order_id": "bad id!", "amount": credit}, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	resp = e2ekit.Call(t, "POST", url, map[string]any{"order_id": order + "x", "amount": 0}, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	deposit := &platformv1.DepositRequest{UserId: uid, OrderId: order, Amount: 500 * credit, Remark: "top-up"}
+	r, err := w.Deposit(ctx, deposit)
+	require.NoError(t, err)
+	first := r.GetEntry()
+	require.Equal(t, platformv1.LedgerType_LEDGER_TYPE_DEPOSIT, first.GetType(), "deposit")
+	require.EqualValues(t, 500*credit, first.GetAmount(), "deposit")
+	require.EqualValues(t, signupBonus+500*credit, first.GetBalanceAfter(), "deposit")
+	require.Equal(t, "payment", first.GetRefType(), "deposit")
+	require.Equal(t, order, first.GetRefId(), "deposit")
+	r, err = w.Deposit(ctx, deposit)
+	require.NoError(t, err)
+	require.Equal(t, first.GetId(), r.GetEntry().GetId(), "retry wrote entry")
+	_, err = w.Deposit(ctx, &platformv1.DepositRequest{UserId: uid, OrderId: order, Amount: 400 * credit})
+	requireRefused(t, err, codes.FailedPrecondition, errorx.ErrorCodeConflict)
+	_, err = w.Deposit(ctx, &platformv1.DepositRequest{UserId: e2ekit.UserID(t, other.ID), OrderId: order, Amount: 500 * credit, Remark: "top-up"})
+	requireRefused(t, err, codes.FailedPrecondition, errorx.ErrorCodeConflict)
+	_, err = w.Deposit(ctx, &platformv1.DepositRequest{UserId: uid, OrderId: "bad id!", Amount: credit})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
+	_, err = w.Deposit(ctx, &platformv1.DepositRequest{UserId: uid, OrderId: order + "x"})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
 	require.EqualValues(t, signupBonus+500*credit, e2ekit.Balance(t, p), "balance")
 }
 
 func TestAdjust(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
-	h := e2ekit.Internal(t)
-	url := e2ekit.PlatformURL + "/internal/v1/wallets/" + p.ID + "/adjust"
+	w, uid := wallets(t), e2ekit.UserID(t, p.ID)
 	key := fmt.Sprintf("e2e-adj-%d", time.Now().UnixNano())
-	body := map[string]any{"kind": "correction", "amount": -300 * credit, "reason": "goodwill reversal", "idempotency_key": key, "operator": "e2e"}
-	r := e2ekit.Call(t, "POST", url, body, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var e entry
-	r.Into(t, &e)
-	require.Equal(t, "admin_adjust", e.Type, "adjust")
-	require.EqualValues(t, -300*credit, e.Amount, "adjust")
-	require.EqualValues(t, signupBonus-300*credit, e.BalanceAfter, "adjust")
-	resp := e2ekit.Call(t, "POST", url, body, h) // retry
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	body["amount"] = -200 * credit
-	resp = e2ekit.Call(t, "POST", url, body, h)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
-	big := map[string]any{"kind": "correction", "amount": -signupBonus, "reason": "too much", "idempotency_key": key + "-big", "operator": "e2e"}
-	resp = e2ekit.Call(t, "POST", url, big, h)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InsufficientBalance", resp.Error.Code)
+	correction := &platformv1.AdjustWalletRequest{UserId: uid, Kind: platformv1.AdjustKind_ADJUST_KIND_CORRECTION,
+		Amount: -300 * credit, Reason: "goodwill reversal", IdempotencyKey: key, Operator: "e2e"}
+	r, err := w.AdjustWallet(ctx, correction)
+	require.NoError(t, err)
+	e := r.GetEntry()
+	require.Equal(t, platformv1.LedgerType_LEDGER_TYPE_ADMIN_ADJUST, e.GetType(), "adjust")
+	require.EqualValues(t, -300*credit, e.GetAmount(), "adjust")
+	require.EqualValues(t, signupBonus-300*credit, e.GetBalanceAfter(), "adjust")
+	_, err = w.AdjustWallet(ctx, correction) // retry
+	require.NoError(t, err)
+	other := proto.Clone(correction).(*platformv1.AdjustWalletRequest)
+	other.Amount = -200 * credit
+	_, err = w.AdjustWallet(ctx, other)
+	requireRefused(t, err, codes.FailedPrecondition, errorx.ErrorCodeConflict)
+	_, err = w.AdjustWallet(ctx, &platformv1.AdjustWalletRequest{UserId: uid, Kind: platformv1.AdjustKind_ADJUST_KIND_CORRECTION,
+		Amount: -signupBonus, Reason: "too much", IdempotencyKey: key + "-big", Operator: "e2e"})
+	requireRefused(t, err, codes.FailedPrecondition, "InsufficientBalance")
 	require.EqualValues(t, signupBonus-300*credit, e2ekit.Balance(t, p), "balance")
 
 	// the internal ledger filters by player
-	r = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/ledger?type=admin_adjust&user_id="+p.ID, nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var list []entry
-	r.Into(t, &list)
-	require.EqualValues(t, 1, r.Page.Total, "internal ledger")
-	require.EqualValues(t, e.ID, list[0].ID, "internal ledger")
+	list, err := w.ListLedger(ctx, &platformv1.ListLedgerRequest{UserId: uid, Type: platformv1.LedgerType_LEDGER_TYPE_ADMIN_ADJUST})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, list.GetPage().GetTotal(), "internal ledger")
+	require.Equal(t, e.GetId(), list.GetEntries()[0].GetId(), "internal ledger")
 
 	// a bonus is a credit of its own type; a kind is required
-	gift := map[string]any{"kind": "bonus", "amount": 50 * credit, "reason": "welcome back", "idempotency_key": key + "-bonus", "operator": "e2e"}
-	r = e2ekit.Call(t, "POST", url, gift, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	r.Into(t, &e)
-	require.Equal(t, "bonus", e.Type, "bonus")
-	require.EqualValues(t, 50*credit, e.Amount, "bonus")
-	require.EqualValues(t, signupBonus-250*credit, e.BalanceAfter, "bonus")
-	gift["amount"], gift["idempotency_key"] = -50*credit, key+"-bonusd"
-	resp = e2ekit.Call(t, "POST", url, gift, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	delete(gift, "kind")
-	gift["amount"] = 50 * credit
-	resp = e2ekit.Call(t, "POST", url, gift, h)
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	gift := &platformv1.AdjustWalletRequest{UserId: uid, Kind: platformv1.AdjustKind_ADJUST_KIND_BONUS, Amount: 50 * credit,
+		Reason: "welcome back", IdempotencyKey: key + "-bonus", Operator: "e2e"}
+	r, err = w.AdjustWallet(ctx, gift)
+	require.NoError(t, err)
+	e = r.GetEntry()
+	require.Equal(t, platformv1.LedgerType_LEDGER_TYPE_BONUS, e.GetType(), "bonus")
+	require.EqualValues(t, 50*credit, e.GetAmount(), "bonus")
+	require.EqualValues(t, signupBonus-250*credit, e.GetBalanceAfter(), "bonus")
+	gift.Amount, gift.IdempotencyKey = -50*credit, key+"-bonusd"
+	_, err = w.AdjustWallet(ctx, gift)
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
+	gift.Kind, gift.Amount = 0, 50*credit
+	_, err = w.AdjustWallet(ctx, gift)
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
 	// the key of a correction cannot be reused for a bonus
-	body["kind"], body["amount"] = "bonus", 300*credit
-	resp = e2ekit.Call(t, "POST", url, body, h)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	other.Kind, other.Amount = platformv1.AdjustKind_ADJUST_KIND_BONUS, 300*credit
+	_, err = w.AdjustWallet(ctx, other)
+	requireRefused(t, err, codes.FailedPrecondition, errorx.ErrorCodeConflict)
 }
 
 // TestWalletEvents needs NATS, which the stack does not expose:

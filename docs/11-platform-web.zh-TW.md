@@ -79,7 +79,7 @@ sequenceDiagram
 
 ### 實作方式（4.6.2）
 
-- **遊戲目錄。** `games.launch_url` 是遊戲的前端位址。migration 把 `cosmic-cascade` 指向本機的遊戲客戶端 `http://localhost:5173`；其他環境以 `PUT /internal/v1/games/:code`（`launch_url`）設定。沒有啟動網址的遊戲無法啟動。網址可以自帶 query，啟動時會在後面加上 `launch` 與 `lang`。
+- **遊戲目錄。** `games.launch_url` 是遊戲的前端位址。migration 把 `cosmic-cascade` 指向本機的遊戲客戶端 `http://localhost:5173`；其他環境以 `platformctl game put`（`--launch-url`）或在上架檔案中設定。沒有啟動網址的遊戲無法啟動。網址可以自帶 query，啟動時會在後面加上 `launch` 與 `lang`。
 - **啟動。** `POST /api/platform/v1/games/:code/launch`，body 為 `{lang}`（`en` 或 `zh-TW`，預設 `en`），回傳 `{url, expires_in: 60}`。隱藏、不存在或沒有啟動網址的遊戲回 `404 NotFound`；維護中的遊戲回 `503 Maintenance`。token 為 32 個隨機位元組；Redis 以 `platform:launch:{token 的 SHA-256}` 保存 `{user_id, tv, game_code, lang}`，因此 Redis 的副本裡沒有可用的 token。
 - **兌換。** `POST /api/platform/v1/provider/launch/redeem {token}`，由遊戲的遊戲商簽名（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)），以一個步驟讀取並刪除該 key（`GETDEL`），再比對 `tv` 與 `auth:tv:{uid}`。所有拒絕都回 `401 InvalidToken`，其他遊戲商遊戲的 token 也一樣。兌換成功會讓玩家與該遊戲商建立關聯。這裡不再檢查遊戲狀態：啟動時已檢查過（最多一分鐘前），而 game 每次 spin 都會檢查自己的維護設定。
 - **遊戲 session。** `POST /api/game/v1/sessions {launch_token}` 不需要另外的 token，每個 IP 每分鐘限 30 次。回傳 `{token, token_type, expires_in: 7200, user_id, game_code, lang}`；platform 拒絕的 token 回 `401 InvalidToken`。token 以 `game-jwt.key` 簽發（issuer `slotdemo-game`、audience `game-session`）。game 的 REST API 與 WebSocket `Hello` 都接受它；從 4.6.3 起只接受它（auth 的玩家 token 回 `401 InvalidToken`）。platform 不接受遊戲 session token。
@@ -104,7 +104,7 @@ sequenceDiagram
 | **4.6.3** 只剩遊戲（已完成） | game-client 移除登入、大廳、會員中心與儲值畫面（以及 `auth`、`platform`、`payment` API）；平台網站以 iframe 開啟遊戲；儲值等餘額推播照舊透過遊戲的 WebSocket 送達。game 只接受遊戲 session token，並移除 `/lobby`。含盤面的下注紀錄留在遊戲內（遊戲內的紀錄面板） |
 | **4.6.4a** 遊戲商（已完成） | `providers` 與 `games.provider_code`；簽名的遊戲商 API（兌換、錢包、扣款、派彩、撤銷、結算、自己的遊戲），只限遊戲商自己的遊戲與它被送來的玩家；game 以遊戲商 `slotdemo` 呼叫；遊戲 session 綁定遊戲，客戶端依 session 開啟對應遊戲。見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md) |
 | **4.6.4b** 餘額回呼（已完成） | platform 把局以外的餘額變動（儲值、人工調整）以簽名回呼送給遊戲商，重試到對方收下為止；game 改收回呼，不再訂閱 NATS |
-| **4.6.4c** 上架工具（已完成） | `providerctl`（透過內部 API 上架，並可為尚未上架的遊戲發出測試啟動）與 `providercheck`（遊戲商對平台執行的串接檢查工具） |
+| **4.6.4c** 上架工具（已完成） | `providerctl`，現為 `platformctl`（透過內部 API 上架，並可為尚未上架的遊戲發出測試啟動）與 `providercheck`（遊戲商對平台執行的串接檢查工具） |
 
 每個階段一個 PR。4.5.3 與 4.6.1 都不會改變玩家在 Cocos 客戶端看到的內容，兩者先後順序可以互換。
 

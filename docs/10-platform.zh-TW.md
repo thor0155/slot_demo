@@ -149,46 +149,36 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 
 `GET /api/platform/v1/games/:code/icon?v=` 不需要 token：已上架遊戲的圖示（隱藏或沒有圖示的遊戲回 `404`），`v` 是目前版本時可永久快取。
 
-內部 API，僅供 payment 與 admin 使用：gRPC package `slotdemo.platform.v1`（[proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)），port 9090（`go run`：9087），需要內部 token（錯誤或缺少時回 `PermissionDenied`）。Gateway 不會路由到它。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
+內部 API，僅供 payment、admin 與 `platformctl` 使用：gRPC package `slotdemo.platform.v1`（[proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)），port 9090（`go run`：9087），需要內部 token（錯誤或缺少時回 `PermissionDenied`）。Gateway 不會路由到它，platform 也不再提供 `/internal` HTTP 路由。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
 
-| Service | RPC |
-|---|---|
-| `WalletService` | `GetWallet`、`Deposit`（payment）、`AdjustWallet`、`ListLedger` |
-| `GameService` | `ListGames`、`PutGame`、`SetGameIcon`、`DeleteGame`、`TestLaunch` |
-| `AnnouncementService` | `ListAnnouncements`、`CreateAnnouncement`、`UpdateAnnouncement`、`DeleteAnnouncement` |
-| `ProviderService` | `ListProviders`、`PutProvider`、`SetProviderSecret`、`DeleteProvider`、`UnlinkPlayer`、`ListCallbacks`、`ResendCallback`、`ListTestPlayers`、`PutTestPlayer`、`DeleteTestPlayer` |
-| `ReportService` | 遊戲報表與重算，以及給 payment 對帳的入帳資料（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部報表-api)） |
-
-每個 RPC 的行為與規則都與下方同名的 HTTP 路由相同；狀態與類型名稱改用 enum，拒絕的錯誤碼照樣帶回（`FailedPrecondition` 帶 `InsufficientBalance`、`Conflict`，或遊戲商停用時測試啟動的 `Maintenance`；`NotFound`；`InvalidArgument`）。
-
-同一套 API 的 HTTP 版本保留到 7.5b，給 `providerctl`、上架 Job 與端對端測試使用（`X-Internal-Token`，gateway 不轉送；token 錯誤或缺少時回 `403`）：
-
-| 方法 | 路徑 | 說明 |
+| Service | RPC | 說明 |
 |---|---|---|
-| GET | `/internal/v1/wallets/:uid` | 玩家餘額 |
-| POST | `/internal/v1/wallets/:uid/deposit` | `{order_id, amount, remark}`：為已付款的儲值訂單入帳 |
-| POST | `/internal/v1/wallets/:uid/adjust` | `{kind, amount, reason, idempotency_key, operator}`：人工變動。`kind` 為 `bonus`（正數，寫入 `bonus`）或 `correction`（帶正負號，寫入 `admin_adjust`） |
-| GET | `/internal/v1/ledger` | 所有帳變。`user_id`、`type`、`from`、`to`、`page`、`size` |
-| GET/POST | `/internal/v1/reports/*` | 遊戲報表與重算（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部報表-api)） |
-| GET | `/internal/v1/games` | 所有遊戲，包含隱藏的 |
-| PUT | `/internal/v1/games/:code` | `{provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`409`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
-| PUT | `/internal/v1/games/:code/icon` | 請求內容為圖片：代遊戲商設定遊戲圖示（規則見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)） |
-| DELETE | `/internal/v1/games/:code` | 從目錄移除遊戲及其圖示（不存在時回 `404`） |
-| POST | `/internal/v1/games/:code/test-launch` | `{user_id, operator, lang}` → `{url, expires_in}`：為測試玩家發出啟動（其他玩家回 `403`），隱藏或維護中的遊戲也可以（遊戲商停權時回 `503`），讓遊戲商在上架前測試。token 只能用一次，一小時內有效（`expires_in` 3600） |
-| GET | `/internal/v1/announcements` | 所有公告，包含已過期與尚未開始的 |
-| POST | `/internal/v1/announcements` | `{text, sort, starts_at, ends_at, operator, idempotency_key}`：新增一則；`ends_at` 必須晚於 `starts_at`。帶 key（選填，8–64 字元）時，重試會拿到第一次建立的公告，同一把 key 搭配不同內容則為 `Conflict` |
-| PUT | `/internal/v1/announcements/:id` | 相同內容：取代所有欄位 |
-| DELETE | `/internal/v1/announcements/:id` | 刪除一則 |
-| GET | `/internal/v1/providers` | 所有遊戲商：`{code, name, status, has_secret}`（不會顯示密鑰） |
-| PUT | `/internal/v1/providers/:code` | `{name, status, callback_url}`：新增遊戲商或取代這些欄位；`status` 為 `active` 或 `suspended`；`callback_url`（可省略）接收它的餘額回呼 |
-| POST | `/internal/v1/providers/:code/secret` | 帶 `{secret}` 為匯入；空的 body 則產生隨機密鑰。回應 `{provider, secret}`，這是唯一一次顯示；舊密鑰立即失效 |
-| DELETE | `/internal/v1/providers/:code` | 刪除沒有遊戲的遊戲商（仍有遊戲時回 `409`） |
-| DELETE | `/internal/v1/providers/:code/players/:uid` | 解除玩家與遊戲商的關聯：該玩家再開啟它的遊戲前，它對該玩家的呼叫都回 `404`。玩家在該遊戲商的遊戲還有未結束的局時回 `409` |
-| GET | `/internal/v1/test-players` | 保留作遊戲商測試用的玩家帳號 |
-| PUT | `/internal/v1/test-players/:uid` | `{operator, note}`：把帳號保留作測試（測試啟動只發給這些帳號） |
-| DELETE | `/internal/v1/test-players/:uid` | 不再保留 |
-| GET | `/internal/v1/providers/:code/callbacks` | `?status=pending\|delivered\|failed&limit=`（預設 50）：遊戲商最近的餘額回呼 |
-| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | 重送一筆 `failed` 的回呼（其他狀態回 `404`） |
+| `WalletService` | `GetWallet` | 玩家餘額（第一次查詢時建立錢包並發放註冊禮金） |
+| | `Deposit` | `{user_id, order_id, amount, remark}`：為已付款的儲值訂單入帳（payment）。重試會拿到第一筆帳變；同一個訂單 ID 搭配其他玩家或金額回 `FailedPrecondition`（`Conflict`） |
+| | `AdjustWallet` | `{user_id, kind, amount, reason, idempotency_key, operator}`：人工變動。`kind` 為 `BONUS`（正數，寫入 `bonus`）或 `CORRECTION`（帶正負號，寫入 `admin_adjust`）。重試會拿到第一筆帳變；餘額不足回 `FailedPrecondition`（`InsufficientBalance`） |
+| | `ListLedger` | 所有帳變，新的在前，分頁。篩選 `user_id`、`type`、`from`、`to` |
+| `GameService` | `ListGames` | 所有遊戲，包含隱藏的 |
+| | `PutGame` | `{code, provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`FailedPrecondition`，`Conflict`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
+| | `SetGameIcon` | `{code, image}`：代遊戲商設定遊戲圖示（規則見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)） |
+| | `DeleteGame` | 從目錄移除遊戲及其圖示（不存在時回 `NotFound`） |
+| | `TestLaunch` | `{code, user_id, operator, lang}` → `{url, expires_in}`：為測試玩家發出啟動（其他玩家回 `PermissionDenied`，`Forbidden`），隱藏或維護中的遊戲也可以（遊戲商停權時回 `FailedPrecondition`，`Maintenance`），讓遊戲商在上架前測試。token 只能用一次，一小時內有效（`expires_in` 3600） |
+| `AnnouncementService` | `ListAnnouncements` | 所有公告，包含已過期與尚未開始的 |
+| | `CreateAnnouncement` | `{text, sort, starts_at, ends_at, operator, idempotency_key}`：新增一則；`ends_at` 必須晚於 `starts_at`。帶 key（選填，8–64 字元）時，重試會拿到第一次建立的公告，同一把 key 搭配不同內容則為 `Conflict` |
+| | `UpdateAnnouncement` | `{id, ...}`，相同欄位：全部取代 |
+| | `DeleteAnnouncement` | 刪除一則 |
+| `ProviderService` | `ListProviders` | 所有遊戲商：`code`、`name`、`status`、`has_secret`（不會顯示密鑰）、`callback_url` |
+| | `PutProvider` | `{code, name, status, callback_url}`：新增遊戲商或取代這些欄位；`status` 為 `ACTIVE` 或 `SUSPENDED`；`callback_url`（可省略）接收它的餘額回呼 |
+| | `SetProviderSecret` | `{code, secret}` 為匯入；沒有 secret 則產生隨機密鑰。回應密鑰，這是唯一一次顯示；舊密鑰立即失效 |
+| | `DeleteProvider` | 刪除沒有遊戲的遊戲商（仍有遊戲時回 `FailedPrecondition`，`Conflict`） |
+| | `UnlinkPlayer` | `{code, user_id}`：解除玩家與遊戲商的關聯：該玩家再開啟它的遊戲前，它對該玩家的呼叫都回 `404`。玩家在該遊戲商的遊戲還有未結束的局時回 `Conflict` |
+| | `ListTestPlayers`、`PutTestPlayer`、`DeleteTestPlayer` | 保留作遊戲商測試用的玩家帳號（`{user_id, operator, note}`）；測試啟動只發給這些帳號 |
+| | `ListCallbacks` | `{code, status, limit}`（預設 50，最多 200）：遊戲商最近的餘額回呼 |
+| | `ResendCallback` | `{code, id}`：重送一筆 `FAILED` 的回呼（其他狀態回 `NotFound`） |
+| `ReportService` | | 遊戲報表與重算，以及給 payment 對帳的入帳資料（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#內部報表-api)） |
+
+拒絕的錯誤碼與 HTTP 時相同：`InvalidArgument`（`InvalidRequest`）、`NotFound`、`PermissionDenied`（`Forbidden`），以及帶 `Conflict`、`InsufficientBalance` 或 `Maintenance` 的 `FailedPrecondition`。
+
+**`platformctl`**（`app/backend/platform/cmd/platformctl`，包在 `platform-migrate` 映像檔中）是營運人員使用這套 API 的客戶端：從檔案上架（`platformctl apply -f`），或一次做一項變更（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）。本機：`task provider:ctl -- <指令>`，連到 `127.0.0.1:9087`，使用 `.secrets/internal.token`。
 
 ## 資料庫
 

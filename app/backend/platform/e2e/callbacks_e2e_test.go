@@ -15,10 +15,13 @@ import (
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/providerapi"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
+	"google.golang.org/grpc/codes"
 )
 
 // receiver is a provider's callback endpoint, served by the test on the
@@ -83,19 +86,19 @@ func (rc *receiver) none(t *testing.T, within time.Duration) {
 	}
 }
 
-func setCallbackURL(t *testing.T, p e2ekit.Provider, url string) e2ekit.Resp {
+func setCallbackURL(t *testing.T, p e2ekit.Provider, url string, status platformv1.ProviderStatus) error {
 	t.Helper()
-	return e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code,
-		map[string]any{"name": "E2E Provider", "status": "active", "callback_url": url}, e2ekit.Internal(t))
+	_, err := providers(t).PutProvider(ctx, &platformv1.PutProviderRequest{Code: p.Code, Name: "E2E Provider",
+		Status: status, CallbackUrl: url})
+	return err
 }
 
 func adjust(t *testing.T, p e2ekit.Player, amount int64) {
 	t.Helper()
-	body := map[string]any{"kind": "correction", "amount": amount, "reason": "e2e", "operator": "e2e-admin",
-		"idempotency_key": "e2e-cb-" + strconv.FormatInt(time.Now().UnixNano(), 10)}
-	resp := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/wallets/"+p.ID+"/adjust", body,
-		e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	_, err := wallets(t).AdjustWallet(ctx, &platformv1.AdjustWalletRequest{UserId: e2ekit.UserID(t, p.ID),
+		Kind: platformv1.AdjustKind_ADJUST_KIND_CORRECTION, Amount: amount, Reason: "e2e", Operator: "e2e-admin",
+		IdempotencyKey: "e2e-cb-" + strconv.FormatInt(time.Now().UnixNano(), 10)})
+	require.NoError(t, err)
 }
 
 // A provider hears of the balance changes of its players made outside the
@@ -103,10 +106,9 @@ func adjust(t *testing.T, p e2ekit.Player, amount int64) {
 func TestProviderCallbacks(t *testing.T) {
 	s := newStage(t)
 	rc := newReceiver(t, s.prov)
-	resp := setCallbackURL(t, s.prov, "ftp://example.com/cb")
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	resp = setCallbackURL(t, s.prov, rc.url)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	active := platformv1.ProviderStatus_PROVIDER_STATUS_ACTIVE
+	requireRefused(t, setCallbackURL(t, s.prov, "ftp://example.com/cb", active), codes.InvalidArgument)
+	require.NoError(t, setCallbackURL(t, s.prov, rc.url, active))
 	p := s.player(t)
 
 	// the wallet is made on first use: its signup bonus is a change too
@@ -127,43 +129,34 @@ func TestProviderCallbacks(t *testing.T) {
 	require.EqualValues(t, 500*credit, again.Amount, "callbacks")
 	require.EqualValues(t, signupBonus+500*credit, again.BalanceAfter, "callbacks")
 	// the receiver answers after handing the callback over: wait for the mark
-	var list []struct {
-		ID       string `json:"id"`
-		LedgerID string `json:"ledger_id"`
-		Status   string `json:"status"`
-		Attempts int    `json:"attempts"`
-	}
-	var r e2ekit.Resp
+	pv := providers(t)
+	var list []*platformv1.Callback
 	for deadline := time.Now().Add(5 * time.Second); ; {
-		r = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code+"/callbacks", nil, e2ekit.Internal(t))
-		require.Equal(t, 200, r.Status, "%s", r.Raw)
-		r.Into(t, &list)
-		if len(list) > 0 && list[0].Status == "delivered" || time.Now().After(deadline) {
+		res, err := pv.ListCallbacks(ctx, &platformv1.ListCallbacksRequest{Code: s.prov.Code})
+		require.NoError(t, err)
+		list = res.GetCallbacks()
+		if len(list) > 0 && list[0].GetStatus() == platformv1.CallbackStatus_CALLBACK_STATUS_DELIVERED || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	require.Len(t, list, 2, "callbacks: %s", r.Raw)
-	require.EqualValues(t, again.LedgerID, list[0].LedgerID, "callbacks: %s", r.Raw)
-	require.Equal(t, "delivered", list[0].Status, "callbacks: %s", r.Raw)
-	require.EqualValues(t, 2, list[0].Attempts, "callbacks: %s", r.Raw)
+	require.Len(t, list, 2, "callbacks: %v", list)
+	require.EqualValues(t, again.LedgerID, strconv.FormatUint(list[0].GetLedgerId(), 10), "callbacks: %v", list)
+	require.Equal(t, platformv1.CallbackStatus_CALLBACK_STATUS_DELIVERED, list[0].GetStatus(), "callbacks: %v", list)
+	require.EqualValues(t, 2, list[0].GetAttempts(), "callbacks: %v", list)
 	// only failed callbacks are sent again by hand
-	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code+"/callbacks/"+
-		list[0].ID+"/resend", nil, e2ekit.Internal(t))
-	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "NotFound", resp.Error.Code)
+	_, err := pv.ResendCallback(ctx, &platformv1.ResendCallbackRequest{Code: s.prov.Code, Id: list[0].GetId()})
+	requireRefused(t, err, codes.NotFound, errorx.ErrorCodeNotFound)
 
 	// a round's entries get none: the provider has its own call's answer
-	resp = s.settle(t, s.settleBody(p, roundID(), 100*credit, 0))
+	resp := s.settle(t, s.settleBody(p, roundID(), 100*credit, 0))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	// nor does a player who never opened the provider's games
 	adjust(t, e2ekit.NewPlayer(t, "platform"), 100*credit)
 	rc.none(t, 3*time.Second)
 
 	// nor a suspended provider's players
-	resp = e2ekit.Call(t, "PUT", e2ekit.PlatformURL+"/internal/v1/providers/"+s.prov.Code,
-		map[string]any{"name": "E2E Provider", "status": "suspended", "callback_url": rc.url}, e2ekit.Internal(t))
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.NoError(t, setCallbackURL(t, s.prov, rc.url, platformv1.ProviderStatus_PROVIDER_STATUS_SUSPENDED))
 	adjust(t, p, 100*credit)
 	rc.none(t, 3*time.Second)
 }

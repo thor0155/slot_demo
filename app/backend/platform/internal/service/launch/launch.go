@@ -46,7 +46,7 @@ const (
 )
 
 // NotTestPlayerError: test launches are only for test players.
-var NotTestPlayerError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "not a test player: add it with PUT /internal/v1/test-players/:uid")
+var NotTestPlayerError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "not a test player: add it with platformctl test-player add")
 
 // Langs are the languages a launch can ask the game to show.
 var Langs = []string{"en", "zh-TW"}

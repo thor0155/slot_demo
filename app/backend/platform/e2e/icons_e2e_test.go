@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -149,15 +150,16 @@ func TestGameIconRefusals(t *testing.T) {
 func TestGameIconHiddenAndInternal(t *testing.T) {
 	p := e2ekit.NewProvider(t)
 	game := p.AddGame(t, "https://example.test/play")
-	r := internalCall(t, "PUT", "/games/"+game+"/icon", pngIcon(t, 300, 300, 3))
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var v iconGame
-	r.Into(t, &v)
-	res, _ := getIcon(t, *v.IconURL, nil)
+	g := games(t)
+	set, err := g.SetGameIcon(ctx, &platformv1.SetGameIconRequest{Code: game, Image: pngIcon(t, 300, 300, 3)})
+	require.NoError(t, err)
+	iconURL := set.GetGame().GetIconUrl()
+	require.NotEmpty(t, iconURL)
+	res, _ := getIcon(t, iconURL, nil)
 	require.EqualValues(t, 200, res.StatusCode, "listed")
-	resp := internalCall(t, "PUT", "/games/"+game, map[string]any{"provider": p.Code, "name": "E2E Game",
-		"status": "hidden", "sort": 99, "launch_url": "https://example.test/play"})
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	res, _ = getIcon(t, *v.IconURL, nil)
+	_, err = g.PutGame(ctx, &platformv1.PutGameRequest{Code: game, Provider: p.Code, Name: "E2E Game",
+		Status: platformv1.GameStatus_GAME_STATUS_HIDDEN, Sort: 99, LaunchUrl: "https://example.test/play"})
+	require.NoError(t, err)
+	res, _ = getIcon(t, iconURL, nil)
 	require.EqualValues(t, 404, res.StatusCode, "hidden")
 }

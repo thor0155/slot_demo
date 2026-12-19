@@ -200,5 +200,5 @@ slot_demo/
    - **7.3** game: rounds, statistics, online players and kicks, settings, called by admin ✅
    - **7.4** payment: orders, payment reports and reconciliation, called by admin ✅
    - **7.5a** platform: wallets, ledger, catalog, providers, announcements, reports, test players over gRPC, called by admin and payment ✅
-   - **7.5b** the provider CLI moves into platform (`platformctl`, over gRPC) and onboarding becomes `platformctl apply`; the end-to-end suites move to gRPC and platform's internal HTTP routes are removed
+   - **7.5b** the provider CLI moves into platform (`platformctl`, over gRPC) and onboarding becomes `platformctl apply`; the end-to-end suites move to gRPC and platform's internal HTTP routes are removed ✅
    - **7.6** cleanup: the internal HTTP routes and their token middleware removed, documents updated

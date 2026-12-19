@@ -8,10 +8,13 @@ import (
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/providerapi"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
+	"google.golang.org/grpc/codes"
 )
 
 // signedCall sends a provider API call with the headers given, to check
@@ -57,22 +60,19 @@ func TestProviderSignature(t *testing.T) {
 	require.Equal(t, "Unauthorized", resp.Error.Code)
 
 	// a new secret replaces the old one at once
-	r := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code+"/secret", nil, e2ekit.Internal(t))
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var fresh struct{ Secret string }
-	r.Into(t, &fresh)
+	pv := providers(t)
+	fresh, err := pv.SetProviderSecret(ctx, &platformv1.SetProviderSecretRequest{Code: p.Code})
+	require.NoError(t, err)
 	resp = p.Call(t, "GET", "/games", nil)
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Unauthorized", resp.Error.Code)
-	p.Secret = fresh.Secret
+	p.Secret = fresh.GetSecret()
 	resp = p.Call(t, "GET", "/games", nil)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
 	// an imported secret must be long enough
-	resp = e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/providers/"+p.Code+"/secret",
-		map[string]any{"secret": "short"}, e2ekit.Internal(t))
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	_, err = pv.SetProviderSecret(ctx, &platformv1.SetProviderSecretRequest{Code: p.Code, Secret: "short"})
+	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
 }
 
 // A provider reaches its own games only, and only players who opened one.
@@ -134,10 +134,11 @@ func TestProviderGames(t *testing.T) {
 	require.False(t, ok, "hidden game listed")
 
 	// listing is the platform's; the provider's update keeps the status
-	resp := internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": a.Code, "name": "Reg",
-		"status": "active", "launch_url": "https://a.example/play"})
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg 2", "launch_url": "https://a.example/v2"})
+	g2 := games(t)
+	_, err := g2.PutGame(ctx, &platformv1.PutGameRequest{Code: code, Provider: a.Code, Name: "Reg",
+		Status: platformv1.GameStatus_GAME_STATUS_ACTIVE, LaunchUrl: "https://a.example/play"})
+	require.NoError(t, err)
+	resp := a.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Reg 2", "launch_url": "https://a.example/v2"})
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	r = a.Call(t, "GET", "/games", nil)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
@@ -155,9 +156,9 @@ func TestProviderGames(t *testing.T) {
 	resp = b.Call(t, "PUT", "/games/"+code, map[string]any{"name": "Mine", "launch_url": "https://b.example"})
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Conflict", resp.Error.Code)
-	resp = internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": b.Code, "name": "Mine", "status": "active"})
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	_, err = g2.PutGame(ctx, &platformv1.PutGameRequest{Code: code, Provider: b.Code, Name: "Mine",
+		Status: platformv1.GameStatus_GAME_STATUS_ACTIVE})
+	requireRefused(t, err, codes.FailedPrecondition, errorx.ErrorCodeConflict)
 	r = b.Call(t, "GET", "/games", nil)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	require.Equal(t, "[]", string(r.Data), "b sees")
@@ -166,9 +167,8 @@ func TestProviderGames(t *testing.T) {
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
 	// a provider with games cannot be removed
-	resp = internalCall(t, "DELETE", "/providers/"+a.Code, nil)
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	_, err = providers(t).DeleteProvider(ctx, &platformv1.DeleteProviderRequest{Code: a.Code})
+	requireRefused(t, err, codes.FailedPrecondition, errorx.ErrorCodeConflict)
 }
 
 // A suspended provider's calls are refused and its games cannot be opened;
@@ -176,11 +176,12 @@ func TestProviderGames(t *testing.T) {
 func TestProviderSuspended(t *testing.T) {
 	s := newStage(t)
 	p := s.player(t)
-	put := func(status string) {
-		resp := internalCall(t, "PUT", "/providers/"+s.prov.Code, map[string]any{"name": "E2E Provider", "status": status})
-		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	pv := providers(t)
+	put := func(status platformv1.ProviderStatus) {
+		_, err := pv.PutProvider(ctx, &platformv1.PutProviderRequest{Code: s.prov.Code, Name: "E2E Provider", Status: status})
+		require.NoError(t, err)
 	}
-	put("suspended")
+	put(platformv1.ProviderStatus_PROVIDER_STATUS_SUSPENDED)
 	resp := s.settle(t, s.settleBody(p, roundID(), credit, 0))
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Unauthorized", resp.Error.Code)
@@ -190,23 +191,17 @@ func TestProviderSuspended(t *testing.T) {
 	st, ok := getLobby(t, p).game(s.game)
 	require.True(t, ok, "suspended provider's game: listed %v, status %q", ok, st)
 	require.Equal(t, "active", st, "suspended provider's game: listed")
-	put("active")
+	put(platformv1.ProviderStatus_PROVIDER_STATUS_ACTIVE)
 	resp = s.settle(t, s.settleBody(p, roundID(), credit, 0))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
-	r := internalCall(t, "GET", "/providers", nil)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var list []struct {
-		Code      string `json:"code"`
-		HasSecret bool   `json:"has_secret"`
-		Secret    string `json:"secret"`
-	}
-	r.Into(t, &list)
+	// the list says a provider has a secret, never what it is (Provider has
+	// no secret field)
+	list, err := pv.ListProviders(ctx, &platformv1.ListProvidersRequest{})
+	require.NoError(t, err)
 	found := false
-	for _, v := range list {
-		if v.Code == s.prov.Code {
-			found = v.HasSecret && v.Secret == ""
-		}
+	for _, v := range list.GetProviders() {
+		found = found || v.GetCode() == s.prov.Code && v.GetHasSecret()
 	}
-	require.True(t, found, "providers: %s", r.Raw)
+	require.True(t, found, "providers: %v", list)
 }

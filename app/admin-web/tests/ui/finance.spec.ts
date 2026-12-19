@@ -3,26 +3,17 @@
 // revenue (and exports it), the top players and the payments, then
 // reconciles today with the provider and resolves the wrong charge.
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { newPlayer, newProvider, type Player } from './players';
 import { signInSuper } from './signin';
 
-const platformURL = process.env.PLATFORM_URL ?? 'http://localhost:8087';
 const paymentURL = process.env.PAYMENT_URL ?? 'http://localhost:8086';
-const internal = () => ({ 'X-Internal-Token': readFileSync(process.env.INTERNAL_TOKEN_FILE ?? '../../.secrets/internal.token', 'utf8').trim() });
 
 /** Today's report day (REPORT_TIMEZONE of the stack). */
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
 
-/**
- * Rebuilds today's report of platform, so the pages show it now. payment's
- * internal API is gRPC only; the stack rebuilds its report every 5 seconds
- * (PAYMENT_REPORT_INTERVAL), and the payments page is reloaded until it shows.
- */
-async function rebuild(request: APIRequestContext, base: string) {
-    const r = await request.post(`${base}/internal/v1/reports/rebuild`, { headers: internal(), data: { from: today(), to: today() } });
-    expect(r.status()).toBe(200);
-}
+// The internal APIs are gRPC only: the stack rebuilds today's reports every
+// 5 seconds (PLATFORM_REPORT_INTERVAL, PAYMENT_REPORT_INTERVAL), and the pages
+// are reloaded until they show the round and the order.
 
 /** A pack_100 order the mock provider charges TWD 101 for: the order stays unpaid here. */
 async function wrongCharge(request: APIRequestContext, p: Player): Promise<string> {
@@ -44,14 +35,16 @@ test('the finance pages show the books and reconcile a wrong charge', async ({ p
         await provider.launch(player);
         await provider.settle(player, 500, 0);
         const order = await wrongCharge(request, player);
-        await rebuild(request, platformURL);
 
         // revenue: today is still changing; the game played is listed; CSV export
         await signInSuper(page, '/revenue');
         await expect(page.getByRole('heading', { name: 'Revenue' })).toBeVisible();
         await expect(page.getByTestId('tile-GGR')).toBeVisible();
+        await expect(async () => {
+            await page.getByRole('button', { name: 'Reload' }).click();
+            await expect(page.getByTestId('games-table')).toContainText(provider.game, { timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
         await expect(page.getByTestId('revenue-table').getByRole('row', { name: new RegExp(today()) })).toContainText('still changing');
-        await expect(page.getByTestId('games-table')).toContainText(provider.game);
         const download = page.waitForEvent('download');
         await page.getByTestId('export-revenue').click();
         expect((await download).suggestedFilename()).toMatch(/^revenue_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.csv$/);

@@ -24,7 +24,7 @@ func (c *checker) money(ctx context.Context) {
 		"rollback first", "debit after its rollback", "close after the rollback", "settle", "settle retried"}
 	if c.cfg.Game == "" || c.cfg.LaunchToken == "" {
 		for _, s := range steps {
-			c.add("money: "+s, Skip, "needs a game and a test launch token (providerctl test-launch)")
+			c.add("money: "+s, Skip, "needs a game and a test launch token (platformctl game test-launch)")
 		}
 		return
 	}

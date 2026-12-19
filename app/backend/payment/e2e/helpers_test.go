@@ -11,6 +11,7 @@
 package e2e
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -154,18 +156,21 @@ func postForm(t *testing.T, u string, v url.Values) int {
 }
 
 // depositEntries returns the player's deposit ledger entries in platform.
-func depositEntries(t *testing.T, h map[string]string, p e2ekit.Player) []ledgerEntry {
+func depositEntries(t *testing.T, p e2ekit.Player) []ledgerEntry {
 	t.Helper()
-	r := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/ledger?user_id="+p.ID+"&type=deposit", nil, h)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var list []ledgerEntry
-	r.Into(t, &list)
+	res, err := e2ekit.PlatformWallets(t).ListLedger(context.Background(), &platformv1.ListLedgerRequest{
+		UserId: e2ekit.UserID(t, p.ID), Type: platformv1.LedgerType_LEDGER_TYPE_DEPOSIT})
+	require.NoError(t, err)
+	list := make([]ledgerEntry, len(res.GetEntries()))
+	for i, e := range res.GetEntries() {
+		list[i] = ledgerEntry{Amount: e.GetAmount(), RefType: e.GetRefType(), RefID: e.GetRefId(), Remark: e.GetRemark()}
+	}
 	return list
 }
 
 type ledgerEntry struct {
 	Amount  int64
-	RefType string `json:"ref_type"`
-	RefID   string `json:"ref_id"`
+	RefType string
+	RefID   string
 	Remark  string
 }

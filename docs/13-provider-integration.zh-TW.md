@@ -4,7 +4,7 @@
 
 平台本身不經營任何遊戲。每款遊戲都來自一家**遊戲商**，可能是第三方工作室，也可能是我們自己，並透過同一套串接方式到達玩家：平台負責上架遊戲、為玩家開啟遊戲、保管玩家的錢；遊戲商負責執行遊戲，並請平台扣注與派彩。Slot Demo 自己的 game 服務是第一家遊戲商（`slotdemo`，遊戲 `cosmic-cascade`），它沒有任何下一家遊戲商拿不到的權限。
 
-> **4.6.4 階段。** 4.6.4a 新增遊戲商、簽名的遊戲商 API 與範圍檢查；4.6.4b 新增對遊戲商的餘額回呼；4.6.4c 新增上架指令 `providerctl` 與串接檢查工具 `providercheck`（見[工具](#工具)）。
+> **4.6.4 階段。** 4.6.4a 新增遊戲商、簽名的遊戲商 API 與範圍檢查；4.6.4b 新增對遊戲商的餘額回呼；4.6.4c 新增上架指令（現為 `platformctl`，7.5b 起走 platform 的 gRPC API）與串接檢查工具 `providercheck`（見[工具](#工具)）。
 
 ```mermaid
 sequenceDiagram
@@ -29,32 +29,55 @@ sequenceDiagram
 
 | 步驟 | 誰 | 方式 |
 |---|---|---|
-| 1. 建立遊戲商 | 平台 | `PUT /internal/v1/providers/:code {name, status: "active", callback_url}`：`callback_url`（可省略）接收它的[餘額回呼](#餘額回呼) |
-| 2. 發出密鑰 | 平台 | `POST /internal/v1/providers/:code/secret`：平台產生隨機密鑰，只在回應中出現這一次，請透過安全管道交付。帶 `{secret}` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
+| 1. 建立遊戲商 | 平台 | `platformctl provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks`（`PutProvider`）：`--callback-url`（可省略）接收它的[餘額回呼](#餘額回呼) |
+| 2. 發出密鑰 | 平台 | `platformctl provider secret acme`（`SetProviderSecret`）：平台產生隨機密鑰，只顯示這一次，請透過安全管道交付。`--secret-file` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
 | 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏**。接著以 `PUT /provider/games/:code/icon` 上傳遊戲的[圖示](#遊戲圖示) |
-| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為**測試玩家**發出測試啟動（`POST /internal/v1/games/:code/test-launch {user_id, operator}`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
-| 5. 上架遊戲 | 平台 | `PUT /internal/v1/games/:code {provider, name, status: "active", sort, launch_url}` |
+| 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為**測試玩家**發出測試啟動（`platformctl game test-launch acme-slots --user 42 --operator ops-amy`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
+| 5. 上架遊戲 | 平台 | `platformctl game put acme-slots --provider acme --name "Acme Slots" --launch-url https://acme.example/play`（`PutGame`，狀態預設 `active`） |
 
-遊戲商可以被**停權**（`status: "suspended"`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`DELETE /internal/v1/providers/:code`）。
+遊戲商可以被**停權**（`platformctl provider put acme --status suspended`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`platformctl provider delete acme`）。
 
-本機環境中，一次性的 `platform-onboard` 服務會在每次 `docker compose up` 時為 `slotdemo` 執行步驟 1、2、5，並設定遊戲圖示（`app/infra/onboard/cosmic-cascade.png`），密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址則是 game 的 `http://game:8080/callbacks/v1/balance`。除此之外，遊戲目錄一開始是空的。
+步驟 1、2、5 也可以寫成檔案，用 `platformctl apply -f FILE` 套用：它會把每個遊戲商（連同 `secret_file` 裡的密鑰）、遊戲（連同 `icon`）與測試玩家設定到位，重跑會把相同的值再寫回去。本機環境中，一次性的 `platform-onboard` 服務（Kubernetes 上則是 `platform-onboard` Job）每次啟動都會以 [`app/infra/onboard/slotdemo.yaml`](../app/infra/onboard/slotdemo.yaml) 執行它：遊戲商 `slotdemo`，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址是 game 的 `http://game:8080/callbacks/v1/balance`；以及它的遊戲 `cosmic-cascade` 與圖示。除此之外，遊戲目錄一開始是空的。
 
 **既有環境升版。** 4.6.4a 的 migration 會刪掉所有遊戲，並把每個有局紀錄的玩家連結到 `slotdemo`。升版時還沒結束的局，要等 `slotdemo` 和它的遊戲重新上架後才能完成；在那之前，game 的 recovery 會一直重送 credit 或 rollback，平台都回 404。migration 跑完請馬上執行上架（compose 中是 `platform-onboard`）。
 
 ## 工具
 
-兩者都在 `app/backend/pkg/cmd`，以 `go run` 執行（或在 repository 根目錄用下列 task）。
-
-**`providerctl`** 是上架流程中平台這一側，透過內部 API 操作（內部 token 取自 `.secrets/internal.token`，platform 預設為 `http://localhost:8087`，可用 `-platform` 指定）：
+**`platformctl`**（`app/backend/platform/cmd/platformctl`）是上架流程中平台這一側，透過 platform 的內部 gRPC API 操作（[10-platform.zh-TW.md](10-platform.zh-TW.md#api)）。它以 `--addr`（`PLATFORM_GRPC_ADDR`，預設 `127.0.0.1:9087`）連到 platform，內部 token 取自 `--token-file`（`INTERNAL_TOKEN_FILE`，預設 `.secrets/internal.token`）。本機以 `task provider:ctl` 執行（檔案路徑相對於 `app/backend/platform`）；stack 中則包在 `platform-migrate` 映像檔裡（`docker compose run --rm platform-onboard <指令>`）。
 
 ```bash
-task provider:ctl -- onboard acme -name "Acme Games" -callback-url https://acme.example/callbacks   # 步驟 1、2：密鑰只顯示這一次（僅限新的遊戲商）
-task provider:ctl -- test-player add 42 -operator ops-amy -note "acme sandbox"                       # 一次性：把帳號 42 保留作測試
-task provider:ctl -- test-launch acme-slots -user 42 -operator ops-amy                            # 步驟 4：測試玩家 42 的啟動網址，只能用一次、一小時內有效
-task provider:ctl -- list-game acme-slots -provider acme -name "Acme Slots" -launch-url https://acme.example/play   # 步驟 5
-task provider:ctl -- icon acme-slots acme-slots.png                                                 # 遊戲商以其他方式提供的圖示
-task provider:ctl -- list | games | status acme suspended | secret acme | callbacks acme -status failed | resend acme 17 | unlink acme 42 | delete acme
+SECRETS_DIR=$PWD/.secrets task provider:ctl -- apply -f ../../infra/onboard/slotdemo.yaml     # 從檔案設定遊戲商、遊戲與測試玩家，和 platform-onboard 相同（在 repository 根目錄執行）
+task provider:ctl -- provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks   # 步驟 1
+task provider:ctl -- provider secret acme                                                      # 步驟 2：密鑰只顯示這一次
+task provider:ctl -- test-player add 42 --operator ops-amy --note "acme sandbox"               # 一次性：把帳號 42 保留作測試
+task provider:ctl -- game test-launch acme-slots --user 42 --operator ops-amy                  # 步驟 4：測試玩家 42 的啟動網址，只能用一次、一小時內有效
+task provider:ctl -- game put acme-slots --provider acme --name "Acme Slots" --launch-url https://acme.example/play   # 步驟 5
+task provider:ctl -- game icon acme-slots acme-slots.png                                       # 遊戲商以其他方式提供的圖示
+task provider:ctl -- provider list | provider callbacks acme --status failed | provider resend acme 17 | provider unlink acme 42 | provider delete acme | game list | game delete acme-slots
 ```
+
+apply 檔案列出要設定到位的項目；沒列出的不會被修改。`${VAR}` 與 `${VAR:-default}` 會換成環境變數的值：
+
+```yaml
+providers:
+  - code: acme
+    name: Acme Games
+    status: active                       # 或 suspended
+    callback_url: https://acme.example/callbacks
+    secret_file: /secrets/acme.key       # 可省略：每次 apply 都會匯入
+games:
+  - code: acme-slots
+    provider: acme
+    name: Acme Slots
+    status: active                       # active、maintenance 或 hidden
+    sort: 10
+    launch_url: ${ACME_LAUNCH_URL:-https://acme.example/play}
+    icon: acme-slots.png                 # 可省略，相對於這個檔案
+test_players:
+  - { user_id: 42, operator: ops-amy, note: acme sandbox }
+```
+
+`providercheck` 在 `app/backend/pkg/cmd`，以 `go run` 執行（或在 repository 根目錄用下列 task）。
 
 **`providercheck`** 是遊戲商這一側：執行遊戲上架前必須通過的檢查，每項檢查印一行（`PASS`、`FAIL` 或 `SKIP`），有任何一項失敗就以 1 結束。
 
@@ -72,7 +95,7 @@ task provider:check:slotdemo    # 對本機 stack 檢查我們自己的遊戲
 | callback：bad signature、stale time、other provider | `-callback-url` | 都被拒絕（任何非 2xx；通常是 401） |
 | money | `-game` 與 `-launch-token` | 兌換（第二次兌換被拒）、錢包、扣注與其重試（同樣的回應）、結束該局的派彩、先於扣注的撤銷（沒有金額移動）、之後被拒的扣注、以 0 元的最終派彩結束該局、結算與其重試。測試玩家押 1 credit（100 分）也贏 1 credit，餘額最後回到原點 |
 
-**測試玩家。** 測試啟動只發給保留作測試用的玩家帳號（`PUT /internal/v1/test-players/:uid {operator, note}`、`providerctl test-player add`），其他玩家一律 `403`。兌換啟動 token 會讓玩家永久與遊戲商建立關聯，因此不能因為打錯 ID，就把真實玩家的錢包交給還在上架中的遊戲商。每次測試啟動都會連同 `operator` 記錄在 log。`DELETE /internal/v1/providers/:code/players/:uid`（`providerctl unlink`）可以再解除玩家與遊戲商的關聯；玩家在該遊戲商的遊戲還有未結束的局時會被拒絕（`409`），因為派彩與撤銷都需要這個關聯。
+**測試玩家。** 測試啟動只發給保留作測試用的玩家帳號（`platformctl test-player add`、`PutTestPlayer`），其他玩家一律拒絕（`Forbidden`）。兌換啟動 token 會讓玩家永久與遊戲商建立關聯，因此不能因為打錯 ID，就把真實玩家的錢包交給還在上架中的遊戲商。每次測試啟動都會連同 `operator` 記錄在 log。`platformctl provider unlink`（`UnlinkPlayer`）可以再解除玩家與遊戲商的關聯；玩家在該遊戲商的遊戲還有未結束的局時會被拒絕（`Conflict`），因為派彩與撤銷都需要這個關聯。
 
 money 檢查由工具自己發出呼叫，因此驗證的是遊戲商的憑證、範圍與平台的回應；遊戲商自己的遊戲伺服器，則透過測試啟動實際玩過來測試。
 
@@ -126,7 +149,7 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 
 不符合規則的圖片回 `400` 並說明原因；別家遊戲商的遊戲或不存在的遊戲回 `404`。新圖示立即取代舊的，和改名稱一樣。
 
-玩家以 `GET /api/platform/v1/games/:code/icon?v=<版本>` 取得圖示，不需要登入（`<img>` 不會帶 token）。大廳的 `icon_url` 就是這個路徑，相對於 platform 的網域；`v` 來自圖示的 hash，所以換了圖示網址也會跟著變，瀏覽器可以永久快取每個版本（`Cache-Control: immutable`）。隱藏遊戲的圖示不提供：遊戲上架前，美術素材不公開。如果遊戲商是用其他方式寄來圖片，平台可以用 `providerctl icon`（`PUT /internal/v1/games/:code/icon`）代為設定。
+玩家以 `GET /api/platform/v1/games/:code/icon?v=<版本>` 取得圖示，不需要登入（`<img>` 不會帶 token）。大廳的 `icon_url` 就是這個路徑，相對於 platform 的網域；`v` 來自圖示的 hash，所以換了圖示網址也會跟著變，瀏覽器可以永久快取每個版本（`Cache-Control: immutable`）。隱藏遊戲的圖示不提供：遊戲上架前，美術素材不公開。如果遊戲商是用其他方式寄來圖片，平台可以用 `platformctl game icon`（`SetGameIcon`）代為設定。
 
 ## 餘額回呼
 
@@ -144,10 +167,10 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 
 每筆回呼都和帳本紀錄在同一個交易中寫入，每家遊戲商一筆，因此「變動成立」與「回呼存在」必定一致。每家遊戲商的回呼由各自的送件流程處理，一次最多 10 筆同時送出，因此送給一家遊戲商的回呼不會等待另一家。
 
-| 方法 | 路徑（內部 API） | |
+| 內部 API（`ProviderService`） | `platformctl` | |
 |---|---|---|
-| GET | `/internal/v1/providers/:code/callbacks?status=&limit=` | 遊戲商最近的回呼：狀態（`pending`、`delivered`、`failed`）、嘗試次數、最後的錯誤、內容 |
-| POST | `/internal/v1/providers/:code/callbacks/:id/resend` | 重送一筆 `failed` 的回呼，再給 24 小時 |
+| `ListCallbacks {code, status, limit}` | `provider callbacks CODE [--status] [--limit]` | 遊戲商最近的回呼：狀態（`pending`、`delivered`、`failed`）、嘗試次數、最後的錯誤、內容 |
+| `ResendCallback {code, id}` | `provider resend CODE ID` | 重送一筆 `failed` 的回呼，再給 24 小時 |
 
 ## 範圍
 

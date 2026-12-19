@@ -14,6 +14,7 @@ import (
 
 	"slotdemo/pkg/e2ekit"
 	paymentv1 "slotdemo/pkg/pb/slotdemo/payment/v1"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
 )
@@ -100,13 +101,14 @@ type paymentRow struct {
 	PaidAmount int64  `json:"paid_amount"`
 }
 
-// rebuildToday rebuilds today's report of platform (over HTTP) and payment
-// (over gRPC), so the reports show it now.
+// rebuildToday rebuilds today's reports of platform and payment, so the
+// reports show it now.
 func rebuildToday(t *testing.T, day string) {
 	t.Helper()
-	r := e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/internal/v1/reports/rebuild", map[string]any{"from": day, "to": day}, e2ekit.Internal(t))
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	_, err := paymentv1.NewReportServiceClient(e2ekit.Payment(t)).RebuildReport(context.Background(),
+	_, err := platformv1.NewReportServiceClient(e2ekit.Platform(t)).RebuildReport(context.Background(),
+		&platformv1.RebuildReportRequest{From: day, To: day})
+	require.NoError(t, err)
+	_, err = paymentv1.NewReportServiceClient(e2ekit.Payment(t)).RebuildReport(context.Background(),
 		&paymentv1.RebuildReportRequest{From: day, To: day})
 	require.NoError(t, err)
 }

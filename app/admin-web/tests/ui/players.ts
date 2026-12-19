@@ -1,14 +1,24 @@
 // Players and rounds for the browser flows, through the stack's own APIs:
 // a player signs up with auth (the code from Mailpit), and a test provider
 // of platform's plays a round for them (docs/13-provider-integration.md).
+// Platform's internal API is gRPC only: the provider and its game are set up
+// with platformctl, run in the stack (docker compose run platform-onboard).
 import { expect, type APIRequestContext } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 
 const authURL = process.env.AUTH_URL ?? 'http://localhost:8081';
 const platformURL = process.env.PLATFORM_URL ?? 'http://localhost:8087';
 const mailpitURL = process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025';
-const internalToken = () => readFileSync(process.env.INTERNAL_TOKEN_FILE ?? '../../.secrets/internal.token', 'utf8').trim();
+const composeFile = process.env.COMPOSE_FILE ?? '../docker-compose.yaml';
+
+/** Runs platformctl in the stack, against platform's gRPC API; returns its output. */
+function platformctl(...args: string[]): string {
+    return execFileSync('docker', ['compose', '-f', composeFile, 'run', '--rm', '--no-deps', '-T', 'platform-onboard', ...args], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'inherit'],
+    });
+}
 
 export interface Player {
     id: string;
@@ -41,11 +51,11 @@ export async function newPlayer(request: APIRequestContext, nickname = 'UI Playe
 
 /** A provider of the test's own, with one game; remove() takes both away. */
 export async function newProvider(request: APIRequestContext) {
-    const internal = { 'X-Internal-Token': internalToken() };
     const code = `ui-p${Date.now() % 1e12}`;
     const game = `ui-g${Date.now() % 1e12}`;
-    expect((await request.put(`${platformURL}/internal/v1/providers/${code}`, { headers: internal, data: { name: 'UI Provider', status: 'active' } })).status()).toBe(200);
-    const secret: string = (await (await request.post(`${platformURL}/internal/v1/providers/${code}/secret`, { headers: internal })).json()).data.secret;
+    platformctl('provider', 'put', code, '--name', 'UI Provider');
+    const secret = /: (\S+)\s*$/.exec(platformctl('provider', 'secret', code))?.[1] ?? '';
+    expect(secret).not.toBe('');
 
     /** A signed call to the provider API. */
     const call = (method: 'PUT' | 'POST', path: string, body: unknown) => {
@@ -63,9 +73,7 @@ export async function newProvider(request: APIRequestContext) {
 
     const launchURL = 'http://localhost:5173/';
     expect((await call('PUT', `/games/${game}`, { name: 'UI Game', launch_url: launchURL })).status()).toBe(200);
-    expect(
-        (await request.put(`${platformURL}/internal/v1/games/${game}`, { headers: internal, data: { provider: code, name: 'UI Game', status: 'active', sort: 99, launch_url: launchURL } })).status(),
-    ).toBe(200);
+    platformctl('game', 'put', game, '--provider', code, '--name', 'UI Game', '--sort', '99', '--launch-url', launchURL);
 
     return {
         game,
@@ -83,9 +91,9 @@ export async function newProvider(request: APIRequestContext) {
             expect(r.status()).toBe(200);
             return round;
         },
-        async remove() {
-            await request.delete(`${platformURL}/internal/v1/games/${game}`, { headers: internal });
-            await request.delete(`${platformURL}/internal/v1/providers/${code}`, { headers: internal });
+        remove() {
+            platformctl('game', 'delete', game);
+            platformctl('provider', 'delete', code);
         },
     };
 }

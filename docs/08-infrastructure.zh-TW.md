@@ -74,7 +74,7 @@ task web:up           # nginx 映像 http://localhost:5175（compose profile web
 | platform HTTP | 8087 | 8087 |
 | platform gRPC（內部；compose 只綁 127.0.0.1） | 9087 | 9087 |
 
-開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`PLATFORM_GRPC_ADDR`（預設 `platform:9090`）是 payment 為已付款訂單入帳、以及 admin 呼叫 platform 的位址；game 則在 `PLATFORM_URL`（預設 `http://platform:8080`）呼叫 platform 的遊戲商 API。一次性的 `platform-onboard` 服務（映像檔 `curlimages/curl`，腳本 `app/infra/onboard/slotdemo.sh`）會在 platform 啟動後、每次 `up` 時上架遊戲商 `slotdemo` 與它的遊戲 `cosmic-cascade`（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）。
+開發環境把 `AUTH_RATE_LIMIT_MULTIPLIER`、`GAME_RATE_LIMIT_MULTIPLIER` 與 `PAYMENT_RATE_LIMIT_MULTIPLIER` 設為 20，避免重複跑測試時被擋。`PAYMENT_PUBLIC_BASE_URL`（預設 `http://localhost:8086`）是瀏覽器連到 payment 服務的位址，mock 付款頁的連結由它組成；`PLATFORM_GRPC_ADDR`（預設 `platform:9090`）是 payment 為已付款訂單入帳、以及 admin 呼叫 platform 的位址；game 則在 `PLATFORM_URL`（預設 `http://platform:8080`）呼叫 platform 的遊戲商 API。一次性的 `platform-onboard` 服務（`platform-migrate` 映像檔中的 `platformctl apply -f app/infra/onboard/slotdemo.yaml`）會在 platform 就緒後、每次 `up` 時透過 platform 的 gRPC API 上架遊戲商 `slotdemo` 與它的遊戲 `cosmic-cascade`（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#上架流程)）。
 
 ### 測試
 

@@ -4,12 +4,19 @@ package e2e
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
 	"slotdemo/pkg/e2ekit"
+	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/stretchr/testify/require"
+	"github.com/thor0155/go-framework/errorx"
+	"github.com/thor0155/go-framework/grpcx"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type lobby struct {
@@ -52,25 +59,21 @@ func (l lobby) announced(id string) bool {
 	return false
 }
 
-func internalCall(t *testing.T, method, path string, body any) e2ekit.Resp {
-	t.Helper()
-	return e2ekit.Call(t, method, e2ekit.PlatformURL+"/internal/v1"+path, body, e2ekit.Internal(t))
-}
-
 // testGame adds a game of a provider of the test's own to the catalog (active,
 // without a launch URL), so the real game is never changed; the provider's
 // cleanup removes both. put replaces its status and launch URL.
-func testGame(t *testing.T) (code string, put func(status, launchURL string)) {
+func testGame(t *testing.T) (code string, put func(status platformv1.GameStatus, launchURL string)) {
 	t.Helper()
 	p := e2ekit.NewProvider(t)
 	code = fmt.Sprintf("e2e-%d", time.Now().UnixNano())
-	put = func(status, launchURL string) {
+	g := games(t)
+	put = func(status platformv1.GameStatus, launchURL string) {
 		t.Helper()
-		resp := internalCall(t, "PUT", "/games/"+code, map[string]any{"provider": p.Code, "name": "E2E",
-			"status": status, "sort": 99, "launch_url": launchURL})
-		require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+		_, err := g.PutGame(ctx, &platformv1.PutGameRequest{Code: code, Provider: p.Code, Name: "E2E",
+			Status: status, Sort: 99, LaunchUrl: launchURL})
+		require.NoError(t, err)
 	}
-	put("active", "")
+	put(platformv1.GameStatus_GAME_STATUS_ACTIVE, "")
 	return code, put
 }
 
@@ -94,105 +97,121 @@ func TestLobbyGameStatus(t *testing.T) {
 	code, put := testGame(t)
 	st, _ := getLobby(t, p).game(code)
 	require.Equal(t, "active", st, "new game status")
-	put("maintenance", "")
+	put(platformv1.GameStatus_GAME_STATUS_MAINTENANCE, "")
 	st, _ = getLobby(t, p).game(code)
 	require.Equal(t, "maintenance", st, "status")
-	put("hidden", "")
+	put(platformv1.GameStatus_GAME_STATUS_HIDDEN, "")
 	_, ok := getLobby(t, p).game(code)
 	require.False(t, ok, "hidden game listed")
 
 	// admin still sees it
-	r := internalCall(t, "GET", "/games", nil)
-	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	var all []struct{ Code, Status, Provider string }
-	r.Into(t, &all)
+	g := games(t)
+	all, err := g.ListGames(ctx, &platformv1.ListGamesRequest{})
+	require.NoError(t, err)
 	found := false
-	for _, g := range all {
-		found = found || g.Code == code && g.Status == "hidden" && g.Provider != ""
+	for _, x := range all.GetGames() {
+		found = found || x.GetCode() == code && x.GetStatus() == platformv1.GameStatus_GAME_STATUS_HIDDEN && x.GetProvider() != ""
 	}
-	require.True(t, found, "admin list %+v", all)
+	require.True(t, found, "admin list %v", all)
 
-	resp := internalCall(t, "DELETE", "/games/"+code, nil)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = internalCall(t, "DELETE", "/games/"+code, nil)
-	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "NotFound", resp.Error.Code)
+	_, err = g.DeleteGame(ctx, &platformv1.DeleteGameRequest{Code: code})
+	require.NoError(t, err)
+	_, err = g.DeleteGame(ctx, &platformv1.DeleteGameRequest{Code: code})
+	requireRefused(t, err, codes.NotFound, errorx.ErrorCodeNotFound)
 }
 
 func TestGameValidation(t *testing.T) {
 	p := e2ekit.NewProvider(t)
-	resp := internalCall(t, "PUT", "/games/Bad_Code", map[string]any{"provider": p.Code, "name": "x", "status": "active"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "name": "x", "status": "open"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": p.Code, "status": "active"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	// every game has a provider that exists
-	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"name": "x", "status": "active"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = internalCall(t, "PUT", "/games/e2e-bad", map[string]any{"provider": "no-such-provider", "name": "x", "status": "active"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/internal/v1/games", nil, nil)
-	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	g := games(t)
+	active := platformv1.GameStatus_GAME_STATUS_ACTIVE
+	for name, bad := range map[string]*platformv1.PutGameRequest{
+		"bad code":    {Code: "Bad_Code", Provider: p.Code, Name: "x", Status: active},
+		"no status":   {Code: "e2e-bad", Provider: p.Code, Name: "x"},
+		"no name":     {Code: "e2e-bad", Provider: p.Code, Status: active},
+		"bad url":     {Code: "e2e-bad", Provider: p.Code, Name: "x", Status: active, LaunchUrl: "ftp://x"},
+		"no provider": {Code: "e2e-bad", Name: "x", Status: active},
+		// every game has a provider that exists
+		"unknown provider": {Code: "e2e-bad", Provider: "no-such-provider", Name: "x", Status: active},
+	} {
+		_, err := g.PutGame(ctx, bad)
+		requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
+		t.Log(name, "refused")
+	}
+}
+
+// The internal API takes the internal token, over gRPC only: the HTTP
+// routes are gone.
+func TestInternalAPIRefusesOutsiders(t *testing.T) {
+	p := e2ekit.NewPlayer(t, "platform")
+	for _, path := range []string{"/internal/v1/wallets/" + p.ID, "/internal/v1/games", "/internal/v1/providers"} {
+		resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+path, nil, e2ekit.Internal(t))
+		require.Equal(t, 404, resp.Status, "%s: %s", path, resp.Raw)
+	}
+	for name, opts := range map[string][]grpc.DialOption{
+		"no token":     nil,
+		"wrong token":  {grpcx.WithInternalToken("wrong")},
+		"player token": {grpcx.WithInternalToken(p.Access)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cc := e2ekit.Dial(t, e2ekit.PlatformGrpcAddr, opts...)
+			_, err := platformv1.NewWalletServiceClient(cc).GetWallet(ctx, &platformv1.GetWalletRequest{UserId: e2ekit.UserID(t, p.ID)})
+			requireRefused(t, err, codes.PermissionDenied)
+		})
+	}
+	w, err := wallets(t).GetWallet(ctx, &platformv1.GetWalletRequest{UserId: e2ekit.UserID(t, p.ID)})
+	require.NoError(t, err)
+	require.EqualValues(t, signupBonus, w.GetWallet().GetBalance())
 }
 
 // Announcements are shown within their window only.
 func TestAnnouncementWindow(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "platform")
+	a := announcements(t)
 	now := time.Now().UTC()
-	create := func(body map[string]any) string {
+	create := func(req *platformv1.CreateAnnouncementRequest) uint64 {
 		t.Helper()
-		body["operator"] = "e2e"
-		r := internalCall(t, "POST", "/announcements", body)
-		require.Equal(t, 200, r.Status, "%s", r.Raw)
-		var a struct{ ID string }
-		r.Into(t, &a)
-		t.Cleanup(func() { internalCall(t, "DELETE", "/announcements/"+a.ID, nil) })
-		return a.ID
+		req.Operator = "e2e"
+		r, err := a.CreateAnnouncement(ctx, req)
+		require.NoError(t, err)
+		id := r.GetAnnouncement().GetId()
+		t.Cleanup(func() { _, _ = a.DeleteAnnouncement(ctx, &platformv1.DeleteAnnouncementRequest{Id: id}) })
+		return id
 	}
-	always := create(map[string]any{"text": "e2e always"})
-	current := create(map[string]any{"text": "e2e now", "starts_at": now.Add(-time.Hour), "ends_at": now.Add(time.Hour)})
-	future := create(map[string]any{"text": "e2e later", "starts_at": now.Add(time.Hour)})
-	past := create(map[string]any{"text": "e2e over", "ends_at": now.Add(-time.Minute)})
+	always := create(&platformv1.CreateAnnouncementRequest{Text: "e2e always"})
+	current := create(&platformv1.CreateAnnouncementRequest{Text: "e2e now", StartsAt: timestamppb.New(now.Add(-time.Hour)),
+		EndsAt: timestamppb.New(now.Add(time.Hour))})
+	future := create(&platformv1.CreateAnnouncementRequest{Text: "e2e later", StartsAt: timestamppb.New(now.Add(time.Hour))})
+	past := create(&platformv1.CreateAnnouncementRequest{Text: "e2e over", EndsAt: timestamppb.New(now.Add(-time.Minute))})
 
 	l := getLobby(t, p)
-	for id, want := range map[string]bool{always: true, current: true, future: false, past: false} {
-		require.Equal(t, want, l.announced(id), "announcement %s: %+v", id, l.Announcements)
+	for id, want := range map[uint64]bool{always: true, current: true, future: false, past: false} {
+		require.Equal(t, want, l.announced(strconv.FormatUint(id, 10)), "announcement %d: %+v", id, l.Announcements)
 	}
 
 	// moving the window shows it
-	resp := internalCall(t, "PUT", "/announcements/"+future,
-		map[string]any{"text": "e2e later", "starts_at": now.Add(-time.Minute), "operator": "e2e"})
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	require.True(t, getLobby(t, p).announced(future), "updated announcement not shown")
+	_, err := a.UpdateAnnouncement(ctx, &platformv1.UpdateAnnouncementRequest{Id: future, Text: "e2e later",
+		StartsAt: timestamppb.New(now.Add(-time.Minute)), Operator: "e2e"})
+	require.NoError(t, err)
+	require.True(t, getLobby(t, p).announced(strconv.FormatUint(future, 10)), "updated announcement not shown")
 
-	resp = internalCall(t, "DELETE", "/announcements/"+always, nil)
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	require.False(t, getLobby(t, p).announced(always), "deleted announcement shown")
-	resp = internalCall(t, "DELETE", "/announcements/"+always, nil)
-	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "NotFound", resp.Error.Code)
-	resp = internalCall(t, "PUT", "/announcements/"+always, map[string]any{"text": "x", "operator": "e2e"})
-	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "NotFound", resp.Error.Code)
+	_, err = a.DeleteAnnouncement(ctx, &platformv1.DeleteAnnouncementRequest{Id: always})
+	require.NoError(t, err)
+	require.False(t, getLobby(t, p).announced(strconv.FormatUint(always, 10)), "deleted announcement shown")
+	_, err = a.DeleteAnnouncement(ctx, &platformv1.DeleteAnnouncementRequest{Id: always})
+	requireRefused(t, err, codes.NotFound, errorx.ErrorCodeNotFound)
+	_, err = a.UpdateAnnouncement(ctx, &platformv1.UpdateAnnouncementRequest{Id: always, Text: "x", Operator: "e2e"})
+	requireRefused(t, err, codes.NotFound, errorx.ErrorCodeNotFound)
 }
 
 func TestAnnouncementValidation(t *testing.T) {
-	now := time.Now().UTC()
-	resp := internalCall(t, "POST", "/announcements", map[string]any{"operator": "e2e"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = internalCall(t, "POST", "/announcements", map[string]any{"text": "x"})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = internalCall(t, "POST", "/announcements",
-		map[string]any{"text": "x", "operator": "e2e", "starts_at": now, "ends_at": now})
-	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InvalidRequest", resp.Error.Code)
+	a := announcements(t)
+	now := timestamppb.Now()
+	for _, bad := range []*platformv1.CreateAnnouncementRequest{
+		{Operator: "e2e"},
+		{Text: "x"},
+		{Text: "x", Operator: "e2e", StartsAt: now, EndsAt: now},
+	} {
+		_, err := a.CreateAnnouncement(ctx, bad)
+		requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
+	}
 }

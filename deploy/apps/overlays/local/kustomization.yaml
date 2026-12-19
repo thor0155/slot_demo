@@ -64,9 +64,8 @@ patches:
   - target: { kind: Job, name: platform-onboard }
     patch: |-
       - op: add
-        path: /spec/template/spec/containers/0/env
-        value:
-          - { name: SLOTDEMO_LAUNCH_URL, value: "https://play.slot-demo.thorlinlab.cc" }
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: SLOTDEMO_LAUNCH_URL, value: "https://play.slot-demo.thorlinlab.cc" }
 
 # The release the cluster runs (.github/workflows/release.yml and
 # task client:release push it).
@@ -85,6 +84,9 @@ images:
     newTag: latest
   - name: slot-platform-server
     newName: docker.io/thorlin/slot-demo-platform-server
+    newTag: latest
+  - name: slot-platform-migrate # platformctl, for platform-onboard
+    newName: docker.io/thorlin/slot-demo-platform-migrate
     newTag: latest
   - name: slot-platform-web
     newName: docker.io/thorlin/slot-demo-platform-web
