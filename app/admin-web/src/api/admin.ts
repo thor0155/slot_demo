@@ -374,6 +374,12 @@ export interface RunQuery {
     to?: string;
 }
 
+/** The grant of a fresh TOTP code (docs/04-admin-service.md#step-up). */
+export interface StepUpGrant {
+    step_up_token: string;
+    until: string;
+}
+
 export class AdminApi {
     constructor(readonly http: HttpClient) {}
 
@@ -400,6 +406,11 @@ export class AdminApi {
 
     me(): Promise<Admin> {
         return this.http.get('/me');
+    }
+
+    /** A fresh TOTP code for the sensitive actions: a grant for a few minutes. */
+    stepUp(code: string): Promise<StepUpGrant> {
+        return this.http.post('/me/step-up', { code });
     }
 
     /** Ends every other session; this one goes on with the session returned. */

@@ -30,6 +30,7 @@ const (
 	ActionAdminUpdate    = "admin.update"
 	ActionAdminTOTPReset = "admin.totp_reset"
 	ActionAdminPassword  = "admin.password_reset" // from the admin CLI only
+	ActionAdminStepUp    = "admin.step_up"        // a fresh TOTP code for sensitive actions
 	ActionMemberStatus   = "member.status"
 	ActionWalletAdjust   = "wallet.adjust"
 	ActionMemberKick     = "member.kick"

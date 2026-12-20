@@ -30,9 +30,9 @@ func (ctrl *adminsController) Register(rg *gin.RouterGroup) {
 	g := rg.Group(Prefix, ctrl.auth.handlers()...)
 	m := g.Group("/admins", rbac.Require(rbac.PermAdminsManage))
 	m.GET("", httpx.Handle(ctrl.list))
-	m.POST("", httpx.Handle(ctrl.create))
-	m.PUT("/:id", httpx.Handle(ctrl.update))
-	m.POST("/:id/totp/reset", httpx.Handle(ctrl.resetTOTP))
+	m.POST("", ctrl.auth.stepUp, httpx.Handle(ctrl.create))
+	m.PUT("/:id", ctrl.auth.stepUp, httpx.Handle(ctrl.update))
+	m.POST("/:id/totp/reset", ctrl.auth.stepUp, httpx.Handle(ctrl.resetTOTP))
 	g.GET("/roles", httpx.Handle(ctrl.roles))
 	g.GET("/audit-logs", rbac.Require(rbac.PermAuditView), httpx.Handle(ctrl.auditLogs))
 }

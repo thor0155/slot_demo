@@ -25,6 +25,9 @@ type Config struct {
 	MaxCodeAttempts  int64         `mapstructure:"maxCodeAttempts"`
 	LoginMaxFailures uint32        `mapstructure:"loginMaxFailures"`
 	LockDuration     time.Duration `mapstructure:"lockDuration"`
+	// StepUpWindow is how long a fresh TOTP code allows the sensitive
+	// actions (docs/04-admin-service.md#step-up).
+	StepUpWindow time.Duration `mapstructure:"stepUpWindow"`
 
 	// CookieSecure marks the refresh token cookie Secure (HTTPS only). Off
 	// only for a stack served over plain HTTP.
@@ -73,6 +76,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		MaxCodeAttempts:     5,
 		LoginMaxFailures:    5,
 		LockDuration:        15 * time.Minute,
+		StepUpWindow:        5 * time.Minute,
 		CookieSecure:        true,
 		AuthGrpcAddr:        "auth:9090",
 		GameGrpcAddr:        "game:9090",

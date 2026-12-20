@@ -3,7 +3,7 @@
 // review step, bans and unbans them, and finds both in the audit log.
 import { expect, test } from '@playwright/test';
 import { newPlayer } from './players';
-import { signInSuper } from './signin';
+import { signInSuper, stepUp } from './signin';
 
 test('a super admin adjusts a balance and bans a member', async ({ page, request }) => {
     const player = (await newPlayer(request)).email;
@@ -28,6 +28,8 @@ test('a super admin adjusts a balance and bans a member', async ({ page, request
     await dialog.getByRole('button', { name: 'Review' }).click();
     await expect(dialog.getByTestId('adjust-review')).toContainText('+12.50 credits');
     await dialog.getByRole('button', { name: 'Confirm adjustment' }).click();
+    // a sensitive change: a fresh code first, which covers the ban and unban below too
+    await stepUp(page);
     const after = (before + 12.5).toLocaleString('en-US', { minimumFractionDigits: 2 });
     await expect(balance).toContainText(after);
 

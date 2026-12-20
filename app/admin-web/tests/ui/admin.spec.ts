@@ -1,9 +1,9 @@
 // The back office end to end: the first super admin signs in with TOTP,
-// creates a viewer, finds it in the audit log and signs out; the viewer
-// enrolls 2FA on the first sign-in, sees only what a viewer may, and stays
-// signed in across a reload (the refresh cookie).
+// creates a viewer (confirming with a fresh code), finds it in the audit log
+// and signs out; the viewer enrolls 2FA on the first sign-in, sees only what
+// a viewer may, and stays signed in across a reload (the refresh cookie).
 import { expect, test } from '@playwright/test';
-import { code, email, password, passwordStep, secret, signOut } from './signin';
+import { code, email, password, passwordStep, secret, signOut, stepUp } from './signin';
 
 test('admins sign in with 2FA, and a super admin manages admins', async ({ page }) => {
     await page.goto('/admins');
@@ -19,6 +19,8 @@ test('admins sign in with 2FA, and a super admin manages admins', async ({ page 
     await dialog.getByLabel('Name').fill('UI Viewer');
     await dialog.getByLabel('Initial password').fill('UiViewer123');
     await dialog.getByRole('button', { name: 'Create' }).click();
+    // a new admin is a sensitive change: a fresh code first
+    await stepUp(page);
     await expect(page.getByText(`${viewer} created`)).toBeVisible();
     const row = page.getByTestId('admins-table').getByRole('row', { name: new RegExp(viewer) });
     await expect(row).toContainText('Viewer');
@@ -27,6 +29,7 @@ test('admins sign in with 2FA, and a super admin manages admins', async ({ page 
     // the audit log has it
     await page.getByTestId('nav').getByText('Audit log').click();
     await expect(page.getByTestId('audit-table').getByRole('row').filter({ hasText: 'Admin created' }).first()).toBeVisible();
+    await expect(page.getByTestId('audit-table').getByRole('row').filter({ hasText: 'Step-up' }).first()).toBeVisible();
     await signOut(page);
 
     // the viewer's first sign-in enrolls 2FA

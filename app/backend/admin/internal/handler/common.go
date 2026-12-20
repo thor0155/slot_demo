@@ -10,6 +10,8 @@ import (
 	"slotdemo/admin/internal/model/entity"
 	"slotdemo/admin/internal/service/admins"
 	"slotdemo/admin/internal/service/rbac"
+	"slotdemo/admin/internal/service/stepup"
+	"slotdemo/pkg/apierr"
 
 	"github.com/gin-gonic/gin"
 	"github.com/thor0155/go-framework/authx"
@@ -29,6 +31,8 @@ const (
 	refreshCookie = "admin_refresh"
 	cookiePath    = Prefix + "/auth"
 	csrfHeader    = "X-Requested-With"
+	// stepUpHeader carries the grant of a fresh TOTP code (stepup).
+	stepUpHeader = "X-Step-Up"
 )
 
 var (
@@ -37,6 +41,7 @@ var (
 	limitRefresh   = httpx.Limit{Max: 60, Window: time.Minute}
 	limitSensitive = httpx.Limit{Max: 10, Window: 10 * time.Minute}
 	limitAdjust    = httpx.Limit{Max: 30, Window: time.Minute} // wallet adjustments per admin
+	limitStepUp    = httpx.Limit{Max: 10, Window: time.Minute} // step-up codes per admin
 )
 
 func clientMeta(c *gin.Context) model.ClientMeta {
@@ -74,10 +79,11 @@ type authenticated struct {
 	verifier *authx.Verifier
 	admins   admind.AdminDao
 	mysql    db.MysqlDB
+	stepUps  *stepup.Service
 }
 
-func NewAuthenticated(v *authx.Verifier, a admind.AdminDao, mysql db.MysqlDB) *authenticated {
-	return &authenticated{verifier: v, admins: a, mysql: mysql}
+func NewAuthenticated(v *authx.Verifier, a admind.AdminDao, mysql db.MysqlDB, s *stepup.Service) *authenticated {
+	return &authenticated{verifier: v, admins: a, mysql: mysql, stepUps: s}
 }
 
 func (m *authenticated) handlers() []gin.HandlerFunc {
@@ -100,6 +106,23 @@ func (m *authenticated) load(c *gin.Context) {
 		return
 	}
 	rbac.SetAdmin(c, a)
+	c.Next()
+}
+
+// stepUp guards a sensitive action: it goes after the permission check
+// (an admin who may not do it is refused before being asked for a code),
+// and refuses a request without an open grant with StepUpRequired, which
+// the admin web answers by asking for a code and sending it again.
+func (m *authenticated) stepUp(c *gin.Context) {
+	ok, err := m.stepUps.Valid(c.Request.Context(), rbac.Admin(c), c.GetHeader(stepUpHeader))
+	if err != nil {
+		httpx.Error(c, err)
+		return
+	}
+	if !ok {
+		httpx.Error(c, apierr.StepUpRequiredError)
+		return
+	}
 	c.Next()
 }
 

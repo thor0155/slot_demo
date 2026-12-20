@@ -51,6 +51,13 @@ func (v AdminView) WithLimits(role string, adjustLimit int64) AdminView {
 	return v
 }
 
+// StepUp is a grant of the sensitive actions: the token the admin web sends
+// in X-Step-Up until it ends.
+type StepUp struct {
+	Token string    `json:"step_up_token"`
+	Until time.Time `json:"until"`
+}
+
 // Session is a completed login: the access token, and the refresh token
 // that the handler sets as an HttpOnly cookie and never puts in the body.
 type Session struct {

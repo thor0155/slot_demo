@@ -206,9 +206,13 @@ slot_demo/
    - **8.1** auth：啟用 TOTP 時一併發出 10 組只能用一次的救援碼，只顯示一次，以雜湊儲存；`/login/mfa` 與 `/me/totp/disable` 可以用救援碼代替 TOTP 驗證碼（嘗試次數限制相同）；玩家可以重新產生一組（需輸入 TOTP 驗證碼），舊的隨即作廢；個人資料顯示剩餘數量；使用救援碼會寫入 `login_logs` 並寄信通知玩家 ✅
    - **8.2** platform-web：啟用 TOTP 後顯示救援碼（複製、下載），登入的 TOTP 步驟可改用救援碼，安全性頁面可重新產生並顯示剩餘數量；UI 測試 ✅
 9. 管理後台強化，依一般後台系統的做法
-   - **9.1** 敏感操作再驗證（step-up）：調整錢包、變更角色或狀態、重設 TOTP、建立 admin 等操作，即使已登入也要輸入新的 TOTP 驗證碼，有效 5 分鐘；API 要求時，後台網頁會詢問驗證碼
+   - **9.1** 敏感操作再驗證（step-up）：調整錢包、封鎖或解封會員、建立 admin、變更 admin 的角色或狀態、重設 TOTP 等操作，即使已登入也要輸入新的 TOTP 驗證碼，有效 5 分鐘；API 要求時，後台網頁會詢問驗證碼 ✅
    - **9.2** 雙人核准：超過門檻的調帳會變成申請，由另一位有權限的 admin 核准或駁回（申請人不能自己核准）；只有核准後才會動到錢；申請會過期；兩個步驟都寫入稽核紀錄
    - **9.3** 網路限制：後台網站只允許指定來源連線（Kubernetes 上在 Gateway 路由設定白名單，可依 overlay 調整），即使密碼與驗證碼外洩，也無法從其他地方登入
+   - **9.4** admin 重設玩家 TOTP：救援碼用完的玩家，由有權限的 admin 核對身分後關閉其 TOTP（需 step-up、填寫原因、寫入稽核紀錄，並寄信通知玩家）
+   - **9.5** 以信箱重設玩家 TOTP：沒有救援碼的玩家可在登入頁申請關閉 TOTP；等待 72 小時後才生效，期間會寄信通知玩家，任何已登入的 session 都能取消
+
+   進行順序：9.1、9.4、9.5、9.2、9.3。
 10. 以 Grafana 做可觀測性：服務或內部 API 出問題時能及時知道，先做 Kubernetes（之後 compose 也可以跑同一套）
    - **10.1** metrics：go-framework 的 `grpcserver`、`grpcx` 與 HTTP server 依 method 統計呼叫數、錯誤與延遲（Prometheus 格式，每個服務提供 `/metrics`）；叢集安裝 kube-prometheus-stack（Prometheus、Grafana、Alertmanager）；Grafana 上建立各服務與內部 RPC 的 dashboard
    - **10.2** 告警：Alertmanager 依錯誤率與延遲設定規則，先從金流路徑（扣款、派彩、儲值入帳、人工調整）以及上架、migration Job 開始

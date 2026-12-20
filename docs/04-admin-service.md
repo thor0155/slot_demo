@@ -39,6 +39,18 @@ sequenceDiagram
 | Password change | `PUT /me/password` checks the current password, ends every other session and returns a new one |
 | TOTP secrets | Sealed with AES-256-GCM under `admin-totp.key`, a key apart from the players' |
 
+### Step-up
+
+Phase 9.1. A sensitive action needs a fresh TOTP code, even within a session: a stolen access token, or a computer left signed in, is not enough to move money or change admins.
+
+| Point | Approach |
+|---|---|
+| Which actions | A wallet adjustment, a member's ban or unban, a new admin, an admin's new name, role or status, and an admin's TOTP reset. The permission is checked first: an admin who may not do it gets `403 Forbidden`, not a request for a code |
+| Without a grant | `403 StepUpRequired`. admin-web then asks for a code in a dialog and sends the action again (the same body, so an adjustment keeps its idempotency key); Cancel leaves the action refused |
+| The grant | `POST /me/step-up {code}` checks the code as at sign-in (no replay; wrong codes count toward the same 5-in-15-minutes block) and answers `{step_up_token, until}`, good for `stepUpWindow` (`ADMIN_STEP_UP_WINDOW`, 5 minutes). The token goes in the `X-Step-Up` header; one code covers every sensitive action until then |
+| Whose it is | Redis keeps only the hash of the token, `admin:stepup:{admin_id}:{hash}`, with the admin's token version. The grant belongs to the client that typed the code: another session of the admin has no token. A password change, a new role or status and a TOTP reset bump the token version, which ends the grant with the sessions. admin-web keeps the token in memory only and drops it on sign-out |
+| Audit | Each grant is logged as `admin.step_up`, besides the actions themselves |
+
 ### Managing admins (phase 5.1)
 
 A super admin creates admins with an email, a name, a role and an initial password to hand over; the new admin enrolls TOTP on the first login. A super admin can rename an admin, change their role, disable or enable them, and reset their TOTP (a lost phone). A new role or status, and a TOTP reset, end the admin's sessions at once. Admins cannot change their own role or status, nor reset their own TOTP, and the last active super admin cannot be demoted or disabled (checked under a lock of the super admins, so two super admins demoting each other at once cannot both succeed).
@@ -167,18 +179,21 @@ The dashboard shows:
 
 ## API (prefix `/api/admin/v1`)
 
+The routes marked **(step-up)** need the `X-Step-Up` header of a fresh code ([Step-up](#step-up)).
+
 | Area | Method | Path |
 |---|---|---|
 | Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
 | Self | GET | `/me` (with the role's permissions, and `adjust_limit`: the credits one adjustment may move, null when unlimited or not allowed; the sign-in and refresh answers carry the same view) |
 | | PUT | `/me/password` |
+| | POST | `/me/step-up` (`{code}`; answers `{step_up_token, until}`, see [Step-up](#step-up)) |
 | Dashboard | GET | `/dashboard/summary` (players online, today's totals, the last 60 minutes), `/dashboard/feed` (the latest rounds and big wins) |
 | Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |
-| | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) |
+| | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) **(step-up)** |
 | | POST | `/members/:id/kick` (`{reason}`; answers `{sessions}`) |
 | | GET | `/players/online` (`page`, `size`; members playing now) |
 | Wallet | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`) |
+| | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`) **(step-up)** |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
 | Catalog | GET | `/games`, `/providers` |
 | | PUT/DELETE | `/games/:code` (`{provider, name, status, sort, launch_url, reason, create}`; DELETE takes an optional `{reason}`) |
@@ -189,8 +204,8 @@ The dashboard shows:
 | Reports | GET | `/reports/revenue`, `/reports/games`, `/reports/players`, `/reports/payments` |
 | Reconciliation | GET/POST | `/reconciliations`, `/reconciliations/:id/items`, `/reconciliations/items/:id/resolve` |
 | Settings | GET/PUT | `/settings` |
-| Admins | GET/POST/PUT | `/admins`, `/admins/:id` (name, role, status, reason) |
-| | POST | `/admins/:id/totp/reset` (reason) |
+| Admins | GET/POST/PUT | `/admins`, `/admins/:id` (name, role, status, reason); POST and PUT **(step-up)** |
+| | POST | `/admins/:id/totp/reset` (reason) **(step-up)** |
 | | GET | `/roles` |
 | Audit | GET | `/audit-logs` (filters `admin_id`, `action`, `target_type`, `target_id`, `from`, `to`; newest first) |
 

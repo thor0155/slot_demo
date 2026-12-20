@@ -46,6 +46,7 @@ Failure (HTTP status 4xx/5xx):
 | `Unauthorized` | 401 | Not logged in or invalid token |
 | `TokenExpired` | 401 | Access token expired (client should refresh) |
 | `MfaRequired` | 401 | Second step required |
+| `StepUpRequired` | 403 | A sensitive admin action needs a fresh TOTP code ([step-up](04-admin-service.md#step-up)) |
 | `InvalidOTP` | 400 | Wrong code |
 | `Forbidden` | 403 | Insufficient permission |
 | `AccountLocked` | 423 | Reserved. Login does **not** return it: a locked account answers `InvalidCredentials` (401) like an unknown email, so lockouts cannot reveal registered emails |
