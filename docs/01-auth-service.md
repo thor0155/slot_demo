@@ -110,13 +110,13 @@ flowchart TD
 
     subgraph S2["2 · Recovery code step"]
         has -- yes --> enter["Use a recovery code<br/>POST /login/mfa {recovery_code}"]
-        enter --> lim{"Under the failure limit?<br/>(5 wrong TOTP or recovery<br/>codes in 15 min)"}
-        lim -- no --> wait["429 TooManyRequests:<br/>wait, then retry"]
-        wait --> enter
-        lim -- yes --> tok{"mfa_token still valid?"}
+        enter --> tok{"mfa_token still valid?<br/>(each try uses one of its 5)"}
         tok -- no --> expired["401 InvalidToken"]
         expired --> login
-        tok -- yes --> ok{"Code well-formed,<br/>issued to this player<br/>and unused?"}
+        tok -- yes --> lim{"Under the failure limit?<br/>(5 wrong TOTP or recovery<br/>codes in 15 min)"}
+        lim -- no --> wait["429 TooManyRequests:<br/>wait, then retry<br/>(the try still used one of the token's 5)"]
+        wait --> enter
+        lim -- yes --> ok{"Code well-formed,<br/>issued to this player<br/>and unused?"}
         ok -- no --> wrong["400 InvalidOTP<br/>(counts as a failure)"]
         wrong --> enter
         ok -- yes --> spend["One transaction: spend the code,<br/>login_logs = recovery_code, issue tokens"]

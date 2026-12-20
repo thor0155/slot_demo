@@ -110,13 +110,13 @@ flowchart TD
 
     subgraph S2["2 · 輸入救援碼"]
         has -- 是 --> enter["改用救援碼<br/>POST /login/mfa {recovery_code}"]
-        enter --> lim{"未達錯誤次數上限？<br/>（15 分鐘內 TOTP 碼或<br/>救援碼錯 5 次）"}
-        lim -- 否 --> wait["429 TooManyRequests：<br/>稍候再試"]
-        wait --> enter
-        lim -- 是 --> tok{"mfa_token 仍有效？"}
+        enter --> tok{"mfa_token 仍有效？<br/>（每次嘗試用掉 5 次中的 1 次）"}
         tok -- 否 --> expired["401 InvalidToken"]
         expired --> login
-        tok -- 是 --> ok{"格式正確、屬於此玩家<br/>且尚未使用？"}
+        tok -- 是 --> lim{"未達錯誤次數上限？<br/>（15 分鐘內 TOTP 碼或<br/>救援碼錯 5 次）"}
+        lim -- 否 --> wait["429 TooManyRequests：<br/>稍候再試<br/>（這次嘗試仍用掉 mfa_token 的 1 次）"]
+        wait --> enter
+        lim -- 是 --> ok{"格式正確、屬於此玩家<br/>且尚未使用？"}
         ok -- 否 --> wrong["400 InvalidOTP<br/>（計入錯誤次數）"]
         wrong --> enter
         ok -- 是 --> spend["同一個 transaction：核銷救援碼、<br/>login_logs = recovery_code、簽發 Token"]
