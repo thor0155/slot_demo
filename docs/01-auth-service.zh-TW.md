@@ -93,11 +93,17 @@ sequenceDiagram
 
 #### 從遺失驗證器到恢復登入
 
-玩家從遺失驗證器，到在新裝置上重新啟用兩步驟驗證的完整流程：
+玩家從取得救援碼、遺失驗證器，到在新裝置上重新啟用兩步驟驗證的完整流程：
 
 ```mermaid
 flowchart TD
-    start(["遺失驗證器<br/>（手機遺失或重置、App 被刪除）"]) --> login
+    subgraph S0["0 · 取得救援碼（開啟 TOTP 時，不是註冊時）"]
+        on["安全設定頁：開啟兩步驟驗證<br/>POST /me/totp/setup、掃描、POST /me/totp/enable"] --> ten["10 組救援碼，只顯示這一次<br/>（auth 只保存雜湊）"]
+        ten --> keep["複製或下載，按「我已保存」；<br/>不要和驗證器放在同一支手機（密碼管理器、印出來）<br/>隨時可用 App 驗證碼換一組新的"]
+    end
+
+    keep --> start(["遺失驗證器<br/>（手機遺失或重置、App 被刪除）"])
+    start --> login
 
     subgraph S1["1 · 登入"]
         login["Email + 密碼<br/>POST /login"] --> pw{"密碼正確<br/>且帳號未鎖定？"}

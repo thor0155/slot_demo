@@ -93,11 +93,17 @@ Registering a pending email again replaces its password and nickname, so a playe
 
 #### From a lost authenticator to signing in again
 
-The player's path, from losing the authenticator to having two-step verification working again on a new device:
+The player's path, from getting the codes and losing the authenticator to having two-step verification working again on a new device:
 
 ```mermaid
 flowchart TD
-    start(["Authenticator lost<br/>(phone lost or reset, app deleted)"]) --> login
+    subgraph S0["0 · Get the codes (when turning TOTP on, not at registration)"]
+        on["Security page: turn on two-step verification<br/>POST /me/totp/setup, scan, POST /me/totp/enable"] --> ten["10 recovery codes, shown this once<br/>(auth keeps only their hashes)"]
+        ten --> keep["Copy or download them, press I've saved them;<br/>keep them off the phone (password manager, printout)<br/>A new set any time with an app code"]
+    end
+
+    keep --> start(["Authenticator lost<br/>(phone lost or reset, app deleted)"])
+    start --> login
 
     subgraph S1["1 · Sign in"]
         login["Email + password<br/>POST /login"] --> pw{"Password right<br/>and account not locked?"}
