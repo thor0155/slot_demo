@@ -86,7 +86,7 @@ sequenceDiagram
 - 啟用 TOTP 時發出 10 組救援碼，只在 `recovery_codes` 回傳這一次。每組是 80 bit 亂數的 Crockford base32，顯示為 `xxxx-xxxx-xxxx-xxxx`；輸入時不分大小寫、可省略連字號與空白，O 視為 0，I/L 視為 1。
 - 只儲存救援碼的 SHA-256（`totp_recovery_codes`）。80 bit 亂數無從猜測，快速雜湊即已足夠。
 - 每組只能用一次，可在 `/login/mfa` 與 `/me/totp/disable` 代替 TOTP 碼。輸錯的救援碼與 TOTP 碼共用同一個錯誤次數上限（以及 `mfa_token` 的 5 次嘗試）。
-- 以救援碼登入會在登入紀錄記為 `recovery_code`，並寄信通知玩家及剩餘數量。以救援碼停用 TOTP 也會寄信通知；救援碼與停用在同一個 transaction 內核銷。寄信失敗只寫 log，不影響請求結果。
+- 以救援碼登入會在登入紀錄記為 `recovery_code`，並寄信通知玩家及剩餘數量。以救援碼停用 TOTP 也會寄信通知。救援碼與它的用途（寫入登入紀錄並簽發 Token，或停用 TOTP）在同一個 transaction 內核銷，出錯時不會白白用掉。寄信失敗只寫 log，不影響請求結果。
 - `/me/totp/recovery-codes` 會換掉整組救援碼；只接受 TOTP 碼，只持有舊救援碼的人無法換到新的。停用 TOTP 時救援碼一併刪除。
 - TOTP 啟用期間，`/me`（以及 TOTP 相關回應）會帶 `recovery_codes_left`。
 

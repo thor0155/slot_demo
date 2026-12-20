@@ -115,7 +115,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		}
 		return &model.LoginResult{MfaRequired: true, MfaToken: token}, nil
 	}
-	pair, err := s.complete(ctx, u, meta, entity.LoginResultSuccess)
+	pair, err := s.complete(ctx, u, meta, entity.LoginResultSuccess, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -147,10 +147,10 @@ local n = redis.call("HINCRBY", KEYS[1], "n", 1)
 if n > tonumber(ARGV[1]) then redis.call("DEL", KEYS[1]) return "" end
 return redis.call("HGET", KEYS[1], "uid")`)
 
-// LoginMFA completes a login started by Login with the TOTP code.
 // LoginMFA ends a login with a TOTP code or, when the authenticator is lost,
 // a recovery code (exactly one of them). A recovery-code login is logged as
-// such and mailed to the player.
+// such and mailed to the player; the code is spent in the transaction that
+// writes the login log and issues the tokens, so it is not lost to an error.
 func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode string, meta model.ClientMeta) (*model.TokenPair, error) {
 	key := mfaKey(mfaToken)
 	uidStr, err := mfaScript.Run(ctx, s.redis(), []string{key}, s.cfg.MaxCodeAttempts).Text()
@@ -171,28 +171,41 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 	if u == nil || u.Status != entity.UserStatusActive || !u.TotpEnabled {
 		return nil, errorx.InvalidTokenError
 	}
-	result := entity.LoginResultSuccess
-	if recoveryCode != "" {
-		result = entity.LoginResultRecoveryCode
-		err = s.recovery.Use(ctx, s.db(ctx), u, recoveryCode)
-	} else {
-		err = s.mfa.VerifySealed(ctx, u.ID, u.TotpSecretEnc, code)
+	if recoveryCode == "" {
+		if err := s.mfa.VerifySealed(ctx, u.ID, u.TotpSecretEnc, code); err != nil {
+			s.log(ctx, u, meta, entity.LoginResultMfaFailed)
+			return nil, err
+		}
+		s.redis().Del(ctx, key)
+		return s.complete(ctx, u, meta, entity.LoginResultSuccess, nil)
 	}
+	wrong := false
+	pair, err := s.complete(ctx, u, meta, entity.LoginResultRecoveryCode, func(tx *gorm.DB) error {
+		err := s.recovery.Use(ctx, tx, u, recoveryCode)
+		wrong = err != nil
+		return err
+	})
 	if err != nil {
-		s.log(ctx, u, meta, entity.LoginResultMfaFailed)
+		if wrong {
+			s.log(ctx, u, meta, entity.LoginResultMfaFailed)
+		}
 		return nil, err
 	}
 	s.redis().Del(ctx, key)
-	pair, err := s.complete(ctx, u, meta, result)
-	if err == nil && recoveryCode != "" {
-		s.recovery.Notify(ctx, u, false)
-	}
-	return pair, err
+	s.recovery.Notify(ctx, u, false)
+	return pair, nil
 }
 
-func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta, result string) (*model.TokenPair, error) {
+// complete signs u in: the login log with result and a token pair, in one
+// transaction, after spend (when not nil) in the same transaction.
+func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta, result string, spend func(tx *gorm.DB) error) (*model.TokenPair, error) {
 	var pair *model.TokenPair
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		if spend != nil {
+			if err := spend(tx); err != nil {
+				return err
+			}
+		}
 		now := time.Now()
 		u.LastLoginAt, u.LastLoginIP = &now, meta.IP
 		if err := s.users.Update(tx, u.ID, map[string]any{
