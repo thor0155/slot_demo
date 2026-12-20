@@ -57,12 +57,15 @@ func (s *Service) Open(ctx context.Context, a *entity.AdminUser, code, ip string
 		return nil, err
 	}
 	until := time.Now().Add(s.window)
+	// who raised their access and when, before the grant exists: no grant
+	// goes unaudited (an entry whose grant then failed only over-reports)
+	if err := s.audit.Write(ctx, audit.Entry{AdminID: a.ID, Action: audit.ActionAdminStepUp, TargetType: audit.TargetAdmin,
+		TargetID: strconv.FormatUint(a.ID, 10), After: map[string]any{"until": until.UTC()}, IP: ip}); err != nil {
+		return nil, err
+	}
 	if err := s.client().Set(ctx, key(a.ID, token), a.TokenVersion, s.window).Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
-	// who raised their access and when; the actions it allows are audited on their own
-	_ = s.audit.Write(ctx, audit.Entry{AdminID: a.ID, Action: audit.ActionAdminStepUp, TargetType: audit.TargetAdmin,
-		TargetID: strconv.FormatUint(a.ID, 10), After: map[string]any{"until": until.UTC()}, IP: ip})
 	return &model.StepUp{Token: token, Until: until}, nil
 }
 
