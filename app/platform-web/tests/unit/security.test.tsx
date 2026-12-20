@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from '../../src/api';
 import { AppProvider } from '../../src/context';
 import { I18nProvider } from '../../src/i18n';
-import { codesFile } from '../../src/pages/member/RecoveryCodes';
+import { codesFile, normalizeCode } from '../../src/pages/member/RecoveryCodes';
 import Security from '../../src/pages/member/Security';
 import { MemStore, fakeFetch, pair, user, type Call } from './helpers';
 
@@ -42,6 +42,21 @@ function fill(label: string, value: string) {
 
 const posts = (calls: Call[]) => calls.filter((c) => c.method === 'POST');
 
+/** The number of the code the confirm step asks for, from its field's label. */
+function askedFor(): number {
+    const label = within(screen.getByTestId('recovery-confirm')).getByText(/^Code \d+$/);
+    return Number(label.textContent!.slice('Code '.length));
+}
+
+/** Says the codes are saved and types back the one asked for. */
+async function confirmSaved(set = codes) {
+    fireEvent.click(screen.getByRole('button', { name: "I've saved them" }));
+    await screen.findByTestId('recovery-confirm');
+    const n = askedFor();
+    fill(`Code ${n}`, set[n - 1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+}
+
 describe('Security', () => {
     it('shows the recovery codes once after turning two-step verification on', async () => {
         const writeText = vi.fn(async () => {});
@@ -67,8 +82,9 @@ describe('Security', () => {
         await screen.findByText('Copied.');
         expect(writeText).toHaveBeenCalledWith(codes.join('\n'));
 
-        fireEvent.click(within(shown).getByRole('button', { name: "I've saved them" }));
-        await waitFor(() => expect(screen.queryByTestId('recovery-codes')).toBeNull());
+        await confirmSaved();
+        await waitFor(() => expect(screen.queryByTestId('recovery-confirm')).toBeNull());
+        expect(screen.queryByTestId('recovery-codes')).toBeNull();
         expect(screen.getByTestId('codes-left').textContent).toBe('Recovery codes left: 10');
     });
 
@@ -134,7 +150,7 @@ describe('Security', () => {
         expect(posts(calls).map((c) => c.url)).toEqual(['http://auth/me/totp/setup', 'http://auth/me/totp/enable']);
         expect(posts(calls).map((c) => c.body)).toEqual([{ reenroll_token: 'r1' }, { code: '123456', reenroll_token: 'r1' }]);
         expect(api.session.reenroll).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: "I've saved them" }));
+        await confirmSaved();
         await screen.findByTestId('codes-left');
         expect(screen.queryByTestId('reenroll')).toBeNull();
     });
@@ -147,6 +163,63 @@ describe('Security', () => {
         setup(on, () => ({ status: 500 }), { token: 'r1', until: new Date(Date.now() - 1000).toISOString() });
         await screen.findByTestId('codes-left');
         expect(screen.queryByTestId('reenroll')).toBeNull();
+    });
+
+    it('hides the codes and asks for one back before closing them', async () => {
+        setup(on, () => ({ status: 200, body: { data: { ...on, recovery_codes: codes } } }));
+        await screen.findByTestId('codes-left');
+        const form = screen.getByRole('button', { name: 'New recovery codes' }).closest('form')!;
+        fireEvent.change(within(form).getByLabelText('Code'), { target: { value: '654321' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'New recovery codes' }));
+        await screen.findByTestId('recovery-codes');
+
+        fireEvent.click(screen.getByRole('button', { name: "I've saved them" }));
+        const confirm = await screen.findByTestId('recovery-confirm');
+        // the list is gone: the code has to come from the saved copy
+        expect(screen.queryByTestId('recovery-codes')).toBeNull();
+        expect(confirm.textContent).not.toContain(codes[0]);
+        const n = askedFor();
+        expect(n).toBeGreaterThanOrEqual(1);
+        expect(n).toBeLessThanOrEqual(codes.length);
+
+        // another code of the set is not the one asked for
+        fill(`Code ${n}`, codes[n % codes.length]);
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(`That is not code ${n}. Check your saved copy, or show the codes again.`);
+        expect(screen.getByTestId('recovery-confirm')).toBeTruthy();
+
+        // back to the list, and the same codes
+        fireEvent.click(screen.getByRole('button', { name: 'Show the codes again' }));
+        const shown = await screen.findByTestId('recovery-codes');
+        expect(within(shown).getAllByRole('listitem').map((li) => li.textContent)).toEqual(codes);
+
+        // typed as auth accepts it: case, dashes and spaces ignored, O for 0
+        fireEvent.click(screen.getByRole('button', { name: "I've saved them" }));
+        await screen.findByTestId('recovery-confirm');
+        const m = askedFor();
+        fill(`Code ${m}`, ` ${codes[m - 1].toUpperCase().replace(/-/g, ' ').replace(/0/g, 'O')} `);
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+        await waitFor(() => expect(screen.queryByTestId('recovery-confirm')).toBeNull());
+        expect(screen.queryByTestId('recovery-codes')).toBeNull();
+    });
+
+    it('prints the codes', async () => {
+        const print = vi.fn();
+        vi.stubGlobal('print', print);
+        setup(on, () => ({ status: 200, body: { data: { ...on, recovery_codes: codes } } }));
+        await screen.findByTestId('codes-left');
+        const form = screen.getByRole('button', { name: 'New recovery codes' }).closest('form')!;
+        fireEvent.change(within(form).getByLabelText('Code'), { target: { value: '654321' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'New recovery codes' }));
+        const shown = await screen.findByTestId('recovery-codes');
+        fireEvent.click(within(shown).getByRole('button', { name: 'Print' }));
+        expect(print).toHaveBeenCalledOnce();
+        // the printed page says whose codes these are
+        expect(shown.textContent).toContain(`Slot Demo recovery codes for ${on.email}`);
+    });
+
+    it('compares codes as auth does', () => {
+        expect(normalizeCode(' ABCD-EFGH OILx ')).toBe('abcdefgh011x');
     });
 
     it('downloads the codes as a text file', () => {

@@ -282,6 +282,30 @@ body,
         grid-template-columns: max-content;
     }
 }
+/* printing the recovery codes: only them, with whose they are */
+.print-only {
+    display: none;
+}
+@media print {
+    body * {
+        visibility: hidden;
+    }
+    .print-codes,
+    .print-codes * {
+        visibility: visible;
+    }
+    .print-codes {
+        position: absolute;
+        inset: 0 auto auto 0;
+        width: 100%;
+    }
+    .print-codes .print-only {
+        display: block;
+    }
+    .print-codes .no-print {
+        display: none !important;
+    }
+}
 .qr {
     padding: 12px;
     background: #fff;
