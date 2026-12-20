@@ -39,9 +39,42 @@ type Admin struct {
 	Secret   string // TOTP
 	Access   string
 	Refresh  *http.Cookie
+	// StepUp is the grant of a fresh TOTP code (X-Step-Up), until StepUpUntil.
+	StepUp      string
+	StepUpUntil time.Time
 }
 
-func (a *Admin) auth() map[string]string { return e2ekit.Bearer(a.Access) }
+func (a *Admin) auth() map[string]string {
+	h := e2ekit.Bearer(a.Access)
+	if a.StepUp != "" {
+		h["X-Step-Up"] = a.StepUp
+	}
+	return h
+}
+
+// elevate gives a a grant of the sensitive actions with a fresh code,
+// unless its grant lasts a while yet.
+func elevate(t *testing.T, a *Admin) {
+	t.Helper()
+	if a.StepUp != "" && time.Until(a.StepUpUntil) > 30*time.Second {
+		return
+	}
+	r := call(t, "POST", "/me/step-up", map[string]any{"code": code(t, a.Email, a.Secret)}, a)
+	require.Equal(t, 200, r.Status, "step-up: %s", r.Raw)
+	var g struct {
+		Token string    `json:"step_up_token"`
+		Until time.Time `json:"until"`
+	}
+	r.Into(t, &g)
+	a.StepUp, a.StepUpUntil = g.Token, g.Until
+}
+
+// sensitive calls a route that needs a fresh TOTP code (step-up), with a grant.
+func sensitive(t *testing.T, method, path string, body any, a *Admin) e2ekit.Resp {
+	t.Helper()
+	elevate(t, a)
+	return call(t, method, path, body, a)
+}
 
 // ------------------------------------------------------------------ TOTP
 
@@ -178,6 +211,7 @@ func finish(t *testing.T, a *Admin, s step) {
 	require.Equal(t, "/api/admin/v1/auth", cookie.Path, "refresh cookie")
 	require.NotContains(t, string(r.Raw), cookie.Value, "the refresh token is in the body too")
 	a.ID, a.Access, a.Refresh = sess.Admin.ID, sess.AccessToken, cookie
+	a.StepUp = "" // a new session: the grant of the last one has ended
 }
 
 // signIn signs a in: password, then TOTP (enrolling on a first login).
@@ -221,7 +255,7 @@ func superAdmin(t *testing.T) *Admin {
 func newAdmin(t *testing.T, role string) *Admin {
 	t.Helper()
 	a := &Admin{Email: e2ekit.UniqueEmail("admin"), Password: "Passw0rd" + itoa(time.Now().UnixNano()%1e6)}
-	r := call(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "E2E " + role, "role": role,
+	r := sensitive(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "E2E " + role, "role": role,
 		"password": a.Password, "reason": "e2e"}, superAdmin(t))
 	require.Equal(t, 201, r.Status, "%s", r.Raw)
 	a.ID = r.Map(t)["id"].(string)

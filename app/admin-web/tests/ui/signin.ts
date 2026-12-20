@@ -23,15 +23,8 @@ const sent = new Map<string, Set<number>>();
  * code; a rejected one (another run used it) moves on to the next step.
  */
 export async function code(page: Page, key: string, button: string) {
-    const used = sent.get(key) ?? new Set<number>();
-    sent.set(key, used);
     for (let attempt = 0; attempt < 3; attempt++) {
-        let s = step();
-        while (used.has(s)) s++;
-        const wait = (s - 1) * 30_000 - Date.now(); // until step() is s - 1
-        if (wait > 0) await page.waitForTimeout(wait + 500);
-        used.add(s);
-        await page.getByLabel('Authentication code').fill(totp(key, s));
+        await page.getByLabel('Authentication code').fill(await fresh(page, key));
         await page.getByRole('button', { name: button }).click();
         const done = await Promise.race([
             page.getByTestId('nav').waitFor().then(() => true),
@@ -40,6 +33,37 @@ export async function code(page: Page, key: string, button: string) {
         if (done) return;
     }
     throw new Error('no TOTP code was accepted');
+}
+
+/** The code of the first time step of key not sent yet, waiting for it if it is ahead. */
+async function fresh(page: Page, key: string): Promise<string> {
+    const used = sent.get(key) ?? new Set<number>();
+    sent.set(key, used);
+    let s = step();
+    while (used.has(s)) s++;
+    const wait = (s - 1) * 30_000 - Date.now(); // until step() is s - 1
+    if (wait > 0) await page.waitForTimeout(wait + 500);
+    used.add(s);
+    return totp(key, s);
+}
+
+/**
+ * Answers the step-up dialog a sensitive change opens with a fresh code
+ * (docs/04-admin-service.md#step-up); a rejected one moves on to the next step.
+ */
+export async function stepUp(page: Page, key = secret) {
+    const dialog = page.getByRole('dialog', { name: 'Confirm with your authenticator' });
+    await expect(dialog).toBeVisible();
+    for (let attempt = 0; attempt < 3; attempt++) {
+        await dialog.getByLabel('Authentication code').fill(await fresh(page, key));
+        await dialog.getByRole('button', { name: 'Confirm' }).click();
+        const done = await Promise.race([
+            dialog.waitFor({ state: 'hidden' }).then(() => true),
+            dialog.getByRole('alert').waitFor().then(() => false),
+        ]);
+        if (done) return;
+    }
+    throw new Error('no step-up code was accepted');
 }
 
 export async function signOut(page: Page) {

@@ -33,6 +33,7 @@ export function signedCredits(cents: number): string {
 const messages: Record<string, string> = {
     InvalidCredentials: 'Wrong email or password.',
     InvalidOTP: 'That code is wrong or was already used. Wait for the next one.',
+    StepUpRequired: 'This change needs a fresh code from your authenticator app.',
     InvalidToken: 'This sign-in has expired. Start again.',
     TooManyRequests: 'Too many attempts. Try again in a few minutes.',
     InvalidPassword: 'The current password is wrong.',

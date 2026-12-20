@@ -2,7 +2,9 @@
 // {data} / {error} envelope and adds the bearer token. The access token lives
 // in memory only; the refresh token is an HttpOnly cookie the browser sends
 // to /auth alone (docs/06-admin-web.md#security). A request whose access
-// token has expired refreshes once and is retried.
+// token has expired refreshes once and is retried. A sensitive action
+// refused for want of a fresh TOTP code (StepUpRequired) asks the admin for
+// one once and is retried with the grant (X-Step-Up).
 import { ApiError, ClientCode } from './errors';
 
 export interface PageInfo {
@@ -31,7 +33,16 @@ export interface TokenSource {
     readonly accessToken: string;
     /** Resolves false when the session has ended (the refresh was refused). */
     refresh(): Promise<boolean>;
+    /** The open grant of a fresh TOTP code, sent as X-Step-Up; "" for none. */
+    readonly stepUpToken?: string;
+    /**
+     * Gets a new grant after one was refused (refused: the token the request
+     * carried): asks the admin for a code. Resolves false if they cancel.
+     */
+    stepUp?(refused: string): Promise<boolean>;
 }
+
+export const STEP_UP_HEADER = 'X-Step-Up';
 
 /** Refresh and logout need it: a cross-site form cannot send it (CSRF). */
 export const CSRF_HEADER = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -100,14 +111,25 @@ export class HttpClient {
         return { blob: await res.blob(), filename: name };
     }
 
+    /** A request, retried once after a refresh and once after a step-up. */
     private async send<T>(method: string, path: string, body?: unknown, query?: Query): Promise<{ data: T; page?: PageInfo }> {
-        try {
-            return await this.raw<T>(method, path, { body, query, bearer: true });
-        } catch (err) {
-            if (this.tokens && err instanceof ApiError && err.code === 'TokenExpired' && (await this.tokens.refresh())) {
-                return this.raw<T>(method, path, { body, query, bearer: true });
+        let refreshed = false;
+        let steppedUp = false;
+        for (;;) {
+            const grant = this.tokens?.stepUpToken ?? '';
+            try {
+                return await this.raw<T>(method, path, { body, query, bearer: true });
+            } catch (err) {
+                if (!this.tokens || !(err instanceof ApiError)) throw err;
+                if (err.code === 'TokenExpired' && !refreshed) {
+                    refreshed = true;
+                    if (await this.tokens.refresh()) continue;
+                } else if (err.code === 'StepUpRequired' && !steppedUp && this.tokens.stepUp) {
+                    steppedUp = true;
+                    if (await this.tokens.stepUp(grant)) continue;
+                }
+                throw err;
             }
-            throw err;
         }
     }
 
@@ -125,6 +147,7 @@ export class HttpClient {
         if (blob) headers['Content-Type'] = blob.type || 'application/octet-stream';
         else if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
         if (opts.bearer && this.tokens?.accessToken) headers.Authorization = `Bearer ${this.tokens.accessToken}`;
+        if (opts.bearer && this.tokens?.stepUpToken) headers[STEP_UP_HEADER] = this.tokens.stepUpToken;
         let res: Response;
         try {
             res = await this.fetchFn(this.baseUrl + path + queryString(opts.query), {

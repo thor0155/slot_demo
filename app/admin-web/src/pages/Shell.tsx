@@ -24,6 +24,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router';
 import type { Permission } from '../api/admin';
 import { useServices, useSession } from '../context';
 import { roleColor, roleLabel } from '../format';
+import StepUpDialog from './StepUpDialog';
 
 interface Page {
     path: string;
@@ -116,6 +117,7 @@ export default function Shell() {
                 <Layout.Content className="shell-content">
                     <Outlet />
                 </Layout.Content>
+                <StepUpDialog />
             </Layout>
         </Layout>
     );

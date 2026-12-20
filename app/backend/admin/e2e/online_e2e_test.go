@@ -165,7 +165,7 @@ func TestBanKicks(t *testing.T) {
 	p := e2ekit.NewPlayer(t, "adm-bankick")
 	operator := signedIn(t, "operator")
 	c := playing(t, p)
-	resp := call(t, "PUT", "/members/"+p.ID+"/status", map[string]any{"status": "banned", "reason": "e2e"}, operator)
+	resp := sensitive(t, "PUT", "/members/"+p.ID+"/status", map[string]any{"status": "banned", "reason": "e2e"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	expectKicked(t, c, "banned")
 }

@@ -5,6 +5,9 @@
 // cookie the previous one rotated to, never a used one (which would look
 // like theft and end the session). Sign-ins and sign-outs reach the other
 // tabs through a BroadcastChannel.
+//
+// A sensitive action needs a fresh TOTP code (step-up): the grant it opens
+// stays in this tab's memory, like the access token, until it ends.
 import { createStore } from 'zustand/vanilla';
 import type { Admin, AdminApi, Session } from './api/admin';
 import { ApiError } from './api/errors';
@@ -41,6 +44,13 @@ export class SessionManager implements TokenSource {
     private access = '';
     private refreshing: Promise<boolean> | null = null;
     private api: AdminApi | null = null;
+    private grant: { token: string; until: number } | null = null;
+    private asking: Promise<boolean> | null = null;
+    /**
+     * Asks the admin for a fresh code (the step-up dialog sets it while
+     * mounted) and resolves false if they cancel.
+     */
+    askStepUp: (() => Promise<boolean>) | null = null;
 
     constructor(
         private readonly lock: LockFn = webLock,
@@ -60,6 +70,33 @@ export class SessionManager implements TokenSource {
 
     get accessToken(): string {
         return this.access;
+    }
+
+    get stepUpToken(): string {
+        return this.grant && this.grant.until > Date.now() ? this.grant.token : '';
+    }
+
+    /**
+     * A grant was refused: asks for a code, one dialog for every request
+     * waiting. A grant opened since the refused request was sent is used
+     * as it is.
+     */
+    stepUp(refused: string): Promise<boolean> {
+        if (this.asking) return this.asking;
+        if (this.stepUpToken && this.stepUpToken !== refused) return Promise.resolve(true);
+        this.grant = null;
+        if (!this.askStepUp) return Promise.resolve(false);
+        this.asking = this.askStepUp().finally(() => {
+            this.asking = null;
+        });
+        return this.asking;
+    }
+
+    /** Checks a code and keeps its grant; a wrong code rejects with the API error. */
+    async confirmStepUp(code: string): Promise<void> {
+        if (!this.api) throw new Error('no api');
+        const g = await this.api.stepUp(code);
+        this.grant = { token: g.step_up_token, until: Date.parse(g.until) };
     }
 
     get admin(): Admin | null {
@@ -82,6 +119,7 @@ export class SessionManager implements TokenSource {
     /** A session started by a sign-in (or a password change). */
     started(s: Session): void {
         this.access = s.access_token;
+        this.grant = null;
         const was = this.store.getState().status;
         this.store.setState({ status: 'signedIn', admin: s.admin });
         if (was !== 'signedIn') this.channel?.postMessage('signed-in');
@@ -135,6 +173,7 @@ export class SessionManager implements TokenSource {
 
     private clear(): void {
         this.access = '';
+        this.grant = null;
         this.store.setState({ status: 'signedOut', admin: null });
     }
 }

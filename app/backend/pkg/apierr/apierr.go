@@ -33,6 +33,8 @@ const (
 	// Top-ups (payment, docs/03-payment.md).
 	CodeDepositLimitExceeded errorx.ErrorCode = "DepositLimitExceeded"
 	CodeProviderUnavailable  errorx.ErrorCode = "ProviderUnavailable"
+	// A sensitive admin action without a fresh TOTP code (docs/04-admin-service.md#step-up).
+	CodeStepUpRequired errorx.ErrorCode = "StepUpRequired"
 )
 
 var (
@@ -40,6 +42,7 @@ var (
 	InvalidCredentialsError    = errorx.NewCodeError(CodeInvalidCredentials, "invalid email or password")
 	InvalidOTPError            = errorx.NewCodeError(CodeInvalidOTP, "invalid otp")
 	MfaRequiredError           = errorx.NewCodeError(CodeMfaRequired, "mfa required")
+	StepUpRequiredError        = errorx.NewCodeError(CodeStepUpRequired, "a fresh totp code is required")
 	EmailNotVerifiedError      = errorx.NewCodeError(CodeEmailNotVerified, "email not verified")
 	AccountLockedError         = errorx.NewCodeError(CodeAccountLocked, "account temporarily locked")
 	AccountBannedError         = errorx.NewCodeError(CodeAccountBanned, "account banned")
@@ -59,6 +62,7 @@ func init() {
 		CodeWeakPassword:          http.StatusBadRequest,
 		CodeInvalidCredentials:    http.StatusUnauthorized,
 		CodeMfaRequired:           http.StatusUnauthorized,
+		CodeStepUpRequired:        http.StatusForbidden,
 		CodeEmailNotVerified:      http.StatusForbidden,
 		CodeAccountBanned:         http.StatusForbidden,
 		CodeInsufficientBalance:   http.StatusConflict,

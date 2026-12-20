@@ -46,6 +46,7 @@
 | `Unauthorized` | 401 | 未登入或 Token 無效 |
 | `TokenExpired` | 401 | Access Token 過期（客戶端應 refresh） |
 | `MfaRequired` | 401 | 需要第二步驟驗證 |
+| `StepUpRequired` | 403 | 敏感的後台操作需要新的 TOTP 驗證碼（[step-up](04-admin-service.zh-TW.md#step-up再次驗證)） |
 | `InvalidOTP` | 400 | 驗證碼錯誤 |
 | `Forbidden` | 403 | 權限不足 |
 | `AccountLocked` | 423 | 保留。登入**不會**回傳此錯誤：鎖定中的帳號與 Email 不存在時一樣回 `InvalidCredentials`（401），避免透過鎖定判斷 Email 是否已註冊 |

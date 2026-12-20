@@ -121,11 +121,11 @@ func TestPendingMemberHasNoWallet(t *testing.T) {
 	m := getMember(t, super, list[0].ID)
 	require.Equal(t, "pending", m.Status, "pending member")
 	require.Nil(t, m.Wallet, "pending member: %s", r.Raw)
-	resp = call(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
+	resp = sensitive(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
 		"kind": "correction", "amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Conflict", resp.Error.Code)
-	resp = call(t, "PUT", "/members/"+list[0].ID+"/status",
+	resp = sensitive(t, "PUT", "/members/"+list[0].ID+"/status",
 		map[string]any{"status": "banned", "reason": "e2e"}, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Conflict", resp.Error.Code)
@@ -136,31 +136,31 @@ func TestBanAndUnban(t *testing.T) {
 	viewer, operator := signedIn(t, "viewer"), signedIn(t, "operator")
 	path := "/members/" + p.ID + "/status"
 
-	resp := call(t, "PUT", path, map[string]any{"status": "banned", "reason": "e2e"}, viewer)
+	resp := sensitive(t, "PUT", path, map[string]any{"status": "banned", "reason": "e2e"}, viewer)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
-	resp = call(t, "PUT", path, map[string]any{"status": "banned"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "banned"}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "  "}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "banned", "reason": "  "}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = call(t, "PUT", path, map[string]any{"status": "pending", "reason": "e2e"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "pending", "reason": "e2e"}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
-	r := call(t, "PUT", path, map[string]any{"status": "banned", "reason": "chargeback"}, operator)
+	r := sensitive(t, "PUT", path, map[string]any{"status": "banned", "reason": "chargeback"}, operator)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	require.Equal(t, "banned", r.Map(t)["status"], "ban: %s", r.Raw)
 	// the ban ends the player's sessions at once
 	resp = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(p.Access))
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
 	// banning again changes nothing and records nothing
-	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	require.EqualValues(t, 1, auditCount(t, "member.status", p.ID), "audit entries after the ban")
 
-	resp = call(t, "PUT", path, map[string]any{"status": "active", "reason": "resolved"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "active", "reason": "resolved"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "active", getMember(t, operator, p.ID).Status, "unban")
 	r = call(t, "GET", "/audit-logs?action=member.status&target_type=member&target_id="+p.ID, nil, superAdmin(t))
@@ -181,13 +181,13 @@ func TestBanAndUnban(t *testing.T) {
 
 func adjust(t *testing.T, a *Admin, id string, amount int64, key string) e2ekit.Resp {
 	t.Helper()
-	return call(t, "POST", "/members/"+id+"/wallet/adjust",
+	return sensitive(t, "POST", "/members/"+id+"/wallet/adjust",
 		map[string]any{"kind": "correction", "amount": amount, "reason": "e2e correction", "idempotency_key": key}, a)
 }
 
 func bonus(t *testing.T, a *Admin, id string, amount int64, key string) e2ekit.Resp {
 	t.Helper()
-	return call(t, "POST", "/members/"+id+"/wallet/adjust",
+	return sensitive(t, "POST", "/members/"+id+"/wallet/adjust",
 		map[string]any{"kind": "bonus", "amount": amount, "reason": "e2e bonus", "idempotency_key": key}, a)
 }
 
@@ -215,15 +215,15 @@ func TestWalletAdjust(t *testing.T) {
 	resp = adjust(t, operator, p.ID, 500*credit, "short")
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+	resp = sensitive(t, "POST", "/members/"+p.ID+"/wallet/adjust",
 		map[string]any{"kind": "correction", "amount": 100, "idempotency_key": key}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+	resp = sensitive(t, "POST", "/members/"+p.ID+"/wallet/adjust",
 		map[string]any{"amount": 100, "reason": "e2e", "idempotency_key": key}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = call(t, "POST", "/members/"+p.ID+"/wallet/adjust",
+	resp = sensitive(t, "POST", "/members/"+p.ID+"/wallet/adjust",
 		map[string]any{"kind": "gift", "amount": 100, "reason": "e2e", "idempotency_key": key}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
@@ -380,13 +380,13 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	}
 
 	// an active member never banned: unbanning changes and records nothing
-	resp := call(t, "PUT", path, map[string]any{"status": "active", "reason": "noop"}, operator)
+	resp := sensitive(t, "PUT", path, map[string]any{"status": "active", "reason": "noop"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	require.Len(t, entries(), 0, "entries after a no-op")
 
 	// the ban is applied, its entry lost; the retry records it
 	authStatus(authv1.UserStatus_USER_STATUS_BANNED)
-	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "retry"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "banned", "reason": "retry"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	got := entries()
 	require.Len(t, got, 1, "recovered ban")
@@ -394,13 +394,13 @@ func TestBanRetryRecordsALostEntry(t *testing.T) {
 	require.Equal(t, `{"status":"banned"}`, string(got[0].After), "recovered ban")
 	require.Equal(t, "retry", got[0].Reason, "recovered ban")
 	// once recorded, another retry records nothing
-	resp = call(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "banned", "reason": "again"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	require.Len(t, entries(), 1, "entries after a second retry")
 
 	// the same for an unban
 	authStatus(authv1.UserStatus_USER_STATUS_ACTIVE)
-	resp = call(t, "PUT", path, map[string]any{"status": "active", "reason": "retry unban"}, operator)
+	resp = sensitive(t, "PUT", path, map[string]any{"status": "active", "reason": "retry unban"}, operator)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	got = entries()
 	require.Len(t, got, 2, "recovered unban")

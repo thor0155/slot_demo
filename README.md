@@ -38,7 +38,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 6 | Kubernetes and GitHub Actions | ✅ |
 | 7 | Internal service APIs over gRPC (buf, protovalidate; the provider wallet API stays HTTP; [docs/07-protocol.md](docs/07-protocol.md#internal-grpc-apis)) | ✅ |
 | 8 | TOTP recovery codes for players: sign in and turn TOTP off when the authenticator is lost ([docs/01-auth-service.md](docs/01-auth-service.md)) | ✅ |
-| 9 | Admin hardening: step-up TOTP for sensitive actions, two-person approval of large adjustments, admin site restricted by network ([docs/04-admin-service.md](docs/04-admin-service.md)) | 📋 |
+| 9 | Admin hardening: step-up TOTP for sensitive actions, two-person approval of large adjustments, admin site restricted by network; player TOTP reset by an admin or by email after a 72-hour wait ([docs/04-admin-service.md](docs/04-admin-service.md)) | 🚧 |
 | 10 | Observability with Grafana: metrics and dashboards of every service and its internal RPCs, alerts, central logs, traces | 📋 |
 
 ✅ done · 🚧 in progress · 📋 planned

@@ -92,6 +92,7 @@ admin:
   loginTokenTTL: ${ADMIN_LOGIN_TOKEN_TTL:5m}
   loginMaxFailures: ${ADMIN_LOGIN_MAX_FAILURES:5}
   lockDuration: ${ADMIN_LOCK_DURATION:15m}
+  stepUpWindow: ${ADMIN_STEP_UP_WINDOW:5m} # a fresh TOTP code allows the sensitive actions this long
   cookieSecure: ${ADMIN_COOKIE_SECURE:true} # the refresh cookie is HTTPS only; false for a plain HTTP stack
   rateLimitMultiplier: ${ADMIN_RATE_LIMIT_MULTIPLIER:1}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}

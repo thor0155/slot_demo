@@ -195,7 +195,7 @@ func TestDashboardClosesForADisabledAdmin(t *testing.T) {
 	c := dashboard(t, viewer.Access)
 	typ, _ := read(t, c, 5*time.Second)
 	require.EqualValues(t, dWelcome, typ, "want Welcome")
-	resp := call(t, "PUT", "/admins/"+viewer.ID, map[string]any{"status": "disabled", "reason": "e2e"},
+	resp := sensitive(t, "PUT", "/admins/"+viewer.ID, map[string]any{"status": "disabled", "reason": "e2e"},
 		superAdmin(t))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	expectDashboardEnded(t, c)

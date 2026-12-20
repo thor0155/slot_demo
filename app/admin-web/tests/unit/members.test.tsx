@@ -177,6 +177,50 @@ describe('Member detail', () => {
     });
 });
 
+describe('Step-up', () => {
+    const until = () => new Date(Date.now() + 5 * 60_000).toISOString();
+
+    async function ban() {
+        fireEvent.click(await screen.findByRole('button', { name: /Ban/ }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Chargeback' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: /Ban/ }));
+        return dialog;
+    }
+
+    it('asks for a fresh code when the change needs one, then sends the change again', async () => {
+        const v = open(operator, (c) => {
+            if (c.url.endsWith('/me/step-up')) {
+                return (c.body as { code: string }).code === '123456' ? ok({ step_up_token: 'g1', until: until() }) : fail(400, 'InvalidOTP');
+            }
+            if (c.method === 'PUT') return c.headers['X-Step-Up'] === 'g1' ? ok({ ...member, status: 'banned' }) : fail(403, 'StepUpRequired');
+            return empty;
+        });
+        await ban();
+        const step = await screen.findByTestId('step-up');
+        expect(step.textContent).toContain('This change needs a fresh code');
+        fireEvent.change(within(step).getByLabelText('Authentication code'), { target: { value: '000000' } });
+        fireEvent.click(within(step).getByRole('button', { name: 'Confirm' }));
+        expect(await within(step).findByText('That code is wrong or was already used. Wait for the next one.')).toBeTruthy();
+        fireEvent.change(within(step).getByLabelText('Authentication code'), { target: { value: '123456' } });
+        fireEvent.click(within(step).getByRole('button', { name: 'Confirm' }));
+        await waitFor(() => expect(v.calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+        const puts = v.calls.filter((c) => c.method === 'PUT');
+        expect(puts[1].headers['X-Step-Up']).toBe('g1');
+        expect(puts[1].body).toEqual({ status: 'banned', reason: 'Chargeback' });
+    });
+
+    it('reports the change refused when the code is cancelled', async () => {
+        const v = open(operator, (c) => (c.method === 'PUT' ? fail(403, 'StepUpRequired') : empty));
+        const dialog = await ban();
+        const step = await screen.findByTestId('step-up');
+        fireEvent.click(within(step).getByRole('button', { name: 'Cancel' }));
+        expect(await within(dialog).findByText('This change needs a fresh code from your authenticator app.')).toBeTruthy();
+        expect(v.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+        expect(v.calls.some((c) => c.url.endsWith('/me/step-up'))).toBe(false);
+    });
+});
+
 describe('Kick', () => {
     it('is offered with members.kick, asks for a reason, and says how many sessions ended', async () => {
         const v = open([...operator, 'members.kick'], (c) => (c.method === 'POST' && c.url.endsWith('/members/7/kick') ? ok({ sessions: 2 }) : empty));

@@ -63,7 +63,7 @@ func TestFirstLoginEnrollsTOTP(t *testing.T) {
 	resp = call(t, "GET", "/audit-logs", nil, a)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
-	resp = call(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "X X",
+	resp = sensitive(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "X X",
 		"role": "super_admin", "password": "Passw0rd123"}, a)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
@@ -106,14 +106,14 @@ func TestRoleAndStatusChanges(t *testing.T) {
 	a := newAdmin(t, "operator")
 	signIn(t, a)
 
-	resp := call(t, "PUT", "/admins/"+sup.ID, map[string]any{"role": "viewer"}, sup)
+	resp := sensitive(t, "PUT", "/admins/"+sup.ID, map[string]any{"role": "viewer"}, sup)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
-	resp = call(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "emperor"}, sup)
+	resp = sensitive(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "emperor"}, sup)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
 
-	r := call(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "viewer", "reason": "e2e demote"}, sup)
+	r := sensitive(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "viewer", "reason": "e2e demote"}, sup)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	require.Equal(t, "viewer", r.Map(t)["role"], "update: %s", r.Raw)
 	resp = call(t, "GET", "/me", nil, a)
@@ -122,7 +122,7 @@ func TestRoleAndStatusChanges(t *testing.T) {
 	require.Equal(t, 401, r.Status, "%s", r.Raw)
 	require.Equal(t, "InvalidToken", r.Error.Code)
 
-	resp = call(t, "PUT", "/admins/"+a.ID, map[string]any{"status": "disabled", "reason": "e2e"}, sup)
+	resp = sensitive(t, "PUT", "/admins/"+a.ID, map[string]any{"status": "disabled", "reason": "e2e"}, sup)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	resp = call(t, "POST", "/auth/login", map[string]any{"email": a.Email, "password": a.Password}, nil)
 	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
@@ -158,13 +158,13 @@ func TestResetTOTP(t *testing.T) {
 	signIn(t, a)
 	old := a.Secret
 
-	resp := call(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{}, sup)
+	resp := sensitive(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{}, sup)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	resp = call(t, "POST", "/admins/"+sup.ID+"/totp/reset", map[string]any{"reason": "self"}, sup)
+	resp = sensitive(t, "POST", "/admins/"+sup.ID+"/totp/reset", map[string]any{"reason": "self"}, sup)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
-	r := call(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{"reason": "lost phone"}, sup)
+	r := sensitive(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{"reason": "lost phone"}, sup)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	require.Equal(t, false, r.Map(t)["totp_enabled"], "reset: %s", r.Raw)
 	resp = call(t, "GET", "/me", nil, a)
@@ -231,15 +231,15 @@ func TestCreateValidation(t *testing.T) {
 		{"email": e2ekit.UniqueEmail("x"), "name": "B", "role": "viewer", "password": "Passw0rd123"},
 		{"email": e2ekit.UniqueEmail("x"), "name": "Bad One", "role": "king", "password": "Passw0rd123"},
 	} {
-		resp := call(t, "POST", "/admins", bad, sup)
+		resp := sensitive(t, "POST", "/admins", bad, sup)
 		require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 		require.Equal(t, "InvalidRequest", resp.Error.Code)
 	}
-	resp := call(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "Weak One",
+	resp := sensitive(t, "POST", "/admins", map[string]any{"email": e2ekit.UniqueEmail("x"), "name": "Weak One",
 		"role": "viewer", "password": "short"}, sup)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "WeakPassword", resp.Error.Code)
-	resp = call(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "Again", "role": "viewer",
+	resp = sensitive(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "Again", "role": "viewer",
 		"password": "Passw0rd123"}, sup)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Conflict", resp.Error.Code)

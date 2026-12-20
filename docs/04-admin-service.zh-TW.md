@@ -39,6 +39,18 @@ sequenceDiagram
 | 變更密碼 | `PUT /me/password` 檢查目前密碼，結束其他所有 session，並回傳新的 session |
 | TOTP 金鑰 | 以 `admin-totp.key` 用 AES-256-GCM 加密，與玩家使用的金鑰分開 |
 
+### Step-up（再次驗證）
+
+9.1 階段。敏感操作即使在 session 內也要再輸入一次新的 TOTP 驗證碼：被偷的 Access Token，或忘了登出的電腦，都不足以動用金錢或變更管理員。
+
+| 要點 | 做法 |
+|---|---|
+| 哪些操作 | 錢包調整、封鎖或解封會員、新增管理員、變更管理員的名稱、角色或狀態，以及重設管理員的 TOTP。先檢查權限：沒有權限的管理員收到 `403 Forbidden`，不會被要求輸入驗證碼 |
+| 沒有授權時 | `403 StepUpRequired`。admin-web 會跳出對話框要求驗證碼，然後重送原本的操作（body 相同，所以調整保留同一個冪等鍵）；按取消則操作維持被拒絕 |
+| 授權 | `POST /me/step-up {code}` 以與登入相同的方式檢查驗證碼（拒絕重放；錯誤次數與登入共用 15 分鐘內 5 次的封鎖），回應 `{step_up_token, until}`，有效期為 `stepUpWindow`（`ADMIN_STEP_UP_WINDOW`，5 分鐘）。token 放在 `X-Step-Up` header；有效期內一組驗證碼涵蓋所有敏感操作 |
+| 屬於誰 | Redis 只保存 token 的雜湊 `admin:stepup:{admin_id}:{hash}`，連同管理員的 token version。授權屬於輸入驗證碼的那個用戶端：同一位管理員的其他 session 沒有 token。變更密碼、角色或狀態、重設 TOTP 都會增加 token version，授權隨 session 一起失效。admin-web 只把 token 放在記憶體，登出即丟棄 |
+| 稽核 | 每次授權都記錄為 `admin.step_up`，操作本身另有紀錄 |
+
 ### 管理員管理（5.1 階段）
 
 超級管理員以 Email、名稱、角色與初始密碼建立管理員（初始密碼需安全地交給對方），新管理員首次登入時綁定 TOTP。超級管理員可以修改名稱、變更角色、停用或啟用，以及重設 TOTP（手機遺失時）。變更角色或狀態、重設 TOTP 都會立即結束該管理員的 session。管理員不能變更自己的角色或狀態，也不能重設自己的 TOTP；最後一位啟用中的超級管理員不能被降級或停用（在鎖定超級管理員資料列的情況下檢查，兩位超級管理員同時互相降級時不會兩者都成功）。
@@ -167,18 +179,21 @@ flowchart LR
 
 ## API（前綴 `/api/admin/v1`）
 
+標示 **（step-up）** 的路由需要帶新驗證碼取得的 `X-Step-Up` header（[Step-up](#step-up再次驗證)）。
+
 | 分類 | Method | Path |
 |---|---|---|
 | 認證 | POST | `/auth/login`、`/auth/login/mfa`、`/auth/totp/enable`、`/auth/refresh`、`/auth/logout` |
 | 本人 | GET | `/me`（含角色的權限，以及 `adjust_limit`：單筆調整可動用的點數，不限額或無權限時為 null；登入與換發的回應也帶相同內容） |
 | | PUT | `/me/password` |
+| | POST | `/me/step-up`（`{code}`；回應 `{step_up_token, until}`，見 [Step-up](#step-up再次驗證)） |
 | 儀表板 | GET | `/dashboard/summary`（線上玩家數、今日合計、最近 60 分鐘）、`/dashboard/feed`（最新的局與大獎） |
 | 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |
-| | PUT | `/members/:id/status`（`{status: active\|banned, reason}`） |
+| | PUT | `/members/:id/status`（`{status: active\|banned, reason}`）**（step-up）** |
 | | POST | `/members/:id/kick`（`{reason}`；回應 `{sessions}`） |
 | | GET | `/players/online`（`page`、`size`；目前在玩的會員） |
 | 錢包 | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`） |
+| | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`）**（step-up）** |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
 | 目錄 | GET | `/games`、`/providers` |
 | | PUT/DELETE | `/games/:code`（`{provider, name, status, sort, launch_url, reason, create}`；DELETE 可帶選填的 `{reason}`） |
@@ -189,8 +204,8 @@ flowchart LR
 | 報表 | GET | `/reports/revenue`、`/reports/games`、`/reports/players`、`/reports/payments` |
 | 對帳 | GET/POST | `/reconciliations`、`/reconciliations/:id/items`、`/reconciliations/items/:id/resolve` |
 | 設定 | GET/PUT | `/settings` |
-| 管理員 | GET/POST/PUT | `/admins`、`/admins/:id`（名稱、角色、狀態、原因） |
-| | POST | `/admins/:id/totp/reset`（原因） |
+| 管理員 | GET/POST/PUT | `/admins`、`/admins/:id`（名稱、角色、狀態、原因）；POST 與 PUT **（step-up）** |
+| | POST | `/admins/:id/totp/reset`（原因）**（step-up）** |
 | | GET | `/roles` |
 | 稽核 | GET | `/audit-logs`（篩選 `admin_id`、`action`、`target_type`、`target_id`、`from`、`to`；新的在前） |
 
