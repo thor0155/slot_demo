@@ -49,6 +49,9 @@ const (
 	LoginResultBadPassword = "bad_password"
 	LoginResultLocked      = "locked"
 	LoginResultMfaFailed   = "mfa_failed"
+	// LoginResultRecoveryCode is a login whose second step was a recovery
+	// code, not a TOTP code.
+	LoginResultRecoveryCode = "recovery_code"
 )
 
 type LoginLog struct {
@@ -61,3 +64,15 @@ type LoginLog struct {
 }
 
 func (*LoginLog) TableName() string { return "login_logs" }
+
+// TotpRecoveryCode is one single-use recovery code of a player with TOTP on;
+// only its SHA-256 is kept.
+type TotpRecoveryCode struct {
+	ID        uint64
+	UserID    uint64
+	CodeHash  []byte
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+func (*TotpRecoveryCode) TableName() string { return "totp_recovery_codes" }

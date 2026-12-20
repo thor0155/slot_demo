@@ -25,6 +25,9 @@ type Sender interface {
 	SendVerifyCode(ctx context.Context, to, code string, ttl time.Duration) error
 	SendResetCode(ctx context.Context, to, code string, ttl time.Duration) error
 	SendAlreadyRegistered(ctx context.Context, to string) error
+	// SendRecoveryCodeUsed tells the player a recovery code was used; left
+	// is the number of codes left, or negative when unknown.
+	SendRecoveryCodeUsed(ctx context.Context, to string, left int) error
 }
 
 type SMTPMailer struct {
@@ -52,6 +55,17 @@ func (m *SMTPMailer) SendAlreadyRegistered(ctx context.Context, to string) error
 	return m.send(ctx, to, "SlotDemo 帳號已存在 / Account already exists",
 		"有人嘗試以此 Email 註冊，但帳號已經存在。如需登入請使用「忘記密碼」。\n\n"+
 			"Someone tried to register with this email, but the account already exists. Use \"forgot password\" if you cannot log in.\n")
+}
+
+func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to string, left int) error {
+	zh, en := "", ""
+	if left >= 0 {
+		zh = fmt.Sprintf("剩餘 %d 組救援碼。", left)
+		en = fmt.Sprintf(" %d recovery codes are left.", left)
+	}
+	return m.send(ctx, to, "SlotDemo 已使用救援碼 / A recovery code was used",
+		"您的帳號剛以一組 TOTP 救援碼完成驗證。"+zh+"若非本人操作，請立即變更密碼並重新產生救援碼。\n\n"+
+			"A TOTP recovery code was just used on your account."+en+" If it was not you, change your password and issue new recovery codes now.\n")
 }
 
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {

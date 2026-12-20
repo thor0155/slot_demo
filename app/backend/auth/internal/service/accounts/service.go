@@ -16,6 +16,7 @@ import (
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/mfa"
+	"slotdemo/auth/internal/service/recovery"
 	"slotdemo/auth/internal/service/tokens"
 	"slotdemo/pkg/apierr"
 
@@ -33,22 +34,24 @@ import (
 var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
-	cfg    *config.Config
-	mysql  db.MysqlDB
-	redis  func() redis.UniversalClient
-	users  userd.UserDao
-	logs   loginlogd.LoginLogDao
-	codes  *codes.Store
-	mailer mails.Sender
-	tokens *tokens.Service
-	mfa    *mfa.Guard
-	logger *zap.Logger
+	cfg      *config.Config
+	mysql    db.MysqlDB
+	redis    func() redis.UniversalClient
+	users    userd.UserDao
+	logs     loginlogd.LoginLogDao
+	codes    *codes.Store
+	mailer   mails.Sender
+	tokens   *tokens.Service
+	mfa      *mfa.Guard
+	recovery *recovery.Service
+	logger   *zap.Logger
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, users userd.UserDao, logs loginlogd.LoginLogDao,
-	codeStore *codes.Store, mailer mails.Sender, tokenSvc *tokens.Service, guard *mfa.Guard, logger *zap.Logger) *Service {
+	codeStore *codes.Store, mailer mails.Sender, tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service,
+	logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, codes: codeStore,
-		mailer: mailer, tokens: tokenSvc, mfa: guard, logger: logger.Named("accounts")}
+		mailer: mailer, tokens: tokenSvc, mfa: guard, recovery: recoverySvc, logger: logger.Named("accounts")}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -247,12 +250,21 @@ func (s *Service) mustUser(ctx context.Context, userID uint64) (*entity.User, er
 	return u, nil
 }
 
+// Me is the player's own view, with the recovery codes left while TOTP is on.
 func (s *Service) Me(ctx context.Context, userID uint64) (*model.UserView, error) {
 	u, err := s.mustUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	return model.NewUserView(u), nil
+	v := model.NewUserView(u)
+	if u.TotpEnabled {
+		left, err := s.recovery.Left(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		v.RecoveryCodesLeft = &left
+	}
+	return v, nil
 }
 
 func (s *Service) UpdateNickname(ctx context.Context, userID uint64, nickname string) (*model.UserView, error) {
@@ -328,7 +340,9 @@ func (s *Service) SetupTOTP(ctx context.Context, userID uint64) (*model.TOTPSetu
 	return &model.TOTPSetup{Secret: secret, OtpauthURI: security.TOTPURI(s.cfg.TOTPIssuer, u.Email, secret)}, nil
 }
 
-func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*model.UserView, error) {
+// EnableTOTP confirms the pending secret with a code and issues the first
+// set of recovery codes, returned this once.
+func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*model.TOTPRecovery, error) {
 	sealed, err := s.redis().Get(ctx, totpSetupKey(userID)).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "no pending totp setup")
@@ -339,14 +353,56 @@ func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*
 	if err := s.mfa.VerifySealed(ctx, userID, sealed, code); err != nil {
 		return nil, err
 	}
-	if err := s.users.Update(s.db(ctx), userID, map[string]any{"totp_secret_enc": sealed, "totp_enabled": true}); err != nil {
+	var codes []string
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.users.Update(tx, userID, map[string]any{"totp_secret_enc": sealed, "totp_enabled": true}); err != nil {
+			return err
+		}
+		var err error
+		codes, err = s.recovery.Issue(tx, userID)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	s.redis().Del(ctx, totpSetupKey(userID))
+	return s.withCodes(ctx, userID, codes)
+}
+
+// DisableTOTP turns TOTP off with a TOTP code or, when the authenticator is
+// lost, a recovery code (exactly one of them); the recovery codes go too.
+func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code, recoveryCode string) (*model.UserView, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !u.TotpEnabled {
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "totp not enabled")
+	}
+	if recoveryCode != "" {
+		err = s.recovery.Use(ctx, u, recoveryCode)
+	} else {
+		err = s.mfa.VerifySealed(ctx, userID, u.TotpSecretEnc, code)
+	}
+	if err != nil {
+		return nil, err
+	}
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.users.Update(tx, userID, map[string]any{"totp_secret_enc": nil, "totp_enabled": false}); err != nil {
+			return err
+		}
+		return s.recovery.Clear(tx, userID)
+	})
+	if err != nil {
+		return nil, err
+	}
 	return s.Me(ctx, userID)
 }
 
-func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code string) (*model.UserView, error) {
+// NewRecoveryCodes replaces the player's recovery codes with a new set,
+// after a TOTP code (not a recovery code: whoever holds only the old codes
+// must not get new ones). It is returned this once.
+func (s *Service) NewRecoveryCodes(ctx context.Context, userID uint64, code string) (*model.TOTPRecovery, error) {
 	u, err := s.mustUser(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -357,10 +413,24 @@ func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code string) (
 	if err := s.mfa.VerifySealed(ctx, userID, u.TotpSecretEnc, code); err != nil {
 		return nil, err
 	}
-	if err := s.users.Update(s.db(ctx), userID, map[string]any{"totp_secret_enc": nil, "totp_enabled": false}); err != nil {
+	var codes []string
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		codes, err = s.recovery.Issue(tx, userID)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	return s.Me(ctx, userID)
+	return s.withCodes(ctx, userID, codes)
+}
+
+func (s *Service) withCodes(ctx context.Context, userID uint64, codes []string) (*model.TOTPRecovery, error) {
+	v, err := s.Me(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &model.TOTPRecovery{UserView: v, RecoveryCodes: codes}, nil
 }
 
 // ------------------------------------------------------------------ helpers

@@ -29,6 +29,7 @@ func (ctrl *meController) Register(rg *gin.RouterGroup) {
 	sensitive.POST("/totp/setup", httpx.Handle(ctrl.totpSetup))
 	sensitive.POST("/totp/enable", httpx.Handle(ctrl.totpEnable))
 	sensitive.POST("/totp/disable", httpx.Handle(ctrl.totpDisable))
+	sensitive.POST("/totp/recovery-codes", httpx.Handle(ctrl.recoveryCodes))
 }
 
 func (ctrl *meController) get(c *gin.Context) error {
@@ -104,10 +105,19 @@ type codeReq struct {
 	Code string `json:"code" binding:"required,len=6,numeric"`
 }
 
-func (ctrl *meController) totpEnable(c *gin.Context) error  { return ctrl.totpChange(c, true) }
-func (ctrl *meController) totpDisable(c *gin.Context) error { return ctrl.totpChange(c, false) }
+func (ctrl *meController) totpEnable(c *gin.Context) error {
+	return ctrl.withCode(c, func(uid uint64, code string) (any, error) {
+		return ctrl.accounts.EnableTOTP(c.Request.Context(), uid, code)
+	})
+}
 
-func (ctrl *meController) totpChange(c *gin.Context, enable bool) error {
+func (ctrl *meController) recoveryCodes(c *gin.Context) error {
+	return ctrl.withCode(c, func(uid uint64, code string) (any, error) {
+		return ctrl.accounts.NewRecoveryCodes(c.Request.Context(), uid, code)
+	})
+}
+
+func (ctrl *meController) withCode(c *gin.Context, run func(uid uint64, code string) (any, error)) error {
 	uid, err := httpx.SubjectID(c)
 	if err != nil {
 		return err
@@ -116,11 +126,30 @@ func (ctrl *meController) totpChange(c *gin.Context, enable bool) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	change := ctrl.accounts.DisableTOTP
-	if enable {
-		change = ctrl.accounts.EnableTOTP
+	v, err := run(uid, req.Code)
+	if err != nil {
+		return err
 	}
-	v, err := change(c.Request.Context(), uid, req.Code)
+	httpx.OK(c, v)
+	return nil
+}
+
+// disableReq carries a TOTP code or a recovery code, exactly one of them.
+type disableReq struct {
+	Code         string `json:"code" binding:"required_without=RecoveryCode,excluded_with=RecoveryCode,omitempty,len=6,numeric"`
+	RecoveryCode string `json:"recovery_code" binding:"omitempty,max=32"`
+}
+
+func (ctrl *meController) totpDisable(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req disableReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	v, err := ctrl.accounts.DisableTOTP(c.Request.Context(), uid, req.Code, req.RecoveryCode)
 	if err != nil {
 		return err
 	}

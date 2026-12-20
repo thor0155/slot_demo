@@ -12,6 +12,7 @@
 | Email 驗證 | 驗證成功後帳號轉為 `active`，並直接登入（回傳 Token） |
 | 登入 | Email + 密碼；若啟用 TOTP，需再完成第二步驟 |
 | TOTP 兩步驟驗證 | RFC 6238（Google Authenticator 等），玩家可選擇啟用 |
+| 救援碼 | 啟用 TOTP 時發出 10 組只能用一次的救援碼，供遺失驗證器時使用（[見下文](#救援碼)） |
 | Token | Access Token（15 分鐘）+ Refresh Token（7 天，輪替） |
 | 忘記密碼 | Email 驗證碼重設密碼，重設後撤銷所有 Token |
 | 個人資料 | 查詢/修改暱稱、修改密碼 |
@@ -27,7 +28,7 @@
 | POST | `/register/verify` | 以驗證碼**與密碼**驗證 Email，成功即回傳 Token |
 | POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
 | POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效） |
-| POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼完成登入 |
+| POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼 `code` 或救援碼 `recovery_code`（擇一）完成登入 |
 | POST | `/token/refresh` | 以 Refresh Token 換新一組 Token（輪替） |
 | POST | `/logout` | 撤銷目前的 Refresh Token 家族（204） |
 | POST | `/password/forgot` | 寄送重設密碼驗證碼 |
@@ -36,8 +37,9 @@
 | PATCH | `/me` | 修改暱稱 |
 | POST | `/me/password` | 修改密碼（需舊密碼）；登出所有裝置並回傳新的 Token |
 | POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI |
-| POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用 |
-| POST | `/me/totp/disable` | 輸入 TOTP 碼後停用 |
+| POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用；回傳個人資料與 `recovery_codes`，只顯示這一次 |
+| POST | `/me/totp/disable` | 輸入 TOTP 碼 `code` 或救援碼 `recovery_code` 後停用；救援碼一併刪除 |
+| POST | `/me/totp/recovery-codes` | 重新產生一組救援碼（需輸入 TOTP 碼）；舊的隨即作廢 |
 
 內部，僅供 admin 使用：gRPC 服務 `slotdemo.auth.v1.UserService`（[proto/slotdemo/auth/v1/user.proto](../app/backend/proto/slotdemo/auth/v1/user.proto)），port 9090（`go run`：9081），需要內部 token。Gateway 不會路由到它，auth 也沒有 `/internal` HTTP 路由。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
 
@@ -77,7 +79,16 @@ sequenceDiagram
 1. `POST /login`：驗證密碼（Argon2id）。失敗累計 5 次鎖定 15 分鐘。鎖定期間不論密碼對錯，都回傳與 Email 不存在時相同的 `401 InvalidCredentials`，避免透過鎖定判斷 Email 是否已註冊；登入紀錄會記為 `locked`。
 2. 未啟用 TOTP → 直接回傳 Token。
 3. 已啟用 → 回傳 `{mfa_required: true, mfa_token}`（5 分鐘、單次使用，存 Redis）。
-4. `POST /login/mfa`：驗證 TOTP（允許前後 1 個時間窗，並記錄已用過的時間窗以防重放）→ 回傳 Token。
+4. `POST /login/mfa`：驗證 TOTP（允許前後 1 個時間窗，並記錄已用過的時間窗以防重放），或使用一組救援碼 → 回傳 Token。
+
+### 救援碼
+
+- 啟用 TOTP 時發出 10 組救援碼，只在 `recovery_codes` 回傳這一次。每組是 80 bit 亂數的 Crockford base32，顯示為 `xxxx-xxxx-xxxx-xxxx`；輸入時不分大小寫、可省略連字號與空白，O 視為 0，I/L 視為 1。
+- 只儲存救援碼的 SHA-256（`totp_recovery_codes`）。80 bit 亂數無從猜測，快速雜湊即已足夠。
+- 每組只能用一次，可在 `/login/mfa` 與 `/me/totp/disable` 代替 TOTP 碼。輸錯的救援碼與 TOTP 碼共用同一個錯誤次數上限（以及 `mfa_token` 的 5 次嘗試）。
+- 以救援碼登入會在登入紀錄記為 `recovery_code`，並寄信通知玩家及剩餘數量；寄信失敗只寫 log，不影響登入。
+- `/me/totp/recovery-codes` 會換掉整組救援碼；只接受 TOTP 碼，只持有舊救援碼的人無法換到新的。停用 TOTP 時救援碼一併刪除。
+- TOTP 啟用期間，`/me`（以及 TOTP 相關回應）會帶 `recovery_codes_left`。
 
 ### Refresh Token 輪替與重用偵測
 
@@ -111,7 +122,8 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 |---|---|
 | `users` | id、email（unique）、password_hash、nickname、status、totp_secret_enc、totp_enabled、token_version、failed_login_count、locked_until、last_login_at、last_login_ip、created_at |
 | `refresh_tokens` | id、user_id、family_id、token_hash（unique）、expires_at、revoked_at、replaced_by、user_agent、ip、created_at |
-| `login_logs` | id、user_id、ip、user_agent、result（success/bad_password/locked/mfa_failed）、created_at |
+| `totp_recovery_codes` | id、user_id、code_hash（SHA-256；與 user_id 組成 unique）、used_at、created_at |
+| `login_logs` | id、user_id、ip、user_agent、result（success/bad_password/locked/mfa_failed/recovery_code）、created_at |
 
 - `totp_secret_enc`：以 AES-256-GCM 加密後儲存，金鑰來自環境變數。
 
@@ -136,7 +148,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `/register/verify`、`/login/mfa`、`/password/reset` | 每 IP 每分鐘 30 次；每個驗證碼/mfa_token 最多 5 次 |
 | `/token/refresh`、`/logout` | 每 IP 每分鐘 60 次 |
 | `/me/password`、`/me/totp/*` | 每位玩家每分鐘 10 次 |
-| 所有 TOTP 驗證（`/login/mfa`、`/me/totp/enable`、`/me/totp/disable`） | 每位玩家連續錯 5 次，15 分鐘內拒絕所有 TOTP 驗證（`429`） |
+| 所有 TOTP 與救援碼驗證（`/login/mfa`、`/me/totp/enable`、`/me/totp/disable`、`/me/totp/recovery-codes`） | 每位玩家連續錯 5 次，15 分鐘內拒絕所有 TOTP 驗證（`429`） |
 
 `auth.rateLimitMultiplier` 會把上表所有速率限制乘上倍數，包含每 IP 與每位玩家的限制（不影響帳號鎖定與 TOTP 錯誤次數上限）。預設為 1（即上表數值）；開發環境（docker-compose、`go run`）設為 20，避免重複跑測試時被擋。
 
@@ -149,7 +161,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - go-framework 的單元測試：`security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`authx`（過期、token version、audience、外部金鑰、`alg=none`）、`httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token。
 
 ## Email
 

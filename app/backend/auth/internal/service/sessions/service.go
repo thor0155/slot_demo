@@ -15,6 +15,7 @@ import (
 	"slotdemo/auth/internal/service/accounts"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mfa"
+	"slotdemo/auth/internal/service/recovery"
 	"slotdemo/auth/internal/service/tokens"
 	"slotdemo/pkg/apierr"
 
@@ -31,19 +32,21 @@ import (
 var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
-	cfg    *config.Config
-	mysql  db.MysqlDB
-	redis  func() redis.UniversalClient
-	users  userd.UserDao
-	logs   loginlogd.LoginLogDao
-	tokens *tokens.Service
-	mfa    *mfa.Guard
-	logger *zap.Logger
+	cfg      *config.Config
+	mysql    db.MysqlDB
+	redis    func() redis.UniversalClient
+	users    userd.UserDao
+	logs     loginlogd.LoginLogDao
+	tokens   *tokens.Service
+	mfa      *mfa.Guard
+	recovery *recovery.Service
+	logger   *zap.Logger
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, users userd.UserDao, logs loginlogd.LoginLogDao,
-	tokenSvc *tokens.Service, guard *mfa.Guard, logger *zap.Logger) *Service {
-	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, tokens: tokenSvc, mfa: guard, logger: logger.Named("sessions")}
+	tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service, logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, tokens: tokenSvc, mfa: guard,
+		recovery: recoverySvc, logger: logger.Named("sessions")}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -112,7 +115,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		}
 		return &model.LoginResult{MfaRequired: true, MfaToken: token}, nil
 	}
-	pair, err := s.complete(ctx, u, meta)
+	pair, err := s.complete(ctx, u, meta, entity.LoginResultSuccess)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +148,10 @@ if n > tonumber(ARGV[1]) then redis.call("DEL", KEYS[1]) return "" end
 return redis.call("HGET", KEYS[1], "uid")`)
 
 // LoginMFA completes a login started by Login with the TOTP code.
-func (s *Service) LoginMFA(ctx context.Context, mfaToken, code string, meta model.ClientMeta) (*model.TokenPair, error) {
+// LoginMFA ends a login with a TOTP code or, when the authenticator is lost,
+// a recovery code (exactly one of them). A recovery-code login is logged as
+// such, and the recovery service mails the player.
+func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode string, meta model.ClientMeta) (*model.TokenPair, error) {
 	key := mfaKey(mfaToken)
 	uidStr, err := mfaScript.Run(ctx, s.redis(), []string{key}, s.cfg.MaxCodeAttempts).Text()
 	if err != nil {
@@ -165,15 +171,22 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code string, meta mode
 	if u == nil || u.Status != entity.UserStatusActive || !u.TotpEnabled {
 		return nil, errorx.InvalidTokenError
 	}
-	if err := s.mfa.VerifySealed(ctx, u.ID, u.TotpSecretEnc, code); err != nil {
+	result := entity.LoginResultSuccess
+	if recoveryCode != "" {
+		result = entity.LoginResultRecoveryCode
+		err = s.recovery.Use(ctx, u, recoveryCode)
+	} else {
+		err = s.mfa.VerifySealed(ctx, u.ID, u.TotpSecretEnc, code)
+	}
+	if err != nil {
 		s.log(ctx, u, meta, entity.LoginResultMfaFailed)
 		return nil, err
 	}
 	s.redis().Del(ctx, key)
-	return s.complete(ctx, u, meta)
+	return s.complete(ctx, u, meta, result)
 }
 
-func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta) (*model.TokenPair, error) {
+func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta, result string) (*model.TokenPair, error) {
 	var pair *model.TokenPair
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
@@ -183,7 +196,7 @@ func (s *Service) complete(ctx context.Context, u *entity.User, meta model.Clien
 		}); err != nil {
 			return err
 		}
-		if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: entity.LoginResultSuccess}); err != nil {
+		if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: result}); err != nil {
 			return err
 		}
 		var err error

@@ -14,13 +14,16 @@ type ClientMeta struct {
 }
 
 type UserView struct {
-	ID          uint64     `json:"id,string"`
-	Email       string     `json:"email"`
-	Nickname    string     `json:"nickname"`
-	Status      string     `json:"status"`
-	TotpEnabled bool       `json:"totp_enabled"`
-	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID          uint64 `json:"id,string"`
+	Email       string `json:"email"`
+	Nickname    string `json:"nickname"`
+	Status      string `json:"status"`
+	TotpEnabled bool   `json:"totp_enabled"`
+	// RecoveryCodesLeft is the number of unused recovery codes, in the
+	// player's own views (/me and the TOTP changes) while TOTP is on.
+	RecoveryCodesLeft *int       `json:"recovery_codes_left,omitempty"`
+	LastLoginAt       *time.Time `json:"last_login_at,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 func NewUserView(u *entity.User) *UserView {
@@ -63,6 +66,13 @@ type MemberDetail struct {
 	FailedLoginCount uint32          `json:"failed_login_count"`
 	LockedUntil      *time.Time      `json:"locked_until,omitempty"`
 	RecentLogins     []*LoginLogView `json:"recent_logins"`
+}
+
+// TOTPRecovery is the player's view with a new set of recovery codes, shown
+// once: after turning TOTP on and after issuing a new set.
+type TOTPRecovery struct {
+	*UserView
+	RecoveryCodes []string `json:"recovery_codes"`
 }
 
 type TOTPSetup struct {
