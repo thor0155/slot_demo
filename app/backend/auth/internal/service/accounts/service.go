@@ -318,13 +318,15 @@ func totpSetupKey(userID uint64) string {
 }
 
 // SetupTOTP creates a pending secret (10 minutes) that EnableTOTP confirms.
-func (s *Service) SetupTOTP(ctx context.Context, userID uint64) (*model.TOTPSetup, error) {
+// SetupTOTP starts a TOTP setup: while TOTP is off, or with the reenroll
+// token of a recovery-code sign-in (see canEnroll).
+func (s *Service) SetupTOTP(ctx context.Context, userID uint64, reenroll string) (*model.TOTPSetup, error) {
 	u, err := s.mustUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if u.TotpEnabled {
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "totp already enabled")
+	if err := s.canEnroll(ctx, u, reenroll); err != nil {
+		return nil, err
 	}
 	secret, err := security.NewTOTPSecret()
 	if err != nil {
@@ -340,9 +342,35 @@ func (s *Service) SetupTOTP(ctx context.Context, userID uint64) (*model.TOTPSetu
 	return &model.TOTPSetup{Secret: secret, OtpauthURI: security.TOTPURI(s.cfg.TOTPIssuer, u.Email, secret)}, nil
 }
 
-// EnableTOTP confirms the pending secret with a code and issues the first
-// set of recovery codes, returned this once.
-func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*model.TOTPRecovery, error) {
+// canEnroll allows a TOTP setup: while TOTP is off, or, to replace a lost
+// authenticator, with the token of the re-enroll window that a sign-in by
+// recovery code opened (only that client has it).
+func (s *Service) canEnroll(ctx context.Context, u *entity.User, reenroll string) error {
+	if !u.TotpEnabled {
+		return nil
+	}
+	ok, err := s.recovery.InReenroll(ctx, u.ID, reenroll)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errorx.Errorf(errorx.ErrorCodeConflict, "totp already enabled")
+	}
+	return nil
+}
+
+// EnableTOTP confirms the pending secret with a code and issues a new set of
+// recovery codes, returned this once. In the re-enroll window it replaces
+// the lost authenticator: the old secret and codes stop working only now,
+// so a setup left unfinished changes nothing.
+func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code, reenroll string) (*model.TOTPRecovery, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.canEnroll(ctx, u, reenroll); err != nil {
+		return nil, err
+	}
 	sealed, err := s.redis().Get(ctx, totpSetupKey(userID)).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "no pending totp setup")
@@ -366,6 +394,10 @@ func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*
 		return nil, err
 	}
 	s.redis().Del(ctx, totpSetupKey(userID))
+	if u.TotpEnabled {
+		s.recovery.CloseReenroll(ctx, userID)
+		s.recovery.NotifyReplaced(ctx, u)
+	}
 	return s.withCodes(ctx, userID, codes)
 }
 
@@ -399,6 +431,7 @@ func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code, recovery
 	if err != nil {
 		return nil, err
 	}
+	s.recovery.CloseReenroll(ctx, userID)
 	if recoveryCode != "" {
 		s.recovery.Notify(ctx, u, true)
 	}

@@ -149,7 +149,8 @@ return redis.call("HGET", KEYS[1], "uid")`)
 
 // LoginMFA ends a login with a TOTP code or, when the authenticator is lost,
 // a recovery code (exactly one of them). A recovery-code login is logged as
-// such and mailed to the player; the code is spent in the transaction that
+// such and mailed to the player, and its pair carries the re-enroll window
+// (package recovery); the code is spent in the transaction that
 // writes the login log and issues the tokens, so it is not lost to an error.
 func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode string, meta model.ClientMeta) (*model.TokenPair, error) {
 	key := mfaKey(mfaToken)
@@ -192,6 +193,10 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 		return nil, err
 	}
 	s.redis().Del(ctx, key)
+	if pair.Reenroll, err = s.recovery.OpenReenroll(ctx, u.ID); err != nil {
+		// signed in all the same; only replacing the authenticator waits
+		s.logger.Warn("open totp re-enroll", zap.Uint64("user_id", u.ID), zap.Error(err))
+	}
 	s.recovery.Notify(ctx, u, false)
 	return pair, nil
 }

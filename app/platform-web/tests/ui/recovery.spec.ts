@@ -1,5 +1,6 @@
 // Two-step verification with recovery codes: turn it on and save the codes,
-// sign in with a code, make a new set, and turn it off with a code.
+// sign in with a code and replace the lost authenticator, make a new set,
+// and turn it off with a code.
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { signIn, signUp } from './helpers';
@@ -13,11 +14,19 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await expect(page.getByTestId('balance')).toBeVisible();
 
     // turn it on: the codes are shown once, to download
+    // a time step is refused once used, whichever the authenticator (replay)
+    const used = new Set<number>();
+    const free = () => {
+        const now = step();
+        const s = [now, now + 1, now - 1].find((x) => !used.has(x))!;
+        used.add(s);
+        return s;
+    };
+
     await page.goto('/member/security');
     await page.getByRole('button', { name: 'Set up' }).click();
     const key = (await page.getByTestId('totp-key').textContent())!.replace(/\s/g, '');
-    const s = step();
-    await page.getByLabel('Code').fill(totp(key, s));
+    await page.getByLabel('Code').fill(totp(key, free()));
     await page.getByRole('button', { name: 'Turn on' }).click();
     const shown = page.getByTestId('recovery-codes');
     await expect(shown.getByRole('listitem')).toHaveCount(10);
@@ -35,22 +44,34 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await page.getByRole('button', { name: 'Use a recovery code' }).click();
     await page.getByLabel('Recovery code').fill(codes[0].toUpperCase());
     await page.getByRole('button', { name: 'Verify' }).click();
-    await expect(page.getByTestId('balance')).toBeVisible();
-    await page.goto('/member/security');
-    await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 9');
 
-    // a new set needs an app code and voids the old one
+    // straight to the security page: the lost authenticator can be replaced
+    await expect(page).toHaveURL(/\/member\/security$/);
+    await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 9');
+    await page.getByTestId('reenroll').getByRole('button', { name: 'Set up a new authenticator' }).click();
+    const newKey = (await page.getByTestId('totp-key').textContent())!.replace(/\s/g, '');
+    expect(newKey).not.toBe(key);
+    await page.getByLabel('Code').fill(totp(newKey, free()));
+    await page.getByRole('button', { name: 'Replace authenticator' }).click();
+    await expect(shown.getByRole('listitem')).toHaveCount(10);
+    const replaced = await shown.getByRole('listitem').allTextContents();
+    expect(replaced).not.toContain(codes[1]);
+    await shown.getByRole('button', { name: "I've saved them" }).click();
+    await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 10');
+    await expect(page.getByTestId('reenroll')).toHaveCount(0);
+
+    // a new set needs a code from the new app and voids the set before
     const form = page.locator('form', { has: page.getByRole('button', { name: 'New recovery codes' }) });
-    await form.getByLabel('Code').fill(totp(key, s + 1));
+    await form.getByLabel('Code').fill(totp(newKey, free()));
     await form.getByRole('button', { name: 'New recovery codes' }).click();
     await expect(shown.getByRole('listitem')).toHaveCount(10);
     const fresh = await shown.getByRole('listitem').allTextContents();
-    expect(fresh).not.toContain(codes[1]);
+    expect(fresh).not.toContain(replaced[0]);
     await shown.getByRole('button', { name: "I've saved them" }).click();
 
     // an old code no longer works; a new one turns two-step verification off
     await page.getByRole('button', { name: 'Use a recovery code' }).click();
-    await page.getByLabel('Recovery code').fill(codes[1]);
+    await page.getByLabel('Recovery code').fill(replaced[0]);
     await page.getByRole('button', { name: 'Turn off' }).click();
     await expect(page.getByRole('alert')).toHaveText('Wrong code.');
     await page.getByLabel('Recovery code').fill(fresh[0]);

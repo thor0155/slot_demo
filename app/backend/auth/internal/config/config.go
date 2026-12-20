@@ -24,6 +24,9 @@ type Config struct {
 	MfaTokenTTL      time.Duration `mapstructure:"mfaTokenTTL"`
 	LoginMaxFailures uint32        `mapstructure:"loginMaxFailures"`
 	LockDuration     time.Duration `mapstructure:"lockDuration"`
+	// TOTPReenrollWindow is how long after a recovery-code sign-in the
+	// player may replace the authenticator without a code from it.
+	TOTPReenrollWindow time.Duration `mapstructure:"totpReenrollWindow"`
 	// RateLimitMultiplier scales every per-IP rate limit (1 = production values).
 	// Development stacks raise it so repeated test runs are not throttled.
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
@@ -52,6 +55,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		MfaTokenTTL:         5 * time.Minute,
 		LoginMaxFailures:    5,
 		LockDuration:        15 * time.Minute,
+		TOTPReenrollWindow:  30 * time.Minute,
 		RateLimitMultiplier: 1,
 		SMTP:                SMTPConfig{Timeout: 10 * time.Second},
 	}

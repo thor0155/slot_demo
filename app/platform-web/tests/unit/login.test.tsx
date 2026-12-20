@@ -21,6 +21,7 @@ function setup(handler: Parameters<typeof fakeFetch>[0]) {
                     <Routes>
                         <Route path="/login" element={<Login />} />
                         <Route path="/" element={<p>lobby page</p>} />
+                        <Route path="/member/security" element={<p>security page</p>} />
                     </Routes>
                 </MemoryRouter>
             </I18nProvider>
@@ -62,7 +63,8 @@ describe('Login', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }));
         fill('Recovery code', ' abcd-efgh-jkmn-pqrs ');
         fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
-        await screen.findByText('lobby page');
+        // to the security page, to replace the lost authenticator
+        await screen.findByText('security page');
         expect(calls[1].body).toEqual({ mfa_token: 'm1', recovery_code: 'abcd-efgh-jkmn-pqrs' });
         expect(api.session.accessToken).toBe('access-1');
     });

@@ -148,3 +148,83 @@ func TestRecoveryCodeFailureLimit(t *testing.T) {
 	require.Equal(t, "TooManyRequests", resp.Error.Code)
 	require.EqualValues(t, 10, codesLeft(t, p.access))
 }
+
+// One recovery code is enough to get back in: the sign-in with it opens a
+// window in which a new authenticator replaces the lost one, for that client
+// only.
+func TestRecoveryReenroll(t *testing.T) {
+	p := newTOTPPlayer(t, "reenroll")
+	setupURL, enableURL := e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable"
+
+	// without a recovery-code sign-in TOTP cannot be set up again
+	resp := e2ekit.Call(t, "POST", setupURL, nil, e2ekit.Bearer(p.access))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+
+	done := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": p.mfaToken(t), "recovery_code": p.codes[0]}, nil)
+	require.Equal(t, 200, done.Status, "%s", done.Raw)
+	var pair struct {
+		AccessToken string `json:"access_token"`
+		Reenroll    struct {
+			Token string    `json:"token"`
+			Until time.Time `json:"until"`
+		} `json:"reenroll"`
+	}
+	done.Into(t, &pair)
+	access, reenroll := pair.AccessToken, pair.Reenroll.Token
+	require.NotEmpty(t, reenroll, "%s", done.Raw)
+	require.WithinDuration(t, time.Now().Add(30*time.Minute), pair.Reenroll.Until, time.Minute)
+
+	// the window is that sign-in's: another session of the player, or a
+	// wrong token, cannot use it
+	resp = e2ekit.Call(t, "POST", setupURL, map[string]any{}, e2ekit.Bearer(p.access))
+	require.Equal(t, 409, resp.Status, "older session: %s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", setupURL, map[string]any{"reenroll_token": reenroll + "x"}, e2ekit.Bearer(access))
+	require.Equal(t, 409, resp.Status, "wrong token: %s", resp.Raw)
+
+	// a new authenticator, confirmed with its own code
+	setup := e2ekit.Call(t, "POST", setupURL, map[string]any{"reenroll_token": reenroll}, e2ekit.Bearer(access))
+	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
+	secret := setup.Map(t)["secret"].(string)
+	newAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	// a used time step is refused per player, whichever the secret (replay)
+	used := map[int64]bool{p.step: true}
+	free := func() int64 {
+		now := security.TOTPStep(time.Now())
+		for _, s := range []int64{now, now + 1, now - 1} {
+			if !used[s] {
+				used[s] = true
+				return s
+			}
+		}
+		t.Fatal("no unused step in the window")
+		return 0
+	}
+	resp = e2ekit.Call(t, "POST", enableURL, map[string]any{"code": "000000"}, e2ekit.Bearer(access))
+	require.Equal(t, 409, resp.Status, "no token: %s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", enableURL, map[string]any{"code": newAt(free()), "reenroll_token": reenroll}, e2ekit.Bearer(access))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	var v struct {
+		TotpEnabled   bool     `json:"totp_enabled"`
+		RecoveryCodes []string `json:"recovery_codes"`
+	}
+	resp.Into(t, &v)
+	require.True(t, v.TotpEnabled)
+	require.Len(t, v.RecoveryCodes, 10)
+	require.Contains(t, e2ekit.WaitMail(t, p.email, "authenticator was replaced"), "new TOTP authenticator")
+
+	// the window is spent: no second replacement
+	resp = e2ekit.Call(t, "POST", setupURL, map[string]any{"reenroll_token": reenroll}, e2ekit.Bearer(access))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+
+	// the old authenticator and the old codes no longer work; the new ones do
+	tok := p.mfaToken(t)
+	old := free()
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": tok, "code": p.codeAt(old)}, nil)
+	require.Equal(t, 400, resp.Status, "old authenticator: %s", resp.Raw)
+	delete(used, old) // refused as wrong, not spent
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": tok, "recovery_code": p.codes[1]}, nil)
+	require.Equal(t, 400, resp.Status, "old code: %s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": tok, "code": newAt(free())}, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.Nil(t, resp.Map(t)["reenroll"], "a TOTP sign-in opens no window: %s", resp.Raw)
+}

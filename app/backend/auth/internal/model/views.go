@@ -44,6 +44,16 @@ type TokenPair struct {
 	TokenType    string    `json:"token_type"`
 	ExpiresIn    int64     `json:"expires_in"` // seconds
 	User         *UserView `json:"user"`
+	// Reenroll comes with a sign-in by recovery code: it lets this client,
+	// and no other session, replace the lost authenticator for a while.
+	Reenroll *Reenroll `json:"reenroll,omitempty"`
+}
+
+// Reenroll is the re-enroll window of a recovery-code sign-in: the token to
+// send with /me/totp/setup and /me/totp/enable, and when it stops working.
+type Reenroll struct {
+	Token string    `json:"token"`
+	Until time.Time `json:"until"`
 }
 
 // LoginResult is either a token pair or a pending second factor.

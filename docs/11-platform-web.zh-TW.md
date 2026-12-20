@@ -35,7 +35,7 @@ flowchart LR
 | `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入（也可改用救援碼）、以 Email 驗證碼註冊、重設密碼。以未驗證的 Email 登入時，驗證碼步驟直接顯示在登入頁；密碼只留在頁面的 state，不會進入 URL 或 history state。未登入時造訪其他路由都會被導到 `/login` |
 | `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲，每款遊戲是一張卡片，顯示遊戲商提供的圖示（沒有圖示時顯示名稱第一個字）。**開始遊戲** 開啟 `/play/:code`；維護中的遊戲改顯示標籤 |
 | `/play/:code` | 在平台網站上方列下方的 iframe 中玩遊戲（4.6.3 階段，見[在 iframe 中遊戲](#在-iframe-中遊戲463)） |
-| `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除。啟用 TOTP 後顯示 10 組救援碼一次，可複製或下載（文字檔），直到玩家確認已保存；救援碼不會存在瀏覽器裡。TOTP 啟用期間顯示剩餘救援碼數量（剩 3 組以下會提醒），可用 App 驗證碼重新產生一組，並可用 App 驗證碼或救援碼停用 TOTP |
+| `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除。啟用 TOTP 後顯示 10 組救援碼一次，可複製或下載（文字檔），直到玩家確認已保存；救援碼不會存在瀏覽器裡。TOTP 啟用期間顯示剩餘救援碼數量（剩 3 組以下會提醒），可用 App 驗證碼重新產生一組，並可用 App 驗證碼或救援碼停用 TOTP。以救援碼登入後會直接開啟此頁，在時間窗口結束前（頁面會顯示時間）可以設定新的驗證器取代遺失的那一個。時間窗口的 token 隨 session 保存，Token refresh 後仍保留，登出即失效 |
 | `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
 | `/member/bets` | 局紀錄，來自 `GET /api/platform/v1/rounds` |
 | `/member/topup` | payment 的儲值方案；每 2 秒輪詢訂單，直到入帳、失敗或逾期。入帳後頁首餘額與錢包頁面會重新整理。頁面顯示儲值上限內還能儲值多少，超過的方案會標示而不提供購買 |
@@ -49,7 +49,7 @@ flowchart LR
 task web:dev           # Vite 開發伺服器 http://localhost:5175（需先以 task backend:up 啟動後端；task docker:up 會以建置好的網站占用此埠）
 task web:test          # 型別檢查與單元測試（session、HTTP refresh、i18n、以 TOTP 或救援碼登入、安全設定頁的救援碼、大廳、遊戲頁）
 task web:up            # nginx 映像 http://localhost:5175（compose profile web）
-task web:test:browser  # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉；TOTP 與救援碼（下載、以救援碼登入、重新產生、以救援碼停用）
+task web:test:browser  # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉；TOTP 與救援碼（下載、以救援碼登入、更換驗證器、重新產生、以救援碼停用）
 ```
 
 ## 遊戲啟動

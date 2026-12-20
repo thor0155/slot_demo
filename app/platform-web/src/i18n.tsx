@@ -104,6 +104,9 @@ const en = {
     'security.codesLeft': 'Recovery codes left: {n}',
     'security.codesLow': 'Few recovery codes are left. Make a new set.',
     'security.newCodes': 'New recovery codes',
+    'security.reenroll': 'You signed in with a recovery code. Until {until} you can set up a new authenticator app in place of the lost one, without a code from it.',
+    'security.reenrollStart': 'Set up a new authenticator',
+    'security.replace': 'Replace authenticator',
     'security.newCodesHint': 'Enter a code from your authenticator app. Your current recovery codes stop working.',
 
     'table.time': 'Time',
@@ -283,6 +286,9 @@ const zh: Record<MessageKey, string> = {
     'security.codesLeft': '剩餘救援碼：{n} 組',
     'security.codesLow': '救援碼所剩不多，請重新產生一組。',
     'security.newCodes': '重新產生救援碼',
+    'security.reenroll': '您剛以救援碼登入。在 {until} 之前，可以直接設定新的驗證器 App 取代遺失的那一個，不需要舊驗證器的驗證碼。',
+    'security.reenrollStart': '設定新的驗證器',
+    'security.replace': '更換驗證器',
     'security.newCodesHint': '輸入驗證器 App 的驗證碼。目前的救援碼會隨即作廢。',
 
     'table.time': '時間',

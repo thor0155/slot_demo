@@ -78,13 +78,14 @@ export class AuthApi {
         return this.http.post('/me/password', { old_password: oldPassword, new_password: newPassword });
     }
 
-    totpSetup(): Promise<TotpSetup> {
-        return this.http.post('/me/totp/setup');
+    /** reenroll: the token of a recovery-code sign-in, to replace the authenticator while TOTP is on. */
+    totpSetup(reenroll?: string): Promise<TotpSetup> {
+        return this.http.post('/me/totp/setup', reenroll ? { reenroll_token: reenroll } : undefined);
     }
 
-    /** Turns two-step verification on; answers the first recovery codes. */
-    totpEnable(code: string): Promise<TotpRecovery> {
-        return this.http.post('/me/totp/enable', { code });
+    /** Turns two-step verification on (or replaces the authenticator); answers the recovery codes. */
+    totpEnable(code: string, reenroll?: string): Promise<TotpRecovery> {
+        return this.http.post('/me/totp/enable', reenroll ? { code, reenroll_token: reenroll } : { code });
     }
 
     totpDisable(factor: SecondFactor): Promise<UserInfo> {

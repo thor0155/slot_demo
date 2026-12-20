@@ -4,20 +4,35 @@
 // base32, shown as xxxx-xxxx-xxxx-xxxx; only its SHA-256 is stored, which is
 // enough for that much randomness. Attempts count toward the TOTP failure
 // limit (mfa.Guard), and using a code mails the player.
+//
+// A sign-in with a code opens the re-enroll window (TOTPReenrollWindow):
+// for that long the player may set up a new authenticator in place of the
+// lost one without a code from it, so one code is enough to get back in.
+// The window belongs to that sign-in, not to the player: it comes with a
+// token for that client only, so another session of the player (a token
+// left on a shared computer, say) cannot use it to take the second factor.
 package recovery
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base32"
+	"strconv"
 	"strings"
+	"time"
 
+	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/dao/recoveryd"
+	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
+	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/mfa"
 	"slotdemo/pkg/apierr"
 
+	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
+	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
@@ -82,15 +97,68 @@ func Normalize(code string) (normal string, ok bool) {
 func Hash(normal string) []byte { return security.SHA256(normal) }
 
 type Service struct {
+	cfg    *config.Config
 	mysql  db.MysqlDB
+	redis  func() redis.UniversalClient
 	codes  recoveryd.RecoveryCodeDao
 	guard  *mfa.Guard
 	mailer mails.Sender
 	logger *zap.Logger
 }
 
-func NewService(mysql db.MysqlDB, codes recoveryd.RecoveryCodeDao, guard *mfa.Guard, mailer mails.Sender, logger *zap.Logger) *Service {
-	return &Service{mysql: mysql, codes: codes, guard: guard, mailer: mailer, logger: logger.Named("recovery")}
+func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, codes recoveryd.RecoveryCodeDao, guard *mfa.Guard,
+	mailer mails.Sender, logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, codes: codes, guard: guard, mailer: mailer, logger: logger.Named("recovery")}
+}
+
+func reenrollKey(userID uint64) string {
+	return infra.RedisPrefix + "totp_reenroll:" + strconv.FormatUint(userID, 10)
+}
+
+// OpenReenroll starts the re-enroll window after a recovery-code sign-in
+// and returns its token, for the client that signed in. Only the token's
+// hash is kept; a later sign-in replaces it.
+func (s *Service) OpenReenroll(ctx context.Context, userID uint64) (*model.Reenroll, error) {
+	token, err := security.RandomToken(32)
+	if err != nil {
+		return nil, err
+	}
+	key := reenrollKey(userID)
+	if err := s.redis().Set(ctx, key, security.SHA256(token), s.cfg.TOTPReenrollWindow).Err(); err != nil {
+		return nil, errors.WithStack(err)
+	}
+	return &model.Reenroll{Token: token, Until: time.Now().Add(s.cfg.TOTPReenrollWindow).Truncate(time.Second)}, nil
+}
+
+// InReenroll reports whether token is the player's open re-enroll window.
+func (s *Service) InReenroll(ctx context.Context, userID uint64, token string) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+	stored, err := s.redis().Get(ctx, reenrollKey(userID)).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, errors.WithStack(err)
+	}
+	return subtle.ConstantTimeCompare(stored, security.SHA256(token)) == 1, nil
+}
+
+// CloseReenroll ends the window: the authenticator was replaced, or TOTP
+// turned off.
+func (s *Service) CloseReenroll(ctx context.Context, userID uint64) {
+	if err := s.redis().Del(ctx, reenrollKey(userID)).Err(); err != nil {
+		s.logger.Warn("close totp re-enroll", zap.Uint64("user_id", userID), zap.Error(err))
+	}
+}
+
+// NotifyReplaced mails the player that the authenticator was replaced in
+// the re-enroll window. A mail that fails is logged, not returned.
+func (s *Service) NotifyReplaced(ctx context.Context, u *entity.User) {
+	if err := s.mailer.SendTOTPReplaced(ctx, u.Email); err != nil {
+		s.logger.Warn("mail totp replaced", zap.Uint64("user_id", u.ID), zap.Error(err))
+	}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }

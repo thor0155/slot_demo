@@ -67,6 +67,7 @@ auth:
   mfaTokenTTL: ${AUTH_MFA_TOKEN_TTL:5m}
   loginMaxFailures: ${AUTH_LOGIN_MAX_FAILURES:5}
   lockDuration: ${AUTH_LOCK_DURATION:15m}
+  totpReenrollWindow: ${AUTH_TOTP_REENROLL_WINDOW:30m} # after a recovery-code sign-in
   rateLimitMultiplier: ${AUTH_RATE_LIMIT_MULTIPLIER:1} # scales every per-IP limit
   smtp:
     host: ${SMTP_HOST:mailpit}

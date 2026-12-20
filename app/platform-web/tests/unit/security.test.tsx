@@ -18,10 +18,10 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-function setup(me: object, handler: (c: Call) => { status: number; body?: unknown }) {
+function setup(me: object, handler: (c: Call) => { status: number; body?: unknown }, reenroll?: { token: string; until: string }) {
     const f = fakeFetch((c) => (c.method === 'GET' && c.url.endsWith('/me') ? { status: 200, body: { data: me } } : handler(c)));
     const api = createApi(config, new MemStore(), f.fn);
-    api.session.set(pair(1));
+    api.session.set({ ...pair(1), reenroll });
     render(
         <AppProvider api={api} config={config}>
             <I18nProvider lang="en">
@@ -110,6 +110,43 @@ describe('Security', () => {
         expect(posts(calls)[0].url).toBe('http://auth/me/totp/disable');
         expect(posts(calls)[0].body).toEqual({ recovery_code: 'aaaa-bbbb-cccc-0001' });
         expect(api.session.user?.totp_enabled).toBe(false);
+    });
+
+    it('replaces the authenticator after a recovery-code sign-in, with its token', async () => {
+        const until = new Date(Date.now() + 30 * 60_000).toISOString();
+        const { api, calls } = setup(
+            { ...on, recovery_codes_left: 9 },
+            (c) => {
+                if (c.url.endsWith('/me/totp/setup')) return { status: 200, body: { data: { secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x' } } };
+                return { status: 200, body: { data: { ...on, recovery_codes: codes } } };
+            },
+            { token: 'r1', until },
+        );
+        const box = await screen.findByTestId('reenroll');
+        expect(box.textContent).toContain('You signed in with a recovery code.');
+        fireEvent.click(within(box).getByRole('button', { name: 'Set up a new authenticator' }));
+        await screen.findByTestId('totp-key');
+        // only the new authenticator's form while it is set up
+        expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+        fill('Code', '123456');
+        fireEvent.click(screen.getByRole('button', { name: 'Replace authenticator' }));
+        await screen.findByTestId('recovery-codes');
+        expect(posts(calls).map((c) => c.url)).toEqual(['http://auth/me/totp/setup', 'http://auth/me/totp/enable']);
+        expect(posts(calls).map((c) => c.body)).toEqual([{ reenroll_token: 'r1' }, { code: '123456', reenroll_token: 'r1' }]);
+        expect(api.session.reenroll).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: "I've saved them" }));
+        await screen.findByTestId('codes-left');
+        expect(screen.queryByTestId('reenroll')).toBeNull();
+    });
+
+    it('offers no replacement without a recovery-code sign-in, or once its window ended', async () => {
+        setup(on, () => ({ status: 500 }));
+        await screen.findByTestId('codes-left');
+        expect(screen.queryByTestId('reenroll')).toBeNull();
+        cleanup();
+        setup(on, () => ({ status: 500 }), { token: 'r1', until: new Date(Date.now() - 1000).toISOString() });
+        await screen.findByTestId('codes-left');
+        expect(screen.queryByTestId('reenroll')).toBeNull();
     });
 
     it('downloads the codes as a text file', () => {
