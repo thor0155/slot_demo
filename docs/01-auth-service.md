@@ -106,23 +106,26 @@ flowchart TD
         pw -- yes --> token["mfa_required + mfa_token<br/>(5 min, 5 attempts)"]
     end
 
-    token --> has{"Has a saved<br/>recovery code?"}
+    token --> mfa["Second step: the page asks for<br/>the authenticator's code"]
+    mfa --> has{"Has a saved<br/>recovery code?"}
     has -- no --> stuck(["No self-service path:<br/>contact support (*)"])
 
     subgraph S2["2 · Recovery code step"]
-        has -- yes --> enter["Use a recovery code<br/>POST /login/mfa {recovery_code}"]
+        enter["Switch to 'Use a recovery code' at once<br/>(no failed app code needed)<br/>POST /login/mfa {recovery_code}"]
         enter --> tok{"mfa_token still valid?<br/>(each try uses one of its 5)"}
         tok -- no --> expired["401 InvalidToken"]
         expired --> login
-        tok -- yes --> lim{"Under the failure limit?<br/>(5 wrong TOTP or recovery<br/>codes in 15 min)"}
-        lim -- no --> wait["429 TooManyRequests:<br/>wait, then retry<br/>(the try still used one of the token's 5)"]
-        wait --> enter
+        tok -- yes --> lim{"Under the failure limit?<br/>(guards against guessing: 5 wrong<br/>codes in 15 min, app or recovery)"}
+        lim -- no --> wait["429 TooManyRequests:<br/>wait up to 15 min, then sign in again<br/>(the mfa_token lasts only 5 min)"]
+        wait --> login
         lim -- yes --> ok{"Code well-formed,<br/>issued to this player<br/>and unused?"}
         ok -- no --> wrong["400 InvalidOTP<br/>(counts as a failure)"]
         wrong --> enter
         ok -- yes --> spend["One transaction: spend the code,<br/>login_logs = recovery_code, issue tokens"]
         spend --> mail1["Mail: a code was used,<br/>N left"]
     end
+
+    has -- yes --> enter
 
     mail1 --> win["Re-enroll window opens for this client:<br/>tokens carry reenroll {token, until}<br/>(30 min, auth.totpReenrollWindow)"]
 
@@ -131,10 +134,13 @@ flowchart TD
         page --> intime{"Window still open?"}
         intime -- no --> again{"Another recovery<br/>code left?"}
         intime -- yes --> setup["Scan with the new device<br/>POST /me/totp/setup {reenroll_token}"]
-        setup --> confirm{"Code from the<br/>new app right?"}
-        confirm -- no --> retry["400 InvalidOTP<br/>(old authenticator and codes still valid)"]
-        retry --> setup
-        confirm -- yes --> replaced["POST /me/totp/enable: the new secret replaces<br/>the old one, old codes void, 10 new codes,<br/>window closes"]
+        setup --> code["Type the new app's code<br/>POST /me/totp/enable {code, reenroll_token}"]
+        code --> open2{"Window still open?"}
+        open2 -- no --> again
+        open2 -- yes --> confirm{"Code from the<br/>new app right?"}
+        confirm -- no --> retry["400 InvalidOTP: type it again<br/>(old authenticator and codes still valid)"]
+        retry --> code
+        confirm -- yes --> replaced["The new secret replaces the old one,<br/>old codes void, 10 new codes,<br/>window closes"]
         replaced --> mail2["Mail: authenticator replaced"]
         mail2 --> fresh["Copy or download<br/>the new codes, then save"]
     end
@@ -143,6 +149,8 @@ flowchart TD
     again -- no --> stuck
     fresh --> done(["Two-step verification on again with the new device,<br/>and a new set of codes"])
 ```
+
+The second step of the sign-in offers "Use a recovery code" from the start: a player who knows the authenticator is gone switches at once, without failing an app code first. The failure limit only guards against guessing; app codes and recovery codes count together, so wrong app codes typed first eat into it.
 
 One recovery code is enough to get back in: the sign-in with it opens the re-enroll window, in which the player sets up a new authenticator without a code from the lost one. Until the new app's code is confirmed nothing changes, so a setup left unfinished keeps the old authenticator and the codes left.
 

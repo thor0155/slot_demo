@@ -106,23 +106,26 @@ flowchart TD
         pw -- 是 --> token["mfa_required + mfa_token<br/>（5 分鐘、最多 5 次）"]
     end
 
-    token --> has{"手上有保存的<br/>救援碼？"}
+    token --> mfa["第二步：頁面要求輸入<br/>驗證器的驗證碼"]
+    mfa --> has{"手上有保存的<br/>救援碼？"}
     has -- 否 --> stuck(["無法自助恢復：<br/>聯絡客服 (*)"])
 
     subgraph S2["2 · 輸入救援碼"]
-        has -- 是 --> enter["改用救援碼<br/>POST /login/mfa {recovery_code}"]
+        enter["直接點「改用救援碼」<br/>（不需要先輸錯 App 驗證碼）<br/>POST /login/mfa {recovery_code}"]
         enter --> tok{"mfa_token 仍有效？<br/>（每次嘗試用掉 5 次中的 1 次）"}
         tok -- 否 --> expired["401 InvalidToken"]
         expired --> login
-        tok -- 是 --> lim{"未達錯誤次數上限？<br/>（15 分鐘內 TOTP 碼或<br/>救援碼錯 5 次）"}
-        lim -- 否 --> wait["429 TooManyRequests：<br/>稍候再試<br/>（這次嘗試仍用掉 mfa_token 的 1 次）"]
-        wait --> enter
+        tok -- 是 --> lim{"未達錯誤次數上限？<br/>（防猜測：15 分鐘內 App 驗證碼<br/>與救援碼合計錯 5 次）"}
+        lim -- 否 --> wait["429 TooManyRequests：<br/>最多等 15 分鐘後重新登入<br/>（mfa_token 只有 5 分鐘）"]
+        wait --> login
         lim -- 是 --> ok{"格式正確、屬於此玩家<br/>且尚未使用？"}
         ok -- 否 --> wrong["400 InvalidOTP<br/>（計入錯誤次數）"]
         wrong --> enter
         ok -- 是 --> spend["同一個 transaction：核銷救援碼、<br/>login_logs = recovery_code、簽發 Token"]
         spend --> mail1["寄信：已使用救援碼，<br/>剩 N 組"]
     end
+
+    has -- 是 --> enter
 
     mail1 --> win["為這個用戶端開啟更換驗證器的時間窗口：<br/>Token 帶 reenroll {token, until}<br/>（30 分鐘，auth.totpReenrollWindow）"]
 
@@ -131,10 +134,13 @@ flowchart TD
         page --> intime{"時間窗口仍有效？"}
         intime -- 否 --> again{"還有其他<br/>救援碼？"}
         intime -- 是 --> setup["用新裝置掃描<br/>POST /me/totp/setup {reenroll_token}"]
-        setup --> confirm{"新 App 的<br/>驗證碼正確？"}
-        confirm -- 否 --> retry["400 InvalidOTP<br/>（舊驗證器與救援碼仍有效）"]
-        retry --> setup
-        confirm -- 是 --> replaced["POST /me/totp/enable：新 secret 取代舊的，<br/>舊救援碼作廢、發出 10 組新救援碼，<br/>時間窗口關閉"]
+        setup --> code["輸入新 App 的驗證碼<br/>POST /me/totp/enable {code, reenroll_token}"]
+        code --> open2{"時間窗口仍有效？"}
+        open2 -- 否 --> again
+        open2 -- 是 --> confirm{"新 App 的<br/>驗證碼正確？"}
+        confirm -- 否 --> retry["400 InvalidOTP：重新輸入<br/>（舊驗證器與救援碼仍有效）"]
+        retry --> code
+        confirm -- 是 --> replaced["新 secret 取代舊的，<br/>舊救援碼作廢、發出 10 組新救援碼，<br/>時間窗口關閉"]
         replaced --> mail2["寄信：已更換驗證器"]
         mail2 --> fresh["複製或下載<br/>新救援碼後保存"]
     end
@@ -143,6 +149,8 @@ flowchart TD
     again -- 否 --> stuck
     fresh --> done(["在新裝置上恢復兩步驟驗證，<br/>並有一組新的救援碼"])
 ```
+
+登入的第二步一開始就有「改用救援碼」：知道驗證器已經不見的玩家可以直接切換，不需要先輸錯 App 驗證碼。錯誤次數上限只是用來防猜測，App 驗證碼和救援碼合併計算，所以先亂試 App 驗證碼反而會用掉額度。
 
 一組救援碼就足以恢復：以救援碼登入會開啟更換驗證器的時間窗口，玩家可以直接設定新的驗證器，不需要遺失的那一個的驗證碼。新 App 的驗證碼確認之前什麼都不會改變，中途放棄的話，舊驗證器和剩下的救援碼都還有效。
 
