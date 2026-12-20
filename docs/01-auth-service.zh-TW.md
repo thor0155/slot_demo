@@ -90,6 +90,91 @@ sequenceDiagram
 - `/me/totp/recovery-codes` 會換掉整組救援碼；只接受 TOTP 碼，只持有舊救援碼的人無法換到新的。停用 TOTP 時救援碼一併刪除。
 - TOTP 啟用期間，`/me`（以及 TOTP 相關回應）會帶 `recovery_codes_left`。
 
+#### 從遺失驗證器到恢復登入
+
+玩家從遺失驗證器，到在新裝置上重新啟用兩步驟驗證的完整流程：
+
+```mermaid
+flowchart TD
+    start(["遺失驗證器<br/>（手機遺失或重置、App 被刪除）"]) --> login
+
+    subgraph S1["1 · 登入"]
+        login["Email + 密碼<br/>POST /login"] --> pw{"密碼正確<br/>且帳號未鎖定？"}
+        pw -- 否 --> pwfail["401 InvalidCredentials<br/>（連錯 5 次鎖定 15 分鐘）"]
+        pwfail --> login
+        pw -- 是 --> token["mfa_required + mfa_token<br/>（5 分鐘、最多 5 次）"]
+    end
+
+    token --> has{"手上有保存的<br/>救援碼？"}
+    has -- 否 --> stuck(["無法自助恢復：<br/>聯絡客服 (*)"])
+
+    subgraph S2["2 · 輸入救援碼"]
+        has -- 是 --> enter["改用救援碼<br/>POST /login/mfa {recovery_code}"]
+        enter --> lim{"未達錯誤次數上限？<br/>（15 分鐘內 TOTP 碼或<br/>救援碼錯 5 次）"}
+        lim -- 否 --> wait["429 TooManyRequests：<br/>稍候再試"]
+        wait --> enter
+        lim -- 是 --> tok{"mfa_token 仍有效？"}
+        tok -- 否 --> expired["401 InvalidToken"]
+        expired --> login
+        tok -- 是 --> ok{"格式正確、屬於此玩家<br/>且尚未使用？"}
+        ok -- 否 --> wrong["400 InvalidOTP<br/>（計入錯誤次數）"]
+        wrong --> enter
+        ok -- 是 --> spend["同一個 transaction：核銷救援碼、<br/>login_logs = recovery_code、簽發 Token"]
+        spend --> mail1["寄信：已使用救援碼，<br/>剩 N 組"]
+    end
+
+    mail1 --> left{"還有剩餘<br/>救援碼？"}
+    left -- 否 --> stuck2(["已登入，但沒有 App 就無法<br/>停用 TOTP 或重新產生救援碼 (*)"])
+
+    subgraph S3["3 · 恢復兩步驟驗證"]
+        left -- 是 --> off["安全設定頁：再用一組救援碼停用<br/>POST /me/totp/disable {recovery_code}"]
+        off --> mail2["寄信：已用救援碼<br/>停用 TOTP"]
+        mail2 --> cleared["TOTP 已停用，救援碼全部刪除"]
+        cleared --> setup["在新裝置上設定<br/>POST /me/totp/setup → /me/totp/enable"]
+        setup --> fresh["10 組新救援碼：<br/>複製或下載後保存"]
+    end
+
+    fresh --> done(["兩步驟驗證重新啟用，<br/>並有一組新的救援碼"])
+```
+
+(*) 目前的缺口。重新產生救援碼需要 App 驗證碼（只持有舊救援碼的人換不到新的），所以恢復需要**兩組**救援碼：一組登入、一組停用 TOTP。只剩一組的玩家可以登入一次，但無法停用 TOTP；一組都沒有就無法登入。admin 目前也沒有重設玩家 TOTP 的功能。玩家可以看到剩餘數量，剩 3 組以下 platform-web 會提醒，每次以救援碼登入後的通知信也會寫剩幾組。
+
+auth 在輸入救援碼這一步的處理：
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant D as MySQL
+    participant M as SMTP
+    C->>A: POST /login/mfa {mfa_token, recovery_code}
+    A->>R: mfa token：嘗試次數 +1（最多 5 次），取得 uid
+    A->>D: 玩家為 active 且已啟用 TOTP？
+    A->>D: BEGIN
+    A->>R: auth:totp_fail:{uid} +1（比對前先計數）
+    alt 已達錯誤次數上限
+        A->>D: ROLLBACK
+        A->>D: login_logs = mfa_failed
+        A-->>C: 429 TooManyRequests
+    else 未達上限
+        A->>A: 正規化救援碼，計算 SHA-256
+        A->>D: UPDATE totp_recovery_codes SET used_at<br/>WHERE 玩家、雜湊、used_at IS NULL
+        alt 沒有更新任何一列（錯誤或已使用）
+            A->>D: ROLLBACK
+            A->>D: login_logs = mfa_failed
+            A-->>C: 400 InvalidOTP
+        else 更新一列
+            A->>R: 刪除 totp_fail
+            A->>D: users.last_login_*、login_logs = recovery_code、<br/>refresh token
+            A->>D: COMMIT
+            A->>R: 刪除 mfa token
+            A->>M: 寄信：已使用救援碼，剩 N 組
+            A-->>C: 200 {tokens}
+        end
+    end
+```
+
 ### Refresh Token 輪替與重用偵測
 
 - 每次 refresh 都會作廢舊 Token、簽發新 Token，同屬一個 `family_id`。
