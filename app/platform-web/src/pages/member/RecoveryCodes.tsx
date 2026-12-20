@@ -15,11 +15,17 @@ export function codesFile(email: string, codes: string[]): string {
  */
 export default function RecoveryCodes({ email, codes, onDone }: { email: string; codes: string[]; onDone: () => void }) {
     const { t } = useI18n();
-    const [copied, setCopied] = useState(false);
+    // whether the last copy worked: the clipboard is missing outside a
+    // secure context and refused without permission or focus
+    const [copied, setCopied] = useState<boolean | null>(null);
 
     async function copy() {
-        await navigator.clipboard.writeText(codes.join('\n'));
-        setCopied(true);
+        try {
+            await navigator.clipboard.writeText(codes.join('\n'));
+            setCopied(true);
+        } catch {
+            setCopied(false);
+        }
     }
 
     function download() {
@@ -53,7 +59,8 @@ export default function RecoveryCodes({ email, codes, onDone }: { email: string;
                     {t('security.saved')}
                 </Button>
             </Flex>
-            {copied && <Notice kind="success">{t('security.copied')}</Notice>}
+            {copied === true && <Notice kind="success">{t('security.copied')}</Notice>}
+            {copied === false && <Notice kind="error">{t('security.copyFailed')}</Notice>}
         </Flex>
     );
 }

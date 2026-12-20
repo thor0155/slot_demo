@@ -72,6 +72,17 @@ describe('Security', () => {
         expect(screen.getByTestId('codes-left').textContent).toBe('Recovery codes left: 10');
     });
 
+    it('says so when the codes cannot be copied', async () => {
+        vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+        setup(on, () => ({ status: 200, body: { data: { ...on, recovery_codes: codes } } }));
+        await screen.findByTestId('codes-left');
+        const form = screen.getByRole('button', { name: 'New recovery codes' }).closest('form')!;
+        fireEvent.change(within(form).getByLabelText('Code'), { target: { value: '654321' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'New recovery codes' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('Could not copy. Download the codes instead.');
+    });
+
     it('makes a new set with an app code', async () => {
         const { calls } = setup(on, () => ({ status: 200, body: { data: { ...on, recovery_codes: codes } } }));
         await screen.findByTestId('codes-left');
