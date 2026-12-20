@@ -276,6 +276,12 @@ body,
 .codes code {
     background: none;
 }
+/* one column on a phone: two would not fit beside the card's padding */
+@media (max-width: 760px) {
+    .codes {
+        grid-template-columns: max-content;
+    }
+}
 .qr {
     padding: 12px;
     background: #fff;
