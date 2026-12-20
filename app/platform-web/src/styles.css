@@ -282,6 +282,23 @@ body,
         grid-template-columns: max-content;
     }
 }
+/* printing the recovery codes: a sheet outside the app (#root), so the
+   paper starts with them and carries nothing else */
+.print-sheet {
+    display: none;
+}
+@media print {
+    #root {
+        display: none;
+    }
+    .print-sheet {
+        display: block;
+        font-family: system-ui, sans-serif;
+    }
+    .print-sheet h1 {
+        font-size: 18px;
+    }
+}
 .qr {
     padding: 12px;
     background: #fff;

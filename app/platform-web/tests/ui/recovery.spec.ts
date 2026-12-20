@@ -1,10 +1,21 @@
-// Two-step verification with recovery codes: turn it on and save the codes,
-// sign in with a code and replace the lost authenticator, make a new set,
-// and turn it off with a code.
+// Two-step verification with recovery codes: turn it on and save the codes
+// (download, print, type one back), sign in with a code and replace the lost
+// authenticator, make a new set, and turn it off with a code.
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { signIn, signUp } from './helpers';
 import { step, totp } from './totp';
+
+/** Says the codes are saved, then types back the one asked for from the saved copy. */
+async function confirmSaved(page: Page, codes: string[]) {
+    await page.getByTestId('recovery-codes').getByRole('button', { name: "I've saved them" }).click();
+    const confirm = page.getByTestId('recovery-confirm');
+    const label = (await confirm.getByText(/^Code \d+$/).textContent())!;
+    const n = Number(label.slice('Code '.length));
+    await confirm.getByLabel(label).fill(codes[n - 1]);
+    await confirm.getByRole('button', { name: 'Confirm' }).click();
+    await expect(confirm).toHaveCount(0);
+}
 
 test('a player signs in and turns two-step verification off with recovery codes', async ({ page }) => {
     const email = `web-recovery-${Date.now()}@example.test`;
@@ -35,7 +46,25 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await shown.getByRole('button', { name: 'Download' }).click();
     const file = await readFile(await (await download).path(), 'utf8');
     for (const c of codes) expect(file).toContain(c);
+    // printing: the paper starts with the codes and whose they are, nothing else
+    const sheet = page.getByTestId('print-sheet');
+    await expect(sheet).toBeHidden();
+    await page.emulateMedia({ media: 'print' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText(`Slot Demo recovery codes for ${email}`);
+    expect(await sheet.getByRole('listitem').allTextContents()).toEqual(codes);
+    expect((await sheet.boundingBox())!.y).toBeLessThan(50);
+    await expect(page.locator('#root')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await expect(sheet).toBeHidden();
+    // the list hides; a wrong code keeps asking
     await shown.getByRole('button', { name: "I've saved them" }).click();
+    await expect(shown).toHaveCount(0);
+    await page.getByTestId('recovery-confirm').getByRole('textbox').fill('aaaa-bbbb-cccc-dddd');
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('alert')).toContainText('Check your saved copy');
+    await page.getByRole('button', { name: 'Show the codes again' }).click();
+    await confirmSaved(page, codes);
     await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 10');
 
     // sign in with a code instead of the app
@@ -56,7 +85,7 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await expect(shown.getByRole('listitem')).toHaveCount(10);
     const replaced = await shown.getByRole('listitem').allTextContents();
     expect(replaced).not.toContain(codes[1]);
-    await shown.getByRole('button', { name: "I've saved them" }).click();
+    await confirmSaved(page, replaced);
     await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 10');
     await expect(page.getByTestId('reenroll')).toHaveCount(0);
 
@@ -67,7 +96,7 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await expect(shown.getByRole('listitem')).toHaveCount(10);
     const fresh = await shown.getByRole('listitem').allTextContents();
     expect(fresh).not.toContain(replaced[0]);
-    await shown.getByRole('button', { name: "I've saved them" }).click();
+    await confirmSaved(page, fresh);
 
     // an old code no longer works; a new one turns two-step verification off
     await page.getByRole('button', { name: 'Use a recovery code' }).click();

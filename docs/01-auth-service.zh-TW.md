@@ -99,7 +99,7 @@ sequenceDiagram
 flowchart TD
     subgraph S0["0 · 取得救援碼（開啟 TOTP 時，不是註冊時）"]
         on["安全設定頁：開啟兩步驟驗證<br/>POST /me/totp/setup、掃描、POST /me/totp/enable"] --> ten["10 組救援碼，只顯示這一次<br/>（auth 只保存雜湊）"]
-        ten --> keep["複製或下載，按「我已保存」；<br/>不要和驗證器放在同一支手機（密碼管理器、印出來）<br/>隨時可用 App 驗證碼換一組新的"]
+        ten --> keep["複製、下載或列印，再輸入其中一組確認<br/>（platform-web 關閉前會要求）；<br/>不要和驗證器放在同一支手機（密碼管理器、印出來）<br/>隨時可用 App 驗證碼換一組新的"]
     end
 
     keep --> start(["遺失驗證器<br/>（手機遺失或重置、App 被刪除）"])
