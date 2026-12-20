@@ -1,17 +1,22 @@
 import { LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Col, Flex, Row, Skeleton, Typography } from 'antd';
+import { Button, Card, Col, Divider, Flex, Row, Skeleton, Typography } from 'antd';
 import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
-import type { TotpSetup } from '../../api/auth';
+import { withoutCodes, type TotpRecovery, type TotpSetup } from '../../api/auth';
+import type { UserInfo } from '../../api/session';
 import { AsyncForm, Field, Notice } from '../../components';
 import { useApp } from '../../context';
 import { errorText, useI18n } from '../../i18n';
+import RecoveryCodes from './RecoveryCodes';
 
 /** The key in groups of four, for typing into an authenticator app. */
 export function groupKey(secret: string): string {
     return secret.replace(/(.{4})/g, '$1 ').trim();
 }
+
+/** At or below this many codes left the page asks for a new set. */
+export const FEW_CODES = 3;
 
 export default function Security() {
     const { t } = useI18n();
@@ -26,6 +31,11 @@ export default function Security() {
     const [code, setCode] = useState('');
     const [setupError, setSetupError] = useState<unknown>(null);
     const [starting, setStarting] = useState(false);
+    // turning off with a recovery code instead of an app code
+    const [recovery, setRecovery] = useState(false);
+    const [newCode, setNewCode] = useState('');
+    // a new set of recovery codes, shown until the player has saved them
+    const [codes, setCodes] = useState<string[] | null>(null);
 
     if (me.isError) return <Notice kind="error">{errorText(t, me.error)}</Notice>;
     if (!me.data) return <Skeleton active />;
@@ -51,13 +61,35 @@ export default function Security() {
         }
     }
 
-    async function toggle() {
-        const user = enabled ? await api.auth.totpDisable(code.trim()) : await api.auth.totpEnable(code.trim());
+    function show(user: UserInfo) {
         api.session.setUser(user);
         queries.setQueryData(['me'], user);
+    }
+
+    function issued(r: TotpRecovery) {
+        show(withoutCodes(r));
+        setCodes(r.recovery_codes);
+    }
+
+    async function enable() {
+        issued(await api.auth.totpEnable(code.trim()));
         setSetup(null);
         setCode('');
     }
+
+    async function disable() {
+        show(await api.auth.totpDisable(recovery ? { recovery_code: code.trim() } : { code: code.trim() }));
+        setCode('');
+        setRecovery(false);
+        setCodes(null);
+    }
+
+    async function regenerate() {
+        issued(await api.auth.newRecoveryCodes(newCode.trim()));
+        setNewCode('');
+    }
+
+    const left = me.data.recovery_codes_left ?? 0;
 
     return (
         <Row gutter={[24, 24]}>
@@ -90,9 +122,49 @@ export default function Security() {
                     }
                 >
                     <Notice kind={enabled ? 'success' : 'info'}>{enabled ? t('security.totpOn') : t('security.totpOff')}</Notice>
-                    {enabled || setup ? (
-                        <AsyncForm submit={toggle} label={enabled ? t('security.disable') : t('security.enable')}>
-                            {setup && !enabled && (
+                    {codes && <RecoveryCodes email={me.data.email} codes={codes} onDone={() => setCodes(null)} />}
+                    {enabled && !codes && (
+                        <>
+                            <Typography.Paragraph data-testid="codes-left">{t('security.codesLeft', { n: left })}</Typography.Paragraph>
+                            {left <= FEW_CODES && <Notice kind="error">{t('security.codesLow')}</Notice>}
+                            <Divider titlePlacement="start" plain>
+                                {t('security.newCodes')}
+                            </Divider>
+                            <AsyncForm submit={regenerate} label={t('security.newCodes')}>
+                                <Typography.Paragraph type="secondary">{t('security.newCodesHint')}</Typography.Paragraph>
+                                <Field label={t('form.code')} value={newCode} onChange={setNewCode} inputMode="numeric" autoComplete="one-time-code" />
+                            </AsyncForm>
+                            <Divider titlePlacement="start" plain>
+                                {t('security.disable')}
+                            </Divider>
+                            <AsyncForm
+                                key={recovery ? 'recovery' : 'app'}
+                                submit={disable}
+                                label={t('security.disable')}
+                                extra={
+                                    <Button
+                                        type="link"
+                                        onClick={() => {
+                                            setRecovery(!recovery);
+                                            setCode('');
+                                        }}
+                                    >
+                                        {recovery ? t('login.useApp') : t('login.useRecovery')}
+                                    </Button>
+                                }
+                            >
+                                <Typography.Paragraph type="secondary">{recovery ? t('security.disableRecoveryHint') : t('security.disableHint')}</Typography.Paragraph>
+                                {recovery ? (
+                                    <Field label={t('form.recoveryCode')} value={code} onChange={setCode} autoComplete="off" />
+                                ) : (
+                                    <Field label={t('form.code')} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" />
+                                )}
+                            </AsyncForm>
+                        </>
+                    )}
+                    {!enabled &&
+                        (setup ? (
+                            <AsyncForm submit={enable} label={t('security.enable')}>
                                 <Flex vertical gap={12} style={{ marginBottom: 16 }}>
                                     <Typography.Text type="secondary">{t('security.scan')}</Typography.Text>
                                     <div className="qr">
@@ -102,15 +174,13 @@ export default function Security() {
                                         {groupKey(setup.secret)}
                                     </code>
                                 </Flex>
-                            )}
-                            {enabled && <Typography.Paragraph type="secondary">{t('security.disableHint')}</Typography.Paragraph>}
-                            <Field label={t('form.code')} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" />
-                        </AsyncForm>
-                    ) : (
-                        <Button type="primary" onClick={startSetup} loading={starting}>
-                            {t('security.setup')}
-                        </Button>
-                    )}
+                                <Field label={t('form.code')} value={code} onChange={setCode} inputMode="numeric" autoComplete="one-time-code" />
+                            </AsyncForm>
+                        ) : (
+                            <Button type="primary" onClick={startSetup} loading={starting}>
+                                {t('security.setup')}
+                            </Button>
+                        ))}
                     {setupError !== null && <Notice kind="error">{errorText(t, setupError)}</Notice>}
                 </Card>
             </Col>

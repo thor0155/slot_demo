@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '../api/errors';
-import { LockOutlined, MailOutlined, SafetyOutlined } from '@ant-design/icons';
+import { KeyOutlined, LockOutlined, MailOutlined, SafetyOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
 import { AsyncForm, AuthCard, Field, Notice } from '../components';
 import { useApp } from '../context';
 import { useI18n } from '../i18n';
 import VerifyEmail from './VerifyEmail';
 
-/** Email and password, then a TOTP code when two-step verification is on. */
+/**
+ * Email and password, then a TOTP code when two-step verification is on, or
+ * a recovery code when the authenticator is lost.
+ */
 export default function Login() {
     const { t } = useI18n();
     const { api } = useApp();
@@ -17,6 +21,7 @@ export default function Login() {
     const [password, setPassword] = useState('');
     const [mfaToken, setMfaToken] = useState('');
     const [code, setCode] = useState('');
+    const [recovery, setRecovery] = useState(false);
     const [verifying, setVerifying] = useState(false);
 
     async function login() {
@@ -40,7 +45,8 @@ export default function Login() {
     }
 
     async function mfa() {
-        api.session.set(await api.auth.loginMfa(mfaToken, code.trim()));
+        const factor = recovery ? { recovery_code: code.trim() } : { code: code.trim() };
+        api.session.set(await api.auth.loginMfa(mfaToken, factor));
         navigate('/', { replace: true });
     }
 
@@ -60,16 +66,37 @@ export default function Login() {
             {state?.expired && <Notice>{t('login.expired')}</Notice>}
             {state?.reset && <Notice kind="success">{t('login.reset')}</Notice>}
             {mfaToken ? (
-                <AsyncForm submit={mfa} label={t('login.mfaSubmit')} block>
-                    <Notice>{t('login.mfa')}</Notice>
-                    <Field
-                        label={t('form.code')}
-                        value={code}
-                        onChange={setCode}
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        prefix={<SafetyOutlined aria-hidden />}
-                    />
+                <AsyncForm
+                    key={recovery ? 'recovery' : 'app'}
+                    submit={mfa}
+                    label={t('login.mfaSubmit')}
+                    block
+                    extra={
+                        <Button
+                            type="link"
+                            block
+                            onClick={() => {
+                                setRecovery(!recovery);
+                                setCode('');
+                            }}
+                        >
+                            {recovery ? t('login.useApp') : t('login.useRecovery')}
+                        </Button>
+                    }
+                >
+                    <Notice>{recovery ? t('login.recovery') : t('login.mfa')}</Notice>
+                    {recovery ? (
+                        <Field label={t('form.recoveryCode')} value={code} onChange={setCode} autoComplete="off" prefix={<KeyOutlined aria-hidden />} />
+                    ) : (
+                        <Field
+                            label={t('form.code')}
+                            value={code}
+                            onChange={setCode}
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            prefix={<SafetyOutlined aria-hidden />}
+                        />
+                    )}
                 </AsyncForm>
             ) : (
                 <AsyncForm submit={login} label={t('login.submit')} block>

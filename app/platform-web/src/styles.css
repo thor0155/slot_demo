@@ -261,6 +261,21 @@ body,
     border-radius: 8px;
     word-break: break-all;
 }
+/* recovery codes, two columns */
+.codes {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 6px 32px;
+    margin: 0;
+    padding: 12px 12px 12px 36px;
+    background: #f5f6fb;
+    border-radius: 8px;
+    font-family: ui-monospace, monospace;
+    font-size: 15px;
+}
+.codes code {
+    background: none;
+}
 .qr {
     padding: 12px;
     background: #fff;
