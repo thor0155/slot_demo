@@ -1,6 +1,8 @@
 // Package mfa verifies TOTP codes against encrypted secrets and rejects a code
 // that was already used in the same time step (replay). Consecutive wrong codes
 // are counted per user: at the limit every check fails until the window ends.
+// Recovery codes (package recovery) are counted with the TOTP codes, through
+// Attempt, so neither can be guessed past the limit.
 package mfa
 
 import (
@@ -59,6 +61,13 @@ return n`)
 // parallel requests each get their own number from INCR, so at most
 // maxFailures of them reach the comparison per window.
 func (g *Guard) Verify(ctx context.Context, userID uint64, secret, code string) error {
+	return g.Attempt(ctx, userID, func() error { return g.check(ctx, userID, secret, code) })
+}
+
+// Attempt counts one second-factor attempt of the user and runs check unless
+// the user is at the failure limit (errorx.TooManyRequestsError). A nil from
+// check resets the count; an error is returned as it is.
+func (g *Guard) Attempt(ctx context.Context, userID uint64, check func() error) error {
 	n, err := attemptScript.Run(ctx, g.client(), []string{failKey(userID)}, g.window.Milliseconds()).Int64()
 	if err != nil {
 		return errors.WithStack(err)
@@ -66,7 +75,7 @@ func (g *Guard) Verify(ctx context.Context, userID uint64, secret, code string) 
 	if n > g.maxFailures {
 		return errorx.TooManyRequestsError
 	}
-	if err := g.check(ctx, userID, secret, code); err != nil {
+	if err := check(); err != nil {
 		return err
 	}
 	return errors.WithStack(g.client().Del(ctx, failKey(userID)).Err())

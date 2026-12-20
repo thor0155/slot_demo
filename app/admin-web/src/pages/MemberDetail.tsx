@@ -115,10 +115,14 @@ export default function MemberDetail() {
     );
 }
 
+// success and recovery_code are sign-ins; a recovery code is worth a look
+// (the player lost the authenticator, or someone else has the codes).
+const loginColor: Record<string, string> = { success: 'green', recovery_code: 'orange' };
+
 function Logins({ logins, loading }: { logins: LoginRecord[]; loading: boolean }) {
     const columns = [
         { title: 'Time', dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
-        { title: 'Result', dataIndex: 'result', render: (r: string) => <Tag color={r === 'success' ? 'green' : 'red'}>{r}</Tag> },
+        { title: 'Result', dataIndex: 'result', render: (r: string) => <Tag color={loginColor[r] ?? 'red'}>{r}</Tag> },
         { title: 'IP', dataIndex: 'ip' },
         { title: 'Device', dataIndex: 'user_agent', ellipsis: true },
     ];

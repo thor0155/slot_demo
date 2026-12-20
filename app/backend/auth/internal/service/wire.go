@@ -7,6 +7,7 @@ import (
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/members"
 	"slotdemo/auth/internal/service/mfa"
+	"slotdemo/auth/internal/service/recovery"
 	"slotdemo/auth/internal/service/sessions"
 	"slotdemo/auth/internal/service/tokens"
 
@@ -18,6 +19,7 @@ var ProvideSet = wire.NewSet(
 	codes.ProvideSet,
 	mails.ProvideSet,
 	mfa.ProvideSet,
+	recovery.ProvideSet,
 	tokens.ProvideSet,
 	accounts.ProvideSet,
 	sessions.ProvideSet,

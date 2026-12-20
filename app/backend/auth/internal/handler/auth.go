@@ -106,9 +106,11 @@ func (ctrl *authController) login(c *gin.Context) error {
 	return nil
 }
 
+// mfaReq carries a TOTP code or a recovery code, exactly one of them.
 type mfaReq struct {
-	MfaToken string `json:"mfa_token" binding:"required,max=64"`
-	Code     string `json:"code" binding:"required,len=6,numeric"`
+	MfaToken     string `json:"mfa_token" binding:"required,max=64"`
+	Code         string `json:"code" binding:"required_without=RecoveryCode,excluded_with=RecoveryCode,omitempty,len=6,numeric"`
+	RecoveryCode string `json:"recovery_code" binding:"omitempty,max=32"`
 }
 
 func (ctrl *authController) loginMFA(c *gin.Context) error {
@@ -116,7 +118,7 @@ func (ctrl *authController) loginMFA(c *gin.Context) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	pair, err := ctrl.sessions.LoginMFA(c.Request.Context(), req.MfaToken, req.Code, clientMeta(c))
+	pair, err := ctrl.sessions.LoginMFA(c.Request.Context(), req.MfaToken, req.Code, req.RecoveryCode, clientMeta(c))
 	if err != nil {
 		return err
 	}
