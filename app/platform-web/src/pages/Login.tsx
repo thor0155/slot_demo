@@ -14,7 +14,7 @@ import VerifyEmail from './VerifyEmail';
  */
 export default function Login() {
     const { t } = useI18n();
-    const { api } = useApp();
+    const { api, afterSignIn } = useApp();
     const navigate = useNavigate();
     const state = useLocation().state as { expired?: boolean; reset?: boolean } | null;
     const [email, setEmail] = useState('');
@@ -46,8 +46,12 @@ export default function Login() {
 
     async function mfa() {
         const factor = recovery ? { recovery_code: code.trim() } : { code: code.trim() };
-        api.session.set(await api.auth.loginMfa(mfaToken, factor));
-        navigate('/', { replace: true });
+        const pair = await api.auth.loginMfa(mfaToken, factor);
+        // after a recovery code, straight to replacing the lost authenticator
+        const next = recovery ? '/member/security' : '/';
+        afterSignIn.current = next;
+        api.session.set(pair);
+        navigate(next, { replace: true });
     }
 
     if (verifying) {

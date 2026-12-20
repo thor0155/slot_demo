@@ -17,6 +17,8 @@ export interface UserInfo {
     totp_enabled: boolean;
     /** Unused recovery codes, while two-step verification is on. */
     recovery_codes_left?: number;
+    /** While set (after a sign-in with a recovery code), a new authenticator may replace the lost one. */
+    totp_reenroll_until?: string;
     last_login_at?: string;
     created_at?: string;
 }

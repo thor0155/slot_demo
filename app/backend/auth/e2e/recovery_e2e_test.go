@@ -148,3 +148,69 @@ func TestRecoveryCodeFailureLimit(t *testing.T) {
 	require.Equal(t, "TooManyRequests", resp.Error.Code)
 	require.EqualValues(t, 10, codesLeft(t, p.access))
 }
+
+// One recovery code is enough to get back in: the sign-in with it opens a
+// window in which a new authenticator replaces the lost one.
+func TestRecoveryReenroll(t *testing.T) {
+	p := newTOTPPlayer(t, "reenroll")
+
+	// without a recovery-code sign-in TOTP cannot be set up again
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(p.access))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	me := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(p.access))
+	require.Nil(t, me.Map(t)["totp_reenroll_until"], "%s", me.Raw)
+
+	done := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": p.mfaToken(t), "recovery_code": p.codes[0]}, nil)
+	require.Equal(t, 200, done.Status, "%s", done.Raw)
+	access := done.Map(t)["access_token"].(string)
+	me = e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(access))
+	until, err := time.Parse(time.RFC3339, me.Map(t)["totp_reenroll_until"].(string))
+	require.NoError(t, err, "%s", me.Raw)
+	require.WithinDuration(t, time.Now().Add(30*time.Minute), until, time.Minute)
+
+	// a new authenticator, confirmed with its own code
+	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
+	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
+	secret := setup.Map(t)["secret"].(string)
+	newAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	// a used time step is refused per player, whichever the secret (replay)
+	used := map[int64]bool{p.step: true}
+	free := func() int64 {
+		now := security.TOTPStep(time.Now())
+		for _, s := range []int64{now, now + 1, now - 1} {
+			if !used[s] {
+				used[s] = true
+				return s
+			}
+		}
+		t.Fatal("no unused step in the window")
+		return 0
+	}
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": newAt(free())}, e2ekit.Bearer(access))
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	var v struct {
+		TotpEnabled       bool     `json:"totp_enabled"`
+		RecoveryCodes     []string `json:"recovery_codes"`
+		TotpReenrollUntil *string  `json:"totp_reenroll_until"`
+	}
+	resp.Into(t, &v)
+	require.True(t, v.TotpEnabled)
+	require.Len(t, v.RecoveryCodes, 10)
+	require.Nil(t, v.TotpReenrollUntil, "the window closes")
+	require.Contains(t, e2ekit.WaitMail(t, p.email, "authenticator was replaced"), "new TOTP authenticator")
+
+	// the window is spent: no second replacement
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+
+	// the old authenticator and the old codes no longer work; the new ones do
+	tok := p.mfaToken(t)
+	old := free()
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": tok, "code": p.codeAt(old)}, nil)
+	require.Equal(t, 400, resp.Status, "old authenticator: %s", resp.Raw)
+	delete(used, old) // refused as wrong, not spent
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": tok, "recovery_code": p.codes[1]}, nil)
+	require.Equal(t, 400, resp.Status, "old code: %s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login/mfa", map[string]any{"mfa_token": tok, "code": newAt(free())}, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+}

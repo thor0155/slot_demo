@@ -21,7 +21,11 @@ type UserView struct {
 	TotpEnabled bool   `json:"totp_enabled"`
 	// RecoveryCodesLeft is the number of unused recovery codes, in the
 	// player's own views (/me and the TOTP changes) while TOTP is on.
-	RecoveryCodesLeft *int       `json:"recovery_codes_left,omitempty"`
+	RecoveryCodesLeft *int `json:"recovery_codes_left,omitempty"`
+	// TotpReenrollUntil is when the re-enroll window ends, while it is open
+	// (after a recovery-code sign-in): until then a new authenticator can
+	// replace the lost one.
+	TotpReenrollUntil *time.Time `json:"totp_reenroll_until,omitempty"`
 	LastLoginAt       *time.Time `json:"last_login_at,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`
 }

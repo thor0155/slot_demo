@@ -35,7 +35,7 @@ flowchart LR
 | `/login`, `/register`, `/forgot` | Sign-in with a TOTP step (or a recovery code instead), registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any other route |
 | `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games, each a card with its provider's icon (its initial without one). **Play** opens `/play/:code`; a game in maintenance shows a tag instead |
 | `/play/:code` | The game in an iframe under the site's header (phase 4.6.3, see [Playing in an iframe](#playing-in-an-iframe-463)) |
-| `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal. Turning TOTP on shows the 10 recovery codes once, to copy or download (a text file), until the player says they are saved; the codes are never stored in the browser. While TOTP is on the page shows how many codes are left (a warning at 3 or fewer), makes a new set with an app code, and turns TOTP off with an app code or a recovery code |
+| `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal. Turning TOTP on shows the 10 recovery codes once, to copy or download (a text file), until the player says they are saved; the codes are never stored in the browser. While TOTP is on the page shows how many codes are left (a warning at 3 or fewer), makes a new set with an app code, and turns TOTP off with an app code or a recovery code. A sign-in with a recovery code opens this page, which offers to set up a new authenticator in place of the lost one until the re-enroll window ends (the time is shown) |
 | `/member/wallet` | Ledger, filtered by type, 10 per page |
 | `/member/bets` | Rounds from `GET /api/platform/v1/rounds` |
 | `/member/topup` | Packs from payment; the order is polled every 2 s until it is credited, failed or expired. The header balance and the wallet pages refresh when it is credited. It shows how much the deposit limits still allow, and packs above that are marked instead of offered |
@@ -49,7 +49,7 @@ flowchart LR
 task web:dev           # Vite dev server at http://localhost:5175 (backend from task backend:up; task docker:up serves the built site on this port)
 task web:test          # type check and unit tests (session, HTTP refresh, i18n, sign-in with TOTP or a recovery code, recovery codes on the security page, lobby, game page)
 task web:up            # nginx image at http://localhost:5175 (compose profile web)
-task web:test:browser  # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in, play in the iframe and close; TOTP with recovery codes (download, sign in with a code, a new set, turn off with a code)
+task web:test:browser  # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in, play in the iframe and close; TOTP with recovery codes (download, sign in with a code, replace the authenticator, a new set, turn off with a code)
 ```
 
 ## Game launch

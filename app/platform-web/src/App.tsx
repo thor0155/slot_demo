@@ -4,7 +4,7 @@
 import { AppstoreOutlined, CreditCardOutlined, GlobalOutlined, LogoutOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, Button, Flex, Layout, Menu, Tooltip, Typography } from 'antd';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useApp, useUser } from './context';
 import { credits } from './format';
@@ -42,10 +42,24 @@ export default function App() {
                 <Route path="/play/:code" element={<Play />} />
                 <Route path="/member" element={<Navigate to="/member/profile" replace />} />
                 <Route path="/member/:tab" element={<Member />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
+                <Route path="*" element={<SignedIn />} />
             </Routes>
         </Shell>
     );
+}
+
+/**
+ * Where a page the signed-in routes do not have goes (the sign-in pages once
+ * signed in): the lobby, or the page the sign-in asked for (afterSignIn).
+ */
+function SignedIn() {
+    const { afterSignIn } = useApp();
+    const [next] = useState(() => {
+        const n = afterSignIn.current;
+        afterSignIn.current = null;
+        return n ?? '/';
+    });
+    return <Navigate to={next} replace />;
 }
 
 /** Sends a signed-out visitor to sign in; after a session ended, says so. */

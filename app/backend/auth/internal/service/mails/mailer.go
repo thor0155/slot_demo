@@ -29,6 +29,9 @@ type Sender interface {
 	// sign in, with left codes left (negative when unknown), or, with
 	// totpOff, to turn TOTP off.
 	SendRecoveryCodeUsed(ctx context.Context, to string, left int, totpOff bool) error
+	// SendTOTPReplaced tells the player the authenticator was replaced
+	// after a recovery-code sign-in.
+	SendTOTPReplaced(ctx context.Context, to string) error
 }
 
 type SMTPMailer struct {
@@ -73,6 +76,12 @@ func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to string, left i
 	return m.send(ctx, to, subject,
 		"您的帳號剛以一組 TOTP 救援碼登入。"+zh+"若非本人操作，請立即變更密碼並重新產生救援碼。\n\n"+
 			"A TOTP recovery code was just used to sign in to your account."+en+" If it was not you, change your password and issue new recovery codes now.\n")
+}
+
+func (m *SMTPMailer) SendTOTPReplaced(ctx context.Context, to string) error {
+	return m.send(ctx, to, "SlotDemo 已更換驗證器 / Your authenticator was replaced",
+		"您的帳號在以救援碼登入後，已更換為新的 TOTP 驗證器，舊的驗證器與救援碼已作廢。若非本人操作，請立即變更密碼並聯絡客服。\n\n"+
+			"After a sign-in with a recovery code, your account was set up with a new TOTP authenticator; the old one and the old recovery codes no longer work. If it was not you, change your password and contact support now.\n")
 }
 
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {

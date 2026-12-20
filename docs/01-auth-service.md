@@ -36,8 +36,8 @@ Public (prefix `/api/auth/v1`):
 | GET | `/me` | Profile (login required) |
 | PATCH | `/me` | Change nickname |
 | POST | `/me/password` | Change password (requires the old password); signs out every session and returns a new token pair |
-| POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI |
-| POST | `/me/totp/enable` | Enable TOTP after confirming one code; returns the profile with `recovery_codes`, shown this once |
+| POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI. While TOTP is on, only in the re-enroll window |
+| POST | `/me/totp/enable` | Enable TOTP after confirming one code (in the re-enroll window: replace the authenticator); returns the profile with `recovery_codes`, shown this once |
 | POST | `/me/totp/disable` | Disable TOTP with a TOTP `code` or a `recovery_code`; the recovery codes are deleted |
 | POST | `/me/totp/recovery-codes` | Issue a new set of recovery codes (requires a TOTP code); the old set stops working |
 
@@ -89,6 +89,7 @@ Registering a pending email again replaces its password and nickname, so a playe
 - A login with a code is logged as `recovery_code`, and the player gets a mail saying so, with the number of codes left. Turning TOTP off with a code mails the player too. A code is spent in the same transaction as what it was used for (the login log and tokens, or turning TOTP off), so an error does not lose it. A mail that fails is logged and does not fail the request.
 - `/me/totp/recovery-codes` replaces the set; it takes a TOTP code only, so someone holding only the old codes cannot get new ones. Disabling TOTP deletes the codes.
 - `/me` (and the TOTP responses) include `recovery_codes_left` while TOTP is on.
+- A sign-in with a code opens the **re-enroll window** (`auth.totpReenrollWindow`, 30 minutes by default; `totp_reenroll_until` in `/me` while open). In it `/me/totp/setup` and `/me/totp/enable` work although TOTP is on: confirming the new app's code replaces the secret, voids the old codes, issues a new set, closes the window and mails the player. Turning TOTP off closes it too. Whoever has the password and one code can do the same; the mails after the sign-in and after the replacement are what tells the player.
 
 #### From a lost authenticator to signing in again
 
@@ -123,21 +124,29 @@ flowchart TD
         spend --> mail1["Mail: a code was used,<br/>N left"]
     end
 
-    mail1 --> left{"Any recovery<br/>code left?"}
-    left -- no --> stuck2(["Signed in, but TOTP cannot be turned off<br/>or re-issued without the app (*)"])
+    mail1 --> win["Re-enroll window opens<br/>(30 min, auth.totpReenrollWindow)"]
 
-    subgraph S3["3 · Restore two-step verification"]
-        left -- yes --> off["Security page: turn off with another code<br/>POST /me/totp/disable {recovery_code}"]
-        off --> mail2["Mail: TOTP turned off<br/>with a recovery code"]
-        mail2 --> cleared["TOTP off, all codes deleted"]
-        cleared --> setup["Set up on the new device<br/>POST /me/totp/setup → /me/totp/enable"]
-        setup --> fresh["10 new recovery codes:<br/>copy or download, then save"]
+    subgraph S3["3 · Replace the authenticator"]
+        win --> page["Security page, opened right after the sign-in:<br/>Set up a new authenticator"]
+        page --> intime{"Window still open?"}
+        intime -- no --> again{"Another recovery<br/>code left?"}
+        intime -- yes --> setup["Scan with the new device<br/>POST /me/totp/setup"]
+        setup --> confirm{"Code from the<br/>new app right?"}
+        confirm -- no --> retry["400 InvalidOTP<br/>(old authenticator and codes still valid)"]
+        retry --> setup
+        confirm -- yes --> replaced["POST /me/totp/enable: the new secret replaces<br/>the old one, old codes void, 10 new codes,<br/>window closes"]
+        replaced --> mail2["Mail: authenticator replaced"]
+        mail2 --> fresh["Copy or download<br/>the new codes, then save"]
     end
 
-    fresh --> done(["Two-step verification on again,<br/>with a new set of codes"])
+    again -- "yes: sign in again,<br/>a new window" --> login
+    again -- no --> stuck
+    fresh --> done(["Two-step verification on again with the new device,<br/>and a new set of codes"])
 ```
 
-(*) Gaps today. A new set needs an app code (so that someone holding only the old codes cannot get new ones), so getting back in takes **two** codes: one to sign in and one to turn TOTP off. A player with one code left gets in once but cannot turn TOTP off; a player with none cannot get in. Admin has no action that resets a player's TOTP yet. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
+One recovery code is enough to get back in: the sign-in with it opens the re-enroll window, in which the player sets up a new authenticator without a code from the lost one. Until the new app's code is confirmed nothing changes, so a setup left unfinished keeps the old authenticator and the codes left.
+
+(*) A player with no recovery code left cannot get back in alone, and admin has no action that resets a player's TOTP yet. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
 
 What auth does on the recovery code step:
 
@@ -169,6 +178,7 @@ sequenceDiagram
             A->>D: users.last_login_*, login_logs = recovery_code,<br/>refresh token
             A->>D: COMMIT
             A->>R: delete the mfa token
+            A->>R: SET auth:totp_reenroll:{uid} (30 min)
             A->>M: mail: a code was used, N left
             A-->>C: 200 {tokens}
         end
@@ -220,6 +230,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `auth:verify_cd:{purpose}:{email}` | Resend cooldown | 60 seconds |
 | `auth:mfa:{mfa_token}` | Pending second step | 5 minutes |
 | `auth:totp_used:{uid}:{step}` | TOTP replay protection | 90 seconds |
+| `auth:totp_reenroll:{uid}` | The re-enroll window, after a recovery-code sign-in | 30 minutes (`auth.totpReenrollWindow`) |
 | `auth:totp_fail:{uid}` | TOTP attempts since the last success (counted before checking, so concurrent requests cannot bypass the limit) | 15 minutes from the first attempt |
 | `auth:tv:{uid}` | Token version | none |
 | `auth:rl:{scope}:{key}` | Rate limits (per IP or per player) | per rule |
@@ -246,7 +257,7 @@ Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKe
 ## Tests
 
 - Unit tests in go-framework: `security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `authx` (expiry, token version, audience, foreign keys, `alg=none`), `httpx`.
-- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token.
 
 ## Email
 

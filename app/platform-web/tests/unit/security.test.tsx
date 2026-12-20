@@ -112,6 +112,34 @@ describe('Security', () => {
         expect(api.session.user?.totp_enabled).toBe(false);
     });
 
+    it('replaces the authenticator after a recovery-code sign-in', async () => {
+        const until = '2026-12-20T10:30:00Z';
+        const { api, calls } = setup({ ...on, recovery_codes_left: 9, totp_reenroll_until: until }, (c) => {
+            if (c.url.endsWith('/me/totp/setup')) return { status: 200, body: { data: { secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x' } } };
+            return { status: 200, body: { data: { ...on, recovery_codes: codes } } };
+        });
+        const box = await screen.findByTestId('reenroll');
+        expect(box.textContent).toContain('You signed in with a recovery code.');
+        fireEvent.click(within(box).getByRole('button', { name: 'Set up a new authenticator' }));
+        await screen.findByTestId('totp-key');
+        // only the new authenticator's form while it is set up
+        expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull();
+        fill('Code', '123456');
+        fireEvent.click(screen.getByRole('button', { name: 'Replace authenticator' }));
+        await screen.findByTestId('recovery-codes');
+        expect(posts(calls).map((c) => c.url)).toEqual(['http://auth/me/totp/setup', 'http://auth/me/totp/enable']);
+        expect(api.session.user?.totp_reenroll_until).toBeUndefined();
+        fireEvent.click(screen.getByRole('button', { name: "I've saved them" }));
+        await screen.findByTestId('codes-left');
+        expect(screen.queryByTestId('reenroll')).toBeNull();
+    });
+
+    it('offers no replacement without a recovery-code sign-in', async () => {
+        setup(on, () => ({ status: 500 }));
+        await screen.findByTestId('codes-left');
+        expect(screen.queryByTestId('reenroll')).toBeNull();
+    });
+
     it('downloads the codes as a text file', () => {
         expect(codesFile('a@b.c', codes.slice(0, 2))).toBe('Slot Demo recovery codes for a@b.c\nEach code works once.\n\naaaa-bbbb-cccc-0000\naaaa-bbbb-cccc-0001\n');
     });
