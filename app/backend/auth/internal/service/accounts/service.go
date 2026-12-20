@@ -379,15 +379,18 @@ func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code, recovery
 	if !u.TotpEnabled {
 		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "totp not enabled")
 	}
-	if recoveryCode != "" {
-		err = s.recovery.Use(ctx, u, recoveryCode)
-	} else {
-		err = s.mfa.VerifySealed(ctx, userID, u.TotpSecretEnc, code)
-	}
-	if err != nil {
-		return nil, err
+	if recoveryCode == "" {
+		if err := s.mfa.VerifySealed(ctx, userID, u.TotpSecretEnc, code); err != nil {
+			return nil, err
+		}
 	}
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+		// the code is spent with the change, or not at all
+		if recoveryCode != "" {
+			if err := s.recovery.Use(ctx, tx, u, recoveryCode); err != nil {
+				return err
+			}
+		}
 		if err := s.users.Update(tx, userID, map[string]any{"totp_secret_enc": nil, "totp_enabled": false}); err != nil {
 			return err
 		}
@@ -395,6 +398,9 @@ func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code, recovery
 	})
 	if err != nil {
 		return nil, err
+	}
+	if recoveryCode != "" {
+		s.recovery.Notify(ctx, u, true)
 	}
 	return s.Me(ctx, userID)
 }

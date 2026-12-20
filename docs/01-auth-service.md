@@ -86,7 +86,7 @@ Registering a pending email again replaces its password and nickname, so a playe
 - Enabling TOTP issues 10 codes, returned once in `recovery_codes` and never again. Each is 80 random bits in Crockford base32, shown as `xxxx-xxxx-xxxx-xxxx`; input ignores case, dashes and spaces, and reads O as 0 and I/L as 1.
 - Only the SHA-256 of a code is stored (`totp_recovery_codes`). With 80 random bits a fast hash is enough: there is nothing to guess from.
 - A code works once, in place of a TOTP code, at `/login/mfa` and `/me/totp/disable`. Wrong codes count toward the same failure limit as TOTP codes (and the 5 attempts of an `mfa_token`).
-- A login with a code is logged as `recovery_code`, and the player gets a mail saying so, with the number of codes left; a mail that fails is logged and does not fail the login.
+- A login with a code is logged as `recovery_code`, and the player gets a mail saying so, with the number of codes left. Turning TOTP off with a code mails the player too; the code is spent in the same transaction as the change. A mail that fails is logged and does not fail the request.
 - `/me/totp/recovery-codes` replaces the set; it takes a TOTP code only, so someone holding only the old codes cannot get new ones. Disabling TOTP deletes the codes.
 - `/me` (and the TOTP responses) include `recovery_codes_left` while TOTP is on.
 

@@ -116,17 +116,17 @@ func (s *Service) Left(ctx context.Context, userID uint64) (int, error) {
 	return s.codes.CountLeft(s.db(ctx), userID)
 }
 
-// Use spends one of u's codes in place of a TOTP code. A wrong, used or
-// malformed code is apierr.InvalidOTPError and counts toward the TOTP
-// failure limit. On success the player is mailed, so a code used by someone
-// else does not go unnoticed; a mail that fails is logged, not returned.
-func (s *Service) Use(ctx context.Context, u *entity.User, code string) error {
-	err := s.guard.Attempt(ctx, u.ID, func() error {
+// Use spends one of u's codes in place of a TOTP code, in db (a transaction
+// when the caller has more to change). A wrong, used or malformed code is
+// apierr.InvalidOTPError and counts toward the TOTP failure limit. The
+// caller tells the player with Notify once its change is done.
+func (s *Service) Use(ctx context.Context, db *gorm.DB, u *entity.User, code string) error {
+	return s.guard.Attempt(ctx, u.ID, func() error {
 		normal, ok := Normalize(code)
 		if !ok {
 			return apierr.InvalidOTPError
 		}
-		used, err := s.codes.Use(s.db(ctx), u.ID, Hash(normal))
+		used, err := s.codes.Use(db, u.ID, Hash(normal))
 		if err != nil {
 			return err
 		}
@@ -135,16 +135,22 @@ func (s *Service) Use(ctx context.Context, u *entity.User, code string) error {
 		}
 		return nil
 	})
-	if err != nil {
-		return err
+}
+
+// Notify mails the player that a recovery code was used, so a code used by
+// someone else does not go unnoticed: to sign in, with the number of codes
+// left, or to turn TOTP off. A mail that fails is logged, not returned.
+func (s *Service) Notify(ctx context.Context, u *entity.User, totpOff bool) {
+	left := -1
+	if !totpOff {
+		n, err := s.Left(ctx, u.ID)
+		if err != nil {
+			s.logger.Warn("count recovery codes", zap.Uint64("user_id", u.ID), zap.Error(err))
+		} else {
+			left = n
+		}
 	}
-	left, err := s.Left(ctx, u.ID)
-	if err != nil {
-		s.logger.Warn("count recovery codes", zap.Uint64("user_id", u.ID), zap.Error(err))
-		left = -1
-	}
-	if err := s.mailer.SendRecoveryCodeUsed(ctx, u.Email, left); err != nil {
+	if err := s.mailer.SendRecoveryCodeUsed(ctx, u.Email, left, totpOff); err != nil {
 		s.logger.Warn("mail recovery code used", zap.Uint64("user_id", u.ID), zap.Error(err))
 	}
-	return nil
 }

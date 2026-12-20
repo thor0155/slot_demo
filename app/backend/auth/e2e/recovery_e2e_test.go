@@ -121,6 +121,7 @@ func TestRecoveryCodeDisablesTOTP(t *testing.T) {
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	require.Equal(t, false, resp.Map(t)["totp_enabled"])
 	require.Nil(t, codesLeft(t, p.access), "no count while TOTP is off")
+	require.Contains(t, e2ekit.WaitMail(t, p.email, "recovery code"), "used to turn off TOTP")
 
 	login := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": p.email, "password": p.password}, nil)
 	require.Equal(t, 200, login.Status, "%s", login.Raw)

@@ -16,7 +16,11 @@ const member: MemberDetail = {
     created_at: '2026-12-01T00:00:00Z',
     last_login_ip: '10.0.0.9',
     failed_login_count: 0,
-    recent_logins: [{ ip: '10.0.0.9', user_agent: 'Firefox', result: 'success', created_at: '2026-12-10T08:00:00Z' }],
+    recent_logins: [
+        { ip: '10.0.0.9', user_agent: 'Firefox', result: 'success', created_at: '2026-12-10T08:00:00Z' },
+        { ip: '10.0.0.8', user_agent: 'Firefox', result: 'recovery_code', created_at: '2026-12-09T08:00:00Z' },
+        { ip: '10.0.0.7', user_agent: 'curl', result: 'mfa_failed', created_at: '2026-12-08T08:00:00Z' },
+    ],
     wallet: { balance: 100000, updated_at: '2026-12-10T08:00:00Z' },
 };
 
@@ -54,6 +58,10 @@ describe('Member detail', () => {
         expect(await screen.findByText('player@example.test')).toBeTruthy();
         expect((await screen.findByTestId('balance')).textContent).toContain('1,000.00');
         expect(screen.getByText('10.0.0.9', { selector: 'td' })).toBeTruthy();
+        // a recovery-code sign-in is not shown as a failure
+        expect(screen.getByText('success').className).toContain('green');
+        expect(screen.getByText('recovery_code').className).toContain('orange');
+        expect(screen.getByText('mfa_failed').className).toContain('red');
         // a viewer sees no ban or adjust
         expect(screen.queryByRole('button', { name: /Ban/ })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Adjust balance' })).toBeNull();

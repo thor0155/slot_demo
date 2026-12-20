@@ -150,7 +150,7 @@ return redis.call("HGET", KEYS[1], "uid")`)
 // LoginMFA completes a login started by Login with the TOTP code.
 // LoginMFA ends a login with a TOTP code or, when the authenticator is lost,
 // a recovery code (exactly one of them). A recovery-code login is logged as
-// such, and the recovery service mails the player.
+// such and mailed to the player.
 func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode string, meta model.ClientMeta) (*model.TokenPair, error) {
 	key := mfaKey(mfaToken)
 	uidStr, err := mfaScript.Run(ctx, s.redis(), []string{key}, s.cfg.MaxCodeAttempts).Text()
@@ -174,7 +174,7 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 	result := entity.LoginResultSuccess
 	if recoveryCode != "" {
 		result = entity.LoginResultRecoveryCode
-		err = s.recovery.Use(ctx, u, recoveryCode)
+		err = s.recovery.Use(ctx, s.db(ctx), u, recoveryCode)
 	} else {
 		err = s.mfa.VerifySealed(ctx, u.ID, u.TotpSecretEnc, code)
 	}
@@ -183,7 +183,11 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 		return nil, err
 	}
 	s.redis().Del(ctx, key)
-	return s.complete(ctx, u, meta, result)
+	pair, err := s.complete(ctx, u, meta, result)
+	if err == nil && recoveryCode != "" {
+		s.recovery.Notify(ctx, u, false)
+	}
+	return pair, err
 }
 
 func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta, result string) (*model.TokenPair, error) {

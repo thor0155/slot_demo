@@ -25,9 +25,10 @@ type Sender interface {
 	SendVerifyCode(ctx context.Context, to, code string, ttl time.Duration) error
 	SendResetCode(ctx context.Context, to, code string, ttl time.Duration) error
 	SendAlreadyRegistered(ctx context.Context, to string) error
-	// SendRecoveryCodeUsed tells the player a recovery code was used; left
-	// is the number of codes left, or negative when unknown.
-	SendRecoveryCodeUsed(ctx context.Context, to string, left int) error
+	// SendRecoveryCodeUsed tells the player a recovery code was used: to
+	// sign in, with left codes left (negative when unknown), or, with
+	// totpOff, to turn TOTP off.
+	SendRecoveryCodeUsed(ctx context.Context, to string, left int, totpOff bool) error
 }
 
 type SMTPMailer struct {
@@ -57,15 +58,21 @@ func (m *SMTPMailer) SendAlreadyRegistered(ctx context.Context, to string) error
 			"Someone tried to register with this email, but the account already exists. Use \"forgot password\" if you cannot log in.\n")
 }
 
-func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to string, left int) error {
+func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to string, left int, totpOff bool) error {
+	const subject = "SlotDemo 已使用救援碼 / A recovery code was used"
+	if totpOff {
+		return m.send(ctx, to, subject,
+			"您的帳號剛以一組救援碼停用了 TOTP 兩步驟驗證，其餘救援碼已一併作廢。若非本人操作，請立即變更密碼並重新啟用 TOTP。\n\n"+
+				"A recovery code was just used to turn off TOTP on your account; the other codes no longer work. If it was not you, change your password and turn TOTP back on now.\n")
+	}
 	zh, en := "", ""
 	if left >= 0 {
 		zh = fmt.Sprintf("剩餘 %d 組救援碼。", left)
 		en = fmt.Sprintf(" %d recovery codes are left.", left)
 	}
-	return m.send(ctx, to, "SlotDemo 已使用救援碼 / A recovery code was used",
-		"您的帳號剛以一組 TOTP 救援碼完成驗證。"+zh+"若非本人操作，請立即變更密碼並重新產生救援碼。\n\n"+
-			"A TOTP recovery code was just used on your account."+en+" If it was not you, change your password and issue new recovery codes now.\n")
+	return m.send(ctx, to, subject,
+		"您的帳號剛以一組 TOTP 救援碼登入。"+zh+"若非本人操作，請立即變更密碼並重新產生救援碼。\n\n"+
+			"A TOTP recovery code was just used to sign in to your account."+en+" If it was not you, change your password and issue new recovery codes now.\n")
 }
 
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {
