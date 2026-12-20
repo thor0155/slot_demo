@@ -90,6 +90,91 @@ Registering a pending email again replaces its password and nickname, so a playe
 - `/me/totp/recovery-codes` replaces the set; it takes a TOTP code only, so someone holding only the old codes cannot get new ones. Disabling TOTP deletes the codes.
 - `/me` (and the TOTP responses) include `recovery_codes_left` while TOTP is on.
 
+#### From a lost authenticator to signing in again
+
+The player's path, from losing the authenticator to having two-step verification working again on a new device:
+
+```mermaid
+flowchart TD
+    start(["Authenticator lost<br/>(phone lost or reset, app deleted)"]) --> login
+
+    subgraph S1["1 · Sign in"]
+        login["Email + password<br/>POST /login"] --> pw{"Password right<br/>and account not locked?"}
+        pw -- no --> pwfail["401 InvalidCredentials<br/>(5 failures lock 15 min)"]
+        pwfail --> login
+        pw -- yes --> token["mfa_required + mfa_token<br/>(5 min, 5 attempts)"]
+    end
+
+    token --> has{"Has a saved<br/>recovery code?"}
+    has -- no --> stuck(["No self-service path:<br/>contact support (*)"])
+
+    subgraph S2["2 · Recovery code step"]
+        has -- yes --> enter["Use a recovery code<br/>POST /login/mfa {recovery_code}"]
+        enter --> tok{"mfa_token still valid?<br/>(each try uses one of its 5)"}
+        tok -- no --> expired["401 InvalidToken"]
+        expired --> login
+        tok -- yes --> lim{"Under the failure limit?<br/>(5 wrong TOTP or recovery<br/>codes in 15 min)"}
+        lim -- no --> wait["429 TooManyRequests:<br/>wait, then retry<br/>(the try still used one of the token's 5)"]
+        wait --> enter
+        lim -- yes --> ok{"Code well-formed,<br/>issued to this player<br/>and unused?"}
+        ok -- no --> wrong["400 InvalidOTP<br/>(counts as a failure)"]
+        wrong --> enter
+        ok -- yes --> spend["One transaction: spend the code,<br/>login_logs = recovery_code, issue tokens"]
+        spend --> mail1["Mail: a code was used,<br/>N left"]
+    end
+
+    mail1 --> left{"Any recovery<br/>code left?"}
+    left -- no --> stuck2(["Signed in, but TOTP cannot be turned off<br/>or re-issued without the app (*)"])
+
+    subgraph S3["3 · Restore two-step verification"]
+        left -- yes --> off["Security page: turn off with another code<br/>POST /me/totp/disable {recovery_code}"]
+        off --> mail2["Mail: TOTP turned off<br/>with a recovery code"]
+        mail2 --> cleared["TOTP off, all codes deleted"]
+        cleared --> setup["Set up on the new device<br/>POST /me/totp/setup → /me/totp/enable"]
+        setup --> fresh["10 new recovery codes:<br/>copy or download, then save"]
+    end
+
+    fresh --> done(["Two-step verification on again,<br/>with a new set of codes"])
+```
+
+(*) Gaps today. A new set needs an app code (so that someone holding only the old codes cannot get new ones), so getting back in takes **two** codes: one to sign in and one to turn TOTP off. A player with one code left gets in once but cannot turn TOTP off; a player with none cannot get in. Admin has no action that resets a player's TOTP yet. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
+
+What auth does on the recovery code step:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant D as MySQL
+    participant M as SMTP
+    C->>A: POST /login/mfa {mfa_token, recovery_code}
+    A->>R: mfa token: attempts +1 (at most 5), read uid
+    A->>D: user active, TOTP on?
+    A->>D: BEGIN
+    A->>R: auth:totp_fail:{uid} +1 (before checking)
+    alt at the failure limit
+        A->>D: ROLLBACK
+        A->>D: login_logs = mfa_failed
+        A-->>C: 429 TooManyRequests
+    else under the limit
+        A->>A: normalize the code, SHA-256
+        A->>D: UPDATE totp_recovery_codes SET used_at<br/>WHERE user, hash, used_at IS NULL
+        alt no row updated (wrong or used)
+            A->>D: ROLLBACK
+            A->>D: login_logs = mfa_failed
+            A-->>C: 400 InvalidOTP
+        else one row updated
+            A->>R: delete totp_fail
+            A->>D: users.last_login_*, login_logs = recovery_code,<br/>refresh token
+            A->>D: COMMIT
+            A->>R: delete the mfa token
+            A->>M: mail: a code was used, N left
+            A-->>C: 200 {tokens}
+        end
+    end
+```
+
 ### Refresh token rotation and reuse detection
 
 - Every refresh invalidates the old token and issues a new one in the same `family_id`.

@@ -51,6 +51,22 @@ describe('Login', () => {
         expect(api.session.accessToken).toBe('access-1');
     });
 
+    it('signs in with a recovery code in place of the TOTP code', async () => {
+        const { api, calls } = setup((c) => {
+            if (c.url.endsWith('/login')) return { status: 200, body: { data: { mfa_required: true, mfa_token: 'm1' } } };
+            return { status: 200, body: { data: pair(1) } };
+        });
+        fill('Email', 'a@b.c');
+        fill('Password', 'secret123');
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }));
+        fill('Recovery code', ' abcd-efgh-jkmn-pqrs ');
+        fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+        await screen.findByText('lobby page');
+        expect(calls[1].body).toEqual({ mfa_token: 'm1', recovery_code: 'abcd-efgh-jkmn-pqrs' });
+        expect(api.session.accessToken).toBe('access-1');
+    });
+
     it('shows the error in the user language', async () => {
         setup(() => ({ status: 401, body: { error: { code: 'InvalidCredentials', message: 'raw' } } }));
         fill('Email', 'a@b.c');

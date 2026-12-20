@@ -8,6 +8,19 @@ export interface LoginResult {
     tokens?: TokenPair;
 }
 
+/** The second step: a code from the authenticator app or a recovery code. */
+export type SecondFactor = { code: string } | { recovery_code: string };
+
+/** The profile with a new set of recovery codes, answered only this once. */
+export interface TotpRecovery extends UserInfo {
+    recovery_codes: string[];
+}
+
+/** The profile without the codes, to keep or cache. */
+export function withoutCodes({ recovery_codes: _, ...user }: TotpRecovery): UserInfo {
+    return user;
+}
+
 export interface TotpSetup {
     secret: string;
     otpauth_uri: string;
@@ -32,8 +45,8 @@ export class AuthApi {
         return this.http.post('/login', { email, password }, false);
     }
 
-    loginMfa(mfaToken: string, code: string): Promise<TokenPair> {
-        return this.http.post('/login/mfa', { mfa_token: mfaToken, code }, false);
+    loginMfa(mfaToken: string, factor: SecondFactor): Promise<TokenPair> {
+        return this.http.post('/login/mfa', { mfa_token: mfaToken, ...factor }, false);
     }
 
     refresh(refreshToken: string): Promise<TokenPair> {
@@ -69,11 +82,17 @@ export class AuthApi {
         return this.http.post('/me/totp/setup');
     }
 
-    totpEnable(code: string): Promise<UserInfo> {
+    /** Turns two-step verification on; answers the first recovery codes. */
+    totpEnable(code: string): Promise<TotpRecovery> {
         return this.http.post('/me/totp/enable', { code });
     }
 
-    totpDisable(code: string): Promise<UserInfo> {
-        return this.http.post('/me/totp/disable', { code });
+    totpDisable(factor: SecondFactor): Promise<UserInfo> {
+        return this.http.post('/me/totp/disable', factor);
+    }
+
+    /** A new set of recovery codes (the old set stops working); needs an app code. */
+    newRecoveryCodes(code: string): Promise<TotpRecovery> {
+        return this.http.post('/me/totp/recovery-codes', { code });
     }
 }

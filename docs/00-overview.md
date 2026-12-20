@@ -204,7 +204,7 @@ slot_demo/
    - **7.6** cleanup: admin's leftover HTTP client of the internal APIs removed (it now reads only platform's public icons), documents updated ✅
 8. TOTP recovery codes for players: a player who loses the authenticator signs in and turns TOTP off without support
    - **8.1** auth: turning TOTP on also issues 10 single-use recovery codes, shown once and stored as hashes; `/login/mfa` and `/me/totp/disable` take a recovery code in place of a TOTP code (the same attempt limits); the player can issue a new set (with a TOTP code), which voids the old one; the profile tells how many are left; using one is written to `login_logs` and emails the player ✅
-   - **8.2** platform-web: the codes after turning TOTP on (copy, download), "use a recovery code" on the sign-in TOTP step, a new set and the count on the security page; UI tests
+   - **8.2** platform-web: the codes after turning TOTP on (copy, download), "use a recovery code" on the sign-in TOTP step, a new set and the count on the security page; UI tests ✅
 9. Admin hardening, as back offices usually are
    - **9.1** step-up: a sensitive action (a wallet adjustment, a new role or status, a TOTP reset, a new admin) needs a fresh TOTP code, good for 5 minutes, even within a session; the admin web asks for it when the API says so
    - **9.2** two-person approval: an adjustment above a threshold becomes a request another admin with the permission approves or rejects (never the one who asked); only the approval moves money; requests expire; both steps are audited

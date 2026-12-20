@@ -1,0 +1,118 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApi } from '../../src/api';
+import { AppProvider } from '../../src/context';
+import { I18nProvider } from '../../src/i18n';
+import { codesFile } from '../../src/pages/member/RecoveryCodes';
+import Security from '../../src/pages/member/Security';
+import { MemStore, fakeFetch, pair, user, type Call } from './helpers';
+
+const config = { authUrl: 'http://auth', platformUrl: 'http://platform', paymentUrl: 'http://payment' };
+const codes = Array.from({ length: 10 }, (_, i) => `aaaa-bbbb-cccc-000${i}`);
+const on = { ...user, totp_enabled: true, recovery_codes_left: 10 };
+
+afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+});
+
+function setup(me: object, handler: (c: Call) => { status: number; body?: unknown }) {
+    const f = fakeFetch((c) => (c.method === 'GET' && c.url.endsWith('/me') ? { status: 200, body: { data: me } } : handler(c)));
+    const api = createApi(config, new MemStore(), f.fn);
+    api.session.set(pair(1));
+    render(
+        <AppProvider api={api} config={config}>
+            <I18nProvider lang="en">
+                <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                    <MemoryRouter>
+                        <Security />
+                    </MemoryRouter>
+                </QueryClientProvider>
+            </I18nProvider>
+        </AppProvider>,
+    );
+    return { api, calls: f.calls };
+}
+
+function fill(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+const posts = (calls: Call[]) => calls.filter((c) => c.method === 'POST');
+
+describe('Security', () => {
+    it('shows the recovery codes once after turning two-step verification on', async () => {
+        const writeText = vi.fn(async () => {});
+        vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+        const { api, calls } = setup(user, (c) => {
+            if (c.url.endsWith('/me/totp/setup')) return { status: 200, body: { data: { secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x' } } };
+            return { status: 200, body: { data: { ...on, recovery_codes: codes } } };
+        });
+        fireEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+        await screen.findByTestId('totp-key');
+        fill('Code', '123456');
+        fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+
+        const shown = await screen.findByTestId('recovery-codes');
+        expect(within(shown).getAllByRole('listitem').map((li) => li.textContent)).toEqual(codes);
+        // the codes are not kept: not in the stored session
+        expect(api.session.user).not.toHaveProperty('recovery_codes');
+        expect(JSON.stringify(api.session.user)).not.toContain(codes[0]);
+        expect(api.session.user?.totp_enabled).toBe(true);
+        expect(posts(calls)[1].body).toEqual({ code: '123456' });
+
+        fireEvent.click(within(shown).getByRole('button', { name: 'Copy' }));
+        await screen.findByText('Copied.');
+        expect(writeText).toHaveBeenCalledWith(codes.join('\n'));
+
+        fireEvent.click(within(shown).getByRole('button', { name: "I've saved them" }));
+        await waitFor(() => expect(screen.queryByTestId('recovery-codes')).toBeNull());
+        expect(screen.getByTestId('codes-left').textContent).toBe('Recovery codes left: 10');
+    });
+
+    it('says so when the codes cannot be copied', async () => {
+        vi.stubGlobal('navigator', { ...navigator, clipboard: undefined });
+        setup(on, () => ({ status: 200, body: { data: { ...on, recovery_codes: codes } } }));
+        await screen.findByTestId('codes-left');
+        const form = screen.getByRole('button', { name: 'New recovery codes' }).closest('form')!;
+        fireEvent.change(within(form).getByLabelText('Code'), { target: { value: '654321' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'New recovery codes' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('Could not copy. Download the codes instead.');
+    });
+
+    it('makes a new set with an app code', async () => {
+        const { calls } = setup(on, () => ({ status: 200, body: { data: { ...on, recovery_codes: codes } } }));
+        await screen.findByTestId('codes-left');
+        const form = screen.getByRole('button', { name: 'New recovery codes' }).closest('form')!;
+        fireEvent.change(within(form).getByLabelText('Code'), { target: { value: '654321' } });
+        fireEvent.click(within(form).getByRole('button', { name: 'New recovery codes' }));
+        await screen.findByTestId('recovery-codes');
+        expect(posts(calls)[0].url).toBe('http://auth/me/totp/recovery-codes');
+        expect(posts(calls)[0].body).toEqual({ code: '654321' });
+    });
+
+    it('warns when few codes are left', async () => {
+        setup({ ...on, recovery_codes_left: 2 }, () => ({ status: 500 }));
+        expect((await screen.findByTestId('codes-left')).textContent).toBe('Recovery codes left: 2');
+        expect(screen.getByText('Few recovery codes are left. Make a new set.')).toBeTruthy();
+    });
+
+    it('turns two-step verification off with a recovery code', async () => {
+        const { api, calls } = setup(on, () => ({ status: 200, body: { data: user } }));
+        await screen.findByTestId('codes-left');
+        fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }));
+        fill('Recovery code', 'aaaa-bbbb-cccc-0001');
+        fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+        await screen.findByText('Two-step verification is off.');
+        expect(posts(calls)[0].url).toBe('http://auth/me/totp/disable');
+        expect(posts(calls)[0].body).toEqual({ recovery_code: 'aaaa-bbbb-cccc-0001' });
+        expect(api.session.user?.totp_enabled).toBe(false);
+    });
+
+    it('downloads the codes as a text file', () => {
+        expect(codesFile('a@b.c', codes.slice(0, 2))).toBe('Slot Demo recovery codes for a@b.c\nEach code works once.\n\naaaa-bbbb-cccc-0000\naaaa-bbbb-cccc-0001\n');
+    });
+});

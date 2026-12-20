@@ -15,6 +15,8 @@ export interface UserInfo {
     nickname: string;
     status: string;
     totp_enabled: boolean;
+    /** Unused recovery codes, while two-step verification is on. */
+    recovery_codes_left?: number;
     last_login_at?: string;
     created_at?: string;
 }

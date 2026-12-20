@@ -261,6 +261,27 @@ body,
     border-radius: 8px;
     word-break: break-all;
 }
+/* recovery codes, two columns */
+.codes {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    gap: 6px 32px;
+    margin: 0;
+    padding: 12px 12px 12px 36px;
+    background: #f5f6fb;
+    border-radius: 8px;
+    font-family: ui-monospace, monospace;
+    font-size: 15px;
+}
+.codes code {
+    background: none;
+}
+/* one column on a phone: two would not fit beside the card's padding */
+@media (max-width: 760px) {
+    .codes {
+        grid-template-columns: max-content;
+    }
+}
 .qr {
     padding: 12px;
     background: #fff;
