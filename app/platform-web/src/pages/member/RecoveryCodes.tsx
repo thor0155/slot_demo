@@ -1,6 +1,7 @@
 import { CopyOutlined, DownloadOutlined, KeyOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Button, Flex, Form, Typography } from 'antd';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Field, Notice } from '../../components';
 import { useI18n } from '../../i18n';
 
@@ -92,26 +93,11 @@ export default function RecoveryCodes({ email, codes, onDone }: { email: string;
     }
 
     return (
-        <Flex vertical gap={12} style={{ marginBottom: 16 }} className="print-codes" data-testid="recovery-codes">
-            {/* on paper: whose codes these are, in place of the page around them */}
-            <div className="print-only">
-                <Typography.Title level={4}>{t('security.printTitle', { email })}</Typography.Title>
-                <Typography.Paragraph>{t('security.printHint')}</Typography.Paragraph>
-            </div>
-            <Typography.Text strong className="no-print">
-                {t('security.codesTitle')}
-            </Typography.Text>
-            <Typography.Text type="secondary" className="no-print">
-                {t('security.codesHint')}
-            </Typography.Text>
-            <ol className="codes">
-                {codes.map((c) => (
-                    <li key={c}>
-                        <code>{c}</code>
-                    </li>
-                ))}
-            </ol>
-            <Flex gap={8} wrap className="no-print">
+        <Flex vertical gap={12} style={{ marginBottom: 16 }} data-testid="recovery-codes">
+            <Typography.Text strong>{t('security.codesTitle')}</Typography.Text>
+            <Typography.Text type="secondary">{t('security.codesHint')}</Typography.Text>
+            <CodeList codes={codes} />
+            <Flex gap={8} wrap>
                 <Button icon={<CopyOutlined aria-hidden />} onClick={copy}>
                     {t('security.copy')}
                 </Button>
@@ -127,6 +113,27 @@ export default function RecoveryCodes({ email, codes, onDone }: { email: string;
             </Flex>
             {copied === true && <Notice kind="success">{t('security.copied')}</Notice>}
             {copied === false && <Notice kind="error">{t('security.copyFailed')}</Notice>}
+            {/* the paper: outside the app, which print hides, so the sheet starts at the top of page one */}
+            {createPortal(
+                <div className="print-sheet" data-testid="print-sheet">
+                    <h1>{t('security.printTitle', { email })}</h1>
+                    <p>{t('security.printHint')}</p>
+                    <CodeList codes={codes} />
+                </div>,
+                document.body,
+            )}
         </Flex>
+    );
+}
+
+function CodeList({ codes }: { codes: string[] }) {
+    return (
+        <ol className="codes">
+            {codes.map((c) => (
+                <li key={c}>
+                    <code>{c}</code>
+                </li>
+            ))}
+        </ol>
     );
 }

@@ -282,28 +282,21 @@ body,
         grid-template-columns: max-content;
     }
 }
-/* printing the recovery codes: only them, with whose they are */
-.print-only {
+/* printing the recovery codes: a sheet outside the app (#root), so the
+   paper starts with them and carries nothing else */
+.print-sheet {
     display: none;
 }
 @media print {
-    body * {
-        visibility: hidden;
+    #root {
+        display: none;
     }
-    .print-codes,
-    .print-codes * {
-        visibility: visible;
-    }
-    .print-codes {
-        position: absolute;
-        inset: 0 auto auto 0;
-        width: 100%;
-    }
-    .print-codes .print-only {
+    .print-sheet {
         display: block;
+        font-family: system-ui, sans-serif;
     }
-    .print-codes .no-print {
-        display: none !important;
+    .print-sheet h1 {
+        font-size: 18px;
     }
 }
 .qr {

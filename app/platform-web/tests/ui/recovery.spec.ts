@@ -46,12 +46,17 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await shown.getByRole('button', { name: 'Download' }).click();
     const file = await readFile(await (await download).path(), 'utf8');
     for (const c of codes) expect(file).toContain(c);
-    // printing shows only the codes and whose they are
+    // printing: the paper starts with the codes and whose they are, nothing else
+    const sheet = page.getByTestId('print-sheet');
+    await expect(sheet).toBeHidden();
     await page.emulateMedia({ media: 'print' });
-    await expect(page.getByText(`Slot Demo recovery codes for ${email}`)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download' })).toBeHidden();
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText(`Slot Demo recovery codes for ${email}`);
+    expect(await sheet.getByRole('listitem').allTextContents()).toEqual(codes);
+    expect((await sheet.boundingBox())!.y).toBeLessThan(50);
+    await expect(page.locator('#root')).toBeHidden();
     await page.emulateMedia({ media: 'screen' });
-    await expect(page.getByText(`Slot Demo recovery codes for ${email}`)).toBeHidden();
+    await expect(sheet).toBeHidden();
     // the list hides; a wrong code keeps asking
     await shown.getByRole('button', { name: "I've saved them" }).click();
     await expect(shown).toHaveCount(0);

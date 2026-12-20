@@ -214,8 +214,11 @@ describe('Security', () => {
         const shown = await screen.findByTestId('recovery-codes');
         fireEvent.click(within(shown).getByRole('button', { name: 'Print' }));
         expect(print).toHaveBeenCalledOnce();
-        // the printed page says whose codes these are
-        expect(shown.textContent).toContain(`Slot Demo recovery codes for ${on.email}`);
+        // the paper: whose codes these are and the codes, outside the app
+        const sheet = screen.getByTestId('print-sheet');
+        expect(sheet.parentElement).toBe(document.body);
+        expect(sheet.textContent).toContain(`Slot Demo recovery codes for ${on.email}`);
+        expect(within(sheet).getAllByRole('listitem').map((li) => li.textContent)).toEqual(codes);
     });
 
     it('compares codes as auth does', () => {
