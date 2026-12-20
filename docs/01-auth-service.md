@@ -28,7 +28,7 @@ Public (prefix `/api/auth/v1`):
 | POST | `/register/verify` | Verify the email with the code **and the password**; returns tokens on success |
 | POST | `/register/resend` | Resend the code (60-second cooldown) |
 | POST | `/login` | Log in. Returns `{mfa_required: false, tokens}`, or for TOTP users `{mfa_required: true, mfa_token}` (short-lived) |
-| POST | `/login/mfa` | Complete login with `mfa_token` + a TOTP `code` or a `recovery_code` (exactly one) |
+| POST | `/login/mfa` | Complete login with `mfa_token` + a TOTP `code` or a `recovery_code` (exactly one); with a recovery code the tokens carry `reenroll` |
 | POST | `/token/refresh` | Exchange a refresh token for a new token pair (rotation) |
 | POST | `/logout` | Revoke the current refresh token family (204) |
 | POST | `/password/forgot` | Send a password reset code |
@@ -36,8 +36,8 @@ Public (prefix `/api/auth/v1`):
 | GET | `/me` | Profile (login required) |
 | PATCH | `/me` | Change nickname |
 | POST | `/me/password` | Change password (requires the old password); signs out every session and returns a new token pair |
-| POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI. While TOTP is on, only in the re-enroll window |
-| POST | `/me/totp/enable` | Enable TOTP after confirming one code (in the re-enroll window: replace the authenticator); returns the profile with `recovery_codes`, shown this once |
+| POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI. While TOTP is on, only with the `reenroll_token` of a recovery-code sign-in |
+| POST | `/me/totp/enable` | Enable TOTP after confirming one code (with a `reenroll_token`: replace the authenticator); returns the profile with `recovery_codes`, shown this once |
 | POST | `/me/totp/disable` | Disable TOTP with a TOTP `code` or a `recovery_code`; the recovery codes are deleted |
 | POST | `/me/totp/recovery-codes` | Issue a new set of recovery codes (requires a TOTP code); the old set stops working |
 
@@ -89,7 +89,7 @@ Registering a pending email again replaces its password and nickname, so a playe
 - A login with a code is logged as `recovery_code`, and the player gets a mail saying so, with the number of codes left. Turning TOTP off with a code mails the player too. A code is spent in the same transaction as what it was used for (the login log and tokens, or turning TOTP off), so an error does not lose it. A mail that fails is logged and does not fail the request.
 - `/me/totp/recovery-codes` replaces the set; it takes a TOTP code only, so someone holding only the old codes cannot get new ones. Disabling TOTP deletes the codes.
 - `/me` (and the TOTP responses) include `recovery_codes_left` while TOTP is on.
-- A sign-in with a code opens the **re-enroll window** (`auth.totpReenrollWindow`, 30 minutes by default; `totp_reenroll_until` in `/me` while open). In it `/me/totp/setup` and `/me/totp/enable` work although TOTP is on: confirming the new app's code replaces the secret, voids the old codes, issues a new set, closes the window and mails the player. Turning TOTP off closes it too. Whoever has the password and one code can do the same; the mails after the sign-in and after the replacement are what tells the player.
+- A sign-in with a code opens the **re-enroll window** (`auth.totpReenrollWindow`, 30 minutes by default). Its token response carries `reenroll: {token, until}`; only the hash of the token is kept (`auth:totp_reenroll:{uid}`), and a later recovery-code sign-in replaces it. With `reenroll_token` in the body, `/me/totp/setup` and `/me/totp/enable` work although TOTP is on. The window belongs to that sign-in, not to the player: another session of the player (an access token left on a shared computer, say) has no token and gets `409`. Confirming the new app's code replaces the secret, voids the old codes, issues a new set, closes the window and mails the player. Turning TOTP off closes it too. Whoever has the password and one code can do the same; the mails after the sign-in and after the replacement are what tells the player.
 
 #### From a lost authenticator to signing in again
 
@@ -124,13 +124,13 @@ flowchart TD
         spend --> mail1["Mail: a code was used,<br/>N left"]
     end
 
-    mail1 --> win["Re-enroll window opens<br/>(30 min, auth.totpReenrollWindow)"]
+    mail1 --> win["Re-enroll window opens for this client:<br/>tokens carry reenroll {token, until}<br/>(30 min, auth.totpReenrollWindow)"]
 
     subgraph S3["3 · Replace the authenticator"]
         win --> page["Security page, opened right after the sign-in:<br/>Set up a new authenticator"]
         page --> intime{"Window still open?"}
         intime -- no --> again{"Another recovery<br/>code left?"}
-        intime -- yes --> setup["Scan with the new device<br/>POST /me/totp/setup"]
+        intime -- yes --> setup["Scan with the new device<br/>POST /me/totp/setup {reenroll_token}"]
         setup --> confirm{"Code from the<br/>new app right?"}
         confirm -- no --> retry["400 InvalidOTP<br/>(old authenticator and codes still valid)"]
         retry --> setup
@@ -178,9 +178,9 @@ sequenceDiagram
             A->>D: users.last_login_*, login_logs = recovery_code,<br/>refresh token
             A->>D: COMMIT
             A->>R: delete the mfa token
-            A->>R: SET auth:totp_reenroll:{uid} (30 min)
+            A->>R: SET auth:totp_reenroll:{uid} = hash of a new token (30 min)
             A->>M: mail: a code was used, N left
-            A-->>C: 200 {tokens}
+            A-->>C: 200 {tokens, reenroll: {token, until}}
         end
     end
 ```
@@ -230,7 +230,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `auth:verify_cd:{purpose}:{email}` | Resend cooldown | 60 seconds |
 | `auth:mfa:{mfa_token}` | Pending second step | 5 minutes |
 | `auth:totp_used:{uid}:{step}` | TOTP replay protection | 90 seconds |
-| `auth:totp_reenroll:{uid}` | The re-enroll window, after a recovery-code sign-in | 30 minutes (`auth.totpReenrollWindow`) |
+| `auth:totp_reenroll:{uid}` | The re-enroll window of a recovery-code sign-in: the SHA-256 of its token | 30 minutes (`auth.totpReenrollWindow`) |
 | `auth:totp_fail:{uid}` | TOTP attempts since the last success (counted before checking, so concurrent requests cannot bypass the limit) | 15 minutes from the first attempt |
 | `auth:tv:{uid}` | Token version | none |
 | `auth:rl:{scope}:{key}` | Rate limits (per IP or per player) | per rule |
@@ -257,7 +257,7 @@ Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKe
 ## Tests
 
 - Unit tests in go-framework: `security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `authx` (expiry, token version, audience, foreign keys, `alg=none`), `httpx`.
-- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window, refused to another session), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token.
 
 ## Email
 

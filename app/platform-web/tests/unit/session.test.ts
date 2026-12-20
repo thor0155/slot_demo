@@ -21,6 +21,23 @@ describe('Session', () => {
         expect(reloaded.user?.email).toBe('a@b.c');
     });
 
+    it('keeps the re-enroll window of a recovery-code sign-in until it is used, ends or the session does', () => {
+        const store = new MemStore();
+        const s = new Session(store);
+        const until = new Date(Date.now() + 60_000).toISOString();
+        s.set({ ...pair(1), reenroll: { token: 'r1', until } });
+        s.set(pair(2)); // a refresh keeps it
+        expect(new Session(store).reenroll).toEqual({ token: 'r1', until });
+        s.endReenroll();
+        expect(new Session(store).reenroll).toBeNull();
+
+        s.set({ ...pair(3), reenroll: { token: 'r2', until: new Date(Date.now() - 1).toISOString() } });
+        expect(s.reenroll).toBeNull(); // ended
+        s.set({ ...pair(4), reenroll: { token: 'r3', until } });
+        s.clear();
+        expect(s.reenroll).toBeNull();
+    });
+
     it('shares one refresh between concurrent callers', async () => {
         const s = new Session(new MemStore());
         s.set(pair(1));

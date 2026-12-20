@@ -54,7 +54,7 @@ export default function Security() {
         setSetupError(null);
         setStarting(true);
         try {
-            setSetup(await api.auth.totpSetup());
+            setSetup(await api.auth.totpSetup(enabled ? replacing?.token : undefined));
         } catch (err) {
             setSetupError(err);
         } finally {
@@ -73,13 +73,15 @@ export default function Security() {
     }
 
     async function enable() {
-        issued(await api.auth.totpEnable(code.trim()));
+        issued(await api.auth.totpEnable(code.trim(), enabled ? replacing?.token : undefined));
+        if (enabled) api.session.endReenroll();
         setSetup(null);
         setCode('');
     }
 
     async function disable() {
         show(await api.auth.totpDisable(recovery ? { recovery_code: code.trim() } : { code: code.trim() }));
+        api.session.endReenroll();
         setCode('');
         setRecovery(false);
         setCodes(null);
@@ -91,9 +93,9 @@ export default function Security() {
     }
 
     const left = me.data.recovery_codes_left ?? 0;
-    // after a sign-in with a recovery code: until then a new authenticator
-    // may replace the lost one
-    const replacing = me.data.totp_reenroll_until;
+    // after a sign-in with a recovery code: until it ends a new authenticator
+    // may replace the lost one (this client only: the token is the session's)
+    const replacing = api.session.reenroll;
 
     function setupButton(label: string) {
         return (
@@ -168,7 +170,7 @@ export default function Security() {
                         <>
                             {replacing && (
                                 <Flex vertical gap={12} style={{ marginBottom: 16 }} data-testid="reenroll">
-                                    <Notice>{t('security.reenroll', { until: dateTime(replacing, lang) })}</Notice>
+                                    <Notice>{t('security.reenroll', { until: dateTime(replacing.until, lang) })}</Notice>
                                     {setupButton(t('security.reenrollStart'))}
                                 </Flex>
                             )}

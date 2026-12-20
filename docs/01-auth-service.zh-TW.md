@@ -28,7 +28,7 @@
 | POST | `/register/verify` | 以驗證碼**與密碼**驗證 Email，成功即回傳 Token |
 | POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
 | POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效） |
-| POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼 `code` 或救援碼 `recovery_code`（擇一）完成登入 |
+| POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼 `code` 或救援碼 `recovery_code`（擇一）完成登入；使用救援碼時回傳的 Token 會帶 `reenroll` |
 | POST | `/token/refresh` | 以 Refresh Token 換新一組 Token（輪替） |
 | POST | `/logout` | 撤銷目前的 Refresh Token 家族（204） |
 | POST | `/password/forgot` | 寄送重設密碼驗證碼 |
@@ -36,8 +36,8 @@
 | GET | `/me` | 個人資料（需登入） |
 | PATCH | `/me` | 修改暱稱 |
 | POST | `/me/password` | 修改密碼（需舊密碼）；登出所有裝置並回傳新的 Token |
-| POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI。TOTP 已啟用時，只能在更換驗證器的時間窗口內使用 |
-| POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用（在時間窗口內則是更換驗證器）；回傳個人資料與 `recovery_codes`，只顯示這一次 |
+| POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI。TOTP 已啟用時，需帶救援碼登入時取得的 `reenroll_token` |
+| POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用（帶 `reenroll_token` 時則是更換驗證器）；回傳個人資料與 `recovery_codes`，只顯示這一次 |
 | POST | `/me/totp/disable` | 輸入 TOTP 碼 `code` 或救援碼 `recovery_code` 後停用；救援碼一併刪除 |
 | POST | `/me/totp/recovery-codes` | 重新產生一組救援碼（需輸入 TOTP 碼）；舊的隨即作廢 |
 
@@ -89,7 +89,7 @@ sequenceDiagram
 - 以救援碼登入會在登入紀錄記為 `recovery_code`，並寄信通知玩家及剩餘數量。以救援碼停用 TOTP 也會寄信通知。救援碼與它的用途（寫入登入紀錄並簽發 Token，或停用 TOTP）在同一個 transaction 內核銷，出錯時不會白白用掉。寄信失敗只寫 log，不影響請求結果。
 - `/me/totp/recovery-codes` 會換掉整組救援碼；只接受 TOTP 碼，只持有舊救援碼的人無法換到新的。停用 TOTP 時救援碼一併刪除。
 - TOTP 啟用期間，`/me`（以及 TOTP 相關回應）會帶 `recovery_codes_left`。
-- 以救援碼登入會開啟**更換驗證器的時間窗口**（`auth.totpReenrollWindow`，預設 30 分鐘；窗口開啟期間 `/me` 會帶 `totp_reenroll_until`）。窗口內即使 TOTP 已啟用，也能使用 `/me/totp/setup` 與 `/me/totp/enable`：確認新 App 的驗證碼後，會取代舊 secret、作廢舊救援碼、發出新的一組、關閉窗口並寄信通知玩家。停用 TOTP 也會關閉窗口。持有密碼與一組救援碼的人同樣能這麼做，登入後與更換後的通知信就是提醒玩家的機制。
+- 以救援碼登入會開啟**更換驗證器的時間窗口**（`auth.totpReenrollWindow`，預設 30 分鐘）。登入回傳的 Token 會帶 `reenroll: {token, until}`；伺服器只保存 token 的雜湊（`auth:totp_reenroll:{uid}`），之後再以救援碼登入會換成新的。請求內容帶 `reenroll_token` 時，即使 TOTP 已啟用也能使用 `/me/totp/setup` 與 `/me/totp/enable`。窗口屬於那次登入，而不是玩家：玩家的其他 session（例如留在共用電腦上的 access token）沒有這個 token，只會得到 `409`。確認新 App 的驗證碼後，會取代舊 secret、作廢舊救援碼、發出新的一組、關閉窗口並寄信通知玩家。停用 TOTP 也會關閉窗口。持有密碼與一組救援碼的人同樣能這麼做，登入後與更換後的通知信就是提醒玩家的機制。
 
 #### 從遺失驗證器到恢復登入
 
@@ -124,13 +124,13 @@ flowchart TD
         spend --> mail1["寄信：已使用救援碼，<br/>剩 N 組"]
     end
 
-    mail1 --> win["開啟更換驗證器的時間窗口<br/>（30 分鐘，auth.totpReenrollWindow）"]
+    mail1 --> win["為這個用戶端開啟更換驗證器的時間窗口：<br/>Token 帶 reenroll {token, until}<br/>（30 分鐘，auth.totpReenrollWindow）"]
 
     subgraph S3["3 · 更換驗證器"]
         win --> page["登入後直接進入安全設定頁：<br/>設定新的驗證器"]
         page --> intime{"時間窗口仍有效？"}
         intime -- 否 --> again{"還有其他<br/>救援碼？"}
-        intime -- 是 --> setup["用新裝置掃描<br/>POST /me/totp/setup"]
+        intime -- 是 --> setup["用新裝置掃描<br/>POST /me/totp/setup {reenroll_token}"]
         setup --> confirm{"新 App 的<br/>驗證碼正確？"}
         confirm -- 否 --> retry["400 InvalidOTP<br/>（舊驗證器與救援碼仍有效）"]
         retry --> setup
@@ -178,9 +178,9 @@ sequenceDiagram
             A->>D: users.last_login_*、login_logs = recovery_code、<br/>refresh token
             A->>D: COMMIT
             A->>R: 刪除 mfa token
-            A->>R: SET auth:totp_reenroll:{uid}（30 分鐘）
+            A->>R: SET auth:totp_reenroll:{uid} = 新 token 的雜湊（30 分鐘）
             A->>M: 寄信：已使用救援碼，剩 N 組
-            A-->>C: 200 {tokens}
+            A-->>C: 200 {tokens, reenroll: {token, until}}
         end
     end
 ```
@@ -230,7 +230,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `auth:verify_cd:{purpose}:{email}` | 重寄冷卻 | 60 秒 |
 | `auth:mfa:{mfa_token}` | 第二步驟暫存 | 5 分鐘 |
 | `auth:totp_used:{uid}:{step}` | TOTP 防重放 | 90 秒 |
-| `auth:totp_reenroll:{uid}` | 以救援碼登入後的更換驗證器時間窗口 | 30 分鐘（`auth.totpReenrollWindow`） |
+| `auth:totp_reenroll:{uid}` | 以救援碼登入後的更換驗證器時間窗口：token 的 SHA-256 | 30 分鐘（`auth.totpReenrollWindow`） |
 | `auth:totp_fail:{uid}` | 上次成功以來的 TOTP 嘗試次數（比對前先計數，並發請求也無法繞過上限） | 從第一次嘗試起 15 分鐘 |
 | `auth:tv:{uid}` | token version | 不過期 |
 | `auth:rl:{scope}:{key}` | 速率限制（每 IP 或每位玩家） | 依規則 |
@@ -257,7 +257,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - go-framework 的單元測試：`security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`authx`（過期、token version、audience、外部金鑰、`alg=none`）、`httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token。
 
 ## Email
 

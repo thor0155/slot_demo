@@ -263,9 +263,6 @@ func (s *Service) Me(ctx context.Context, userID uint64) (*model.UserView, error
 			return nil, err
 		}
 		v.RecoveryCodesLeft = &left
-		if v.TotpReenrollUntil, err = s.recovery.ReenrollUntil(ctx, userID); err != nil {
-			return nil, err
-		}
 	}
 	return v, nil
 }
@@ -321,12 +318,14 @@ func totpSetupKey(userID uint64) string {
 }
 
 // SetupTOTP creates a pending secret (10 minutes) that EnableTOTP confirms.
-func (s *Service) SetupTOTP(ctx context.Context, userID uint64) (*model.TOTPSetup, error) {
+// SetupTOTP starts a TOTP setup: while TOTP is off, or with the reenroll
+// token of a recovery-code sign-in (see canEnroll).
+func (s *Service) SetupTOTP(ctx context.Context, userID uint64, reenroll string) (*model.TOTPSetup, error) {
 	u, err := s.mustUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.canEnroll(ctx, u); err != nil {
+	if err := s.canEnroll(ctx, u, reenroll); err != nil {
 		return nil, err
 	}
 	secret, err := security.NewTOTPSecret()
@@ -344,16 +343,17 @@ func (s *Service) SetupTOTP(ctx context.Context, userID uint64) (*model.TOTPSetu
 }
 
 // canEnroll allows a TOTP setup: while TOTP is off, or, to replace a lost
-// authenticator, in the re-enroll window after a recovery-code sign-in.
-func (s *Service) canEnroll(ctx context.Context, u *entity.User) error {
+// authenticator, with the token of the re-enroll window that a sign-in by
+// recovery code opened (only that client has it).
+func (s *Service) canEnroll(ctx context.Context, u *entity.User, reenroll string) error {
 	if !u.TotpEnabled {
 		return nil
 	}
-	until, err := s.recovery.ReenrollUntil(ctx, u.ID)
+	ok, err := s.recovery.InReenroll(ctx, u.ID, reenroll)
 	if err != nil {
 		return err
 	}
-	if until == nil {
+	if !ok {
 		return errorx.Errorf(errorx.ErrorCodeConflict, "totp already enabled")
 	}
 	return nil
@@ -363,12 +363,12 @@ func (s *Service) canEnroll(ctx context.Context, u *entity.User) error {
 // recovery codes, returned this once. In the re-enroll window it replaces
 // the lost authenticator: the old secret and codes stop working only now,
 // so a setup left unfinished changes nothing.
-func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code string) (*model.TOTPRecovery, error) {
+func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code, reenroll string) (*model.TOTPRecovery, error) {
 	u, err := s.mustUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.canEnroll(ctx, u); err != nil {
+	if err := s.canEnroll(ctx, u, reenroll); err != nil {
 		return nil, err
 	}
 	sealed, err := s.redis().Get(ctx, totpSetupKey(userID)).Bytes()

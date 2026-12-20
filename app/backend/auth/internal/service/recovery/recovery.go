@@ -8,10 +8,14 @@
 // A sign-in with a code opens the re-enroll window (TOTPReenrollWindow):
 // for that long the player may set up a new authenticator in place of the
 // lost one without a code from it, so one code is enough to get back in.
+// The window belongs to that sign-in, not to the player: it comes with a
+// token for that client only, so another session of the player (a token
+// left on a shared computer, say) cannot use it to take the second factor.
 package recovery
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base32"
 	"strconv"
 	"strings"
@@ -19,6 +23,7 @@ import (
 
 	"slotdemo/auth/internal/config"
 	"slotdemo/auth/internal/dao/recoveryd"
+	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mails"
@@ -110,23 +115,34 @@ func reenrollKey(userID uint64) string {
 	return infra.RedisPrefix + "totp_reenroll:" + strconv.FormatUint(userID, 10)
 }
 
-// OpenReenroll starts the re-enroll window, after a recovery-code sign-in.
-func (s *Service) OpenReenroll(ctx context.Context, userID uint64) error {
-	return errors.WithStack(s.redis().Set(ctx, reenrollKey(userID), 1, s.cfg.TOTPReenrollWindow).Err())
-}
-
-// ReenrollUntil is when the player's re-enroll window ends, or nil when it
-// is not open.
-func (s *Service) ReenrollUntil(ctx context.Context, userID uint64) (*time.Time, error) {
-	ttl, err := s.redis().PTTL(ctx, reenrollKey(userID)).Result()
+// OpenReenroll starts the re-enroll window after a recovery-code sign-in
+// and returns its token, for the client that signed in. Only the token's
+// hash is kept; a later sign-in replaces it.
+func (s *Service) OpenReenroll(ctx context.Context, userID uint64) (*model.Reenroll, error) {
+	token, err := security.RandomToken(32)
 	if err != nil {
+		return nil, err
+	}
+	key := reenrollKey(userID)
+	if err := s.redis().Set(ctx, key, security.SHA256(token), s.cfg.TOTPReenrollWindow).Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
-	if ttl <= 0 { // -2: no key
-		return nil, nil
+	return &model.Reenroll{Token: token, Until: time.Now().Add(s.cfg.TOTPReenrollWindow).Truncate(time.Second)}, nil
+}
+
+// InReenroll reports whether token is the player's open re-enroll window.
+func (s *Service) InReenroll(ctx context.Context, userID uint64, token string) (bool, error) {
+	if token == "" {
+		return false, nil
 	}
-	until := time.Now().Add(ttl).Truncate(time.Second)
-	return &until, nil
+	stored, err := s.redis().Get(ctx, reenrollKey(userID)).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, errors.WithStack(err)
+	}
+	return subtle.ConstantTimeCompare(stored, security.SHA256(token)) == 1, nil
 }
 
 // CloseReenroll ends the window: the authenticator was replaced, or TOTP

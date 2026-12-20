@@ -17,8 +17,6 @@ export interface UserInfo {
     totp_enabled: boolean;
     /** Unused recovery codes, while two-step verification is on. */
     recovery_codes_left?: number;
-    /** While set (after a sign-in with a recovery code), a new authenticator may replace the lost one. */
-    totp_reenroll_until?: string;
     last_login_at?: string;
     created_at?: string;
 }
@@ -29,6 +27,14 @@ export interface TokenPair {
     token_type: string;
     expires_in: number;
     user: UserInfo;
+    /** After a sign-in with a recovery code: replacing the lost authenticator, for this client only. */
+    reenroll?: Reenroll;
+}
+
+/** The re-enroll window of a recovery-code sign-in: its token and when it ends. */
+export interface Reenroll {
+    token: string;
+    until: string;
 }
 
 /** The part of Storage the session uses, so tests can pass a Map-backed one. */
@@ -43,6 +49,7 @@ const KEY = 'slotdemo.platform.session';
 interface Saved {
     refresh: string;
     user: UserInfo | null;
+    reenroll?: Reenroll;
 }
 
 /** Calls POST /token/refresh; injected so the session does not depend on the HTTP client. */
@@ -126,13 +133,30 @@ export class Session {
         return this.saved?.user ?? null;
     }
 
+    /** The open re-enroll window of this session's sign-in, if any. */
+    get reenroll(): Reenroll | null {
+        const r = this.saved?.reenroll;
+        return r && Date.parse(r.until) > Date.now() ? r : null;
+    }
+
+    /** Forgets the re-enroll window: used, or TOTP turned off. */
+    endReenroll(): void {
+        if (this.saved?.reenroll) {
+            delete this.saved.reenroll;
+            this.store.setItem(KEY, JSON.stringify(this.saved));
+            this.changed();
+        }
+    }
+
     get loggedIn(): boolean {
         return this.saved !== null;
     }
 
     set(pair: TokenPair): void {
         this.access = pair.access_token;
-        this.saved = { refresh: pair.refresh_token, user: pair.user ?? this.saved?.user ?? null };
+        // a refresh or a password change keeps the sign-in's re-enroll window
+        const reenroll = pair.reenroll ?? this.saved?.reenroll;
+        this.saved = { refresh: pair.refresh_token, user: pair.user ?? this.saved?.user ?? null, ...(reenroll && { reenroll }) };
         this.store.setItem(KEY, JSON.stringify(this.saved));
         this.changed();
     }

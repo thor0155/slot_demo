@@ -88,12 +88,24 @@ func (ctrl *meController) changePassword(c *gin.Context) error {
 	return nil
 }
 
+// reenrollReq carries the reenroll token of a recovery-code sign-in, to
+// replace the authenticator while TOTP is on; the body may be empty.
+type reenrollReq struct {
+	Reenroll string `json:"reenroll_token" binding:"omitempty,max=64"`
+}
+
 func (ctrl *meController) totpSetup(c *gin.Context) error {
 	uid, err := httpx.SubjectID(c)
 	if err != nil {
 		return err
 	}
-	setup, err := ctrl.accounts.SetupTOTP(c.Request.Context(), uid)
+	var req reenrollReq
+	if c.Request.ContentLength != 0 {
+		if err := httpx.Bind(c, &req); err != nil {
+			return err
+		}
+	}
+	setup, err := ctrl.accounts.SetupTOTP(c.Request.Context(), uid, req.Reenroll)
 	if err != nil {
 		return err
 	}
@@ -105,10 +117,26 @@ type codeReq struct {
 	Code string `json:"code" binding:"required,len=6,numeric"`
 }
 
+type enableReq struct {
+	Code     string `json:"code" binding:"required,len=6,numeric"`
+	Reenroll string `json:"reenroll_token" binding:"omitempty,max=64"`
+}
+
 func (ctrl *meController) totpEnable(c *gin.Context) error {
-	return ctrl.withCode(c, func(uid uint64, code string) (any, error) {
-		return ctrl.accounts.EnableTOTP(c.Request.Context(), uid, code)
-	})
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	var req enableReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	v, err := ctrl.accounts.EnableTOTP(c.Request.Context(), uid, req.Code, req.Reenroll)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
 }
 
 func (ctrl *meController) recoveryCodes(c *gin.Context) error {

@@ -21,11 +21,7 @@ type UserView struct {
 	TotpEnabled bool   `json:"totp_enabled"`
 	// RecoveryCodesLeft is the number of unused recovery codes, in the
 	// player's own views (/me and the TOTP changes) while TOTP is on.
-	RecoveryCodesLeft *int `json:"recovery_codes_left,omitempty"`
-	// TotpReenrollUntil is when the re-enroll window ends, while it is open
-	// (after a recovery-code sign-in): until then a new authenticator can
-	// replace the lost one.
-	TotpReenrollUntil *time.Time `json:"totp_reenroll_until,omitempty"`
+	RecoveryCodesLeft *int       `json:"recovery_codes_left,omitempty"`
 	LastLoginAt       *time.Time `json:"last_login_at,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`
 }
@@ -48,6 +44,16 @@ type TokenPair struct {
 	TokenType    string    `json:"token_type"`
 	ExpiresIn    int64     `json:"expires_in"` // seconds
 	User         *UserView `json:"user"`
+	// Reenroll comes with a sign-in by recovery code: it lets this client,
+	// and no other session, replace the lost authenticator for a while.
+	Reenroll *Reenroll `json:"reenroll,omitempty"`
+}
+
+// Reenroll is the re-enroll window of a recovery-code sign-in: the token to
+// send with /me/totp/setup and /me/totp/enable, and when it stops working.
+type Reenroll struct {
+	Token string    `json:"token"`
+	Until time.Time `json:"until"`
 }
 
 // LoginResult is either a token pair or a pending second factor.
