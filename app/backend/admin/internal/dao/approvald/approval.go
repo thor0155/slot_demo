@@ -35,8 +35,9 @@ type RequestDao interface {
 	// Release makes an approving request pending again: platform refused,
 	// so the money did not move.
 	Release(db *gorm.DB, id uint64) error
-	// Reject marks a pending request rejected by admin; it reports whether
-	// it did (not one an approver is moving the money of).
+	// Reject marks a pending request, not expired at now, rejected by admin;
+	// it reports whether it did (not one an approver is moving the money
+	// of).
 	Reject(tx *gorm.DB, id, admin uint64, email, reason string, now time.Time) (bool, error)
 }
 
@@ -111,7 +112,7 @@ func (*requestDao) Release(db *gorm.DB, id uint64) error {
 
 func (*requestDao) Reject(tx *gorm.DB, id, admin uint64, email, reason string, now time.Time) (bool, error) {
 	res := tx.Model(&entity.AdjustRequest{}).
-		Where("id = ? AND status = ?", id, entity.RequestPending).
+		Where("id = ? AND status = ? AND expires_at > ?", id, entity.RequestPending, now).
 		Updates(map[string]any{"status": entity.RequestRejected, "decided_by": admin, "decided_by_email": email,
 			"decided_at": now, "decision_reason": reason, "updated_at": now})
 	return res.RowsAffected == 1, errors.WithStack(res.Error)

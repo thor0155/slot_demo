@@ -204,6 +204,12 @@ func TestExpired(t *testing.T) {
 	_, err = f.svc.Approve(ctx, approver, id(t, r))
 	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
 	assert.Zero(t, f.wallet.applied)
+	// expired is closed: neither rejected nor withdrawn
+	_, err = f.svc.Reject(ctx, approver, id(t, r), "too late")
+	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	_, err = f.svc.Reject(ctx, asker, id(t, r), "too late")
+	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Zero(t, f.audits(t, audit.ActionAdjustReject))
 
 	list, total, err := f.svc.List(ctx, entity.RequestExpired, 0, 20)
 	require.NoError(t, err)
