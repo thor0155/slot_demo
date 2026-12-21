@@ -26,10 +26,10 @@ const member: MemberDetail = {
 
 const empty = ok([]);
 
-function open(perms: Permission[], handler: Handler = () => empty, adjustLimit: number | null = 100000) {
+function open(perms: Permission[], handler: Handler = () => empty, adjustLimit: number | null = 100000, m: MemberDetail = member) {
     const v = renderWith(
         <AppRoutes />,
-        (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok(member) : handler(c)),
+        (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok(m) : handler(c)),
         '/members/7',
     );
     v.session.started(session(1, admin({ role: 'operator', permissions: perms, adjust_limit: adjustLimit })));
@@ -230,7 +230,8 @@ describe('2FA reset', () => {
     });
 
     it('is not offered without the permission, or while 2FA is off', async () => {
-        open(operator, (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok({ ...member, totp_enabled: true }) : empty));
+        open(operator, undefined, 100000, { ...member, totp_enabled: true });
+        expect(await screen.findByText('On')).toBeTruthy();
         expect(await screen.findByText('player@example.test')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
         cleanup();
