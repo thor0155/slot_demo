@@ -78,7 +78,10 @@ func (s *Service) Request(ctx context.Context, userID uint64, meta model.ClientM
 			return err
 		}
 		now := s.now()
-		r = &entity.TotpResetRequest{UserID: userID, Status: entity.TotpResetPending, DueAt: now.Add(s.cfg.TOTPResetWait),
+		// whole seconds, as MySQL keeps it (it rounds a fraction): the time
+		// answered and mailed is the one stored and compared
+		due := now.Add(s.cfg.TOTPResetWait).Truncate(time.Second)
+		r = &entity.TotpResetRequest{UserID: userID, Status: entity.TotpResetPending, DueAt: due,
 			IP: meta.IP, CreatedAt: now, UpdatedAt: now}
 		created = true
 		return s.requests.Create(tx, r)
