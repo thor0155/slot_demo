@@ -2,6 +2,7 @@ package totpreset
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strconv"
 	"sync"
@@ -10,6 +11,7 @@ import (
 
 	"slotdemo/auth/cmd/migrate/migration"
 	"slotdemo/auth/internal/config"
+	"slotdemo/auth/internal/dao/loginlogd"
 	"slotdemo/auth/internal/dao/resetd"
 	"slotdemo/auth/internal/dao/tokend"
 	"slotdemo/auth/internal/dao/userd"
@@ -47,8 +49,9 @@ func (d testDB) Session() *gorm.DB { return d.g.Session(&gorm.Session{NewDB: tru
 
 // versions is the token version store (Redis in the service).
 type versions struct {
-	mu sync.Mutex
-	m  map[string]uint32
+	mu   sync.Mutex
+	m    map[string]uint32
+	down bool // Redis unreachable
 }
 
 func (v *versions) GetVersion(_ context.Context, sub string) (uint32, bool, error) {
@@ -61,6 +64,9 @@ func (v *versions) GetVersion(_ context.Context, sub string) (uint32, bool, erro
 func (v *versions) SetVersion(_ context.Context, sub string, n uint32) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.down {
+		return errors.New("redis down")
+	}
 	v.m[sub] = n
 	return nil
 }
@@ -126,7 +132,7 @@ const wait = 72 * time.Hour
 
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
-	for _, table := range []string{"totp_reset_requests", "refresh_tokens", "users"} {
+	for _, table := range []string{"login_logs", "totp_reset_requests", "refresh_tokens", "users"} {
 		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
 	}
 	mysql := testDB{g: g}
@@ -134,7 +140,7 @@ func newFixture(t *testing.T) *fixture {
 	tok := tokens.NewService(nil, nil, v, tokend.NewRefreshTokenDao(), userd.NewUserDao(), mysql, zap.NewNop())
 	f := &fixture{g: g, versions: v, recovery: &fakeRecovery{}, mailer: &fakeMailer{}, clock: time.Now()}
 	f.svc = NewService(&config.Config{TOTPResetWait: wait}, mysql, userd.NewUserDao(), resetd.NewTotpResetRequestDao(),
-		tok, f.recovery, f.mailer, zap.NewNop())
+		loginlogd.NewLoginLogDao(), tok, f.recovery, f.mailer, zap.NewNop())
 	f.svc.now = func() time.Time { return f.clock }
 	return f
 }
@@ -182,14 +188,14 @@ func TestRequestWaitsAndCompletes(t *testing.T) {
 	require.NotNil(t, due)
 
 	// before the wait is over a sign-in changes nothing
-	got, done, err := f.svc.CompleteDue(ctx, u)
+	got, done, err := f.svc.CompleteDue(ctx, u, meta)
 	require.NoError(t, err)
 	assert.False(t, done)
 	assert.True(t, got.TotpEnabled)
 
 	// after it, TOTP goes as when support resets it
 	f.clock = p.DueAt.Add(time.Minute)
-	got, done, err = f.svc.CompleteDue(ctx, u)
+	got, done, err = f.svc.CompleteDue(ctx, u, meta)
 	require.NoError(t, err)
 	assert.True(t, done)
 	assert.False(t, got.TotpEnabled)
@@ -204,12 +210,13 @@ func TestRequestWaitsAndCompletes(t *testing.T) {
 	assert.Equal(t, []uint64{u.ID}, f.recovery.closed)
 	assert.Equal(t, []string{"requested", "done"}, f.mailer.sent)
 	assert.Equal(t, []string{entity.TotpResetDone}, f.status(t, u.ID))
+	assert.Equal(t, []string{entity.LoginResultTotpReset}, f.logs(t, u.ID), "logged with the reset")
 
 	// nothing pending any more
 	due, err = f.svc.DueAt(ctx, u.ID)
 	require.NoError(t, err)
 	assert.Nil(t, due)
-	_, done, err = f.svc.CompleteDue(ctx, after)
+	_, done, err = f.svc.CompleteDue(ctx, after, meta)
 	require.NoError(t, err)
 	assert.False(t, done)
 }
@@ -229,7 +236,7 @@ func TestCancel(t *testing.T) {
 
 	// a cancelled request never comes due
 	f.clock = p.DueAt.Add(time.Hour)
-	_, done, err := f.svc.CompleteDue(ctx, u)
+	_, done, err := f.svc.CompleteDue(ctx, u, meta)
 	require.NoError(t, err)
 	assert.False(t, done)
 	assert.True(t, f.reload(t, u.ID).TotpEnabled)
@@ -280,7 +287,7 @@ func TestCompleteDueRace(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, done[i], errs[i] = f.svc.CompleteDue(ctx, u)
+			_, done[i], errs[i] = f.svc.CompleteDue(ctx, u, meta)
 		}()
 	}
 	wg.Wait()
@@ -317,4 +324,31 @@ func TestFinishOnlyTheDueRequest(t *testing.T) {
 	done, err = f.svc.requests.Finish(f.g, r2.ID, second.DueAt)
 	require.NoError(t, err)
 	assert.True(t, done)
+}
+
+func (f *fixture) logs(t *testing.T, id uint64) []string {
+	var r []string
+	require.NoError(t, f.g.Model(&entity.LoginLog{}).Where("user_id = ?", id).Order("id").Pluck("result", &r).Error)
+	return r
+}
+
+// Once the reset has committed, a failure after it (Redis down, say) does
+// not make it a reset that did not happen: the sign-in goes on with the
+// player as they are now, and the log and the mail are there.
+func TestCompleteDueAfterCommitFailure(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	u := f.user(t, "gil@example.com")
+	p, err := f.svc.Request(ctx, u.ID, meta)
+	require.NoError(t, err)
+	f.clock = p.DueAt.Add(time.Minute)
+	f.versions.down = true
+
+	got, done, err := f.svc.CompleteDue(ctx, u, meta)
+	require.NoError(t, err)
+	assert.True(t, done)
+	assert.False(t, got.TotpEnabled)
+	assert.Equal(t, f.reload(t, u.ID).TokenVersion, got.TokenVersion, "the new version, for the sign-in's tokens")
+	assert.Equal(t, []string{entity.LoginResultTotpReset}, f.logs(t, u.ID))
+	assert.Equal(t, []string{"requested", "done"}, f.mailer.sent)
 }

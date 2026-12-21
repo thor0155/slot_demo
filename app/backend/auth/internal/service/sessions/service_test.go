@@ -128,7 +128,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, err)
 	guard := mfa.NewGuard(box, rdb, cfg)
 	rec := recovery.NewService(cfg, mysql, rdb, recoveryd.NewRecoveryCodeDao(), guard, quietMailer{}, zap.NewNop())
-	resets := totpreset.NewService(cfg, mysql, users, resetd.NewTotpResetRequestDao(), tok, rec, quietMailer{}, zap.NewNop())
+	resets := totpreset.NewService(cfg, mysql, users, resetd.NewTotpResetRequestDao(), loginlogd.NewLoginLogDao(), tok, rec, quietMailer{}, zap.NewNop())
 	return &fixture{
 		g:        g,
 		svc:      NewService(cfg, mysql, rdb, users, loginlogd.NewLoginLogDao(), tok, guard, rec, resets, zap.NewNop()),

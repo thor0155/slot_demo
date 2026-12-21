@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"slotdemo/auth/internal/config"
+	"slotdemo/auth/internal/dao/loginlogd"
 	"slotdemo/auth/internal/dao/resetd"
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/model"
@@ -43,6 +44,7 @@ type Service struct {
 	mysql    db.MysqlDB
 	users    userd.UserDao
 	requests resetd.TotpResetRequestDao
+	logs     loginlogd.LoginLogDao
 	tokens   *tokens.Service
 	recovery Recovery
 	mailer   mails.Sender
@@ -51,8 +53,8 @@ type Service struct {
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, users userd.UserDao, requests resetd.TotpResetRequestDao,
-	tokenSvc *tokens.Service, rec Recovery, mailer mails.Sender, logger *zap.Logger) *Service {
-	return &Service{cfg: cfg, mysql: mysql, users: users, requests: requests, tokens: tokenSvc, recovery: rec,
+	logs loginlogd.LoginLogDao, tokenSvc *tokens.Service, rec Recovery, mailer mails.Sender, logger *zap.Logger) *Service {
+	return &Service{cfg: cfg, mysql: mysql, users: users, requests: requests, logs: logs, tokens: tokenSvc, recovery: rec,
 		mailer: mailer, logger: logger.Named("totpreset"), now: time.Now}
 }
 
@@ -131,8 +133,12 @@ func (s *Service) NotifyCancelled(ctx context.Context, u *entity.User) {
 // CompleteDue turns TOTP off if the player's pending request is due, at a
 // sign-in whose password was right, as support does (package members): no
 // secret, no codes, no re-enroll window, every token revoked; the player is
-// mailed. It answers the player as they are now and whether it did.
-func (s *Service) CompleteDue(ctx context.Context, u *entity.User) (*entity.User, bool, error) {
+// mailed. The sign-in is logged as totp_reset in the same transaction, so
+// whatever fails after the commit, the reset is on record. It answers the
+// player as they are now and whether it did; once committed it answers
+// true, even if publishing the token version failed (issuing the sign-in's
+// tokens publishes it again).
+func (s *Service) CompleteDue(ctx context.Context, u *entity.User, meta model.ClientMeta) (*entity.User, bool, error) {
 	if !u.TotpEnabled {
 		return u, false, nil
 	}
@@ -159,12 +165,18 @@ func (s *Service) CompleteDue(ctx context.Context, u *entity.User) (*entity.User
 		if err := s.recovery.Clear(tx, u.ID); err != nil {
 			return err
 		}
+		if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent,
+			Result: entity.LoginResultTotpReset}); err != nil {
+			return err
+		}
 		tv, err = s.tokens.RevokeAll(tx, u.ID)
 		return err
 	})
 	if err != nil || !done {
 		return u, false, err
 	}
+	after := *u
+	after.TotpEnabled, after.TotpSecretEnc, after.TokenVersion = false, nil, tv
 	// the sign-out first, the mail last (see members.ResetTOTP)
 	detached := context.WithoutCancel(ctx)
 	defer func() {
@@ -175,14 +187,10 @@ func (s *Service) CompleteDue(ctx context.Context, u *entity.User) (*entity.User
 	pctx, cancel := context.WithTimeout(detached, afterCommit)
 	defer cancel()
 	if err := s.tokens.PublishVersion(pctx, u.ID, tv); err != nil {
-		return nil, false, err
+		s.logger.Warn("publish token version after totp reset", zap.Uint64("user_id", u.ID), zap.Error(err))
 	}
 	s.recovery.CloseReenroll(pctx, u.ID)
-	after, err := s.users.FindByID(s.db(pctx), u.ID)
-	if err != nil {
-		return nil, false, err
-	}
-	return after, true, nil
+	return &after, true, nil
 }
 
 // End closes the player's pending request in tx without a mail, when TOTP

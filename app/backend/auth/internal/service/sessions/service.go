@@ -105,12 +105,13 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		return nil, apierr.AccountBannedError
 	}
 
-	u, reset, err := s.resets.CompleteDue(ctx, u)
+	u, reset, err := s.resets.CompleteDue(ctx, u, meta)
 	if err != nil {
 		return nil, err
 	}
 	if reset {
-		pair, err := s.complete(ctx, u, meta, entity.LoginResultTotpReset, nil)
+		// logged as totp_reset with the reset itself
+		pair, err := s.complete(ctx, u, meta, "", nil)
 		if err != nil {
 			return nil, err
 		}
@@ -242,8 +243,9 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 	return pair, nil
 }
 
-// complete signs u in: the login log with result and a token pair, in one
-// transaction, after spend (when not nil) in the same transaction.
+// complete signs u in: the login log with result (none when result is "",
+// logged already) and a token pair, in one transaction, after spend (when
+// not nil) in the same transaction.
 func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta, result string, spend func(tx *gorm.DB) error) (*model.TokenPair, error) {
 	var pair *model.TokenPair
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
@@ -259,8 +261,10 @@ func (s *Service) complete(ctx context.Context, u *entity.User, meta model.Clien
 		}); err != nil {
 			return err
 		}
-		if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: result}); err != nil {
-			return err
+		if result != "" {
+			if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: result}); err != nil {
+				return err
+			}
 		}
 		var err error
 		pair, err = s.tokens.Issue(ctx, tx, u, meta)
