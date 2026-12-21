@@ -17,6 +17,9 @@ type TotpResetRequestDao interface {
 	// Close ends the player's pending request with status, reporting
 	// whether there was one.
 	Close(db *gorm.DB, userID uint64, status string) (bool, error)
+	// Finish marks request id done if it is still pending and due at now,
+	// reporting whether it did.
+	Finish(tx *gorm.DB, id uint64, now time.Time) (bool, error)
 }
 
 type totpResetRequestDao struct{}
@@ -44,4 +47,11 @@ func (*totpResetRequestDao) Close(db *gorm.DB, userID uint64, status string) (bo
 		Where("user_id = ? AND status = ?", userID, entity.TotpResetPending).
 		Updates(map[string]any{"status": status, "updated_at": time.Now()})
 	return res.RowsAffected > 0, errors.WithStack(res.Error)
+}
+
+func (*totpResetRequestDao) Finish(tx *gorm.DB, id uint64, now time.Time) (bool, error) {
+	res := tx.Model(&entity.TotpResetRequest{}).
+		Where("id = ? AND status = ? AND due_at <= ?", id, entity.TotpResetPending, now).
+		Updates(map[string]any{"status": entity.TotpResetDone, "updated_at": now})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }

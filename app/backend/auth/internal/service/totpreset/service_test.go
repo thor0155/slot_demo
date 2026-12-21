@@ -289,3 +289,32 @@ func TestCompleteDueRace(t *testing.T) {
 	assert.ElementsMatch(t, []bool{true, false}, done)
 	assert.Equal(t, []string{"requested", "done"}, f.mailer.sent)
 }
+
+// Taking a request done is for that request only, still pending and due: a
+// sign-in that read a due request just before it was cancelled and a new
+// one asked for cannot take the new one, which waits its full time.
+func TestFinishOnlyTheDueRequest(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	u := f.user(t, "fay@example.com")
+	first, err := f.svc.Request(ctx, u.ID, meta)
+	require.NoError(t, err)
+	r1, err := f.svc.requests.Pending(f.g, u.ID)
+	require.NoError(t, err)
+	require.NoError(t, f.svc.Cancel(ctx, u))
+	f.clock = first.DueAt.Add(time.Minute)
+	second, err := f.svc.Request(ctx, u.ID, meta)
+	require.NoError(t, err)
+	r2, err := f.svc.requests.Pending(f.g, u.ID)
+	require.NoError(t, err)
+
+	done, err := f.svc.requests.Finish(f.g, r1.ID, f.clock)
+	require.NoError(t, err)
+	assert.False(t, done, "the cancelled one")
+	done, err = f.svc.requests.Finish(f.g, r2.ID, f.clock)
+	require.NoError(t, err)
+	assert.False(t, done, "the new one, not due")
+	done, err = f.svc.requests.Finish(f.g, r2.ID, second.DueAt)
+	require.NoError(t, err)
+	assert.True(t, done)
+}

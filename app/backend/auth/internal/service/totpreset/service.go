@@ -144,8 +144,10 @@ func (s *Service) CompleteDue(ctx context.Context, u *entity.User) (*entity.User
 		if err != nil || cur == nil || !cur.TotpEnabled {
 			return err
 		}
-		// closed by a cancel since, or by a sign-in at the same moment
-		if done, err = s.requests.Close(tx, u.ID, entity.TotpResetDone); err != nil || !done {
+		// that request, still pending and due: not one cancelled since, nor a
+		// newer one asked for after a cancel, nor one a sign-in at the same
+		// moment finished
+		if done, err = s.requests.Finish(tx, r.ID, s.now()); err != nil || !done {
 			return err
 		}
 		if err := s.users.Update(tx, u.ID, map[string]any{"totp_secret_enc": nil, "totp_enabled": false}); err != nil {

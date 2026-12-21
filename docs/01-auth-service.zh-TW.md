@@ -309,7 +309,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - go-framework 的單元測試：`security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`authx`（過期、token version、audience、外部金鑰、`alg=none`）、`httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、以 Email 申請關閉 TOTP（申請中、由 session 或變更密碼取消）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token；`internal/service/totpreset`（使用 MySQL 容器與可調整的時鐘）涵蓋等待、生效、取消，以及到期那一刻同時兩次登入。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、以 Email 申請關閉 TOTP（申請中、由 session 或變更密碼取消）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token；`internal/service/totpreset`（使用 MySQL 容器與可調整的時鐘）涵蓋等待、生效、取消，以及到期那一刻同時兩次登入；`internal/service/sessions`（使用 MySQL 與 Redis 容器）涵蓋讓申請生效的那次登入：Token 能通過驗證、登入紀錄為 `totp_reset`，以及密碼錯誤或帳號被封鎖時不會生效。
 
 ## Email
 
