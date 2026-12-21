@@ -177,6 +177,41 @@ describe('Member detail', () => {
     });
 });
 
+describe('2FA reset', () => {
+    it('is offered with members.totp_reset while 2FA is on, asks for a reason, and turns it off', async () => {
+        const on = { ...member, totp_enabled: true };
+        const v = renderWith(
+            <AppRoutes />,
+            (c) => {
+                if (c.method === 'GET' && c.url.endsWith('/members/7')) return ok(on);
+                if (c.method === 'POST') return ok({ ...on, totp_enabled: false });
+                return empty;
+            },
+            '/members/7',
+        );
+        v.session.started(session(1, admin({ role: 'operator', permissions: [...operator, 'members.totp_reset'] })));
+        fireEvent.click(await screen.findByRole('button', { name: 'Reset 2FA' }));
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog.textContent).toContain('lost the authenticator app and every recovery code');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        expect(await within(dialog).findByText('Give a reason: it goes to the audit log')).toBeTruthy();
+        fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'ID checked by mail' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')?.body).toEqual({ reason: 'ID checked by mail' }));
+        expect(v.calls.find((c) => c.method === 'POST')!.url).toContain('/members/7/totp/reset');
+    });
+
+    it('is not offered without the permission, or while 2FA is off', async () => {
+        open(operator, (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok({ ...member, totp_enabled: true }) : empty));
+        expect(await screen.findByText('player@example.test')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
+        cleanup();
+        open([...operator, 'members.totp_reset']);
+        expect(await screen.findByText('player@example.test')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
+    });
+});
+
 describe('Step-up', () => {
     const until = () => new Date(Date.now() + 5 * 60_000).toISOString();
 

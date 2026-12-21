@@ -209,7 +209,7 @@ slot_demo/
    - **9.1** step-up: a sensitive action (a wallet adjustment, a member's ban or unban, a new admin, an admin's new role or status, a TOTP reset) needs a fresh TOTP code, good for 5 minutes, even within a session; the admin web asks for it when the API says so ✅
    - **9.2** two-person approval: an adjustment above a threshold becomes a request another admin with the permission approves or rejects (never the one who asked); only the approval moves money; requests expire; both steps are audited
    - **9.3** network: the admin site reachable only from allowed addresses (an allowlist on its Gateway route on Kubernetes, configurable per overlay), so a stolen password and code are not enough from anywhere else
-   - **9.4** player TOTP reset by admin: for a player with no recovery code left, an admin with the permission turns the player's TOTP off after checking who they are (step-up, a reason, audited, the player mailed)
+   - **9.4** player TOTP reset by admin: for a player with no recovery code left, an admin with the permission turns the player's TOTP off after checking who they are (step-up, a reason, audited, the player mailed) ✅
    - **9.5** player TOTP reset by email: a player with no recovery code asks to turn TOTP off from the sign-in page; it happens only after a 72-hour wait, mails tell the player, and any signed-in session can cancel it
 
    Order of work: 9.1, 9.4, 9.5, 9.2, 9.3.

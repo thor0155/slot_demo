@@ -9,6 +9,7 @@ export type Permission =
     | 'members.view'
     | 'members.status'
     | 'members.kick'
+    | 'members.totp_reset'
     | 'catalog.manage'
     | 'wallet.adjust'
     | 'wallet.bonus'
@@ -459,6 +460,11 @@ export class AdminApi {
     }
 
     /** Ends the member's game sessions; the answer is how many there were. */
+    /** Turns the member's 2FA off (needs a fresh code: step-up). */
+    resetMemberTotp(id: string, reason: string): Promise<Member> {
+        return this.http.post(`/members/${encodeURIComponent(id)}/totp/reset`, { reason });
+    }
+
     kickMember(id: string, reason: string): Promise<{ sessions: number }> {
         return this.http.post(`/members/${encodeURIComponent(id)}/kick`, { reason });
     }

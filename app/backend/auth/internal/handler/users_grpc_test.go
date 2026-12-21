@@ -78,10 +78,36 @@ func (v *versions) SetVersion(_ context.Context, sub string, n uint32) error {
 
 const token = "internal-token"
 
+// fakeRecovery records what a TOTP reset asks of the recovery codes.
+type fakeRecovery struct {
+	mu                      sync.Mutex
+	cleared, closed, mailed []uint64
+}
+
+func (r *fakeRecovery) Clear(_ *gorm.DB, id uint64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cleared = append(r.cleared, id)
+	return nil
+}
+
+func (r *fakeRecovery) CloseReenroll(_ context.Context, id uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = append(r.closed, id)
+}
+
+func (r *fakeRecovery) NotifyReset(_ context.Context, u *entity.User) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.mailed = append(r.mailed, u.ID)
+}
+
 type fixture struct {
 	g        *gorm.DB
 	users    authv1.UserServiceClient
 	versions *versions
+	recovery *fakeRecovery
 	dial     func(...grpc.DialOption) *grpcx.ClientConn
 }
 
@@ -95,14 +121,15 @@ func newFixture(t *testing.T) *fixture {
 	mysql := testDB{g: g}
 	v := &versions{m: map[string]uint32{}}
 	tok := tokens.NewService(nil, nil, v, tokend.NewRefreshTokenDao(), userd.NewUserDao(), mysql, zap.NewNop())
-	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok)
+	rec := &fakeRecovery{}
+	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec)
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{}, handler.ProvideGrpcServices(handler.NewUsersServer(m)),
 		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
 	require.NoError(t, err)
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Server().Serve(lis) }()
 	t.Cleanup(srv.Server().Stop)
-	f := &fixture{g: g, versions: v}
+	f := &fixture{g: g, versions: v, recovery: rec}
 	f.dial = func(opts ...grpc.DialOption) *grpcx.ClientConn {
 		opts = append([]grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return lis.DialContext(ctx)
@@ -242,6 +269,40 @@ func TestSetUserStatus(t *testing.T) {
 
 	_, err = f.users.SetUserStatus(ctx, &authv1.SetUserStatusRequest{Id: id + 1000, Status: authv1.UserStatus_USER_STATUS_BANNED})
 	assert.Equal(t, codes.NotFound, refusal(t, err).Status)
+}
+
+func TestResetUserTotp(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	id := f.user(t, "gina@example.com", "Gina", entity.UserStatusActive)
+	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
+		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
+
+	res, err := f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	require.NoError(t, err)
+	assert.False(t, res.GetUser().GetTotpEnabled())
+	var u entity.User
+	require.NoError(t, f.g.First(&u, id).Error)
+	assert.False(t, u.TotpEnabled)
+	assert.Nil(t, u.TotpSecretEnc, "the secret is gone")
+	v, ok, _ := f.versions.GetVersion(ctx, strconv.FormatUint(id, 10))
+	assert.True(t, ok, "a reset ends every session")
+	assert.EqualValues(t, 1, v)
+	assert.Equal(t, []uint64{id}, f.recovery.cleared, "recovery codes cleared")
+	assert.Equal(t, []uint64{id}, f.recovery.closed, "re-enroll window closed")
+	assert.Equal(t, []uint64{id}, f.recovery.mailed, "the member is mailed")
+
+	// TOTP is off now: nothing to reset
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	r := refusal(t, err)
+	assert.Equal(t, codes.FailedPrecondition, r.Status)
+	assert.Equal(t, errorx.ErrorCodeConflict, r.ErrorCode)
+	assert.Len(t, f.recovery.mailed, 1)
+
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id + 1000})
+	assert.Equal(t, codes.NotFound, refusal(t, err).Status)
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{})
+	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status)
 }
 
 func TestInternalToken(t *testing.T) {

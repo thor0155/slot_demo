@@ -19,6 +19,12 @@ service UserService {
   // every token at once. Setting the current status changes nothing.
   // FailedPrecondition (Conflict) for a member not verified yet.
   rpc SetUserStatus(SetUserStatusRequest) returns (SetUserStatusResponse);
+  // ResetUserTotp turns a member's two-step verification off for support,
+  // after the member's identity was checked: the secret and the recovery
+  // codes go, every token is revoked, and the member is mailed. NotFound
+  // when there is no such member; FailedPrecondition (Conflict) when TOTP
+  // is off.
+  rpc ResetUserTotp(ResetUserTotpRequest) returns (ResetUserTotpResponse);
 }
 
 // UserStatus is a member's account state.
@@ -103,5 +109,13 @@ message SetUserStatusRequest {
 }
 
 message SetUserStatusResponse {
+  User user = 1;
+}
+
+message ResetUserTotpRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+}
+
+message ResetUserTotpResponse {
   User user = 1;
 }

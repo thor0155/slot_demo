@@ -245,6 +245,35 @@ func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, re
 	return &after, nil
 }
 
+// ResetTOTP turns a member's two-step verification off, for a member who
+// lost the authenticator and every recovery code; the admin checked who
+// they are first (the reason says how). auth clears the secret and the
+// recovery codes, ends every session and mails the member; the game
+// sessions are closed here too.
+func (s *Service) ResetTOTP(ctx context.Context, by Actor, id uint64, reason string) (*Member, error) {
+	reason, err := needReason(reason)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.up.Users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	if err != nil {
+		return nil, err
+	}
+	after := MemberOf(res.GetUser())
+	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionMemberTOTP,
+		TargetType: audit.TargetMember, TargetID: after.ID, Before: map[string]bool{"totp_enabled": true},
+		After: map[string]bool{"totp_enabled": false}, Reason: reason, IP: by.IP})
+	if err != nil {
+		return nil, err
+	}
+	// the tokens are revoked already; this closes the game sessions now,
+	// and a failure leaves them to the refusal of their next message
+	if _, err := s.kick(ctx, id, gamev1.KickReason_KICK_REASON_ADMIN); err != nil {
+		s.logger.Warn("kick after a totp reset", zap.Uint64("member", id), zap.Error(err))
+	}
+	return &after, nil
+}
+
 // kick closes the member's game sessions; game tells the player the reason.
 func (s *Service) kick(ctx context.Context, id uint64, reason gamev1.KickReason) (int, error) {
 	res, err := s.up.Players.KickPlayer(ctx, &gamev1.KickPlayerRequest{UserId: id, Reason: reason})

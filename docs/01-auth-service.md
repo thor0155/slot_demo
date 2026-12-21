@@ -48,6 +48,7 @@ Internal, for admin only: gRPC service `slotdemo.auth.v1.UserService` ([proto/sl
 | `ListUsers` | Member list (keyword, status, paging; `ids`: up to 100 IDs, for admin's online players) |
 | `GetUser` | Member details (including the latest 20 logins); `NotFound` |
 | `SetUserStatus` | Ban (`BANNED`) or unban (`ACTIVE`). Banning increments `token_version` and revokes all refresh tokens. A member not verified yet: `FailedPrecondition` (`Conflict`) |
+| `ResetUserTotp` | Turn a member's TOTP off for support: the secret, the recovery codes and the re-enroll window go, every token is revoked, and the member is mailed. TOTP off: `FailedPrecondition` (`Conflict`); `NotFound` |
 
 ## Flows
 
@@ -114,7 +115,7 @@ flowchart TD
 
     token --> mfa["Second step: the page asks for<br/>the authenticator's code"]
     mfa --> has{"Has a saved<br/>recovery code?"}
-    has -- no --> stuck(["No self-service path:<br/>contact support (*)"])
+    has -- no --> stuck(["No self-service path: contact support,<br/>who check who is asking and turn TOTP off (*)"])
 
     subgraph S2["2 · Recovery code step"]
         enter["Switch to 'Use a recovery code' at once<br/>(no failed app code needed)<br/>POST /login/mfa {recovery_code}"]
@@ -160,7 +161,7 @@ The second step of the sign-in offers "Use a recovery code" from the start: a pl
 
 One recovery code is enough to get back in: the sign-in with it opens the re-enroll window, in which the player sets up a new authenticator without a code from the lost one. Until the new app's code is confirmed nothing changes, so a setup left unfinished keeps the old authenticator and the codes left.
 
-(*) A player with no recovery code left cannot get back in alone, and admin has no action that resets a player's TOTP yet. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
+(*) A player with no recovery code left cannot get back in alone: support turns the player's TOTP off after checking who is asking ([04-admin-service.md](04-admin-service.md#player-totp-reset)), and the player signs in with the password and turns it on again. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
 
 What auth does on the recovery code step:
 

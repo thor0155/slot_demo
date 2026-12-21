@@ -161,6 +161,14 @@ func (s *Service) NotifyReplaced(ctx context.Context, u *entity.User) {
 	}
 }
 
+// NotifyReset mails the player that support turned TOTP off. A mail that
+// fails is logged, not returned.
+func (s *Service) NotifyReset(ctx context.Context, u *entity.User) {
+	if err := s.mailer.SendTOTPReset(ctx, u.Email); err != nil {
+		s.logger.Warn("mail totp reset", zap.Uint64("user_id", u.ID), zap.Error(err))
+	}
+}
+
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
 
 // Issue replaces the player's codes with a new set, in tx, and returns it:

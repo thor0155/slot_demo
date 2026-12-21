@@ -34,6 +34,7 @@ const (
 	ActionMemberStatus   = "member.status"
 	ActionWalletAdjust   = "wallet.adjust"
 	ActionMemberKick     = "member.kick"
+	ActionMemberTOTP     = "member.totp_reset"
 	ActionGamePut        = "game.put"
 	ActionGameIcon       = "game.icon"
 	ActionGameDelete     = "game.delete"

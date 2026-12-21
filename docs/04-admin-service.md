@@ -45,7 +45,7 @@ Phase 9.1. A sensitive action needs a fresh TOTP code, even within a session: a 
 
 | Point | Approach |
 |---|---|
-| Which actions | A wallet adjustment, a member's ban or unban, a new admin, an admin's new name, role or status, and an admin's TOTP reset. The permission is checked first: an admin who may not do it gets `403 Forbidden`, not a request for a code |
+| Which actions | A wallet adjustment, a member's ban or unban, a member's TOTP reset, a new admin, an admin's new name, role or status, and an admin's TOTP reset. The permission is checked first: an admin who may not do it gets `403 Forbidden`, not a request for a code |
 | Without a grant | `403 StepUpRequired`. admin-web then asks for a code in a dialog and sends the action again (the same body, so an adjustment keeps its idempotency key); Cancel leaves the action refused |
 | The grant | `POST /me/step-up {code}` checks the code as at sign-in (no replay; wrong codes count toward the same 5-in-15-minutes block) and answers `{step_up_token, until}`, good for `stepUpWindow` (`ADMIN_STEP_UP_WINDOW`, 5 minutes). The token goes in the `X-Step-Up` header; one code covers every sensitive action until then |
 | Whose it is | Redis keeps only the hash of the token, `admin:stepup:{admin_id}:{hash}`, with the admin's token version. The grant belongs to the client that typed the code: another session of the admin has no token. A password change, a new role or status and a TOTP reset bump the token version, which ends the grant with the sessions. admin-web keeps the token in memory only and drops it on sign-out |
@@ -94,6 +94,7 @@ Each change is audited like one made in admin-web (`admin.create`, `admin.update
 | View dashboard, members, bets, ledger, orders (`members.view`) | ✓ | ✓ | ✓ | ✓ |
 | Ban/unban (`members.status`) | ✓ | | ✓ | |
 | Kick from the game (`members.kick`) | ✓ | | ✓ | |
+| Reset a member's 2FA (`members.totp_reset`) | ✓ | | ✓ | |
 | Wallet bonus or correction (≤ 100,000 credits per entry, `wallet.adjust`) | ✓ | | ✓ | |
 | Wallet bonus or correction (no limit, `wallet.adjust.unlimited`) | ✓ | | | |
 | Bonus only (≤ 100,000 credits per entry, `wallet.bonus`) | ✓ | ✓ | | |
@@ -137,6 +138,17 @@ admin calls the internal APIs with the internal token (`INTERNAL_TOKEN_FILE`): a
 - **Records:** `/ledger` (filters `user_id`, `type`, `from`, `to`), `/rounds` (`user_id`, `game_code`, `min_win` in cents, `from`, `to`), `/rounds/:id` (with the game's result) and `/payments` (`id`, `user_id`, `status`, `from`, `to`). The ledger query is handed on to platform with only the filters it knows, and platform validates them. admin reads the round and order filters itself (a bad one is `400 InvalidRequest`) and asks game and payment over gRPC. Times are RFC 3339, `[from, to)`.
 
 Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (before `{balance}`, after `{kind, balance, amount, ledger_id}`), target type `member`.
+
+### Player TOTP reset
+
+Phase 9.4. A player who lost the authenticator and every recovery code cannot get back in alone ([01-auth-service.md](01-auth-service.md#from-a-lost-authenticator-to-signing-in-again)). Support turns the player's TOTP off:
+
+- `POST /members/:id/totp/reset {reason}` needs `members.totp_reset` (super admin, operator), a fresh code of the admin's own ([step-up](#step-up)) and a reason, which should say how the admin checked who is asking: the request comes from the account's email, and the player knows what only they would (recent top-ups, when they joined). The admin web says so in the dialog.
+- auth (`ResetUserTotp`) removes the secret, the recovery codes and any re-enroll window, revokes every token (so whoever holds a session is signed out too), and mails the player. admin then closes the member's game sessions (reason `admin`); a failed kick is logged, as after a ban.
+- The player signs in with the password alone and can turn TOTP on again.
+- A member whose TOTP is off is `409 Conflict`; an unknown member `404`.
+
+Audit action `member.totp_reset` (before `{totp_enabled: true}`, after `{totp_enabled: false}`), target type `member`.
 
 ### Operations (phase 5.2b)
 
@@ -191,6 +203,7 @@ The routes marked **(step-up)** need the `X-Step-Up` header of a fresh code ([St
 | Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |
 | | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) **(step-up)** |
 | | POST | `/members/:id/kick` (`{reason}`; answers `{sessions}`) |
+| | POST | `/members/:id/totp/reset` (`{reason}`; [player TOTP reset](#player-totp-reset)) **(step-up)** |
 | | GET | `/players/online` (`page`, `size`; members playing now) |
 | Wallet | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`) **(step-up)** |
