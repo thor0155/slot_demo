@@ -45,7 +45,7 @@ sequenceDiagram
 
 | 要點 | 做法 |
 |---|---|
-| 哪些操作 | 錢包調整、封鎖或解封會員、新增管理員、變更管理員的名稱、角色或狀態，以及重設管理員的 TOTP。先檢查權限：沒有權限的管理員收到 `403 Forbidden`，不會被要求輸入驗證碼 |
+| 哪些操作 | 錢包調整、封鎖或解封會員、重設會員 TOTP、新增管理員、變更管理員的名稱、角色或狀態，以及重設管理員的 TOTP。先檢查權限：沒有權限的管理員收到 `403 Forbidden`，不會被要求輸入驗證碼 |
 | 沒有授權時 | `403 StepUpRequired`。admin-web 會跳出對話框要求驗證碼，然後重送原本的操作（body 相同，所以調整保留同一個冪等鍵）；按取消則操作維持被拒絕 |
 | 授權 | `POST /me/step-up {code}` 以與登入相同的方式檢查驗證碼（拒絕重放；錯誤次數與登入共用 15 分鐘內 5 次的封鎖），回應 `{step_up_token, until}`，有效期為 `stepUpWindow`（`ADMIN_STEP_UP_WINDOW`，5 分鐘）。token 放在 `X-Step-Up` header；有效期內一組驗證碼涵蓋所有敏感操作 |
 | 屬於誰 | Redis 只保存 token 的雜湊 `admin:stepup:{admin_id}:{hash}`，連同管理員的 token version。授權屬於輸入驗證碼的那個用戶端：同一位管理員的其他 session 沒有 token。變更密碼、角色或狀態、重設 TOTP 都會增加 token version，授權隨 session 一起失效。admin-web 只把 token 放在記憶體，登出即丟棄 |
@@ -94,6 +94,7 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 | 查看儀表板、會員、下注、帳變、訂單（`members.view`） | ✓ | ✓ | ✓ | ✓ |
 | 封鎖/解封（`members.status`） | ✓ | | ✓ | |
 | 踢出遊戲（`members.kick`） | ✓ | | ✓ | |
+| 重設會員的 2FA（`members.totp_reset`） | ✓ | | ✓ | |
 | 錢包贈點或更正（單筆 ≤ 100,000 點，`wallet.adjust`） | ✓ | | ✓ | |
 | 錢包贈點或更正（不限額，`wallet.adjust.unlimited`） | ✓ | | | |
 | 只能贈點（單筆 ≤ 100,000 點，`wallet.bonus`） | ✓ | ✓ | | |
@@ -137,6 +138,18 @@ admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game�
 - **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。帳變查詢轉給 platform，只帶它認得的篩選，由 platform 驗證。下注與儲值查詢的篩選由 admin 自己解析（不合法時回 `400 InvalidRequest`），再透過 gRPC 向 game 與 payment 查詢。時間為 RFC 3339，`[from, to)`。
 
 稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{kind, balance, amount, ledger_id}`），目標類型為 `member`。
+
+### 重設玩家 TOTP
+
+9.4 階段。遺失驗證器又用完所有救援碼的玩家無法自行恢復（[01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#從遺失驗證器到恢復登入)），由客服關閉玩家的 TOTP：
+
+- `POST /members/:id/totp/reset {reason}` 需要 `members.totp_reset` 權限（超級管理員、operator）、管理員自己的新驗證碼（[step-up](#step-up再次驗證)）與原因。原因應寫明如何核對身分：申請要從帳號的 Email 寄出，且玩家答得出只有本人知道的事（最近的儲值、註冊時間）。管理後台的對話框也會提示。
+- auth（`ResetUserTotp`）刪除金鑰、救援碼與更換驗證器的時間窗口，撤銷所有 token（持有 session 的人也會被登出），並寄信通知玩家。接著 admin 請 game 關閉該會員的遊戲連線（原因 `admin`）；踢線失敗只記 log，與封鎖相同。
+- 玩家只用密碼即可登入，之後可以重新開啟 TOTP。
+- TOTP 未開啟的會員回 `409 Conflict`；不存在的會員回 `404`。
+- 請求帶 `idempotency_key`（8–64 字元，管理後台每個對話框一個），轉給 auth，與重設一起保存。稽核紀錄在 auth 完成重設後才寫入，寫入失敗（或回應遺失）時，重試不能卡在 TOTP 已關閉：帶同一個鍵時，auth 回覆先前那次重設並標示 `replayed`，不再寄信、不會再重設一次，並重新發布 token version；admin 若找不到帶這個鍵的紀錄就補寫。用在其他會員的鍵回 `400`。
+
+稽核動作 `member.totp_reset`（前值 `{totp_enabled: true}`，後值 `{totp_enabled: false, idempotency_key}`），目標類型為 `member`。
 
 ### 營運（5.2b 階段）
 
@@ -191,6 +204,7 @@ flowchart LR
 | 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |
 | | PUT | `/members/:id/status`（`{status: active\|banned, reason}`）**（step-up）** |
 | | POST | `/members/:id/kick`（`{reason}`；回應 `{sessions}`） |
+| | POST | `/members/:id/totp/reset`（`{reason, idempotency_key}`；[重設玩家 TOTP](#重設玩家-totp)）**（step-up）** |
 | | GET | `/players/online`（`page`、`size`；目前在玩的會員） |
 | 錢包 | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`）**（step-up）** |

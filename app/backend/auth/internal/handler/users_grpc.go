@@ -70,6 +70,14 @@ func (s *usersServer) SetUserStatus(ctx context.Context, req *authv1.SetUserStat
 	return &authv1.SetUserStatusResponse{User: userMessage(u)}, nil
 }
 
+func (s *usersServer) ResetUserTotp(ctx context.Context, req *authv1.ResetUserTotpRequest) (*authv1.ResetUserTotpResponse, error) {
+	u, replayed, err := s.members.ResetTOTP(ctx, req.GetId(), req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	return &authv1.ResetUserTotpResponse{User: userMessage(u), Replayed: replayed}, nil
+}
+
 var statusNames = map[authv1.UserStatus]string{
 	authv1.UserStatus_USER_STATUS_PENDING: entity.UserStatusPending,
 	authv1.UserStatus_USER_STATUS_ACTIVE:  entity.UserStatusActive,

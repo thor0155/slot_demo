@@ -76,3 +76,13 @@ type TotpRecoveryCode struct {
 }
 
 func (*TotpRecoveryCode) TableName() string { return "totp_recovery_codes" }
+
+// TotpReset is a support TOTP reset, by the idempotency key admin sent:
+// written in the reset's transaction, so a retry finds the reset.
+type TotpReset struct {
+	IdempotencyKey string
+	UserID         uint64
+	CreatedAt      time.Time
+}
+
+func (*TotpReset) TableName() string { return "totp_resets" }

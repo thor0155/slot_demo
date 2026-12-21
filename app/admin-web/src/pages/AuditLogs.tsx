@@ -17,6 +17,7 @@ const actions: Record<string, { label: string; color: string }> = {
     'member.status': { label: 'Member ban/unban', color: 'volcano' },
     'wallet.adjust': { label: 'Wallet adjustment', color: 'magenta' },
     'member.kick': { label: 'Member kicked', color: 'orange' },
+    'member.totp_reset': { label: 'Member 2FA reset', color: 'red' },
     'game.put': { label: 'Game saved', color: 'cyan' },
     'game.icon': { label: 'Game icon', color: 'cyan' },
     'game.delete': { label: 'Game removed', color: 'red' },

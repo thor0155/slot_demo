@@ -32,6 +32,7 @@ func (ctrl *membersController) Register(rg *gin.RouterGroup) {
 	g.GET("/members/:id", view, httpx.Handle(ctrl.get))
 	g.PUT("/members/:id/status", rbac.Require(rbac.PermMembersStatus), ctrl.auth.stepUp, httpx.Handle(ctrl.setStatus))
 	g.POST("/members/:id/kick", rbac.Require(rbac.PermMembersKick), httpx.Handle(ctrl.kick))
+	g.POST("/members/:id/totp/reset", rbac.Require(rbac.PermMembersTOTPReset), ctrl.auth.stepUp, httpx.Handle(ctrl.resetTOTP))
 	g.GET("/players/online", view, httpx.Handle(ctrl.online))
 	g.GET("/members/:id/wallet", view, httpx.Handle(ctrl.wallet))
 	g.POST("/members/:id/wallet/adjust", rbac.RequireAny(rbac.PermWalletAdjust, rbac.PermWalletBonus),
@@ -106,6 +107,30 @@ func (ctrl *membersController) setStatus(c *gin.Context) error {
 		return err
 	}
 	m, err := ctrl.members.SetStatus(c.Request.Context(), actor(c), id, req.Status, req.Reason)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, m)
+	return nil
+}
+
+type totpResetReq struct {
+	Reason         string `json:"reason" binding:"required,max=255"`
+	IdempotencyKey string `json:"idempotency_key" binding:"required,min=8,max=64"`
+}
+
+// resetTOTP turns a member's two-step verification off (a lost
+// authenticator and no recovery code left).
+func (ctrl *membersController) resetTOTP(c *gin.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	var req totpResetReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	m, err := ctrl.members.ResetTOTP(c.Request.Context(), actor(c), id, req.Reason, req.IdempotencyKey)
 	if err != nil {
 		return err
 	}

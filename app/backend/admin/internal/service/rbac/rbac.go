@@ -48,6 +48,10 @@ const (
 	PermWalletAdjustUnlimited Permission = "wallet.adjust.unlimited"
 	// PermMembersKick: disconnect a member's game sessions.
 	PermMembersKick Permission = "members.kick"
+	// PermMembersTOTPReset: turn a member's two-step verification off, for
+	// a member who lost the authenticator and every recovery code (after
+	// checking who they are).
+	PermMembersTOTPReset Permission = "members.totp_reset"
 	// PermCatalogManage: see and change the game catalog and the
 	// announcements.
 	PermCatalogManage Permission = "catalog.manage"
@@ -61,11 +65,12 @@ const (
 
 var grants = map[string][]Permission{
 	RoleSuperAdmin: {PermAdminsManage, PermAuditView, PermMembersView, PermMembersStatus, PermWalletAdjust,
-		PermWalletBonus, PermWalletAdjustUnlimited, PermMembersKick, PermCatalogManage, PermReportsView,
-		PermReconManage},
-	RoleFinance:  {PermMembersView, PermWalletBonus, PermReportsView, PermReconManage},
-	RoleOperator: {PermMembersView, PermMembersStatus, PermWalletAdjust, PermMembersKick, PermCatalogManage},
-	RoleViewer:   {PermMembersView},
+		PermWalletBonus, PermWalletAdjustUnlimited, PermMembersKick, PermMembersTOTPReset, PermCatalogManage,
+		PermReportsView, PermReconManage},
+	RoleFinance: {PermMembersView, PermWalletBonus, PermReportsView, PermReconManage},
+	RoleOperator: {PermMembersView, PermMembersStatus, PermWalletAdjust, PermMembersKick, PermMembersTOTPReset,
+		PermCatalogManage},
+	RoleViewer: {PermMembersView},
 }
 
 // ValidRole reports whether role exists.

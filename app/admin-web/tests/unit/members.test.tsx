@@ -26,10 +26,10 @@ const member: MemberDetail = {
 
 const empty = ok([]);
 
-function open(perms: Permission[], handler: Handler = () => empty, adjustLimit: number | null = 100000) {
+function open(perms: Permission[], handler: Handler = () => empty, adjustLimit: number | null = 100000, m: MemberDetail = member) {
     const v = renderWith(
         <AppRoutes />,
-        (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok(member) : handler(c)),
+        (c) => (c.method === 'GET' && c.url.endsWith('/members/7') ? ok(m) : handler(c)),
         '/members/7',
     );
     v.session.started(session(1, admin({ role: 'operator', permissions: perms, adjust_limit: adjustLimit })));
@@ -174,6 +174,70 @@ describe('Member detail', () => {
         fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Chargeback' } });
         fireEvent.click(within(dialog).getByRole('button', { name: /Ban/ }));
         await waitFor(() => expect(v.calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'banned', reason: 'Chargeback' }));
+    });
+});
+
+describe('2FA reset', () => {
+    it('is offered with members.totp_reset while 2FA is on, asks for a reason, and turns it off', async () => {
+        const on = { ...member, totp_enabled: true };
+        const v = renderWith(
+            <AppRoutes />,
+            (c) => {
+                if (c.method === 'GET' && c.url.endsWith('/members/7')) return ok(on);
+                if (c.method === 'POST') return ok({ ...on, totp_enabled: false });
+                return empty;
+            },
+            '/members/7',
+        );
+        v.session.started(session(1, admin({ role: 'operator', permissions: [...operator, 'members.totp_reset'] })));
+        fireEvent.click(await screen.findByRole('button', { name: 'Reset 2FA' }));
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog.textContent).toContain('lost the authenticator app and every recovery code');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        expect(await within(dialog).findByText('Give a reason: it goes to the audit log')).toBeTruthy();
+        fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'ID checked by mail' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')).toBeTruthy());
+        const post = v.calls.find((c) => c.method === 'POST')!;
+        expect(post.url).toContain('/members/7/totp/reset');
+        const body = post.body as { reason: string; idempotency_key: string };
+        expect(body.reason).toBe('ID checked by mail');
+        expect(body.idempotency_key).toMatch(/^[0-9a-f]{32}$/);
+    });
+
+    it('keeps the key when the reset is retried after an error', async () => {
+        const on = { ...member, totp_enabled: true };
+        let posts = 0;
+        const v = renderWith(
+            <AppRoutes />,
+            (c) => {
+                if (c.method === 'GET' && c.url.endsWith('/members/7')) return ok(on);
+                if (c.method === 'POST') return ++posts === 1 ? fail(500, 'Internal') : ok({ ...on, totp_enabled: false });
+                return empty;
+            },
+            '/members/7',
+        );
+        v.session.started(session(1, admin({ role: 'operator', permissions: [...operator, 'members.totp_reset'] })));
+        fireEvent.click(await screen.findByRole('button', { name: 'Reset 2FA' }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'ID checked by mail' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        expect(await within(dialog).findByRole('alert')).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        await waitFor(() => expect(v.calls.filter((c) => c.method === 'POST')).toHaveLength(2));
+        const [first, second] = v.calls.filter((c) => c.method === 'POST').map((c) => (c.body as { idempotency_key: string }).idempotency_key);
+        expect(second).toBe(first);
+    });
+
+    it('is not offered without the permission, or while 2FA is off', async () => {
+        open(operator, undefined, 100000, { ...member, totp_enabled: true });
+        expect(await screen.findByText('On')).toBeTruthy();
+        expect(await screen.findByText('player@example.test')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
+        cleanup();
+        open([...operator, 'members.totp_reset']);
+        expect(await screen.findByText('player@example.test')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Reset 2FA' })).toBeNull();
     });
 });
 

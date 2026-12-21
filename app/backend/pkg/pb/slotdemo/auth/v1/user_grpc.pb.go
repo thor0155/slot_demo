@@ -22,6 +22,7 @@ const (
 	UserService_ListUsers_FullMethodName     = "/slotdemo.auth.v1.UserService/ListUsers"
 	UserService_GetUser_FullMethodName       = "/slotdemo.auth.v1.UserService/GetUser"
 	UserService_SetUserStatus_FullMethodName = "/slotdemo.auth.v1.UserService/SetUserStatus"
+	UserService_ResetUserTotp_FullMethodName = "/slotdemo.auth.v1.UserService/ResetUserTotp"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -41,6 +42,14 @@ type UserServiceClient interface {
 	// every token at once. Setting the current status changes nothing.
 	// FailedPrecondition (Conflict) for a member not verified yet.
 	SetUserStatus(ctx context.Context, in *SetUserStatusRequest, opts ...grpc.CallOption) (*SetUserStatusResponse, error)
+	// ResetUserTotp turns a member's two-step verification off for support,
+	// after the member's identity was checked: the secret and the recovery
+	// codes go, every token is revoked, and the member is mailed. NotFound
+	// when there is no such member; FailedPrecondition (Conflict) when TOTP
+	// is off. The idempotency key is stored with the reset; a retry with it
+	// answers the member again with replayed set and never resets again (nor
+	// mails); the key of another member is InvalidArgument.
+	ResetUserTotp(ctx context.Context, in *ResetUserTotpRequest, opts ...grpc.CallOption) (*ResetUserTotpResponse, error)
 }
 
 type userServiceClient struct {
@@ -81,6 +90,16 @@ func (c *userServiceClient) SetUserStatus(ctx context.Context, in *SetUserStatus
 	return out, nil
 }
 
+func (c *userServiceClient) ResetUserTotp(ctx context.Context, in *ResetUserTotpRequest, opts ...grpc.CallOption) (*ResetUserTotpResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResetUserTotpResponse)
+	err := c.cc.Invoke(ctx, UserService_ResetUserTotp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UserServiceServer is the server API for UserService service.
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
@@ -98,6 +117,14 @@ type UserServiceServer interface {
 	// every token at once. Setting the current status changes nothing.
 	// FailedPrecondition (Conflict) for a member not verified yet.
 	SetUserStatus(context.Context, *SetUserStatusRequest) (*SetUserStatusResponse, error)
+	// ResetUserTotp turns a member's two-step verification off for support,
+	// after the member's identity was checked: the secret and the recovery
+	// codes go, every token is revoked, and the member is mailed. NotFound
+	// when there is no such member; FailedPrecondition (Conflict) when TOTP
+	// is off. The idempotency key is stored with the reset; a retry with it
+	// answers the member again with replayed set and never resets again (nor
+	// mails); the key of another member is InvalidArgument.
+	ResetUserTotp(context.Context, *ResetUserTotpRequest) (*ResetUserTotpResponse, error)
 	mustEmbedUnimplementedUserServiceServer()
 }
 
@@ -116,6 +143,9 @@ func (UnimplementedUserServiceServer) GetUser(context.Context, *GetUserRequest) 
 }
 func (UnimplementedUserServiceServer) SetUserStatus(context.Context, *SetUserStatusRequest) (*SetUserStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetUserStatus not implemented")
+}
+func (UnimplementedUserServiceServer) ResetUserTotp(context.Context, *ResetUserTotpRequest) (*ResetUserTotpResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetUserTotp not implemented")
 }
 func (UnimplementedUserServiceServer) mustEmbedUnimplementedUserServiceServer() {}
 func (UnimplementedUserServiceServer) testEmbeddedByValue()                     {}
@@ -192,6 +222,24 @@ func _UserService_SetUserStatus_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_ResetUserTotp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResetUserTotpRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).ResetUserTotp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_ResetUserTotp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).ResetUserTotp(ctx, req.(*ResetUserTotpRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // UserService_ServiceDesc is the grpc.ServiceDesc for UserService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -210,6 +258,10 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetUserStatus",
 			Handler:    _UserService_SetUserStatus_Handler,
+		},
+		{
+			MethodName: "ResetUserTotp",
+			Handler:    _UserService_ResetUserTotp_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -24,4 +24,6 @@ var ProvideSet = wire.NewSet(
 	accounts.ProvideSet,
 	sessions.ProvideSet,
 	members.ProvideSet,
+	// a TOTP reset clears the recovery codes
+	wire.Bind(new(members.Recovery), new(*recovery.Service)),
 )

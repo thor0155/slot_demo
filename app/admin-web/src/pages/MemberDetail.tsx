@@ -8,6 +8,7 @@ import { useCan, useServices, useSession } from '../context';
 import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { credits, dateTime, errorText, signedCredits } from '../format';
 import KickDialog from './KickDialog';
+import TotpResetDialog from './TotpResetDialog';
 import { MemberStatusBadge } from './Members';
 import { LedgerTable, PaymentsTable, RoundsTable } from './records';
 
@@ -21,7 +22,8 @@ export default function MemberDetail() {
     const canBonus = useCan('wallet.bonus');
     const canAdjust = canCorrect || canBonus;
     const canKick = useCan('members.kick');
-    const [dialog, setDialog] = useState<'status' | 'adjust' | 'kick' | null>(null);
+    const canResetTotp = useCan('members.totp_reset');
+    const [dialog, setDialog] = useState<'status' | 'adjust' | 'kick' | 'totp' | null>(null);
     const member = useQuery({ queryKey: ['member', id], queryFn: () => api.member(id) });
 
     const back = (
@@ -67,7 +69,14 @@ export default function MemberDetail() {
                                 <Descriptions.Item label="Id">#{m.id}</Descriptions.Item>
                                 <Descriptions.Item label="Email">{m.email}</Descriptions.Item>
                                 <Descriptions.Item label="Nickname">{m.nickname || '—'}</Descriptions.Item>
-                                <Descriptions.Item label="2FA">{m.totp_enabled ? <Tag color="green">On</Tag> : <Tag>Off</Tag>}</Descriptions.Item>
+                                <Descriptions.Item label="2FA">
+                                    {m.totp_enabled ? <Tag color="green">On</Tag> : <Tag>Off</Tag>}
+                                    {m.totp_enabled && canResetTotp && (
+                                        <Button type="link" size="small" danger onClick={() => setDialog('totp')}>
+                                            Reset 2FA
+                                        </Button>
+                                    )}
+                                </Descriptions.Item>
                                 <Descriptions.Item label="Joined">{dateTime(m.created_at)}</Descriptions.Item>
                                 <Descriptions.Item label="Last sign-in">{dateTime(m.last_login_at)}</Descriptions.Item>
                                 <Descriptions.Item label="Last IP">{m.last_login_ip || '—'}</Descriptions.Item>
@@ -110,6 +119,7 @@ export default function MemberDetail() {
             </Card>
             {dialog === 'status' && m && <StatusDialog member={m} onClose={() => setDialog(null)} />}
             {dialog === 'kick' && m && <KickDialog member={m} onClose={() => setDialog(null)} />}
+            {dialog === 'totp' && m && <TotpResetDialog member={m} onClose={() => setDialog(null)} />}
             {dialog === 'adjust' && m?.wallet && <AdjustDialog member={m} corrections={canCorrect} onClose={() => setDialog(null)} />}
         </Flex>
     );

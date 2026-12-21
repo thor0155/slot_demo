@@ -630,6 +630,111 @@ func (x *SetUserStatusResponse) GetUser() *User {
 	return nil
 }
 
+type ResetUserTotpRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,2,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ResetUserTotpRequest) Reset() {
+	*x = ResetUserTotpRequest{}
+	mi := &file_slotdemo_auth_v1_user_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetUserTotpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetUserTotpRequest) ProtoMessage() {}
+
+func (x *ResetUserTotpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slotdemo_auth_v1_user_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetUserTotpRequest.ProtoReflect.Descriptor instead.
+func (*ResetUserTotpRequest) Descriptor() ([]byte, []int) {
+	return file_slotdemo_auth_v1_user_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ResetUserTotpRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *ResetUserTotpRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type ResetUserTotpResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	User  *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	// replayed: an earlier call with the key made the reset.
+	Replayed      bool `protobuf:"varint,2,opt,name=replayed,proto3" json:"replayed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResetUserTotpResponse) Reset() {
+	*x = ResetUserTotpResponse{}
+	mi := &file_slotdemo_auth_v1_user_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResetUserTotpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResetUserTotpResponse) ProtoMessage() {}
+
+func (x *ResetUserTotpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slotdemo_auth_v1_user_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResetUserTotpResponse.ProtoReflect.Descriptor instead.
+func (*ResetUserTotpResponse) Descriptor() ([]byte, []int) {
+	return file_slotdemo_auth_v1_user_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ResetUserTotpResponse) GetUser() *User {
+	if x != nil {
+		return x.User
+	}
+	return nil
+}
+
+func (x *ResetUserTotpResponse) GetReplayed() bool {
+	if x != nil {
+		return x.Replayed
+	}
+	return false
+}
+
 var File_slotdemo_auth_v1_user_proto protoreflect.FileDescriptor
 
 const file_slotdemo_auth_v1_user_proto_rawDesc = "" +
@@ -675,17 +780,24 @@ const file_slotdemo_auth_v1_user_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\x0e2\x1c.slotdemo.auth.v1.UserStatusB\n" +
 	"\xbaH\a\x82\x01\x04\x18\x02\x18\x03R\x06status\"C\n" +
 	"\x15SetUserStatusResponse\x12*\n" +
-	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user*r\n" +
+	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user\"c\n" +
+	"\x14ResetUserTotpRequest\x12\x17\n" +
+	"\x02id\x18\x01 \x01(\x04B\a\xbaH\x042\x02 \x00R\x02id\x122\n" +
+	"\x0fidempotency_key\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\b\x18@R\x0eidempotencyKey\"_\n" +
+	"\x15ResetUserTotpResponse\x12*\n" +
+	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user\x12\x1a\n" +
+	"\breplayed\x18\x02 \x01(\bR\breplayed*r\n" +
 	"\n" +
 	"UserStatus\x12\x1b\n" +
 	"\x17USER_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13USER_STATUS_PENDING\x10\x01\x12\x16\n" +
 	"\x12USER_STATUS_ACTIVE\x10\x02\x12\x16\n" +
-	"\x12USER_STATUS_BANNED\x10\x032\x95\x02\n" +
+	"\x12USER_STATUS_BANNED\x10\x032\xf7\x02\n" +
 	"\vUserService\x12T\n" +
 	"\tListUsers\x12\".slotdemo.auth.v1.ListUsersRequest\x1a#.slotdemo.auth.v1.ListUsersResponse\x12N\n" +
 	"\aGetUser\x12 .slotdemo.auth.v1.GetUserRequest\x1a!.slotdemo.auth.v1.GetUserResponse\x12`\n" +
-	"\rSetUserStatus\x12&.slotdemo.auth.v1.SetUserStatusRequest\x1a'.slotdemo.auth.v1.SetUserStatusResponseB\xac\x01\n" +
+	"\rSetUserStatus\x12&.slotdemo.auth.v1.SetUserStatusRequest\x1a'.slotdemo.auth.v1.SetUserStatusResponse\x12`\n" +
+	"\rResetUserTotp\x12&.slotdemo.auth.v1.ResetUserTotpRequest\x1a'.slotdemo.auth.v1.ResetUserTotpResponseB\xac\x01\n" +
 	"\x14com.slotdemo.auth.v1B\tUserProtoP\x01Z'slotdemo/pkg/pb/slotdemo/auth/v1;authv1\xa2\x02\x03SAX\xaa\x02\x10Slotdemo.Auth.V1\xca\x02\x10Slotdemo\\Auth\\V1\xe2\x02\x1cSlotdemo\\Auth\\V1\\GPBMetadata\xea\x02\x12Slotdemo::Auth::V1b\x06proto3"
 
 var (
@@ -701,7 +813,7 @@ func file_slotdemo_auth_v1_user_proto_rawDescGZIP() []byte {
 }
 
 var file_slotdemo_auth_v1_user_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_slotdemo_auth_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_slotdemo_auth_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_slotdemo_auth_v1_user_proto_goTypes = []any{
 	(UserStatus)(0),               // 0: slotdemo.auth.v1.UserStatus
 	(*User)(nil),                  // 1: slotdemo.auth.v1.User
@@ -713,36 +825,41 @@ var file_slotdemo_auth_v1_user_proto_goTypes = []any{
 	(*GetUserResponse)(nil),       // 7: slotdemo.auth.v1.GetUserResponse
 	(*SetUserStatusRequest)(nil),  // 8: slotdemo.auth.v1.SetUserStatusRequest
 	(*SetUserStatusResponse)(nil), // 9: slotdemo.auth.v1.SetUserStatusResponse
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
-	(*v1.PageRequest)(nil),        // 11: slotdemo.common.v1.PageRequest
-	(*v1.PageInfo)(nil),           // 12: slotdemo.common.v1.PageInfo
+	(*ResetUserTotpRequest)(nil),  // 10: slotdemo.auth.v1.ResetUserTotpRequest
+	(*ResetUserTotpResponse)(nil), // 11: slotdemo.auth.v1.ResetUserTotpResponse
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*v1.PageRequest)(nil),        // 13: slotdemo.common.v1.PageRequest
+	(*v1.PageInfo)(nil),           // 14: slotdemo.common.v1.PageInfo
 }
 var file_slotdemo_auth_v1_user_proto_depIdxs = []int32{
 	0,  // 0: slotdemo.auth.v1.User.status:type_name -> slotdemo.auth.v1.UserStatus
-	10, // 1: slotdemo.auth.v1.User.last_login_at:type_name -> google.protobuf.Timestamp
-	10, // 2: slotdemo.auth.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	10, // 3: slotdemo.auth.v1.Login.created_at:type_name -> google.protobuf.Timestamp
+	12, // 1: slotdemo.auth.v1.User.last_login_at:type_name -> google.protobuf.Timestamp
+	12, // 2: slotdemo.auth.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	12, // 3: slotdemo.auth.v1.Login.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 4: slotdemo.auth.v1.UserDetail.user:type_name -> slotdemo.auth.v1.User
-	10, // 5: slotdemo.auth.v1.UserDetail.locked_until:type_name -> google.protobuf.Timestamp
+	12, // 5: slotdemo.auth.v1.UserDetail.locked_until:type_name -> google.protobuf.Timestamp
 	2,  // 6: slotdemo.auth.v1.UserDetail.recent_logins:type_name -> slotdemo.auth.v1.Login
-	11, // 7: slotdemo.auth.v1.ListUsersRequest.page:type_name -> slotdemo.common.v1.PageRequest
+	13, // 7: slotdemo.auth.v1.ListUsersRequest.page:type_name -> slotdemo.common.v1.PageRequest
 	0,  // 8: slotdemo.auth.v1.ListUsersRequest.status:type_name -> slotdemo.auth.v1.UserStatus
 	1,  // 9: slotdemo.auth.v1.ListUsersResponse.users:type_name -> slotdemo.auth.v1.User
-	12, // 10: slotdemo.auth.v1.ListUsersResponse.page:type_name -> slotdemo.common.v1.PageInfo
+	14, // 10: slotdemo.auth.v1.ListUsersResponse.page:type_name -> slotdemo.common.v1.PageInfo
 	3,  // 11: slotdemo.auth.v1.GetUserResponse.user:type_name -> slotdemo.auth.v1.UserDetail
 	0,  // 12: slotdemo.auth.v1.SetUserStatusRequest.status:type_name -> slotdemo.auth.v1.UserStatus
 	1,  // 13: slotdemo.auth.v1.SetUserStatusResponse.user:type_name -> slotdemo.auth.v1.User
-	4,  // 14: slotdemo.auth.v1.UserService.ListUsers:input_type -> slotdemo.auth.v1.ListUsersRequest
-	6,  // 15: slotdemo.auth.v1.UserService.GetUser:input_type -> slotdemo.auth.v1.GetUserRequest
-	8,  // 16: slotdemo.auth.v1.UserService.SetUserStatus:input_type -> slotdemo.auth.v1.SetUserStatusRequest
-	5,  // 17: slotdemo.auth.v1.UserService.ListUsers:output_type -> slotdemo.auth.v1.ListUsersResponse
-	7,  // 18: slotdemo.auth.v1.UserService.GetUser:output_type -> slotdemo.auth.v1.GetUserResponse
-	9,  // 19: slotdemo.auth.v1.UserService.SetUserStatus:output_type -> slotdemo.auth.v1.SetUserStatusResponse
-	17, // [17:20] is the sub-list for method output_type
-	14, // [14:17] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	1,  // 14: slotdemo.auth.v1.ResetUserTotpResponse.user:type_name -> slotdemo.auth.v1.User
+	4,  // 15: slotdemo.auth.v1.UserService.ListUsers:input_type -> slotdemo.auth.v1.ListUsersRequest
+	6,  // 16: slotdemo.auth.v1.UserService.GetUser:input_type -> slotdemo.auth.v1.GetUserRequest
+	8,  // 17: slotdemo.auth.v1.UserService.SetUserStatus:input_type -> slotdemo.auth.v1.SetUserStatusRequest
+	10, // 18: slotdemo.auth.v1.UserService.ResetUserTotp:input_type -> slotdemo.auth.v1.ResetUserTotpRequest
+	5,  // 19: slotdemo.auth.v1.UserService.ListUsers:output_type -> slotdemo.auth.v1.ListUsersResponse
+	7,  // 20: slotdemo.auth.v1.UserService.GetUser:output_type -> slotdemo.auth.v1.GetUserResponse
+	9,  // 21: slotdemo.auth.v1.UserService.SetUserStatus:output_type -> slotdemo.auth.v1.SetUserStatusResponse
+	11, // 22: slotdemo.auth.v1.UserService.ResetUserTotp:output_type -> slotdemo.auth.v1.ResetUserTotpResponse
+	19, // [19:23] is the sub-list for method output_type
+	15, // [15:19] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_slotdemo_auth_v1_user_proto_init() }
@@ -756,7 +873,7 @@ func file_slotdemo_auth_v1_user_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slotdemo_auth_v1_user_proto_rawDesc), len(file_slotdemo_auth_v1_user_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

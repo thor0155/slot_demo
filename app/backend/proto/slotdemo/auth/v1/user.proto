@@ -19,6 +19,14 @@ service UserService {
   // every token at once. Setting the current status changes nothing.
   // FailedPrecondition (Conflict) for a member not verified yet.
   rpc SetUserStatus(SetUserStatusRequest) returns (SetUserStatusResponse);
+  // ResetUserTotp turns a member's two-step verification off for support,
+  // after the member's identity was checked: the secret and the recovery
+  // codes go, every token is revoked, and the member is mailed. NotFound
+  // when there is no such member; FailedPrecondition (Conflict) when TOTP
+  // is off. The idempotency key is stored with the reset; a retry with it
+  // answers the member again with replayed set and never resets again (nor
+  // mails); the key of another member is InvalidArgument.
+  rpc ResetUserTotp(ResetUserTotpRequest) returns (ResetUserTotpResponse);
 }
 
 // UserStatus is a member's account state.
@@ -104,4 +112,18 @@ message SetUserStatusRequest {
 
 message SetUserStatusResponse {
   User user = 1;
+}
+
+message ResetUserTotpRequest {
+  uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+  string idempotency_key = 2 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 64
+  }];
+}
+
+message ResetUserTotpResponse {
+  User user = 1;
+  // replayed: an earlier call with the key made the reset.
+  bool replayed = 2;
 }
