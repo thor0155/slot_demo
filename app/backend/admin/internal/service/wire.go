@@ -2,6 +2,7 @@ package service
 
 import (
 	"slotdemo/admin/internal/service/admins"
+	"slotdemo/admin/internal/service/approvals"
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/catalog"
 	"slotdemo/admin/internal/service/finance"
@@ -26,6 +27,9 @@ var ProvideSet = wire.NewSet(
 	admins.ProvideSet,
 	upstream.ProvideSet,
 	members.ProvideSet,
+	approvals.ProvideSet,
+	// an approval makes the adjustment
+	wire.Bind(new(approvals.Adjuster), new(*members.Service)),
 	catalog.ProvideSet,
 	finance.ProvideSet,
 	monitor.ProvideSet,

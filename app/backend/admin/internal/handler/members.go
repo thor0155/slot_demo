@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"net/http"
 	"time"
 
+	"slotdemo/admin/internal/service/approvals"
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/rbac"
 	"slotdemo/admin/internal/service/upstream"
@@ -15,14 +17,16 @@ import (
 // membersController serves the members, their wallets and the records
 // (ledger, rounds, top-up orders), all held by other services.
 type membersController struct {
-	auth    *authenticated
-	members *members.Service
-	records *members.Records
-	limiter *httpx.RateLimiter
+	auth      *authenticated
+	members   *members.Service
+	records   *members.Records
+	approvals *approvals.Service
+	limiter   *httpx.RateLimiter
 }
 
-func NewMembersController(auth *authenticated, m *members.Service, r *members.Records, l *httpx.RateLimiter) *membersController {
-	return &membersController{auth: auth, members: m, records: r, limiter: l}
+func NewMembersController(auth *authenticated, m *members.Service, r *members.Records, ap *approvals.Service,
+	l *httpx.RateLimiter) *membersController {
+	return &membersController{auth: auth, members: m, records: r, approvals: ap, limiter: l}
 }
 
 func (ctrl *membersController) Register(rg *gin.RouterGroup) {
@@ -191,8 +195,17 @@ func (ctrl *membersController) adjust(c *gin.Context) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	e, err := ctrl.members.Adjust(c.Request.Context(), actor(c), id,
-		members.AdjustInput{Kind: req.Kind, Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey})
+	in := members.AdjustInput{Kind: req.Kind, Amount: req.Amount, Reason: req.Reason, IdempotencyKey: req.IdempotencyKey}
+	// over the approval threshold: a request, which a second admin approves
+	if ctrl.approvals.Needed(req.Amount) {
+		r, err := ctrl.approvals.Ask(c.Request.Context(), actor(c), id, in)
+		if err != nil {
+			return err
+		}
+		httpx.Status(c, http.StatusAccepted, r)
+		return nil
+	}
+	e, err := ctrl.members.Adjust(c.Request.Context(), actor(c), id, in)
 	if err != nil {
 		return err
 	}

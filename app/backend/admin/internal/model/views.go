@@ -27,9 +27,12 @@ type AdminView struct {
 	// AdjustLimit is the most credits one wallet adjustment of this admin
 	// may move, for the admin web's form; null when the role has no limit
 	// or may not adjust. Set only on the admin's own view (see WithLimits).
-	AdjustLimit *int64     `json:"adjust_limit"`
-	LastLoginAt *time.Time `json:"last_login_at"`
-	CreatedAt   time.Time  `json:"created_at"`
+	AdjustLimit *int64 `json:"adjust_limit"`
+	// ApprovalThreshold: an adjustment of more credits waits for a second
+	// admin; null when the admin may not adjust or nothing waits.
+	ApprovalThreshold *int64     `json:"approval_threshold"`
+	LastLoginAt       *time.Time `json:"last_login_at"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 
 func NewAdminView(a *entity.AdminUser) AdminView {
@@ -42,11 +45,15 @@ func NewAdminView(a *entity.AdminUser) AdminView {
 }
 
 // WithLimits adds what only the admin's own view carries: the adjust limit
-// (config adjustLimit), which the backend enforces anyway.
-func (v AdminView) WithLimits(role string, adjustLimit int64) AdminView {
+// (config adjustLimit) and the approval threshold (approvalThreshold),
+// which the backend enforces anyway.
+func (v AdminView) WithLimits(role string, adjustLimit, approvalThreshold int64) AdminView {
 	adjusts := rbac.Allowed(role, rbac.PermWalletAdjust) || rbac.Allowed(role, rbac.PermWalletBonus)
 	if adjusts && !rbac.Allowed(role, rbac.PermWalletAdjustUnlimited) {
 		v.AdjustLimit = &adjustLimit
+	}
+	if adjusts && approvalThreshold > 0 {
+		v.ApprovalThreshold = &approvalThreshold
 	}
 	return v
 }

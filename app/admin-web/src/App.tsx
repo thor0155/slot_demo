@@ -1,10 +1,11 @@
 import { Flex, Result, Spin } from 'antd';
 import { Navigate, Route, Routes } from 'react-router';
 import type { Permission } from './api/admin';
-import { useCan, useSession } from './context';
+import { useSession } from './context';
 import Account from './pages/Account';
 import Admins from './pages/Admins';
 import Announcements from './pages/Announcements';
+import Approvals from './pages/Approvals';
 import AuditLogs from './pages/AuditLogs';
 import Dashboard from './pages/Dashboard';
 import Games from './pages/Games';
@@ -20,8 +21,9 @@ import { BetsPage, LedgerPage, PaymentsPage } from './pages/records';
 import TopPlayers from './pages/TopPlayers';
 
 /** A page the role may open; the menu hides it anyway, the backend checks it. */
-function Allowed({ perm, children }: { perm: Permission; children: React.ReactNode }) {
-    return useCan(perm) ? children : <Result status="403" title="Not allowed" subTitle="Your role cannot open this page." />;
+function Allowed({ perm, children }: { perm: Permission | Permission[]; children: React.ReactNode }) {
+    const permissions = useSession((s) => s.admin?.permissions ?? []);
+    return [perm].flat().some((p) => permissions.includes(p)) ? children : <Result status="403" title="Not allowed" subTitle="Your role cannot open this page." />;
 }
 
 export default function AppRoutes() {
@@ -50,6 +52,7 @@ export default function AppRoutes() {
                 <Route path="bets" element={<Allowed perm="members.view"><BetsPage /></Allowed>} />
                 <Route path="payments" element={<Allowed perm="members.view"><PaymentsPage /></Allowed>} />
                 <Route path="online" element={<Allowed perm="members.view"><Online /></Allowed>} />
+                <Route path="approvals" element={<Allowed perm={['wallet.adjust', 'wallet.bonus']}><Approvals /></Allowed>} />
                 <Route path="revenue" element={<Allowed perm="reports.view"><Revenue /></Allowed>} />
                 <Route path="top-players" element={<Allowed perm="reports.view"><TopPlayers /></Allowed>} />
                 <Route path="payment-reports" element={<Allowed perm="reports.view"><PaymentReports /></Allowed>} />

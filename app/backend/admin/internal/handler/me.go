@@ -50,7 +50,7 @@ func (ctrl *meController) stepUp(c *gin.Context) error {
 
 func (ctrl *meController) get(c *gin.Context) error {
 	a := rbac.Admin(c)
-	v := model.NewAdminView(a).WithLimits(a.Role, ctrl.cfg.AdjustLimit)
+	v := model.NewAdminView(a).WithLimits(a.Role, ctrl.cfg.AdjustLimit, ctrl.cfg.ApprovalThreshold)
 	httpx.OK(c, v)
 	return nil
 }

@@ -104,7 +104,7 @@ Each change is audited like one made in admin-web (`admin.create`, `admin.update
 | Game catalog and announcements (`catalog.manage`) | ✓ | | ✓ | |
 | Manage admin accounts, view audit logs | ✓ | | | |
 
-The **finance** role came with the finance pages in phase 5.5 ([12-accounting.md](12-accounting.md#roles)). Its bonus limit is the adjust limit; bigger bonuses need a super admin.
+The **finance** role came with the finance pages in phase 5.5 ([12-accounting.md](12-accounting.md#roles)). Its bonus limit is the adjust limit; bigger bonuses need a super admin. Above the approval threshold, an adjustment of any role waits for a second admin who could make it ([two-person approval](#two-person-approval)).
 
 ## Features and data sources
 
@@ -134,7 +134,7 @@ admin calls the internal APIs with the internal token (`INTERNAL_TOKEN_FILE`): a
 
 - **Members:** the list searches the email and nickname and filters by status (pending, active, banned). A member's details add the sign-in state, the latest 20 sign-ins and the wallet. A pending member has no wallet yet: platform opens a wallet, with the signup bonus, on its first read, so admin does not read one before the email is verified.
 - **Ban and unban:** need a reason. A ban ends the member's sessions at once: auth revokes every token, and admin then asks game to close the member's game sessions (reason `banned`). game would otherwise notice only at the member's next message; a failed kick is logged and does not undo the ban, since the revoked tokens already keep the member out. A pending member cannot be banned (409). Setting the status a member already has changes nothing and is not recorded.
-- **Adjustments:** a kind, an amount in cents (positive credits, negative debits), a reason and an idempotency key (8–64 characters; the admin web sends one per confirmed adjustment). A role without `wallet.adjust.unlimited` is held to `ADMIN_ADJUST_LIMIT` credits (100,000) per entry either way (403). The member must exist and be verified, which stops a wallet being opened for an unknown ID. A debit below zero is `InsufficientBalance` (409). The kind is `bonus`, a gift that the reports count against NGR (a credit only), or `correction`, which fixes a mistake either way; platform writes them as `bonus` and `admin_adjust` entries. platform records the admin as the entry's operator (`admin:<id>`). Each admin may make 30 adjustments a minute.
+- **Adjustments:** a kind, an amount in cents (positive credits, negative debits), a reason and an idempotency key (8–64 characters; the admin web sends one per confirmed adjustment). A role without `wallet.adjust.unlimited` is held to `ADMIN_ADJUST_LIMIT` credits (100,000) per entry either way (403). The member must exist and be verified, which stops a wallet being opened for an unknown ID. A debit below zero is `InsufficientBalance` (409). The kind is `bonus`, a gift that the reports count against NGR (a credit only), or `correction`, which fixes a mistake either way; platform writes them as `bonus` and `admin_adjust` entries. platform records the admin as the entry's operator (`admin:<id>`). Each admin may make 30 adjustments a minute. Over `ADMIN_APPROVAL_THRESHOLD` credits an adjustment waits for a second admin ([two-person approval](#two-person-approval)).
 - **Records:** `/ledger` (filters `user_id`, `type`, `from`, `to`), `/rounds` (`user_id`, `game_code`, `min_win` in cents, `from`, `to`), `/rounds/:id` (with the game's result) and `/payments` (`id`, `user_id`, `status`, `from`, `to`). The ledger query is handed on to platform with only the filters it knows, and platform validates them. admin reads the round and order filters itself (a bad one is `400 InvalidRequest`) and asks game and payment over gRPC. Times are RFC 3339, `[from, to)`.
 
 Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (before `{balance}`, after `{kind, balance, amount, ledger_id}`), target type `member`.
@@ -150,6 +150,26 @@ Phase 9.4. A player who lost the authenticator and every recovery code can ask o
 - The request carries an `idempotency_key` (8–64 characters, one per dialog of the admin web), passed on to auth, which stores it with the reset. The entry is written after auth made the reset, so a failed write (or a lost answer) must not leave the retry facing a TOTP that is already off: with the same key auth answers the reset it made as `replayed`, mails nothing more, never resets again and publishes the token version again, and admin writes the entry unless one with the key is there. The key of another member is `400`.
 
 Audit action `member.totp_reset` (before `{totp_enabled: true}`, after `{totp_enabled: false, idempotency_key}`), target type `member`.
+
+### Two-person approval
+
+Phase 9.2. An adjustment of more than `ADMIN_APPROVAL_THRESHOLD` credits (10,000; `0` turns approvals off), either way, is not made at once: it becomes a request, and another admin approves or rejects it. Every role asks, super admin included.
+
+```
+pending   ──approve──────────────────▶ approving ──money moved──▶ approved
+approving ──platform refused─────────▶ pending
+approving ──outcome unknown, hold passed──▶ approved again (same key)
+pending   ──reject or withdraw───────▶ rejected
+pending   ──ADMIN_APPROVAL_TTL passed──▶ expired
+```
+
+- **Asking:** the same call, `POST /members/:id/wallet/adjust`, with the same checks (the permission, the adjust limit, a reason, a verified member) and step-up. Over the threshold the answer is `202` with the request (status `pending`) instead of the ledger entry, and no money moves. The request keeps the idempotency key: a retry answers the same request, and the key of another adjustment is `409`.
+- **Approving:** `POST /approvals/:id/approve` **(step-up)**, by an admin who did not ask (`403` otherwise) and who could make the adjustment themselves: the permission and the adjust limit are checked again, as the approver's (finance approves bonuses only). Only this moves the money, with the request's idempotency key, so the wallet changes once however often the approval is sent. The request is claimed first (`approving`): one approver at a time holds it, and the other gets `409`. If platform refuses (`InsufficientBalance`, say: the balance is checked when the money moves), the money did not move and the request is pending again. If the outcome is unknown (a timeout, a lost connection), the money may have moved, so the request stays `approving`: it cannot be rejected and does not expire, and once the hold has passed (a minute, or three times `ADMIN_UPSTREAM_TIMEOUT` if longer) any admin who could approve it approves it again; the key moves the money once. An approved request answers a retry with itself.
+- **Rejecting:** `POST /approvals/:id/reject {reason}` (a reason is required), by an admin who could approve it. Whoever asked may withdraw their own request the same way. Only a pending request can be rejected (`409` otherwise).
+- **Expiry:** a request still pending after `ADMIN_APPROVAL_TTL` (24h) has expired: it can no longer be approved, and it is listed as `expired`. Nothing deletes it; the status is worked out when the request is read.
+- **Listing:** `GET /approvals?status=pending|approved|rejected|expired|all` (pending by default, which includes `approving`), for the roles that adjust (`wallet.adjust` or `wallet.bonus`). `/me` carries `approval_threshold`, so the admin web says before sending that the adjustment will wait.
+
+Audit (target type `member`): `wallet.adjust_request` when asked (after `{request_id, kind, amount, expires_at}`, with the request's reason); on approval, the usual `wallet.adjust` entry under the approver, its after adding `request_id` and `requested_by`; and `wallet.adjust_reject` (after `{request_id, status}`, with the rejecter's reason).
 
 ### Operations (phase 5.2b)
 
@@ -197,7 +217,7 @@ The routes marked **(step-up)** need the `X-Step-Up` header of a fresh code ([St
 | Area | Method | Path |
 |---|---|---|
 | Auth | POST | `/auth/login`, `/auth/login/mfa`, `/auth/totp/enable`, `/auth/refresh`, `/auth/logout` |
-| Self | GET | `/me` (with the role's permissions, and `adjust_limit`: the credits one adjustment may move, null when unlimited or not allowed; the sign-in and refresh answers carry the same view) |
+| Self | GET | `/me` (with the role's permissions, and `adjust_limit`: the credits one adjustment may move, null when unlimited or not allowed, and `approval_threshold`: over it an adjustment waits for approval, null when nothing waits or not allowed; the sign-in and refresh answers carry the same view) |
 | | PUT | `/me/password` |
 | | POST | `/me/step-up` (`{code}`; answers `{step_up_token, until}`, see [Step-up](#step-up)) |
 | Dashboard | GET | `/dashboard/summary` (players online, today's totals, the last 60 minutes), `/dashboard/feed` (the latest rounds and big wins) |
@@ -207,7 +227,9 @@ The routes marked **(step-up)** need the `X-Step-Up` header of a fresh code ([St
 | | POST | `/members/:id/totp/reset` (`{reason, idempotency_key}`; [player TOTP reset](#player-totp-reset)) **(step-up)** |
 | | GET | `/players/online` (`page`, `size`; members playing now) |
 | Wallet | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`) **(step-up)** |
+| | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`; over the threshold `202` with a request) **(step-up)** |
+| Approvals | GET | `/approvals` (`status`, `page`, `size`; [two-person approval](#two-person-approval)) |
+| | POST | `/approvals/:id/approve` **(step-up)**, `/approvals/:id/reject` (`{reason}`) |
 | Queries | GET | `/ledger`, `/rounds`, `/rounds/:id`, `/payments` |
 | Catalog | GET | `/games`, `/providers` |
 | | PUT/DELETE | `/games/:code` (`{provider, name, status, sort, launch_url, reason, create}`; DELETE takes an optional `{reason}`) |
@@ -232,3 +254,4 @@ WebSocket (`/ws`, the realtime port): `Hello` carries the admin's access token; 
 | `admin_users` | id, email, password_hash, name, role, totp_secret_enc, totp_enabled, status, token_version, last_login_at, created_at |
 | `admin_refresh_tokens` | Same design as auth's refresh_tokens |
 | `audit_logs` | id, admin_id, action, target_type, target_id, before (JSON), after (JSON), reason, ip, created_at |
+| `adjust_requests` | id, member_id, member_email, kind, amount, reason, idempotency_key (unique), status, requested_by, requested_by_email, expires_at, decided_by, decided_by_email, decided_at, decision_reason, ledger_id, created_at |

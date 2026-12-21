@@ -21,6 +21,7 @@ describe('Shell', () => {
         expect(nav.textContent).toContain('Games');
         expect(nav.textContent).toContain('Announcements');
         expect(nav.textContent).toContain('Online players');
+        expect(nav.textContent).toContain('Approvals');
     });
 
     it('hides the pages a viewer may not open, and refuses them by URL', async () => {
@@ -33,6 +34,7 @@ describe('Shell', () => {
         expect(nav.textContent).toContain('Online players');
         expect(nav.textContent).not.toContain('Games');
         expect(nav.textContent).not.toContain('Announcements');
+        expect(nav.textContent).not.toContain('Approvals');
         expect(await screen.findByText('Not allowed')).toBeTruthy();
     });
 

@@ -104,7 +104,7 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 | 遊戲目錄與公告（`catalog.manage`） | ✓ | | ✓ | |
 | 管理員帳號管理、檢視稽核紀錄 | ✓ | | | |
 
-**finance** 角色隨 5.5 階段的財務頁面加入（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#角色)）。它的贈點上限即調整上限，更大的贈點需要超級管理員。
+**finance** 角色隨 5.5 階段的財務頁面加入（[12-accounting.zh-TW.md](12-accounting.zh-TW.md#角色)）。它的贈點上限即調整上限，更大的贈點需要超級管理員。超過核准門檻時，任何角色的調整都要等另一位也能做這筆調整的管理員核准（[雙人核准](#雙人核准)）。
 
 ## 功能與資料來源
 
@@ -134,7 +134,7 @@ admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game�
 
 - **會員：** 列表可搜尋 Email 與暱稱，並依狀態（pending、active、banned）篩選。會員詳情另含登入狀態、最近 20 筆登入紀錄與錢包。未驗證的會員還沒有錢包：platform 在第一次讀取時開立錢包並發放註冊贈點，所以 Email 驗證前 admin 不讀取錢包。
 - **封鎖與解封：** 需填原因。封鎖會立即結束會員的所有登入：auth 撤銷全部 token，接著 admin 請 game 關閉該會員的遊戲連線（原因 `banned`）。否則 game 要等會員送出下一則訊息才會發現；踢線失敗只記 log、不會撤回封鎖，因為 token 已撤銷，會員本來就進不來。未驗證的會員不能封鎖（409）。設定成會員目前的狀態不會有任何變更，也不記錄。
-- **調整：** 類型、金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。類型為 `bonus`（贈點，報表會從 NGR 扣除，只能加款）或 `correction`（更正錯誤，可加可扣）；platform 分別寫入 `bonus` 與 `admin_adjust` 帳變。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。
+- **調整：** 類型、金額以分為單位（正數加款、負數扣款），加上原因與冪等鍵（8–64 字元；管理後台每次確認的調整送一個）。沒有 `wallet.adjust.unlimited` 的角色每筆上限為 `ADMIN_ADJUST_LIMIT` 點（100,000），加減皆同（403）。會員必須存在且已驗證，避免替不存在的 ID 開立錢包。扣到負數會回 `InsufficientBalance`（409）。類型為 `bonus`（贈點，報表會從 NGR 扣除，只能加款）或 `correction`（更正錯誤，可加可扣）；platform 分別寫入 `bonus` 與 `admin_adjust` 帳變。platform 將管理員記為帳變的操作者（`admin:<id>`）。每位管理員每分鐘最多 30 筆調整。超過 `ADMIN_APPROVAL_THRESHOLD` 點的調整需等另一位管理員核准（[雙人核准](#雙人核准)）。
 - **查詢：** `/ledger`（篩選 `user_id`、`type`、`from`、`to`）、`/rounds`（`user_id`、`game_code`、以分為單位的 `min_win`、`from`、`to`）、`/rounds/:id`（含遊戲結果）與 `/payments`（`id`、`user_id`、`status`、`from`、`to`）。帳變查詢轉給 platform，只帶它認得的篩選，由 platform 驗證。下注與儲值查詢的篩選由 admin 自己解析（不合法時回 `400 InvalidRequest`），再透過 gRPC 向 game 與 payment 查詢。時間為 RFC 3339，`[from, to)`。
 
 稽核動作：`member.status`（前後值 `{status}`）與 `wallet.adjust`（前值 `{balance}`，後值 `{kind, balance, amount, ledger_id}`），目標類型為 `member`。
@@ -150,6 +150,26 @@ admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game�
 - 請求帶 `idempotency_key`（8–64 字元，管理後台每個對話框一個），轉給 auth，與重設一起保存。稽核紀錄在 auth 完成重設後才寫入，寫入失敗（或回應遺失）時，重試不能卡在 TOTP 已關閉：帶同一個鍵時，auth 回覆先前那次重設並標示 `replayed`，不再寄信、不會再重設一次，並重新發布 token version；admin 若找不到帶這個鍵的紀錄就補寫。用在其他會員的鍵回 `400`。
 
 稽核動作 `member.totp_reset`（前值 `{totp_enabled: true}`，後值 `{totp_enabled: false, idempotency_key}`），目標類型為 `member`。
+
+### 雙人核准
+
+9.2 階段。單筆調整超過 `ADMIN_APPROVAL_THRESHOLD` 點（10,000；設為 `0` 即關閉核准），不論加或扣，都不會立即執行：它會變成一筆申請，由另一位管理員核准或駁回。所有角色都要申請，超級管理員也一樣。
+
+```
+pending   ──核准──────────────────▶ approving ──已入帳──▶ approved
+approving ──platform 拒絕──────────▶ pending
+approving ──結果不明，保留期已過──▶ 再次核准（同一個冪等鍵）
+pending   ──駁回或撤回────────────▶ rejected
+pending   ──超過 ADMIN_APPROVAL_TTL──▶ expired
+```
+
+- **申請：** 同一個呼叫 `POST /members/:id/wallet/adjust`，檢查也相同（權限、調整上限、原因、已驗證的會員）並需 step-up。超過門檻時回 `202` 與申請內容（狀態 `pending`），而不是帳變，錢不會動。申請保留冪等鍵：重試會回同一筆申請，拿這個鍵送另一筆調整則回 `409`。
+- **核准：** `POST /approvals/:id/approve` **（step-up）**，必須是申請人以外的管理員（否則 `403`），而且自己也能做這筆調整：權限與調整上限會以核准者的身分再檢查一次（finance 只能核准贈點）。只有核准會動錢，並使用申請的冪等鍵，所以不論核准送出幾次，錢包只變動一次。申請會先被認領（`approving`）：同一時間只有一位核准者持有它，另一位會收到 `409`。platform 拒絕時（例如 `InsufficientBalance`：餘額在動錢時才檢查），錢沒有動，申請回到 pending。結果不明時（逾時、連線中斷），錢可能已經動了，所以申請維持 `approving`：不能駁回、不會過期；保留期過後（一分鐘，若 `ADMIN_UPSTREAM_TIMEOUT` 的三倍更長則取之），任何能核准它的管理員都可以再次核准，冪等鍵保證錢只動一次。已核准的申請被重試時，回傳申請本身。
+- **駁回：** `POST /approvals/:id/reject {reason}`（必填原因），由能核准它的管理員執行。申請人也可用同樣方式撤回自己的申請。只有 pending 的申請能駁回（否則 `409`）。
+- **過期：** 超過 `ADMIN_APPROVAL_TTL`（24 小時）仍為 pending 的申請即過期：不能再核准，並列為 `expired`。不會刪除任何資料；狀態在讀取時計算。
+- **列表：** `GET /approvals?status=pending|approved|rejected|expired|all`（預設 pending，包含 `approving`），給能調整錢包的角色（`wallet.adjust` 或 `wallet.bonus`）。`/me` 帶有 `approval_threshold`，管理後台在送出前就會說明這筆調整需要等候核准。
+
+稽核（目標類型 `member`）：申請時記 `wallet.adjust_request`（後值 `{request_id, kind, amount, expires_at}`，原因為申請的原因）；核准時以核准者記一般的 `wallet.adjust`，後值多了 `request_id` 與 `requested_by`；駁回記 `wallet.adjust_reject`（後值 `{request_id, status}`，原因為駁回者的原因）。
 
 ### 營運（5.2b 階段）
 
@@ -197,7 +217,7 @@ flowchart LR
 | 分類 | Method | Path |
 |---|---|---|
 | 認證 | POST | `/auth/login`、`/auth/login/mfa`、`/auth/totp/enable`、`/auth/refresh`、`/auth/logout` |
-| 本人 | GET | `/me`（含角色的權限，以及 `adjust_limit`：單筆調整可動用的點數，不限額或無權限時為 null；登入與換發的回應也帶相同內容） |
+| 本人 | GET | `/me`（含角色的權限，以及 `adjust_limit`：單筆調整可動用的點數，不限額或無權限時為 null；以及 `approval_threshold`：超過即需核准，無需核准或無權限時為 null；登入與換發的回應也帶相同內容） |
 | | PUT | `/me/password` |
 | | POST | `/me/step-up`（`{code}`；回應 `{step_up_token, until}`，見 [Step-up](#step-up再次驗證)） |
 | 儀表板 | GET | `/dashboard/summary`（線上玩家數、今日合計、最近 60 分鐘）、`/dashboard/feed`（最新的局與大獎） |
@@ -207,7 +227,9 @@ flowchart LR
 | | POST | `/members/:id/totp/reset`（`{reason, idempotency_key}`；[重設玩家 TOTP](#重設玩家-totp)）**（step-up）** |
 | | GET | `/players/online`（`page`、`size`；目前在玩的會員） |
 | 錢包 | GET | `/members/:id/wallet` |
-| | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`）**（step-up）** |
+| | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`；超過門檻回 `202` 與申請）**（step-up）** |
+| 核准 | GET | `/approvals`（`status`、`page`、`size`；[雙人核准](#雙人核准)） |
+| | POST | `/approvals/:id/approve` **（step-up）**、`/approvals/:id/reject`（`{reason}`） |
 | 查詢 | GET | `/ledger`、`/rounds`、`/rounds/:id`、`/payments` |
 | 目錄 | GET | `/games`、`/providers` |
 | | PUT/DELETE | `/games/:code`（`{provider, name, status, sort, launch_url, reason, create}`；DELETE 可帶選填的 `{reason}`） |
@@ -232,3 +254,4 @@ WebSocket（`/ws`，realtime port）：`Hello` 帶管理員的 access token；�
 | `admin_users` | id、email、password_hash、name、role、totp_secret_enc、totp_enabled、status、token_version、last_login_at、created_at |
 | `admin_refresh_tokens` | 同 auth 的 refresh_tokens 設計 |
 | `audit_logs` | id、admin_id、action、target_type、target_id、before（JSON）、after（JSON）、reason、ip、created_at |
+| `adjust_requests` | id、member_id、member_email、kind、amount、reason、idempotency_key（唯一）、status、requested_by、requested_by_email、expires_at、decided_by、decided_by_email、decided_at、decision_reason、ledger_id、created_at |

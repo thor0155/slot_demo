@@ -59,3 +59,38 @@ type AuditLog struct {
 }
 
 func (*AuditLog) TableName() string { return "audit_logs" }
+
+// Adjust request statuses (migration v202612210000). Expired is not stored:
+// a pending request past ExpiresAt is expired.
+const (
+	RequestPending   = "pending"
+	RequestApproving = "approving" // an approver is moving the money
+	RequestApproved  = "approved"
+	RequestRejected  = "rejected"
+	RequestExpired   = "expired"
+)
+
+// AdjustRequest is a wallet adjustment over the approval threshold, waiting
+// for a second admin. Only its approval moves money, with its key.
+type AdjustRequest struct {
+	ID               uint64
+	MemberID         uint64
+	MemberEmail      string
+	Kind             string
+	Amount           int64
+	Reason           string
+	IdempotencyKey   string
+	Status           string
+	RequestedBy      uint64
+	RequestedByEmail string
+	ExpiresAt        time.Time
+	DecidedBy        *uint64
+	DecidedByEmail   string
+	DecidedAt        *time.Time
+	DecisionReason   string
+	LedgerID         string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+func (*AdjustRequest) TableName() string { return "adjust_requests" }

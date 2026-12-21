@@ -371,43 +371,75 @@ type AdjustInput struct {
 	IdempotencyKey string
 }
 
-// Adjust changes a member's balance. A role with only the bonus permission
-// may not make a correction; one without the unlimited permission is held
-// to the adjust limit per entry. Pending members have no
-// wallet yet; banned ones can still be adjusted (a correction, a seizure).
-func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInput) (*LedgerEntry, error) {
+// CheckAdjust checks an adjustment by an admin, before it is made or asked
+// for, or when it is approved (then by the approver: who approves must be
+// able to make it). A role with only the bonus permission may not make a
+// correction; one without the unlimited permission is held to the adjust
+// limit per entry. Pending members have no wallet yet; banned ones can
+// still be adjusted (a correction, a seizure). It answers the member and the
+// input with the reason trimmed.
+func (s *Service) CheckAdjust(ctx context.Context, by Actor, id uint64, in AdjustInput) (*Detail, AdjustInput, error) {
 	if in.Amount == 0 {
-		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must not be zero")
+		return nil, in, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "amount must not be zero")
 	}
 	switch in.Kind {
 	case AdjustCorrection:
 		if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjust) {
-			return nil, errorx.Errorf(errorx.ErrorCodeForbidden, "your role may give bonuses only")
+			return nil, in, errorx.Errorf(errorx.ErrorCodeForbidden, "your role may give bonuses only")
 		}
 	case AdjustBonus:
 		if in.Amount < 0 {
-			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a bonus must be a credit")
+			return nil, in, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "a bonus must be a credit")
 		}
 	default:
-		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "kind must be bonus or correction")
+		return nil, in, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "kind must be bonus or correction")
 	}
 	limit := s.cfg.AdjustLimit * CreditCents
 	if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjustUnlimited) && (in.Amount > limit || in.Amount < -limit) {
-		return nil, errorx.Errorf(errorx.ErrorCodeForbidden, fmt.Sprintf("an adjustment is limited to %d credits", s.cfg.AdjustLimit))
+		return nil, in, errorx.Errorf(errorx.ErrorCodeForbidden, fmt.Sprintf("an adjustment is limited to %d credits", s.cfg.AdjustLimit))
 	}
 	reason, err := needReason(in.Reason)
 	if err != nil {
-		return nil, err
+		return nil, in, err
 	}
+	in.Reason = reason
 	m, err := s.member(ctx, id)
+	if err != nil {
+		return nil, in, err
+	}
+	if m.Status == StatusPending {
+		return nil, in, errorx.Errorf(errorx.ErrorCodeConflict, "the member is not verified yet")
+	}
+	return m, in, nil
+}
+
+// Adjust changes a member's balance, after CheckAdjust. (One over the
+// approval threshold is asked for instead: package approvals.)
+func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInput) (*LedgerEntry, error) {
+	m, in, err := s.CheckAdjust(ctx, by, id, in)
 	if err != nil {
 		return nil, err
 	}
-	if m.Status == StatusPending {
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the member is not verified yet")
+	return s.ApplyAdjust(ctx, by, m, in, nil)
+}
+
+// Approval is the request an adjustment was approved from.
+type Approval struct {
+	RequestID   uint64
+	RequestedBy uint64
+}
+
+// ApplyAdjust moves the money of a checked adjustment (by its idempotency
+// key, so a retry moves it once) and records it once (by its ledger entry).
+// An approved request's is recorded as made by the approver, with the
+// request and who asked for it.
+func (s *Service) ApplyAdjust(ctx context.Context, by Actor, m *Detail, in AdjustInput, approval *Approval) (*LedgerEntry, error) {
+	id, err := strconv.ParseUint(m.ID, 10, 64)
+	if err != nil {
+		return nil, err
 	}
 	res, err := s.up.Wallets.AdjustWallet(ctx, &platformv1.AdjustWalletRequest{
-		UserId: id, Kind: adjustKinds[in.Kind], Amount: in.Amount, Reason: reason, IdempotencyKey: in.IdempotencyKey,
+		UserId: id, Kind: adjustKinds[in.Kind], Amount: in.Amount, Reason: in.Reason, IdempotencyKey: in.IdempotencyKey,
 		Operator: "admin:" + strconv.FormatUint(by.Admin.ID, 10)})
 	if err != nil {
 		return nil, err
@@ -417,11 +449,15 @@ func (s *Service) Adjust(ctx context.Context, by Actor, id uint64, in AdjustInpu
 	if err != nil || done {
 		return &e, err
 	}
+	after := adjustAfter{Kind: in.Kind, Balance: e.BalanceAfter, Amount: e.Amount, LedgerID: e.ID}
+	if approval != nil {
+		after.RequestID = strconv.FormatUint(approval.RequestID, 10)
+		after.RequestedBy = strconv.FormatUint(approval.RequestedBy, 10)
+	}
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionWalletAdjust,
 		TargetType: audit.TargetMember, TargetID: m.ID,
 		Before: map[string]int64{"balance": e.BalanceAfter - e.Amount},
-		After:  adjustAfter{Kind: in.Kind, Balance: e.BalanceAfter, Amount: e.Amount, LedgerID: e.ID},
-		Reason: reason, IP: by.IP})
+		After:  after, Reason: in.Reason, IP: by.IP})
 	if err != nil {
 		return nil, err
 	}
@@ -433,6 +469,9 @@ type adjustAfter struct {
 	Balance  int64  `json:"balance"`
 	Amount   int64  `json:"amount"`
 	LedgerID string `json:"ledger_id"`
+	// an approved request's: which, and who asked for it
+	RequestID   string `json:"request_id,omitempty"`
+	RequestedBy string `json:"requested_by,omitempty"`
 }
 
 // needReason trims a reason, which every member write requires.

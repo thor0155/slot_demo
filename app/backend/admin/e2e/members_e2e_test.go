@@ -198,12 +198,13 @@ func TestWalletAdjust(t *testing.T) {
 	before := e2ekit.Balance(t, p)
 	// the admin web reads its form's limit from the admin's own view
 	for _, tc := range []struct {
-		a    *Admin
-		want any
-	}{{operator, float64(100000)}, {super, nil}, {viewer, nil}} {
+		a                *Admin
+		limit, threshold any
+	}{{operator, float64(100000), float64(10000)}, {super, nil, float64(10000)}, {viewer, nil, nil}} {
 		r := call(t, "GET", "/me", nil, tc.a)
 		require.Equal(t, 200, r.Status, "%s", r.Raw)
-		require.EqualValues(t, tc.want, r.Map(t)["adjust_limit"], "adjust_limit of %s", tc.a.Email)
+		require.EqualValues(t, tc.limit, r.Map(t)["adjust_limit"], "adjust_limit of %s", tc.a.Email)
+		require.EqualValues(t, tc.threshold, r.Map(t)["approval_threshold"], "approval_threshold of %s", tc.a.Email)
 	}
 	key := "e2e-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 
@@ -251,40 +252,41 @@ func TestWalletAdjust(t *testing.T) {
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Conflict", resp.Error.Code)
 
-	// an operator is limited to 100,000 credits per entry, either way
-	resp = adjust(t, operator, p.ID, 100000*credit, key+"-max")
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = adjust(t, operator, p.ID, -100000*credit, key+"-maxd")
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	// an operator is limited to 100,000 credits per entry, either way; over
+	// 10,000 credits an adjustment waits for a second admin (TestAdjustApproval)
+	for _, amount := range []int64{100000 * credit, -100000 * credit} {
+		resp = adjust(t, operator, p.ID, amount, key+"-max"+strconv.FormatInt(amount, 36))
+		require.Equal(t, 202, resp.Status, "%s", resp.Raw)
+		require.Equal(t, "pending", resp.Map(t)["status"], "%s", resp.Raw)
+	}
 	resp = adjust(t, operator, p.ID, 100000*credit+1, key+"-over")
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
 	resp = adjust(t, operator, p.ID, -100000*credit-1, key+"-overd")
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)
-	// a super admin is not
+	// a super admin is not limited, but asks too
 	resp = adjust(t, super, p.ID, 150000*credit, key+"-big")
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	resp = adjust(t, super, p.ID, -150000*credit, key+"-bigd")
-	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
-	// a debit cannot take the balance below zero
-	resp = adjust(t, super, p.ID, -(before + 500*credit + 1), key+"-neg")
-	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "InsufficientBalance", resp.Error.Code)
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
+	r = adjust(t, super, p.ID, -200*credit, key+"-d")
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	var d ledgerEntry
+	r.Into(t, &d)
 
-	require.EqualValues(t, before+500*credit, getMember(t, viewer, p.ID).Wallet.Balance, "wallet")
+	require.EqualValues(t, before+300*credit, getMember(t, viewer, p.ID).Wallet.Balance, "wallet")
 	r = call(t, "GET", "/members/"+p.ID+"/wallet", nil, viewer)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
-	require.EqualValues(t, float64(before+500*credit), r.Map(t)["balance"], "wallet: %s", r.Raw)
+	require.EqualValues(t, float64(before+300*credit), r.Map(t)["balance"], "wallet: %s", r.Raw)
 
 	// the ledger query shows the adjustments, newest first
 	r = call(t, "GET", "/ledger?type=admin_adjust&user_id="+p.ID+"&size=10", nil, viewer)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var entries []ledgerEntry
 	r.Into(t, &entries)
-	require.EqualValues(t, 5, total(t, r), "ledger: %s", r.Raw)
-	require.Len(t, entries, 5, "ledger: %s", r.Raw)
-	require.EqualValues(t, e.ID, entries[4].ID, "ledger: %s", r.Raw)
+	require.EqualValues(t, 2, total(t, r), "ledger: %s", r.Raw)
+	require.Len(t, entries, 2, "ledger: %s", r.Raw)
+	require.EqualValues(t, d.ID, entries[0].ID, "ledger: %s", r.Raw)
+	require.EqualValues(t, e.ID, entries[1].ID, "ledger: %s", r.Raw)
 	resp = call(t, "GET", "/ledger?type=bogus", nil, viewer)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
@@ -300,7 +302,7 @@ func TestWalletAdjust(t *testing.T) {
 	r.Into(t, &b)
 	require.Equal(t, "bonus", b.Type, "bonus")
 	require.EqualValues(t, 20*credit, b.Amount, "bonus")
-	require.EqualValues(t, before+520*credit, b.BalanceAfter, "bonus")
+	require.EqualValues(t, before+320*credit, b.BalanceAfter, "bonus")
 	require.Equal(t, "e2e bonus", b.Remark, "bonus")
 	// the key of a correction cannot be reused for a bonus
 	resp = bonus(t, operator, p.ID, 500*credit, key)
