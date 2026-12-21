@@ -84,6 +84,7 @@ type fakeRecovery struct {
 	mu                      sync.Mutex
 	cleared, closed, mailed []uint64
 	onClose                 func() // runs as the window is closed, after the commit
+	onMail                  func() // runs as the member is mailed
 }
 
 func (r *fakeRecovery) Clear(_ *gorm.DB, id uint64) error {
@@ -104,6 +105,9 @@ func (r *fakeRecovery) CloseReenroll(_ context.Context, id uint64) {
 
 // NotifyReset mails only under a live context, as the SMTP mailer does.
 func (r *fakeRecovery) NotifyReset(ctx context.Context, u *entity.User) {
+	if r.onMail != nil {
+		r.onMail()
+	}
 	if ctx.Err() != nil {
 		return
 	}
@@ -364,6 +368,25 @@ func TestResetUserTotpAfterCancel(t *testing.T) {
 	assert.True(t, ok, "published after the cancel")
 	assert.EqualValues(t, 1, v)
 	assert.EqualValues(t, 1, f.resets(t, "reset-key-cancel"))
+}
+
+// The mail comes after the sign-out: a slow mail server cannot keep the
+// member signed in.
+func TestResetUserTotpMailLast(t *testing.T) {
+	f := newFixture(t)
+	id := f.user(t, "kim@example.com", "Kim", entity.UserStatusActive)
+	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
+		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
+	var published, closed bool
+	f.recovery.onMail = func() {
+		_, published, _ = f.versions.GetVersion(context.Background(), strconv.FormatUint(id, 10))
+		closed = len(f.recovery.closed) == 1
+	}
+	_, _, err := f.members.ResetTOTP(context.Background(), id, "reset-key-mail")
+	require.NoError(t, err)
+	assert.True(t, published, "signed out before the mail")
+	assert.True(t, closed, "window closed before the mail")
+	assert.Equal(t, []uint64{id}, f.recovery.mailed)
 }
 
 // Two requests with the same key at once (a retry while the first still

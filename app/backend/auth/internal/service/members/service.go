@@ -28,8 +28,8 @@ type Recovery interface {
 	NotifyReset(ctx context.Context, u *entity.User)
 }
 
-// afterCommit bounds the work after a reset commits (window, mail, token
-// version). It runs without the caller's cancel: a caller that gave up must
+// afterCommit bounds the work after a reset commits (token version,
+// window; the mail is bounded by the mailer). It runs without the caller's cancel: a caller that gave up must
 // not leave a committed reset half done.
 const afterCommit = 5 * time.Second
 
@@ -179,13 +179,17 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.
 		}
 		return nil, false, err
 	}
-	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCommit)
+	// the sign-out first, the mail last: a slow mail server must not keep
+	// the member signed in, so the mail has its own context (the mailer
+	// bounds it with SMTP_TIMEOUT) and runs even if the rest failed
+	detached := context.WithoutCancel(ctx)
+	defer s.recovery.NotifyReset(detached, u)
+	pctx, cancel := context.WithTimeout(detached, afterCommit)
 	defer cancel()
-	s.recovery.CloseReenroll(pctx, id)
-	s.recovery.NotifyReset(pctx, u)
 	if err := s.tokens.PublishVersion(pctx, id, tv); err != nil {
 		return nil, false, err
 	}
+	s.recovery.CloseReenroll(pctx, id)
 	after, err := s.users.FindByID(s.db(pctx), id)
 	if err != nil {
 		return nil, false, err

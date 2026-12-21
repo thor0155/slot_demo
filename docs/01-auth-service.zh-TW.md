@@ -48,7 +48,7 @@
 | `ListUsers` | 會員列表（關鍵字、狀態、分頁；`ids`：最多 100 個 ID，供 admin 的線上玩家使用） |
 | `GetUser` | 會員詳情（含最近 20 筆登入紀錄）；`NotFound` |
 | `SetUserStatus` | 封鎖（`BANNED`）或解封（`ACTIVE`）；封鎖時遞增 `token_version` 並撤銷所有 Refresh Token。尚未驗證的會員：`FailedPrecondition`（`Conflict`） |
-| `ResetUserTotp` | 客服關閉會員的 TOTP：刪除金鑰、救援碼與更換驗證器的時間窗口，撤銷所有 token，並寄信通知會員。`idempotency_key` 在重設的 transaction 內寫入 `totp_resets`，所以只有重設 commit 了才會有這筆紀錄：帶同一個 key 重試時回覆 `replayed`，不再寄信，也不會再重設一次（即使會員已重新啟用 TOTP）；同一個 key 同時送來、搶輸的請求也回覆 replay；用在其他會員的 key 回 `InvalidArgument`。commit 之後，即使呼叫端已放棄，寄信與登出仍會完成。TOTP 未開啟：`FailedPrecondition`（`Conflict`）；`NotFound` |
+| `ResetUserTotp` | 客服關閉會員的 TOTP：刪除金鑰、救援碼與更換驗證器的時間窗口，撤銷所有 token，並寄信通知會員。`idempotency_key` 在重設的 transaction 內寫入 `totp_resets`，所以只有重設 commit 了才會有這筆紀錄：帶同一個 key 重試時回覆 `replayed`，不再寄信，也不會再重設一次（即使會員已重新啟用 TOTP）；同一個 key 同時送來、搶輸的請求也回覆 replay；用在其他會員的 key 回 `InvalidArgument`。commit 之後先登出、最後才寄信（郵件伺服器慢也不會讓會員保持登入），即使呼叫端已放棄也會完成。TOTP 未開啟：`FailedPrecondition`（`Conflict`）；`NotFound` |
 
 ## 流程
 
