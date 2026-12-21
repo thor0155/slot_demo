@@ -235,7 +235,7 @@ task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、�
 
 之後平台網站是 https://platform.<K8S_DOMAIN>，後台是 https://admin.<K8S_DOMAIN>（與 compose 相同的開發用超級管理員）。驗證信：`kubectl port-forward -n slot-demo svc/mailpit 8025`，再開 http://localhost:8025。
 
-Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envoy:install` 安裝），專案有自己的 GatewayClass `slot-demo`，所以 Envoy 也是專案自己的，隨 namespace 一起移除。HTTPS 使用萬用字元憑證；HTTP 只轉址到 HTTPS。localhost 的 80 與 443 port 同一時間只能給一個專案的 Gateway 使用。
+Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envoy:install` 安裝），專案有自己的 GatewayClass `slot-demo`，所以 Envoy 也是專案自己的，隨 namespace 一起移除。HTTPS 使用萬用字元憑證；HTTP 只轉址到 HTTPS。localhost 的 80 與 443 port 同一時間只能給一個專案的 Gateway 使用。admin 路由只接受白名單內的網段，由 overlay 可調整的 `SecurityPolicy` 設定（[網段白名單](04-admin-service.zh-TW.md#網段白名單)）。
 
 | Host | Path | Backend |
 |---|---|---|

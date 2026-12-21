@@ -53,7 +53,9 @@
 |---|---|
 | 權限 | RBAC，後端逐一檢查；前端隱藏按鈕只為使用體驗 |
 | 稽核 | 所有寫入操作記錄操作者、前後值、原因、IP |
-| 大額調整 | 超過門檻需要 super_admin |
+| 大額調整 | 超過核准門檻時，須由另一位也能做這筆調整的管理員核准，申請人不能自己核准（[雙人核准](04-admin-service.zh-TW.md#雙人核准)） |
+| 敏感操作 | 即使已登入，也要再輸入一次新的 TOTP 驗證碼（step-up）（[Step-up](04-admin-service.zh-TW.md#step-up再次驗證)） |
+| 網路 | Kubernetes 上後台網站只接受允許的網段：其他來源在 Gateway 就回 `403`，到不了 admin-web（[網段白名單](04-admin-service.zh-TW.md#網段白名單)） |
 | Token 儲存 | Access Token 存記憶體，Refresh Token 使用 HttpOnly + Secure + SameSite=Strict Cookie |
 
 ## 一般 Web 安全
