@@ -197,8 +197,36 @@ describe('2FA reset', () => {
         expect(await within(dialog).findByText('Give a reason: it goes to the audit log')).toBeTruthy();
         fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'ID checked by mail' } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
-        await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')?.body).toEqual({ reason: 'ID checked by mail' }));
-        expect(v.calls.find((c) => c.method === 'POST')!.url).toContain('/members/7/totp/reset');
+        await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')).toBeTruthy());
+        const post = v.calls.find((c) => c.method === 'POST')!;
+        expect(post.url).toContain('/members/7/totp/reset');
+        const body = post.body as { reason: string; idempotency_key: string };
+        expect(body.reason).toBe('ID checked by mail');
+        expect(body.idempotency_key).toMatch(/^[0-9a-f]{32}$/);
+    });
+
+    it('keeps the key when the reset is retried after an error', async () => {
+        const on = { ...member, totp_enabled: true };
+        let posts = 0;
+        const v = renderWith(
+            <AppRoutes />,
+            (c) => {
+                if (c.method === 'GET' && c.url.endsWith('/members/7')) return ok(on);
+                if (c.method === 'POST') return ++posts === 1 ? fail(500, 'Internal') : ok({ ...on, totp_enabled: false });
+                return empty;
+            },
+            '/members/7',
+        );
+        v.session.started(session(1, admin({ role: 'operator', permissions: [...operator, 'members.totp_reset'] })));
+        fireEvent.click(await screen.findByRole('button', { name: 'Reset 2FA' }));
+        const dialog = await screen.findByRole('dialog');
+        fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'ID checked by mail' } });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        expect(await within(dialog).findByRole('alert')).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Turn 2FA off' }));
+        await waitFor(() => expect(v.calls.filter((c) => c.method === 'POST')).toHaveLength(2));
+        const [first, second] = v.calls.filter((c) => c.method === 'POST').map((c) => (c.body as { idempotency_key: string }).idempotency_key);
+        expect(second).toBe(first);
     });
 
     it('is not offered without the permission, or while 2FA is off', async () => {

@@ -23,7 +23,9 @@ service UserService {
   // after the member's identity was checked: the secret and the recovery
   // codes go, every token is revoked, and the member is mailed. NotFound
   // when there is no such member; FailedPrecondition (Conflict) when TOTP
-  // is off.
+  // is off. A retry with the same idempotency key (kept 24 hours) answers
+  // the member again with replayed set, and mails nothing more; the key of
+  // another member is InvalidArgument.
   rpc ResetUserTotp(ResetUserTotpRequest) returns (ResetUserTotpResponse);
 }
 
@@ -114,8 +116,14 @@ message SetUserStatusResponse {
 
 message ResetUserTotpRequest {
   uint64 id = 1 [(buf.validate.field).uint64.gt = 0];
+  string idempotency_key = 2 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 64
+  }];
 }
 
 message ResetUserTotpResponse {
   User user = 1;
+  // replayed: an earlier call with the key made the reset.
+  bool replayed = 2;
 }

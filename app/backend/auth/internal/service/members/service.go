@@ -24,6 +24,8 @@ type Recovery interface {
 	Clear(tx *gorm.DB, userID uint64) error
 	CloseReenroll(ctx context.Context, userID uint64)
 	NotifyReset(ctx context.Context, u *entity.User)
+	ResetBy(ctx context.Context, key string) (uint64, bool, error)
+	MarkReset(ctx context.Context, key string, userID uint64)
 }
 
 type Service struct {
@@ -126,10 +128,37 @@ func (s *Service) SetStatus(ctx context.Context, id uint64, status string) (*mod
 // who the member is): no secret, no recovery codes, no re-enroll window,
 // every token revoked, as a player who lost every factor but the password
 // starts again from the password. The member is mailed.
-func (s *Service) ResetTOTP(ctx context.Context, id uint64) (*model.UserView, error) {
+//
+// key makes a retry safe: admin records the reset after this answers, so
+// a retry of a reset whose answer or record was lost must find it rather
+// than TOTP off (Conflict). It answers the member again (replayed) and
+// publishes the token version again, in case that failed the first time.
+// After the commit the key, the window and the mail come before the token
+// version, so a failure to publish leaves nothing else undone.
+func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.UserView, bool, error) {
+	done, ok, err := s.recovery.ResetBy(ctx, key)
+	if err != nil {
+		return nil, false, err
+	}
+	if ok {
+		if done != id {
+			return nil, false, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency key used for another member")
+		}
+		u, err := s.users.FindByID(s.db(ctx), id)
+		if err != nil {
+			return nil, false, err
+		}
+		if u == nil {
+			return nil, false, errorx.NotFoundError
+		}
+		if err := s.tokens.PublishVersion(ctx, id, u.TokenVersion); err != nil {
+			return nil, false, err
+		}
+		return model.NewUserView(u), true, nil
+	}
 	var u *entity.User
 	var tv uint32
-	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		u, err = s.users.FindByIDForUpdate(tx, id)
 		if err != nil {
@@ -151,16 +180,17 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64) (*model.UserView, er
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := s.tokens.PublishVersion(ctx, id, tv); err != nil {
-		return nil, err
-	}
+	s.recovery.MarkReset(ctx, key, id)
 	s.recovery.CloseReenroll(ctx, id)
 	s.recovery.NotifyReset(ctx, u)
+	if err := s.tokens.PublishVersion(ctx, id, tv); err != nil {
+		return nil, false, err
+	}
 	after, err := s.users.FindByID(s.db(ctx), id)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return model.NewUserView(after), nil
+	return model.NewUserView(after), false, nil
 }

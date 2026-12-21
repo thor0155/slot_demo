@@ -147,8 +147,9 @@ Phase 9.4. A player who lost the authenticator and every recovery code cannot ge
 - auth (`ResetUserTotp`) removes the secret, the recovery codes and any re-enroll window, revokes every token (so whoever holds a session is signed out too), and mails the player. admin then closes the member's game sessions (reason `admin`); a failed kick is logged, as after a ban.
 - The player signs in with the password alone and can turn TOTP on again.
 - A member whose TOTP is off is `409 Conflict`; an unknown member `404`.
+- The request carries an `idempotency_key` (8–64 characters, one per dialog of the admin web), passed on to auth, which remembers it for 24 hours. The entry is written after auth made the reset, so a failed write (or a lost answer) must not leave the retry facing a TOTP that is already off: with the same key auth answers the reset it made as `replayed`, mails nothing more and publishes the token version again, and admin writes the entry unless one with the key is there. The key of another member is `400`.
 
-Audit action `member.totp_reset` (before `{totp_enabled: true}`, after `{totp_enabled: false}`), target type `member`.
+Audit action `member.totp_reset` (before `{totp_enabled: true}`, after `{totp_enabled: false, idempotency_key}`), target type `member`.
 
 ### Operations (phase 5.2b)
 
@@ -203,7 +204,7 @@ The routes marked **(step-up)** need the `X-Step-Up` header of a fresh code ([St
 | Members | GET | `/members` (filters `keyword`, `status`), `/members/:id` |
 | | PUT | `/members/:id/status` (`{status: active\|banned, reason}`) **(step-up)** |
 | | POST | `/members/:id/kick` (`{reason}`; answers `{sessions}`) |
-| | POST | `/members/:id/totp/reset` (`{reason}`; [player TOTP reset](#player-totp-reset)) **(step-up)** |
+| | POST | `/members/:id/totp/reset` (`{reason, idempotency_key}`; [player TOTP reset](#player-totp-reset)) **(step-up)** |
 | | GET | `/players/online` (`page`, `size`; members playing now) |
 | Wallet | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust` (`{kind, amount, reason, idempotency_key}`) **(step-up)** |

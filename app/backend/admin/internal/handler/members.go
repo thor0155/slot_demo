@@ -115,7 +115,8 @@ func (ctrl *membersController) setStatus(c *gin.Context) error {
 }
 
 type totpResetReq struct {
-	Reason string `json:"reason" binding:"required,max=255"`
+	Reason         string `json:"reason" binding:"required,max=255"`
+	IdempotencyKey string `json:"idempotency_key" binding:"required,min=8,max=64"`
 }
 
 // resetTOTP turns a member's two-step verification off (a lost
@@ -129,7 +130,7 @@ func (ctrl *membersController) resetTOTP(c *gin.Context) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	m, err := ctrl.members.ResetTOTP(c.Request.Context(), actor(c), id, req.Reason)
+	m, err := ctrl.members.ResetTOTP(c.Request.Context(), actor(c), id, req.Reason, req.IdempotencyKey)
 	if err != nil {
 		return err
 	}

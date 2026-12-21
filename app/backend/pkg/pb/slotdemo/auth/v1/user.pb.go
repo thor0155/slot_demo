@@ -631,10 +631,11 @@ func (x *SetUserStatusResponse) GetUser() *User {
 }
 
 type ResetUserTotpRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,2,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ResetUserTotpRequest) Reset() {
@@ -674,9 +675,18 @@ func (x *ResetUserTotpRequest) GetId() uint64 {
 	return 0
 }
 
+func (x *ResetUserTotpRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
 type ResetUserTotpResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	User          *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	User  *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	// replayed: an earlier call with the key made the reset.
+	Replayed      bool `protobuf:"varint,2,opt,name=replayed,proto3" json:"replayed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -716,6 +726,13 @@ func (x *ResetUserTotpResponse) GetUser() *User {
 		return x.User
 	}
 	return nil
+}
+
+func (x *ResetUserTotpResponse) GetReplayed() bool {
+	if x != nil {
+		return x.Replayed
+	}
+	return false
 }
 
 var File_slotdemo_auth_v1_user_proto protoreflect.FileDescriptor
@@ -763,11 +780,13 @@ const file_slotdemo_auth_v1_user_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\x0e2\x1c.slotdemo.auth.v1.UserStatusB\n" +
 	"\xbaH\a\x82\x01\x04\x18\x02\x18\x03R\x06status\"C\n" +
 	"\x15SetUserStatusResponse\x12*\n" +
-	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user\"/\n" +
+	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user\"c\n" +
 	"\x14ResetUserTotpRequest\x12\x17\n" +
-	"\x02id\x18\x01 \x01(\x04B\a\xbaH\x042\x02 \x00R\x02id\"C\n" +
+	"\x02id\x18\x01 \x01(\x04B\a\xbaH\x042\x02 \x00R\x02id\x122\n" +
+	"\x0fidempotency_key\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\b\x18@R\x0eidempotencyKey\"_\n" +
 	"\x15ResetUserTotpResponse\x12*\n" +
-	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user*r\n" +
+	"\x04user\x18\x01 \x01(\v2\x16.slotdemo.auth.v1.UserR\x04user\x12\x1a\n" +
+	"\breplayed\x18\x02 \x01(\bR\breplayed*r\n" +
 	"\n" +
 	"UserStatus\x12\x1b\n" +
 	"\x17USER_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +

@@ -459,12 +459,15 @@ export class AdminApi {
         return this.http.post(`/members/${encodeURIComponent(id)}/wallet/adjust`, a);
     }
 
-    /** Ends the member's game sessions; the answer is how many there were. */
-    /** Turns the member's 2FA off (needs a fresh code: step-up). */
-    resetMemberTotp(id: string, reason: string): Promise<Member> {
-        return this.http.post(`/members/${encodeURIComponent(id)}/totp/reset`, { reason });
+    /**
+     * Turns the member's 2FA off (needs a fresh code: step-up). The key is
+     * one per dialog: a retry finds the reset it made, recorded once.
+     */
+    resetMemberTotp(id: string, reason: string, key: string): Promise<Member> {
+        return this.http.post(`/members/${encodeURIComponent(id)}/totp/reset`, { reason, idempotency_key: key });
     }
 
+    /** Ends the member's game sessions; the answer is how many there were. */
     kickMember(id: string, reason: string): Promise<{ sessions: number }> {
         return this.http.post(`/members/${encodeURIComponent(id)}/kick`, { reason });
     }

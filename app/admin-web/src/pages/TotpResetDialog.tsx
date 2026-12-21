@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Form, Input, Modal, Typography } from 'antd';
+import { useState } from 'react';
 import type { Member } from '../api/admin';
 import { useServices } from '../context';
-import { lockWhile, reasonRule } from '../dialogs';
+import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { errorText } from '../format';
 
 /**
@@ -15,10 +16,13 @@ export default function TotpResetDialog({ member, onClose }: { member: Pick<Memb
     const { api } = useServices();
     const { message } = App.useApp();
     const queries = useQueryClient();
+    // one key for the dialog: a retry after an error (the answer lost, say)
+    // finds the reset it made rather than TOTP off
+    const [key] = useState(newKey);
     // as in the other dialogs: the message and the refresh are the
     // mutation's own and run even if the dialog is gone
     const reset = useMutation({
-        mutationFn: (reason: string) => api.resetMemberTotp(member.id, reason),
+        mutationFn: (reason: string) => api.resetMemberTotp(member.id, reason, key),
         onSuccess: () => {
             message.success(`2FA of ${member.email} turned off`);
             void queries.invalidateQueries({ queryKey: ['member', member.id] });

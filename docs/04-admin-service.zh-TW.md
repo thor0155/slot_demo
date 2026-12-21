@@ -147,8 +147,9 @@ admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game�
 - auth（`ResetUserTotp`）刪除金鑰、救援碼與更換驗證器的時間窗口，撤銷所有 token（持有 session 的人也會被登出），並寄信通知玩家。接著 admin 請 game 關閉該會員的遊戲連線（原因 `admin`）；踢線失敗只記 log，與封鎖相同。
 - 玩家只用密碼即可登入，之後可以重新開啟 TOTP。
 - TOTP 未開啟的會員回 `409 Conflict`；不存在的會員回 `404`。
+- 請求帶 `idempotency_key`（8–64 字元，管理後台每個對話框一個），轉給 auth 保存 24 小時。稽核紀錄在 auth 完成重設後才寫入，寫入失敗（或回應遺失）時，重試不能卡在 TOTP 已關閉：帶同一個鍵時，auth 回覆先前那次重設並標示 `replayed`，不再寄信，並重新發布 token version；admin 若找不到帶這個鍵的紀錄就補寫。用在其他會員的鍵回 `400`。
 
-稽核動作 `member.totp_reset`（前值 `{totp_enabled: true}`，後值 `{totp_enabled: false}`），目標類型為 `member`。
+稽核動作 `member.totp_reset`（前值 `{totp_enabled: true}`，後值 `{totp_enabled: false, idempotency_key}`），目標類型為 `member`。
 
 ### 營運（5.2b 階段）
 
@@ -203,7 +204,7 @@ flowchart LR
 | 會員 | GET | `/members`（篩選 `keyword`、`status`）、`/members/:id` |
 | | PUT | `/members/:id/status`（`{status: active\|banned, reason}`）**（step-up）** |
 | | POST | `/members/:id/kick`（`{reason}`；回應 `{sessions}`） |
-| | POST | `/members/:id/totp/reset`（`{reason}`；[重設玩家 TOTP](#重設玩家-totp)）**（step-up）** |
+| | POST | `/members/:id/totp/reset`（`{reason, idempotency_key}`；[重設玩家 TOTP](#重設玩家-totp)）**（step-up）** |
 | | GET | `/players/online`（`page`、`size`；目前在玩的會員） |
 | 錢包 | GET | `/members/:id/wallet` |
 | | POST | `/members/:id/wallet/adjust`（`{kind, amount, reason, idempotency_key}`）**（step-up）** |

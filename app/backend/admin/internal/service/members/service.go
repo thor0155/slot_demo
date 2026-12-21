@@ -250,19 +250,33 @@ func (s *Service) SetStatus(ctx context.Context, by Actor, id uint64, status, re
 // they are first (the reason says how). auth clears the secret and the
 // recovery codes, ends every session and mails the member; the game
 // sessions are closed here too.
-func (s *Service) ResetTOTP(ctx context.Context, by Actor, id uint64, reason string) (*Member, error) {
+//
+// The entry is written after auth made the reset, so a failed write would
+// leave it unrecorded. key (one per dialog of the admin web) makes the
+// retry find it: auth answers a reset it made with the key as replayed,
+// and the entry is written unless one with the key is there already.
+func (s *Service) ResetTOTP(ctx context.Context, by Actor, id uint64, reason, key string) (*Member, error) {
 	reason, err := needReason(reason)
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.up.Users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	res, err := s.up.Users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: key})
 	if err != nil {
 		return nil, err
 	}
 	after := MemberOf(res.GetUser())
+	if res.GetReplayed() {
+		recorded, err := s.audit.Has(ctx, audit.ActionMemberTOTP, audit.TargetMember, after.ID, "$.idempotency_key", key)
+		if err != nil {
+			return nil, err
+		}
+		if recorded {
+			return &after, nil
+		}
+	}
 	err = s.audit.Write(ctx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionMemberTOTP,
-		TargetType: audit.TargetMember, TargetID: after.ID, Before: map[string]bool{"totp_enabled": true},
-		After: map[string]bool{"totp_enabled": false}, Reason: reason, IP: by.IP})
+		TargetType: audit.TargetMember, TargetID: after.ID, Before: map[string]any{"totp_enabled": true},
+		After: map[string]any{"totp_enabled": false, "idempotency_key": key}, Reason: reason, IP: by.IP})
 	if err != nil {
 		return nil, err
 	}

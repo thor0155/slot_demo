@@ -78,10 +78,25 @@ func (v *versions) SetVersion(_ context.Context, sub string, n uint32) error {
 
 const token = "internal-token"
 
-// fakeRecovery records what a TOTP reset asks of the recovery codes.
+// fakeRecovery records what a TOTP reset asks of the recovery codes, and
+// keeps the reset keys.
 type fakeRecovery struct {
 	mu                      sync.Mutex
 	cleared, closed, mailed []uint64
+	keys                    map[string]uint64
+}
+
+func (r *fakeRecovery) ResetBy(_ context.Context, key string) (uint64, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id, ok := r.keys[key]
+	return id, ok, nil
+}
+
+func (r *fakeRecovery) MarkReset(_ context.Context, key string, id uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.keys[key] = id
 }
 
 func (r *fakeRecovery) Clear(_ *gorm.DB, id uint64) error {
@@ -121,7 +136,7 @@ func newFixture(t *testing.T) *fixture {
 	mysql := testDB{g: g}
 	v := &versions{m: map[string]uint32{}}
 	tok := tokens.NewService(nil, nil, v, tokend.NewRefreshTokenDao(), userd.NewUserDao(), mysql, zap.NewNop())
-	rec := &fakeRecovery{}
+	rec := &fakeRecovery{keys: map[string]uint64{}}
 	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec)
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{}, handler.ProvideGrpcServices(handler.NewUsersServer(m)),
 		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
@@ -278,9 +293,10 @@ func TestResetUserTotp(t *testing.T) {
 	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
 		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
 
-	res, err := f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	res, err := f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-1"})
 	require.NoError(t, err)
 	assert.False(t, res.GetUser().GetTotpEnabled())
+	assert.False(t, res.GetReplayed())
 	var u entity.User
 	require.NoError(t, f.g.First(&u, id).Error)
 	assert.False(t, u.TotpEnabled)
@@ -292,17 +308,33 @@ func TestResetUserTotp(t *testing.T) {
 	assert.Equal(t, []uint64{id}, f.recovery.closed, "re-enroll window closed")
 	assert.Equal(t, []uint64{id}, f.recovery.mailed, "the member is mailed")
 
-	// TOTP is off now: nothing to reset
-	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	// a retry with the key (its answer lost, say) finds the reset: the
+	// member again, the token version published again, no second mail
+	require.NoError(t, f.versions.SetVersion(ctx, strconv.FormatUint(id, 10), 0))
+	res, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-1"})
+	require.NoError(t, err)
+	assert.True(t, res.GetReplayed())
+	assert.False(t, res.GetUser().GetTotpEnabled())
+	v, _, _ = f.versions.GetVersion(ctx, strconv.FormatUint(id, 10))
+	assert.EqualValues(t, 1, v, "published again")
+	assert.Len(t, f.recovery.mailed, 1)
+
+	// the key of this reset is not another member's
+	other := f.user(t, "hal@example.com", "Hal", entity.UserStatusActive)
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: other, IdempotencyKey: "reset-key-1"})
+	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status)
+
+	// TOTP is off now: a new reset finds nothing to do
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-2"})
 	r := refusal(t, err)
 	assert.Equal(t, codes.FailedPrecondition, r.Status)
 	assert.Equal(t, errorx.ErrorCodeConflict, r.ErrorCode)
 	assert.Len(t, f.recovery.mailed, 1)
 
-	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id + 1000})
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id + 1000, IdempotencyKey: "reset-key-3"})
 	assert.Equal(t, codes.NotFound, refusal(t, err).Status)
-	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{})
-	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status)
+	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
+	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status, "a key is required")
 }
 
 func TestInternalToken(t *testing.T) {

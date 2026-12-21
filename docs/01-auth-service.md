@@ -48,7 +48,7 @@ Internal, for admin only: gRPC service `slotdemo.auth.v1.UserService` ([proto/sl
 | `ListUsers` | Member list (keyword, status, paging; `ids`: up to 100 IDs, for admin's online players) |
 | `GetUser` | Member details (including the latest 20 logins); `NotFound` |
 | `SetUserStatus` | Ban (`BANNED`) or unban (`ACTIVE`). Banning increments `token_version` and revokes all refresh tokens. A member not verified yet: `FailedPrecondition` (`Conflict`) |
-| `ResetUserTotp` | Turn a member's TOTP off for support: the secret, the recovery codes and the re-enroll window go, every token is revoked, and the member is mailed. TOTP off: `FailedPrecondition` (`Conflict`); `NotFound` |
+| `ResetUserTotp` | Turn a member's TOTP off for support: the secret, the recovery codes and the re-enroll window go, every token is revoked, and the member is mailed. A retry with the same `idempotency_key` (kept 24 hours in `auth:totp_reset:{key}`) answers `replayed` and mails nothing more. TOTP off: `FailedPrecondition` (`Conflict`); `NotFound` |
 
 ## Flows
 
