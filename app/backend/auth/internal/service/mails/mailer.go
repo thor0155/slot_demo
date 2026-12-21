@@ -34,6 +34,13 @@ type Sender interface {
 	SendTOTPReplaced(ctx context.Context, to string) error
 	// SendTOTPReset tells the player support turned two-step verification off.
 	SendTOTPReset(ctx context.Context, to string) error
+	// SendTOTPResetRequested tells the player a TOTP reset was asked for
+	// from the sign-in page, from ip, taking effect at due.
+	SendTOTPResetRequested(ctx context.Context, to string, due time.Time, ip string) error
+	// SendTOTPResetCancelled tells the player the request was cancelled.
+	SendTOTPResetCancelled(ctx context.Context, to string) error
+	// SendTOTPResetDone tells the player the request took effect.
+	SendTOTPResetDone(ctx context.Context, to string) error
 }
 
 type SMTPMailer struct {
@@ -90,6 +97,28 @@ func (m *SMTPMailer) SendTOTPReset(ctx context.Context, to string) error {
 	return m.send(ctx, to, "SlotDemo 已關閉兩步驟驗證 / Two-step verification was turned off",
 		"客服已依您的申請，在核對身分後關閉您帳號的兩步驟驗證，所有裝置都已登出，救援碼也已作廢。登入後請到安全設定重新開啟。若您沒有提出申請，請立即變更密碼並聯絡客服。\n\n"+
 			"At your request, and after checking who you are, support turned two-step verification off on your account. Every device was signed out and the recovery codes no longer work. Sign in and turn it on again in the security settings. If you did not ask for this, change your password and contact support now.\n")
+}
+
+func (m *SMTPMailer) SendTOTPResetRequested(ctx context.Context, to string, due time.Time, ip string) error {
+	when := due.UTC().Format("2006-01-02 15:04 UTC")
+	return m.send(ctx, to, "SlotDemo 申請關閉兩步驟驗證 / Request to turn off two-step verification",
+		fmt.Sprintf("有人從登入頁（IP %s）申請關閉您帳號的兩步驟驗證。若無人取消，將於 %s 之後的第一次密碼登入時生效，屆時救援碼作廢、所有裝置登出。\n"+
+			"若不是您：請用驗證器登入，到安全設定取消這項申請，並變更密碼。\n\n"+
+			"Someone asked on the sign-in page (IP %s) to turn off two-step verification on your account. Unless it is cancelled, it takes effect at the first password sign-in after %s; then the recovery codes stop working and every device is signed out.\n"+
+			"If it was not you: sign in with your authenticator, cancel the request in the security settings, and change your password.\n",
+			ip, when, ip, when))
+}
+
+func (m *SMTPMailer) SendTOTPResetCancelled(ctx context.Context, to string) error {
+	return m.send(ctx, to, "SlotDemo 已取消關閉兩步驟驗證 / Two-step verification reset cancelled",
+		"關閉兩步驟驗證的申請已取消，兩步驟驗證維持開啟。\n\n"+
+			"The request to turn off two-step verification was cancelled; two-step verification stays on.\n")
+}
+
+func (m *SMTPMailer) SendTOTPResetDone(ctx context.Context, to string) error {
+	return m.send(ctx, to, "SlotDemo 已關閉兩步驟驗證 / Two-step verification was turned off",
+		"依您在登入頁提出的申請，等待期滿後已關閉您帳號的兩步驟驗證，救援碼已作廢，其他裝置都已登出。請到安全設定重新開啟。若您沒有提出申請，請立即變更密碼並重新開啟兩步驟驗證。\n\n"+
+			"As asked on the sign-in page, and after the wait, two-step verification was turned off on your account. The recovery codes no longer work and every other device was signed out. Turn it on again in the security settings. If you did not ask for this, change your password and turn two-step verification back on now.\n")
 }
 
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {

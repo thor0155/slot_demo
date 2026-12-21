@@ -10,6 +10,8 @@ const en = {
     'nav.member': 'Member center',
     'nav.topup': 'Top up',
     'nav.signout': 'Sign out',
+    'nav.resetPending': 'A request to turn off two-step verification takes effect after {due}.',
+    'nav.resetReview': 'Review',
     'nav.balance': 'Balance',
     'lang.switch': '中文',
     'app.tagline': 'Spin, win and top up, all with virtual credits.',
@@ -42,6 +44,11 @@ const en = {
     'login.useApp': 'Use the authenticator app',
     'login.expired': 'Your session has ended. Please sign in again.',
     'login.reset': 'Password changed. Please sign in.',
+    'login.noCodes': 'No recovery codes either?',
+    'login.resetExplain':
+        'Without the app and without a recovery code, you can ask to turn two-step verification off. For your safety it waits 72 hours: we email you, and you can cancel it from any device where you are signed in. After that, sign in with your password alone.',
+    'login.resetSubmit': 'Ask to turn it off',
+    'login.resetPending': 'Two-step verification turns off at your first sign-in after {due}. We emailed you about it.',
 
     'register.title': 'Create an account',
     'register.submit': 'Create account',
@@ -117,6 +124,11 @@ const en = {
     'security.reenrollStart': 'Set up a new authenticator',
     'security.replace': 'Replace authenticator',
     'security.newCodesHint': 'Enter a code from your authenticator app. Your current recovery codes stop working.',
+    'security.resetPending':
+        'Someone asked to turn off two-step verification. It takes effect at the first sign-in after {due}. If it was not you, cancel it and change your password.',
+    'security.resetCancel': 'Cancel the request',
+    'security.resetCancelled': 'The request was cancelled. Two-step verification stays on.',
+    'security.resetDone': 'Two-step verification was turned off, as you asked. Turn it on again below.',
 
     'table.time': 'Time',
     'table.type': 'Type',
@@ -202,6 +214,8 @@ const zh: Record<MessageKey, string> = {
     'nav.member': '會員中心',
     'nav.topup': '儲值',
     'nav.signout': '登出',
+    'nav.resetPending': '有一項關閉兩步驟驗證的申請，將於 {due} 之後生效。',
+    'nav.resetReview': '查看',
     'nav.balance': '餘額',
     'lang.switch': 'English',
     'app.tagline': '旋轉、贏分、儲值，全部使用虛擬點數。',
@@ -234,6 +248,11 @@ const zh: Record<MessageKey, string> = {
     'login.useApp': '改用驗證器 App',
     'login.expired': '登入已失效，請重新登入。',
     'login.reset': '密碼已重設，請重新登入。',
+    'login.noCodes': '也沒有救援碼？',
+    'login.resetExplain':
+        '沒有驗證器 App 也沒有救援碼時，可以申請關閉兩步驟驗證。為了安全，申請要等待 72 小時：我們會寄信通知您，期間可以從任何已登入的裝置取消。之後只用密碼就能登入。',
+    'login.resetSubmit': '申請關閉',
+    'login.resetPending': '兩步驟驗證將於 {due} 之後的第一次登入時關閉，我們已寄信通知您。',
 
     'register.title': '註冊新帳號',
     'register.submit': '建立帳號',
@@ -308,6 +327,10 @@ const zh: Record<MessageKey, string> = {
     'security.reenrollStart': '設定新的驗證器',
     'security.replace': '更換驗證器',
     'security.newCodesHint': '輸入驗證器 App 的驗證碼。目前的救援碼會隨即作廢。',
+    'security.resetPending': '有人申請關閉兩步驟驗證，將於 {due} 之後的第一次登入時生效。若不是您申請的，請取消並變更密碼。',
+    'security.resetCancel': '取消申請',
+    'security.resetCancelled': '申請已取消，兩步驟驗證維持開啟。',
+    'security.resetDone': '已依您的申請關閉兩步驟驗證，請在下方重新啟用。',
 
     'table.time': '時間',
     'table.type': '類型',

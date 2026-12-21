@@ -141,7 +141,7 @@ admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game�
 
 ### 重設玩家 TOTP
 
-9.4 階段。遺失驗證器又用完所有救援碼的玩家無法自行恢復（[01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#從遺失驗證器到恢復登入)），由客服關閉玩家的 TOTP：
+9.4 階段。遺失驗證器又用完所有救援碼的玩家可以在登入頁申請關閉 TOTP，但要等待 72 小時（[01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#沒有驗證器也沒有救援碼以-email-申請關閉-totp)）。客服核對身分後可以立即關閉，玩家自己的申請隨之結束。玩家自己的申請生效的那次登入，在會員頁的登入紀錄顯示為 `totp_reset`（橘色，與 `recovery_code` 相同）。客服關閉玩家 TOTP 的方式：
 
 - `POST /members/:id/totp/reset {reason}` 需要 `members.totp_reset` 權限（超級管理員、operator）、管理員自己的新驗證碼（[step-up](#step-up再次驗證)）與原因。原因應寫明如何核對身分：申請要從帳號的 Email 寄出，且玩家答得出只有本人知道的事（最近的儲值、註冊時間）。管理後台的對話框也會提示。
 - auth（`ResetUserTotp`）刪除金鑰、救援碼與更換驗證器的時間窗口，撤銷所有 token（持有 session 的人也會被登出），並寄信通知玩家。接著 admin 請 game 關閉該會員的遊戲連線（原因 `admin`）；踢線失敗只記 log，與封鎖相同。

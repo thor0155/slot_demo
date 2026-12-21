@@ -10,6 +10,7 @@ import (
 	"slotdemo/auth/internal/service/recovery"
 	"slotdemo/auth/internal/service/sessions"
 	"slotdemo/auth/internal/service/tokens"
+	"slotdemo/auth/internal/service/totpreset"
 
 	"github.com/google/wire"
 )
@@ -24,6 +25,8 @@ var ProvideSet = wire.NewSet(
 	accounts.ProvideSet,
 	sessions.ProvideSet,
 	members.ProvideSet,
+	totpreset.ProvideSet,
 	// a TOTP reset clears the recovery codes
 	wire.Bind(new(members.Recovery), new(*recovery.Service)),
+	wire.Bind(new(totpreset.Recovery), new(*recovery.Service)),
 )

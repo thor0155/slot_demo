@@ -17,6 +17,7 @@ import (
 	"slotdemo/auth/internal/service/mfa"
 	"slotdemo/auth/internal/service/recovery"
 	"slotdemo/auth/internal/service/tokens"
+	"slotdemo/auth/internal/service/totpreset"
 	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
@@ -40,13 +41,14 @@ type Service struct {
 	tokens   *tokens.Service
 	mfa      *mfa.Guard
 	recovery *recovery.Service
+	resets   *totpreset.Service
 	logger   *zap.Logger
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, users userd.UserDao, logs loginlogd.LoginLogDao,
-	tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service, logger *zap.Logger) *Service {
+	tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service, resets *totpreset.Service, logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, tokens: tokenSvc, mfa: guard,
-		recovery: recoverySvc, logger: logger.Named("sessions")}
+		recovery: recoverySvc, resets: resets, logger: logger.Named("sessions")}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -61,7 +63,9 @@ func (s *Service) log(ctx context.Context, u *entity.User, meta model.ClientMeta
 }
 
 // Login checks the password. With TOTP enabled it returns a short-lived
-// mfa_token for LoginMFA instead of tokens.
+// mfa_token for LoginMFA instead of tokens, and when a TOTP reset of the
+// player's own is pending, when it takes effect; once that is due, this
+// sign-in turns TOTP off (package totpreset) and needs no second step.
 func (s *Service) Login(ctx context.Context, email, password string, meta model.ClientMeta) (*model.LoginResult, error) {
 	email, err := accounts.NormalizeEmail(email)
 	if err != nil {
@@ -101,7 +105,23 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		return nil, apierr.AccountBannedError
 	}
 
+	u, reset, err := s.resets.CompleteDue(ctx, u, meta)
+	if err != nil {
+		return nil, err
+	}
+	if reset {
+		// logged as totp_reset with the reset itself
+		pair, err := s.complete(ctx, u, meta, "", nil)
+		if err != nil {
+			return nil, err
+		}
+		return &model.LoginResult{Tokens: pair, TotpReset: true}, nil
+	}
 	if u.TotpEnabled {
+		due, err := s.resets.DueAt(ctx, u.ID)
+		if err != nil {
+			return nil, err
+		}
 		token, err := security.RandomToken(32)
 		if err != nil {
 			return nil, err
@@ -113,7 +133,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta model.
 		if _, err := pipe.Exec(ctx); err != nil {
 			return nil, errors.WithStack(err)
 		}
-		return &model.LoginResult{MfaRequired: true, MfaToken: token}, nil
+		return &model.LoginResult{MfaRequired: true, MfaToken: token, TotpResetDueAt: due}, nil
 	}
 	pair, err := s.complete(ctx, u, meta, entity.LoginResultSuccess, nil)
 	if err != nil {
@@ -147,14 +167,11 @@ local n = redis.call("HINCRBY", KEYS[1], "n", 1)
 if n > tonumber(ARGV[1]) then redis.call("DEL", KEYS[1]) return "" end
 return redis.call("HGET", KEYS[1], "uid")`)
 
-// LoginMFA ends a login with a TOTP code or, when the authenticator is lost,
-// a recovery code (exactly one of them). A recovery-code login is logged as
-// such and mailed to the player, and its pair carries the re-enroll window
-// (package recovery); the code is spent in the transaction that
-// writes the login log and issues the tokens, so it is not lost to an error.
-func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode string, meta model.ClientMeta) (*model.TokenPair, error) {
-	key := mfaKey(mfaToken)
-	uidStr, err := mfaScript.Run(ctx, s.redis(), []string{key}, s.cfg.MaxCodeAttempts).Text()
+// mfaUser is the player of a sign-in waiting for its second step, counting
+// the call as an attempt of mfaToken (an unknown token, one out of attempts
+// or a player no longer able to sign in with TOTP is InvalidToken).
+func (s *Service) mfaUser(ctx context.Context, mfaToken string) (*entity.User, error) {
+	uidStr, err := mfaScript.Run(ctx, s.redis(), []string{mfaKey(mfaToken)}, s.cfg.MaxCodeAttempts).Text()
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -171,6 +188,31 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 	}
 	if u == nil || u.Status != entity.UserStatusActive || !u.TotpEnabled {
 		return nil, errorx.InvalidTokenError
+	}
+	return u, nil
+}
+
+// RequestTOTPReset asks, at the second step of a sign-in, to turn the
+// player's TOTP off after the wait (package totpreset), for a player with
+// no authenticator and no recovery code. The mfa_token stays usable.
+func (s *Service) RequestTOTPReset(ctx context.Context, mfaToken string, meta model.ClientMeta) (*model.TotpResetPending, error) {
+	u, err := s.mfaUser(ctx, mfaToken)
+	if err != nil {
+		return nil, err
+	}
+	return s.resets.Request(ctx, u.ID, meta)
+}
+
+// LoginMFA ends a login with a TOTP code or, when the authenticator is lost,
+// a recovery code (exactly one of them). A recovery-code login is logged as
+// such and mailed to the player, and its pair carries the re-enroll window
+// (package recovery); the code is spent in the transaction that
+// writes the login log and issues the tokens, so it is not lost to an error.
+func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode string, meta model.ClientMeta) (*model.TokenPair, error) {
+	key := mfaKey(mfaToken)
+	u, err := s.mfaUser(ctx, mfaToken)
+	if err != nil {
+		return nil, err
 	}
 	if recoveryCode == "" {
 		if err := s.mfa.VerifySealed(ctx, u.ID, u.TotpSecretEnc, code); err != nil {
@@ -201,8 +243,9 @@ func (s *Service) LoginMFA(ctx context.Context, mfaToken, code, recoveryCode str
 	return pair, nil
 }
 
-// complete signs u in: the login log with result and a token pair, in one
-// transaction, after spend (when not nil) in the same transaction.
+// complete signs u in: the login log with result (none when result is "",
+// logged already) and a token pair, in one transaction, after spend (when
+// not nil) in the same transaction.
 func (s *Service) complete(ctx context.Context, u *entity.User, meta model.ClientMeta, result string, spend func(tx *gorm.DB) error) (*model.TokenPair, error) {
 	var pair *model.TokenPair
 	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
@@ -218,8 +261,10 @@ func (s *Service) complete(ctx context.Context, u *entity.User, meta model.Clien
 		}); err != nil {
 			return err
 		}
-		if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: result}); err != nil {
-			return err
+		if result != "" {
+			if err := s.logs.Create(tx, &entity.LoginLog{UserID: u.ID, IP: meta.IP, UserAgent: meta.UserAgent, Result: result}); err != nil {
+				return err
+			}
 		}
 		var err error
 		pair, err = s.tokens.Issue(ctx, tx, u, meta)

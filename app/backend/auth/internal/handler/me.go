@@ -22,6 +22,8 @@ func (ctrl *meController) Register(rg *gin.RouterGroup) {
 	g := rg.Group("/api/auth/v1/me", httpx.RequireAuth(ctrl.verifier))
 	g.GET("", httpx.Handle(ctrl.get))
 	g.PATCH("", httpx.Handle(ctrl.update))
+	// cancelling the player's own pending TOTP reset: any signed-in session
+	g.DELETE("/totp/reset", httpx.Handle(ctrl.cancelTOTPReset))
 	// These check a password or a TOTP code (or start doing so): limit them
 	// per player so a stolen access token cannot be used to brute-force them.
 	sensitive := g.Group("", ctrl.limiter.BySubject("me", limitSensitive))
@@ -38,6 +40,19 @@ func (ctrl *meController) get(c *gin.Context) error {
 		return err
 	}
 	v, err := ctrl.accounts.Me(c.Request.Context(), uid)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}
+
+func (ctrl *meController) cancelTOTPReset(c *gin.Context) error {
+	uid, err := httpx.SubjectID(c)
+	if err != nil {
+		return err
+	}
+	v, err := ctrl.accounts.CancelTOTPReset(c.Request.Context(), uid)
 	if err != nil {
 		return err
 	}

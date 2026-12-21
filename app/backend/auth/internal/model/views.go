@@ -21,9 +21,12 @@ type UserView struct {
 	TotpEnabled bool   `json:"totp_enabled"`
 	// RecoveryCodesLeft is the number of unused recovery codes, in the
 	// player's own views (/me and the TOTP changes) while TOTP is on.
-	RecoveryCodesLeft *int       `json:"recovery_codes_left,omitempty"`
-	LastLoginAt       *time.Time `json:"last_login_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
+	RecoveryCodesLeft *int `json:"recovery_codes_left,omitempty"`
+	// TotpResetDueAt is when the player's own pending TOTP reset takes
+	// effect, in the player's own view (/me).
+	TotpResetDueAt *time.Time `json:"totp_reset_due_at,omitempty"`
+	LastLoginAt    *time.Time `json:"last_login_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 func NewUserView(u *entity.User) *UserView {
@@ -61,6 +64,17 @@ type LoginResult struct {
 	MfaRequired bool       `json:"mfa_required"`
 	MfaToken    string     `json:"mfa_token,omitempty"`
 	Tokens      *TokenPair `json:"tokens,omitempty"`
+	// TotpResetDueAt comes with mfa_required while the player's own TOTP
+	// reset is pending: when it takes effect.
+	TotpResetDueAt *time.Time `json:"totp_reset_due_at,omitempty"`
+	// TotpReset: the player's own TOTP reset came due and turned TOTP off at
+	// this sign-in, so there was no second step.
+	TotpReset bool `json:"totp_reset,omitempty"`
+}
+
+// TotpResetPending is a player's own pending TOTP reset.
+type TotpResetPending struct {
+	DueAt time.Time `json:"due_at"`
 }
 
 type LoginLogView struct {

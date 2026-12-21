@@ -19,6 +19,7 @@ const member: MemberDetail = {
     recent_logins: [
         { ip: '10.0.0.9', user_agent: 'Firefox', result: 'success', created_at: '2026-12-10T08:00:00Z' },
         { ip: '10.0.0.8', user_agent: 'Firefox', result: 'recovery_code', created_at: '2026-12-09T08:00:00Z' },
+        { ip: '10.0.0.6', user_agent: 'Firefox', result: 'totp_reset', created_at: '2026-12-08T09:00:00Z' },
         { ip: '10.0.0.7', user_agent: 'curl', result: 'mfa_failed', created_at: '2026-12-08T08:00:00Z' },
     ],
     wallet: { balance: 100000, updated_at: '2026-12-10T08:00:00Z' },
@@ -61,6 +62,7 @@ describe('Member detail', () => {
         // a recovery-code sign-in is not shown as a failure
         expect(screen.getByText('success').className).toContain('green');
         expect(screen.getByText('recovery_code').className).toContain('orange');
+        expect(screen.getByText('totp_reset').className).toContain('orange');
         expect(screen.getByText('mfa_failed').className).toContain('red');
         // a viewer sees no ban or adjust
         expect(screen.queryByRole('button', { name: /Ban/ })).toBeNull();

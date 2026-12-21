@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Col, Divider, Flex, Row, Skeleton, Typography } from 'antd';
 import { QRCodeSVG } from 'qrcode.react';
 import { useState } from 'react';
+import { useLocation } from 'react-router';
 import { withoutCodes, type TotpRecovery, type TotpSetup } from '../../api/auth';
 import type { UserInfo } from '../../api/session';
 import { AsyncForm, Field, Notice } from '../../components';
@@ -24,6 +25,9 @@ export default function Security() {
     const { api } = useApp();
     const queries = useQueryClient();
     const me = useQuery({ queryKey: ['me'], queryFn: () => api.auth.me() });
+    // a sign-in whose request to turn two-step verification off came due
+    const resetDone = (useLocation().state as { totpReset?: boolean } | null)?.totpReset;
+    const [resetCancelled, setResetCancelled] = useState(false);
 
     const [oldPassword, setOld] = useState('');
     const [newPassword, setNew] = useState('');
@@ -85,6 +89,11 @@ export default function Security() {
         setCode('');
         setRecovery(false);
         setCodes(null);
+    }
+
+    async function cancelReset() {
+        show(await api.auth.cancelTotpReset());
+        setResetCancelled(true);
     }
 
     async function regenerate() {
@@ -164,6 +173,13 @@ export default function Security() {
                     }
                 >
                     <Notice kind={enabled ? 'success' : 'info'}>{enabled ? t('security.totpOn') : t('security.totpOff')}</Notice>
+                    {!enabled && resetDone && <Notice kind="success">{t('security.resetDone')}</Notice>}
+                    {resetCancelled && <Notice kind="success">{t('security.resetCancelled')}</Notice>}
+                    {enabled && me.data.totp_reset_due_at && (
+                        <AsyncForm submit={cancelReset} label={t('security.resetCancel')}>
+                            <Notice kind="error">{t('security.resetPending', { due: dateTime(me.data.totp_reset_due_at, lang) })}</Notice>
+                        </AsyncForm>
+                    )}
                     {codes && <RecoveryCodes email={me.data.email} codes={codes} onDone={() => setCodes(null)} />}
                     {enabled && !codes && replacing && setup && setupForm(t('security.replace'))}
                     {enabled && !codes && !(replacing && setup) && (

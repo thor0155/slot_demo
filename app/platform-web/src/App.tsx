@@ -3,11 +3,11 @@
 // the player back to the sign-in page.
 import { AppstoreOutlined, CreditCardOutlined, GlobalOutlined, LogoutOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Avatar, Button, Flex, Layout, Menu, Tooltip, Typography } from 'antd';
+import { Alert, Avatar, Button, Flex, Layout, Menu, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useApp, useUser } from './context';
-import { credits } from './format';
+import { credits, dateTime } from './format';
 import { useI18n } from './i18n';
 import Forgot from './pages/Forgot';
 import Lobby from './pages/Lobby';
@@ -104,12 +104,16 @@ function AuthShell({ children }: { children: ReactNode }) {
 
 /** The signed-in frame: the header with the menu, the balance and the account. */
 function Shell({ children }: { children: ReactNode }) {
-    const { t } = useI18n();
+    const { t, lang } = useI18n();
     const { api } = useApp();
     const user = useUser();
     const navigate = useNavigate();
     const at = useLocation().pathname;
     const wallet = useQuery({ queryKey: ['wallet'], queryFn: () => api.platform.wallet() });
+    // a pending request to turn two-step verification off: on every page, as
+    // whoever is signed in here may not have asked for it
+    const me = useQuery({ queryKey: ['me'], queryFn: () => api.auth.me() });
+    const resetDue = me.data?.totp_enabled ? me.data.totp_reset_due_at : undefined;
     async function signOut() {
         const token = api.session.refreshToken;
         api.session.clear();
@@ -158,6 +162,15 @@ function Shell({ children }: { children: ReactNode }) {
                     </Button>
                 </Flex>
             </Layout.Header>
+            {resetDue && at !== '/member/security' && (
+                <Alert
+                    banner
+                    type="error"
+                    data-testid="reset-banner"
+                    title={t('nav.resetPending', { due: dateTime(resetDue, lang) })}
+                    action={<Link to="/member/security">{t('nav.resetReview')}</Link>}
+                />
+            )}
             <Layout.Content className="content">{children}</Layout.Content>
             <Layout.Footer className="footer">{t('app.virtual')}</Layout.Footer>
         </Layout>

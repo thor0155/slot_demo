@@ -129,14 +129,14 @@ type fixture struct {
 // listener over an emptied database.
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
-	for _, table := range []string{"login_logs", "refresh_tokens", "totp_resets", "users"} {
+	for _, table := range []string{"login_logs", "refresh_tokens", "totp_resets", "totp_reset_requests", "users"} {
 		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
 	}
 	mysql := testDB{g: g}
 	v := &versions{m: map[string]uint32{}}
 	tok := tokens.NewService(nil, nil, v, tokend.NewRefreshTokenDao(), userd.NewUserDao(), mysql, zap.NewNop())
 	rec := &fakeRecovery{}
-	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec, resetd.NewTotpResetDao())
+	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec, resetd.NewTotpResetDao(), resetd.NewTotpResetRequestDao())
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{}, handler.ProvideGrpcServices(handler.NewUsersServer(m)),
 		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
 	require.NoError(t, err)
@@ -292,6 +292,9 @@ func TestResetUserTotp(t *testing.T) {
 	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
 		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
 
+	// the player's own pending reset is moot after support's
+	require.NoError(t, f.g.Create(&entity.TotpResetRequest{UserID: id, Status: entity.TotpResetPending,
+		DueAt: time.Now().Add(time.Hour), CreatedAt: time.Now(), UpdatedAt: time.Now()}).Error)
 	res, err := f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-1"})
 	require.NoError(t, err)
 	assert.False(t, res.GetUser().GetTotpEnabled())
@@ -306,6 +309,9 @@ func TestResetUserTotp(t *testing.T) {
 	assert.Equal(t, []uint64{id}, f.recovery.cleared, "recovery codes cleared")
 	assert.Equal(t, []uint64{id}, f.recovery.closed, "re-enroll window closed")
 	assert.Equal(t, []uint64{id}, f.recovery.mailed, "the member is mailed")
+	var status string
+	require.NoError(t, f.g.Model(&entity.TotpResetRequest{}).Where("user_id = ?", id).Pluck("status", &status).Error)
+	assert.Equal(t, entity.TotpResetCancelled, status, "the player's own request ends")
 
 	// a retry with the key (its answer lost, say) finds the reset: the
 	// member again, the token version published again, no second mail

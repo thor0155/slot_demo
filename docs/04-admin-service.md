@@ -141,7 +141,7 @@ Audit actions: `member.status` (before/after `{status}`) and `wallet.adjust` (be
 
 ### Player TOTP reset
 
-Phase 9.4. A player who lost the authenticator and every recovery code cannot get back in alone ([01-auth-service.md](01-auth-service.md#from-a-lost-authenticator-to-signing-in-again)). Support turns the player's TOTP off:
+Phase 9.4. A player who lost the authenticator and every recovery code can ask on the sign-in page to turn TOTP off, but that waits 72 hours ([01-auth-service.md](01-auth-service.md#no-authenticator-and-no-recovery-code-turning-totp-off-by-email)). Support can do it at once, after checking who is asking; the player's own pending request then ends. In the member page's sign-ins, the sign-in at which the player's own request took effect shows as `totp_reset` (orange, like `recovery_code`). Support turns the player's TOTP off:
 
 - `POST /members/:id/totp/reset {reason}` needs `members.totp_reset` (super admin, operator), a fresh code of the admin's own ([step-up](#step-up)) and a reason, which should say how the admin checked who is asking: the request comes from the account's email, and the player knows what only they would (recent top-ups, when they joined). The admin web says so in the dialog.
 - auth (`ResetUserTotp`) removes the secret, the recovery codes and any re-enroll window, revokes every token (so whoever holds a session is signed out too), and mails the player. admin then closes the member's game sessions (reason `admin`); a failed kick is logged, as after a ban.

@@ -69,6 +69,46 @@ describe('Login', () => {
         expect(api.session.accessToken).toBe('access-1');
     });
 
+    it('with no app and no recovery code, asks to turn two-step verification off', async () => {
+        const due = '2026-12-25T10:00:00Z';
+        const { calls } = setup((c) => {
+            if (c.url.endsWith('/login')) return { status: 200, body: { data: { mfa_required: true, mfa_token: 'm1' } } };
+            return { status: 202, body: { data: { due_at: due } } };
+        });
+        fill('Email', 'a@b.c');
+        fill('Password', 'secret123');
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }));
+        fireEvent.click(screen.getByRole('button', { name: 'No recovery codes either?' }));
+        expect(screen.getByText(/it waits 72 hours/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Ask to turn it off' }));
+        await screen.findByText(/We emailed you about it/);
+        expect(calls[1].url).toBe('http://auth/login/totp-reset');
+        expect(calls[1].body).toEqual({ mfa_token: 'm1' });
+        // asked once: back to the app's code, with no second offer
+        fireEvent.click(screen.getByRole('button', { name: 'Use the authenticator app' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Use a recovery code' }));
+        expect(screen.queryByRole('button', { name: 'No recovery codes either?' })).toBeNull();
+    });
+
+    it('says when a pending request takes effect', async () => {
+        setup(() => ({ status: 200, body: { data: { mfa_required: true, mfa_token: 'm1', totp_reset_due_at: '2026-12-25T10:00:00Z' } } }));
+        fill('Email', 'a@b.c');
+        fill('Password', 'secret123');
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        expect(await screen.findByText(/turns off at your first sign-in after/)).toBeTruthy();
+        expect(screen.getByLabelText('Code')).toBeTruthy();
+    });
+
+    it('goes to the security page when the request came due at this sign-in', async () => {
+        const { api } = setup(() => ({ status: 200, body: { data: { mfa_required: false, tokens: pair(1), totp_reset: true } } }));
+        fill('Email', 'a@b.c');
+        fill('Password', 'secret123');
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        await screen.findByText('security page');
+        expect(api.session.accessToken).toBe('access-1');
+    });
+
     it('shows the error in the user language', async () => {
         setup(() => ({ status: 401, body: { error: { code: 'InvalidCredentials', message: 'raw' } } }));
         fill('Email', 'a@b.c');

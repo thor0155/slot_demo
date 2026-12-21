@@ -125,9 +125,11 @@ export default function MemberDetail() {
     );
 }
 
-// success and recovery_code are sign-ins; a recovery code is worth a look
-// (the player lost the authenticator, or someone else has the codes).
-const loginColor: Record<string, string> = { success: 'green', recovery_code: 'orange' };
+// success, recovery_code and totp_reset are sign-ins; the last two are worth
+// a look (the player lost the authenticator, or someone else has the codes,
+// or the player's own TOTP reset came due and this sign-in had no second
+// step).
+const loginColor: Record<string, string> = { success: 'green', recovery_code: 'orange', totp_reset: 'orange' };
 
 function Logins({ logins, loading }: { logins: LoginRecord[]; loading: boolean }) {
     const columns = [
