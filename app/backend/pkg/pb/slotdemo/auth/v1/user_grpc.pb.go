@@ -46,9 +46,9 @@ type UserServiceClient interface {
 	// after the member's identity was checked: the secret and the recovery
 	// codes go, every token is revoked, and the member is mailed. NotFound
 	// when there is no such member; FailedPrecondition (Conflict) when TOTP
-	// is off. A retry with the same idempotency key (kept 24 hours) answers
-	// the member again with replayed set, and mails nothing more; the key of
-	// another member is InvalidArgument.
+	// is off. The idempotency key is stored with the reset; a retry with it
+	// answers the member again with replayed set and never resets again (nor
+	// mails); the key of another member is InvalidArgument.
 	ResetUserTotp(ctx context.Context, in *ResetUserTotpRequest, opts ...grpc.CallOption) (*ResetUserTotpResponse, error)
 }
 
@@ -121,9 +121,9 @@ type UserServiceServer interface {
 	// after the member's identity was checked: the secret and the recovery
 	// codes go, every token is revoked, and the member is mailed. NotFound
 	// when there is no such member; FailedPrecondition (Conflict) when TOTP
-	// is off. A retry with the same idempotency key (kept 24 hours) answers
-	// the member again with replayed set, and mails nothing more; the key of
-	// another member is InvalidArgument.
+	// is off. The idempotency key is stored with the reset; a retry with it
+	// answers the member again with replayed set and never resets again (nor
+	// mails); the key of another member is InvalidArgument.
 	ResetUserTotp(context.Context, *ResetUserTotpRequest) (*ResetUserTotpResponse, error)
 	mustEmbedUnimplementedUserServiceServer()
 }

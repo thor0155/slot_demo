@@ -11,6 +11,7 @@ import (
 
 	"slotdemo/auth/cmd/migrate/migration"
 	"slotdemo/auth/internal/dao/loginlogd"
+	"slotdemo/auth/internal/dao/resetd"
 	"slotdemo/auth/internal/dao/tokend"
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/handler"
@@ -78,33 +79,11 @@ func (v *versions) SetVersion(_ context.Context, sub string, n uint32) error {
 
 const token = "internal-token"
 
-// fakeRecovery records what a TOTP reset asks of the recovery codes, and
-// keeps the reset keys.
+// fakeRecovery records what a TOTP reset asks of the recovery codes.
 type fakeRecovery struct {
 	mu                      sync.Mutex
 	cleared, closed, mailed []uint64
-	keys                    map[string]uint64
 	onClose                 func() // runs as the window is closed, after the commit
-}
-
-func (r *fakeRecovery) ResetBy(_ context.Context, key string) (uint64, bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id, ok := r.keys[key]
-	return id, ok, nil
-}
-
-func (r *fakeRecovery) MarkReset(_ context.Context, key string, id uint64) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.keys[key] = id
-	return nil
-}
-
-func (r *fakeRecovery) UnmarkReset(_ context.Context, key string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.keys, key)
 }
 
 func (r *fakeRecovery) Clear(_ *gorm.DB, id uint64) error {
@@ -146,14 +125,14 @@ type fixture struct {
 // listener over an emptied database.
 func newFixture(t *testing.T) *fixture {
 	g := mysqlEnv.DB(t)
-	for _, table := range []string{"login_logs", "refresh_tokens", "users"} {
+	for _, table := range []string{"login_logs", "refresh_tokens", "totp_resets", "users"} {
 		require.NoError(t, g.Exec("DELETE FROM "+table).Error)
 	}
 	mysql := testDB{g: g}
 	v := &versions{m: map[string]uint32{}}
 	tok := tokens.NewService(nil, nil, v, tokend.NewRefreshTokenDao(), userd.NewUserDao(), mysql, zap.NewNop())
-	rec := &fakeRecovery{keys: map[string]uint64{}}
-	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec)
+	rec := &fakeRecovery{}
+	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec, resetd.NewTotpResetDao())
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{}, handler.ProvideGrpcServices(handler.NewUsersServer(m)),
 		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
 	require.NoError(t, err)
@@ -309,9 +288,6 @@ func TestResetUserTotp(t *testing.T) {
 	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
 		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
 
-	// a key kept by an attempt that never committed finds TOTP still on:
-	// the reset runs
-	f.recovery.keys["reset-key-1"] = id
 	res, err := f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-1"})
 	require.NoError(t, err)
 	assert.False(t, res.GetUser().GetTotpEnabled())
@@ -349,7 +325,18 @@ func TestResetUserTotp(t *testing.T) {
 	assert.Equal(t, codes.FailedPrecondition, r.Status)
 	assert.Equal(t, errorx.ErrorCodeConflict, r.ErrorCode)
 	assert.Len(t, f.recovery.mailed, 1)
-	assert.NotContains(t, f.recovery.keys, "reset-key-2", "a refused reset keeps no key")
+	assert.Zero(t, f.resets(t, "reset-key-2"), "a refused reset keeps no key")
+
+	// the member turned TOTP back on: a late retry with the first key
+	// replays, and does not turn the new TOTP off
+	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
+		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("new")}).Error)
+	res, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-1"})
+	require.NoError(t, err)
+	assert.True(t, res.GetReplayed())
+	assert.True(t, res.GetUser().GetTotpEnabled(), "the new TOTP stays")
+	assert.Len(t, f.recovery.cleared, 1)
+	assert.Len(t, f.recovery.mailed, 1)
 
 	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id + 1000, IdempotencyKey: "reset-key-3"})
 	assert.Equal(t, codes.NotFound, refusal(t, err).Status)
@@ -376,7 +363,39 @@ func TestResetUserTotpAfterCancel(t *testing.T) {
 	v, ok, _ := f.versions.GetVersion(context.Background(), strconv.FormatUint(id, 10))
 	assert.True(t, ok, "published after the cancel")
 	assert.EqualValues(t, 1, v)
-	assert.Equal(t, id, f.recovery.keys["reset-key-cancel"])
+	assert.EqualValues(t, 1, f.resets(t, "reset-key-cancel"))
+}
+
+// Two requests with the same key at once (a retry while the first still
+// waits): one resets, the other finds its key and replays.
+func TestResetUserTotpRace(t *testing.T) {
+	f := newFixture(t)
+	id := f.user(t, "jo@example.com", "Jo", entity.UserStatusActive)
+	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
+		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
+	var wg sync.WaitGroup
+	replayed := make([]bool, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, replayed[i], errs[i] = f.members.ResetTOTP(context.Background(), id, "reset-key-race")
+		}()
+	}
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	assert.ElementsMatch(t, []bool{false, true}, replayed, "one resets, one replays")
+	assert.Len(t, f.recovery.mailed, 1)
+	assert.EqualValues(t, 1, f.resets(t, "reset-key-race"))
+}
+
+// resets counts the stored resets with key.
+func (f *fixture) resets(t *testing.T, key string) int64 {
+	var n int64
+	require.NoError(t, f.g.Model(&entity.TotpReset{}).Where("idempotency_key = ?", key).Count(&n).Error)
+	return n
 }
 
 func TestInternalToken(t *testing.T) {

@@ -161,37 +161,6 @@ func (s *Service) NotifyReplaced(ctx context.Context, u *entity.User) {
 	}
 }
 
-// resetKey marks a support reset by its idempotency key, for a retry.
-func resetKey(key string) string { return infra.RedisPrefix + "totp_reset:" + key }
-
-// resetKeyTTL is how long a retry of a support reset is recognised.
-const resetKeyTTL = 24 * time.Hour
-
-// ResetBy returns the member a support reset with key was made for.
-func (s *Service) ResetBy(ctx context.Context, key string) (uint64, bool, error) {
-	v, err := s.redis().Get(ctx, resetKey(key)).Uint64()
-	if errors.Is(err, redis.Nil) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, errors.WithStack(err)
-	}
-	return v, true, nil
-}
-
-// MarkReset remembers a support reset by its key, before the reset runs.
-func (s *Service) MarkReset(ctx context.Context, key string, userID uint64) error {
-	return errors.WithStack(s.redis().Set(ctx, resetKey(key), userID, resetKeyTTL).Err())
-}
-
-// UnmarkReset forgets a key whose reset did not commit. A failure is
-// logged: a retry with the key then finds TOTP still on and resets.
-func (s *Service) UnmarkReset(ctx context.Context, key string) {
-	if err := s.redis().Del(ctx, resetKey(key)).Err(); err != nil {
-		s.logger.Warn("unmark totp reset", zap.Error(err))
-	}
-}
-
 // NotifyReset mails the player that support turned TOTP off. A mail that
 // fails is logged, not returned.
 func (s *Service) NotifyReset(ctx context.Context, u *entity.User) {

@@ -48,7 +48,7 @@ Internal, for admin only: gRPC service `slotdemo.auth.v1.UserService` ([proto/sl
 | `ListUsers` | Member list (keyword, status, paging; `ids`: up to 100 IDs, for admin's online players) |
 | `GetUser` | Member details (including the latest 20 logins); `NotFound` |
 | `SetUserStatus` | Ban (`BANNED`) or unban (`ACTIVE`). Banning increments `token_version` and revokes all refresh tokens. A member not verified yet: `FailedPrecondition` (`Conflict`) |
-| `ResetUserTotp` | Turn a member's TOTP off for support: the secret, the recovery codes and the re-enroll window go, every token is revoked, and the member is mailed. A retry with the same `idempotency_key` (kept 24 hours in `auth:totp_reset:{key}`) answers `replayed` and mails nothing more. The key is kept before the reset commits and dropped if it fails; after the commit the mail and the sign-out run even if the caller gave up. TOTP off: `FailedPrecondition` (`Conflict`); `NotFound` |
+| `ResetUserTotp` | Turn a member's TOTP off for support: the secret, the recovery codes and the re-enroll window go, every token is revoked, and the member is mailed. The `idempotency_key` is stored in `totp_resets` in the reset's transaction, so it exists exactly when the reset committed: a retry with it answers `replayed`, mails nothing more and never resets again (not even after the member turned TOTP back on); a request that loses a race with the same key replays too, and the key of another member is `InvalidArgument`. After the commit the mail and the sign-out run even if the caller gave up. TOTP off: `FailedPrecondition` (`Conflict`); `NotFound` |
 
 ## Flows
 
@@ -233,6 +233,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `users` | id, email (unique), password_hash, nickname, status, totp_secret_enc, totp_enabled, token_version, failed_login_count, locked_until, last_login_at, last_login_ip, created_at |
 | `refresh_tokens` | id, user_id, family_id, token_hash (unique), expires_at, revoked_at, replaced_by, user_agent, ip, created_at |
 | `totp_recovery_codes` | id, user_id, code_hash (SHA-256; unique with user_id), used_at, created_at |
+| `totp_resets` | idempotency_key (primary key), user_id, created_at: support TOTP resets, for a retry |
 | `login_logs` | id, user_id, ip, user_agent, result (success/bad_password/locked/mfa_failed/recovery_code), created_at |
 
 - `totp_secret_enc`: encrypted with AES-256-GCM; the key comes from an environment variable.

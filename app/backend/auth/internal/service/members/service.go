@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"slotdemo/auth/internal/dao/loginlogd"
+	"slotdemo/auth/internal/dao/resetd"
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
@@ -25,12 +26,9 @@ type Recovery interface {
 	Clear(tx *gorm.DB, userID uint64) error
 	CloseReenroll(ctx context.Context, userID uint64)
 	NotifyReset(ctx context.Context, u *entity.User)
-	ResetBy(ctx context.Context, key string) (uint64, bool, error)
-	MarkReset(ctx context.Context, key string, userID uint64) error
-	UnmarkReset(ctx context.Context, key string)
 }
 
-// afterCommit bounds the work after a reset commits (key, mail, token
+// afterCommit bounds the work after a reset commits (window, mail, token
 // version). It runs without the caller's cancel: a caller that gave up must
 // not leave a committed reset half done.
 const afterCommit = 5 * time.Second
@@ -41,10 +39,11 @@ type Service struct {
 	logs     loginlogd.LoginLogDao
 	tokens   *tokens.Service
 	recovery Recovery
+	resets   resetd.TotpResetDao
 }
 
-func NewService(mysql db.MysqlDB, users userd.UserDao, logs loginlogd.LoginLogDao, tokenSvc *tokens.Service, rec Recovery) *Service {
-	return &Service{mysql: mysql, users: users, logs: logs, tokens: tokenSvc, recovery: rec}
+func NewService(mysql db.MysqlDB, users userd.UserDao, logs loginlogd.LoginLogDao, tokenSvc *tokens.Service, rec Recovery, resets resetd.TotpResetDao) *Service {
+	return &Service{mysql: mysql, users: users, logs: logs, tokens: tokenSvc, recovery: rec, resets: resets}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -136,46 +135,22 @@ func (s *Service) SetStatus(ctx context.Context, id uint64, status string) (*mod
 // every token revoked, as a player who lost every factor but the password
 // starts again from the password. The member is mailed.
 //
-// key makes a retry safe: admin records the reset after this answers, so
-// a retry of a reset whose answer or record was lost must find it rather
-// than TOTP off (Conflict). The key is kept before the transaction (a
-// failure to keep it changes nothing) and dropped if the transaction
-// fails. A retry with a kept key finds TOTP off and answers the member
-// again (replayed), publishing the token version again; finding TOTP still
-// on, the first attempt never committed and the reset runs. After the
-// commit the work runs without the caller's cancel, so a caller that gave
-// up still gets the member signed out and mailed.
+// key makes a retry safe: admin records the reset after this answers, so a
+// retry of a reset whose answer or record was lost must find it. The key is
+// stored in the reset's transaction, so it exists exactly when the reset
+// committed. A retry with it answers the member again (replayed) and
+// publishes the token version again; it never resets again, even if the
+// member has turned TOTP back on since. A request that loses a race with
+// the same key (Conflict, or the key taken) finds the winner's key and
+// replays too. After the commit the work runs without the caller's cancel,
+// so a caller that gave up still gets the member signed out and mailed.
 func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.UserView, bool, error) {
-	done, ok, err := s.recovery.ResetBy(ctx, key)
-	if err != nil {
-		return nil, false, err
+	if view, ok, err := s.replay(ctx, id, key); err != nil || ok {
+		return view, ok, err
 	}
-	if ok && done != id {
-		return nil, false, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency key used for another member")
-	}
-	u, err := s.users.FindByID(s.db(ctx), id)
-	if err != nil {
-		return nil, false, err
-	}
-	if u == nil {
-		return nil, false, errorx.NotFoundError
-	}
-	if !u.TotpEnabled {
-		if !ok {
-			return nil, false, errorx.Errorf(errorx.ErrorCodeConflict, "totp not enabled")
-		}
-		if err := s.tokens.PublishVersion(ctx, id, u.TokenVersion); err != nil {
-			return nil, false, err
-		}
-		return model.NewUserView(u), true, nil
-	}
-	if !ok {
-		if err := s.recovery.MarkReset(ctx, key, id); err != nil {
-			return nil, false, err
-		}
-	}
+	var u *entity.User
 	var tv uint32
-	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		u, err = s.users.FindByIDForUpdate(tx, id)
 		if err != nil {
@@ -193,15 +168,19 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.
 		if err := s.recovery.Clear(tx, id); err != nil {
 			return err
 		}
-		tv, err = s.tokens.RevokeAll(tx, id)
-		return err
+		if tv, err = s.tokens.RevokeAll(tx, id); err != nil {
+			return err
+		}
+		return s.resets.Create(tx, &entity.TotpReset{IdempotencyKey: key, UserID: id, CreatedAt: time.Now()})
 	})
-	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCommit)
-	defer cancel()
 	if err != nil {
-		s.recovery.UnmarkReset(pctx, key)
+		if view, ok, rerr := s.replay(ctx, id, key); rerr != nil || ok {
+			return view, ok, rerr
+		}
 		return nil, false, err
 	}
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCommit)
+	defer cancel()
 	s.recovery.CloseReenroll(pctx, id)
 	s.recovery.NotifyReset(pctx, u)
 	if err := s.tokens.PublishVersion(pctx, id, tv); err != nil {
@@ -212,4 +191,27 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.
 		return nil, false, err
 	}
 	return model.NewUserView(after), false, nil
+}
+
+// replay answers a reset already made with key (ok), publishing the
+// member's token version again in case that failed the first time.
+func (s *Service) replay(ctx context.Context, id uint64, key string) (*model.UserView, bool, error) {
+	r, err := s.resets.Find(s.db(ctx), key)
+	if err != nil || r == nil {
+		return nil, false, err
+	}
+	if r.UserID != id {
+		return nil, false, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency key used for another member")
+	}
+	u, err := s.users.FindByID(s.db(ctx), id)
+	if err != nil {
+		return nil, false, err
+	}
+	if u == nil {
+		return nil, false, errorx.NotFoundError
+	}
+	if err := s.tokens.PublishVersion(ctx, id, u.TokenVersion); err != nil {
+		return nil, false, err
+	}
+	return model.NewUserView(u), true, nil
 }
