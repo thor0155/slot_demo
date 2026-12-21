@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Col, Descriptions, Flex, Form, Input, InputNumber, Modal, Radio, Result, Row, Space, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import type { AdjustKind, LoginRecord, MemberDetail as Detail } from '../api/admin';
+import { isRequest, type AdjustKind, type LoginRecord, type MemberDetail as Detail } from '../api/admin';
 import { useCan, useServices, useSession } from '../context';
 import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { credits, dateTime, errorText, signedCredits } from '../format';
@@ -216,14 +216,17 @@ interface AdjustReview {
  * Give a bonus, or credit or debit a wallet as a correction, in two steps: the form, then a confirmation of
  * the change and the balance it leaves. One key per dialog: a retry after
  * an unknown outcome (a timeout) is applied once. Without corrections
- * (finance) the dialog gives bonuses only.
+ * (finance) the dialog gives bonuses only. Over the approval threshold the
+ * adjustment is sent for approval: another admin moves the money.
  */
 function AdjustDialog({ member, corrections, onClose }: { member: Detail; corrections: boolean; onClose: () => void }) {
     const { api } = useServices();
     const { message } = App.useApp();
     const refresh = useRefresh(member.id);
+    const queries = useQueryClient();
     // the backend's limit (config adjustLimit), which it enforces anyway
     const limit = useSession((s) => s.admin?.adjust_limit ?? null);
+    const threshold = useSession((s) => s.admin?.approval_threshold ?? null);
     const [key] = useState(newKey);
     const [form] = Form.useForm<AdjustForm>();
     const [review, setReview] = useState<AdjustReview | null>(null);
@@ -232,11 +235,17 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
     const adjust = useMutation({
         mutationFn: (r: AdjustReview) => api.adjustWallet(member.id, { kind: r.kind, amount: r.cents, reason: r.reason, idempotency_key: key }),
         onSuccess: (e) => {
+            if (isRequest(e)) {
+                message.info(`Sent for approval: ${signedCredits(e.amount)} credits wait for another admin`);
+                void queries.invalidateQueries({ queryKey: ['approvals'] });
+                return;
+            }
             message.success(`${signedCredits(e.amount)} credits: balance ${credits(e.balance_after)}`);
             refresh();
         },
     });
     const balance = member.wallet!.balance;
+    const waits = !!review && threshold !== null && Math.abs(review.cents) > threshold * 100;
 
     const confirm = () => review && adjust.mutate(review, { onSuccess: onClose });
 
@@ -244,7 +253,7 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
         <Modal
             open
             title={corrections ? `Adjust the balance of ${member.email}` : `Give ${member.email} a bonus`}
-            okText={review ? 'Confirm adjustment' : 'Review'}
+            okText={review ? (waits ? 'Send for approval' : 'Confirm adjustment') : 'Review'}
             okButtonProps={{ danger: !!review && review.cents < 0 }}
             cancelText={review ? 'Back' : 'Cancel'}
             onOk={() => (review ? confirm() : form.submit())}
@@ -268,7 +277,17 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
                         </Descriptions.Item>
                         <Descriptions.Item label="Reason">{review.reason}</Descriptions.Item>
                     </Descriptions>
-                    <Typography.Text type="secondary">The adjustment goes to the ledger and the audit log under your name.</Typography.Text>
+                    {waits ? (
+                        <Alert
+                            type="warning"
+                            showIcon
+                            data-testid="adjust-approval"
+                            title={`Over ${threshold!.toLocaleString('en-US')} credits: another admin approves it before the money moves.`}
+                            description="The request waits on the Approvals page; it goes to the audit log under your name."
+                        />
+                    ) : (
+                        <Typography.Text type="secondary">The adjustment goes to the ledger and the audit log under your name.</Typography.Text>
+                    )}
                 </Flex>
             ) : (
                 <Form

@@ -105,6 +105,8 @@ admin:
   platformURL: ${PLATFORM_URL:http://platform:8080} # the game icons (public HTTP API)
   upstreamTimeout: ${ADMIN_UPSTREAM_TIMEOUT:5s}
   adjustLimit: ${ADMIN_ADJUST_LIMIT:100000} # credits per wallet adjustment, unless unlimited
+  approvalThreshold: ${ADMIN_APPROVAL_THRESHOLD:10000} # credits; a larger adjustment waits for a second admin (0: none)
+  approvalTTL: ${ADMIN_APPROVAL_TTL:24h} # before an unanswered request expires
   # the live dashboard
   reportTimezone: ${REPORT_TIMEZONE:Asia/Taipei} # where a day starts, as in the reports
   bigWinMultiple: ${ADMIN_BIG_WIN_MULTIPLE:50} # a win of at least bet x this is a big win

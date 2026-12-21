@@ -27,6 +27,7 @@
 | 儀表板（首頁） | 線上人數；今日下注、派彩、GGR、RTP、局數與活躍玩家；最近一小時每分鐘的下注、派彩與局數；每局結束時即時出現的最新局與大獎；Live / Reconnecting 標籤 | viewer |
 | 會員列表 | 搜尋（Email 或暱稱）、狀態篩選、分頁 | viewer |
 | 會員詳情 | 基本資料與登入狀態、最近的登入紀錄、錢包餘額，以及分頁籤顯示該會員的帳變、下注與儲值；操作：封鎖/解封、加減款、踢線 | viewer（操作需 operator；finance 可發贈點） |
+| 核准 | 超過門檻的調整：待核准（含到期時間）、已核准、已駁回、已過期；核准（step-up）或填原因駁回；申請人只能撤回（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#雙人核准)） | operator 或 finance |
 | 線上玩家 | 目前連在遊戲上的會員與人數；每 15 秒自動更新；踢線 | viewer（踢線需 operator） |
 | 下注查詢 | 依會員、遊戲、最低派彩、日期查詢；點開看單局結果 | viewer |
 | 帳變查詢 | 依會員、類型、日期查詢 | viewer |
@@ -67,7 +68,7 @@ app/admin-web/src/
 ## 安全
 
 - Access Token 存在記憶體；Refresh Token 由 admin 服務以 **HttpOnly、Secure、SameSite=Strict** Cookie 設定（後台與 API 同網域，可以安全地使用 Cookie）。重新載入頁面時以 refresh 還原 session。每次 refresh 都會輪替 Cookie，所以各分頁的 refresh 依序執行（Web Lock）；登出會通知所有分頁（BroadcastChannel）。
-- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整分為贈點（只能加款，預設）與更正（可加可扣），送出前先檢視：類型、變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。送出後到回應之前不能關閉對話框；成功訊息與重新讀取即使離開頁面也會執行。提早關閉會讓已完成的變更看不到，使用者可能以新的冪等鍵重試。表單已依管理員的單筆上限檢查（session 的 `adjust_limit`，即後端的 `ADMIN_ADJUST_LIMIT`），扣款不能超過餘額。
+- 所有危險操作（加減款、封鎖）需在對話框中填寫原因，並顯示確認。調整分為贈點（只能加款，預設）與更正（可加可扣），送出前先檢視：類型、變動金額與調整前後的餘額。對話框保留同一個冪等鍵，結果不明（逾時）後重試只會執行一次。送出後到回應之前不能關閉對話框；成功訊息與重新讀取即使離開頁面也會執行。提早關閉會讓已完成的變更看不到，使用者可能以新的冪等鍵重試。表單已依管理員的單筆上限檢查（session 的 `adjust_limit`，即後端的 `ADMIN_ADJUST_LIMIT`），扣款不能超過餘額。超過核准門檻（session 的 `approval_threshold`）時，檢視步驟會說明這筆調整要等另一位管理員核准，按鈕改為 **Send for approval**，回應也顯示為已送出申請，而非已入帳。
 - 敏感變更（調整餘額、封鎖或解封、新增管理員、變更管理員、重設 TOTP）收到 `StepUpRequired` 時，會跳出對話框要求新的 TOTP 驗證碼，之後原封不動重送變更（[step-up](04-admin-service.zh-TW.md#step-up再次驗證)）。同時送出的多個變更共用一個對話框。授權連同到期時間放在記憶體，到期前都以 `X-Step-Up` 送出，所以連續幾個變更只問一次；登出或換新 session 時丟棄。
 - 前端隱藏無權限的按鈕僅為使用體驗，**權限一律由後端檢查**。
 - **HTTP 與 HTTPS：** compose 環境以純 HTTP 提供（`ADMIN_COOKIE_SECURE=false`），網路上的其他機器也能連；Kubernetes 由 ingress 終止 TLS，cookie 為 Secure（預設）。因此管理後台不使用只在 secure context（HTTPS 或 localhost）才有的瀏覽器 API：冪等鍵用 `crypto.getRandomValues` 而非 `crypto.randomUUID`，跨分頁的換發鎖在沒有 Web Locks 時退回直接執行。

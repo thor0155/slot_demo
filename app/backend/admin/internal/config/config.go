@@ -52,6 +52,11 @@ type Config struct {
 	// AdjustLimit caps one wallet adjustment, in credits, for the roles
 	// without the unlimited permission.
 	AdjustLimit int64 `mapstructure:"adjustLimit"`
+	// ApprovalThreshold: an adjustment of more than this many credits, by
+	// any role, waits for a second admin's approval (0: none does).
+	ApprovalThreshold int64 `mapstructure:"approvalThreshold"`
+	// ApprovalTTL is how long a request waits before it expires.
+	ApprovalTTL time.Duration `mapstructure:"approvalTTL"`
 
 	// RateLimitMultiplier scales every per-IP rate limit (1 = production values).
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
@@ -85,6 +90,8 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		PlatformGrpcAddr:    "platform:9090",
 		UpstreamTimeout:     5 * time.Second,
 		AdjustLimit:         100000,
+		ApprovalThreshold:   10000,
+		ApprovalTTL:         24 * time.Hour,
 		RateLimitMultiplier: 1,
 		ReportTimezone:      "Asia/Taipei",
 		BigWinMultiple:      50,

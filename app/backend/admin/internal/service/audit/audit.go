@@ -33,6 +33,8 @@ const (
 	ActionAdminStepUp    = "admin.step_up"        // a fresh TOTP code for sensitive actions
 	ActionMemberStatus   = "member.status"
 	ActionWalletAdjust   = "wallet.adjust"
+	ActionAdjustRequest  = "wallet.adjust_request" // over the approval threshold: waits for a second admin
+	ActionAdjustReject   = "wallet.adjust_reject"  // a request rejected (or withdrawn by whoever asked)
 	ActionMemberKick     = "member.kick"
 	ActionMemberTOTP     = "member.totp_reset"
 	ActionGamePut        = "game.put"

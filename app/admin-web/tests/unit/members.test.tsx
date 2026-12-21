@@ -142,6 +142,32 @@ describe('Member detail', () => {
         expect(await within(d2).findByTestId('adjust-review')).toBeTruthy();
     });
 
+    it('sends an adjustment over the threshold for approval', async () => {
+        const v = renderWith(
+            <AppRoutes />,
+            (c) =>
+                c.method === 'GET' && c.url.endsWith('/members/7')
+                    ? ok(member)
+                    : c.method === 'POST'
+                      ? { status: 202, body: { data: { id: '5', member_id: '7', kind: 'bonus', amount: 2000000, status: 'pending' } } }
+                      : empty,
+            '/members/7',
+        );
+        v.session.started(session(1, admin({ role: 'operator', permissions: operator, adjust_limit: 100000, approval_threshold: 10000 })));
+        let dialog = await fillAdjust('10000');
+        expect(await within(dialog).findByTestId('adjust-review')).toBeTruthy();
+        expect(within(dialog).queryByTestId('adjust-approval')).toBeNull();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Back' }));
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+        dialog = await fillAdjust('20000');
+        expect((await within(dialog).findByTestId('adjust-approval')).textContent).toContain('Over 10,000 credits');
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+        expect(await screen.findByText('Sent for approval: +20,000.00 credits wait for another admin')).toBeTruthy();
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
     it('cannot be closed while the adjustment is on its way, and reports it after', async () => {
         let answer: (a: { status: number; body?: unknown }) => void = () => {};
         const v = open(operator, (c) =>

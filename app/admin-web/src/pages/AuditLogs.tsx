@@ -16,6 +16,8 @@ const actions: Record<string, { label: string; color: string }> = {
     'admin.step_up': { label: 'Step-up (fresh 2FA code)', color: 'default' },
     'member.status': { label: 'Member ban/unban', color: 'volcano' },
     'wallet.adjust': { label: 'Wallet adjustment', color: 'magenta' },
+    'wallet.adjust_request': { label: 'Adjustment requested', color: 'magenta' },
+    'wallet.adjust_reject': { label: 'Adjustment rejected', color: 'magenta' },
     'member.kick': { label: 'Member kicked', color: 'orange' },
     'member.totp_reset': { label: 'Member 2FA reset', color: 'red' },
     'game.put': { label: 'Game saved', color: 'cyan' },

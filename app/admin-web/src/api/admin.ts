@@ -27,6 +27,8 @@ export interface Admin {
     permissions: Permission[];
     /** On the admin's own view: credits per wallet adjustment; null when unlimited or not allowed. */
     adjust_limit?: number | null;
+    /** On the admin's own view: an adjustment of more credits waits for a second admin; null when none waits. */
+    approval_threshold?: number | null;
     last_login_at: string | null;
     created_at: string;
 }
@@ -206,6 +208,42 @@ export interface Adjustment {
     reason: string;
     /** One per confirmed adjustment: a retry with it is applied once. */
     idempotency_key: string;
+}
+
+/** expired: still pending past expires_at; approving: a second admin is moving the money. */
+export type RequestStatus = 'pending' | 'approving' | 'approved' | 'rejected' | 'expired';
+
+/** An adjustment over the threshold: it waits for a second admin, and only the approval moves the money. */
+export interface AdjustRequest {
+    id: string;
+    member_id: string;
+    member_email: string;
+    kind: AdjustKind;
+    /** Cents. */
+    amount: number;
+    reason: string;
+    status: RequestStatus;
+    requested_by: string;
+    requested_by_email: string;
+    created_at: string;
+    expires_at: string;
+    decided_by?: string;
+    decided_by_email?: string;
+    decided_at?: string;
+    decision_reason?: string;
+    /** The approval's ledger entry. */
+    ledger_id?: string;
+}
+
+/** The answer to an adjustment: the ledger entry, or (over the threshold) the request. */
+export function isRequest(r: LedgerEntry | AdjustRequest): r is AdjustRequest {
+    return 'status' in r;
+}
+
+export interface ApprovalQuery {
+    status?: RequestStatus | 'all';
+    page?: number;
+    size?: number;
 }
 
 export type GameStatus = 'active' | 'maintenance' | 'hidden';
@@ -455,8 +493,23 @@ export class AdminApi {
         return this.http.put(`/members/${encodeURIComponent(id)}/status`, { status, reason });
     }
 
-    adjustWallet(id: string, a: Adjustment): Promise<LedgerEntry> {
+    adjustWallet(id: string, a: Adjustment): Promise<LedgerEntry | AdjustRequest> {
         return this.http.post(`/members/${encodeURIComponent(id)}/wallet/adjust`, a);
+    }
+
+    /** The adjustment requests; by default the pending ones. */
+    approvals(q: ApprovalQuery): Promise<ListResult<AdjustRequest>> {
+        return this.http.list('/approvals', { ...q });
+    }
+
+    /** Moves the money (needs a fresh code: step-up); never by whoever asked. */
+    approveRequest(id: string): Promise<AdjustRequest> {
+        return this.http.post(`/approvals/${encodeURIComponent(id)}/approve`);
+    }
+
+    /** Refuses the request, or withdraws one's own. */
+    rejectRequest(id: string, reason: string): Promise<AdjustRequest> {
+        return this.http.post(`/approvals/${encodeURIComponent(id)}/reject`, { reason });
     }
 
     /**

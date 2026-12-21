@@ -2,6 +2,7 @@ import {
     AppstoreOutlined,
     AuditOutlined,
     BarChartOutlined,
+    CheckSquareOutlined,
     CrownOutlined,
     DollarOutlined,
     FileSearchOutlined,
@@ -30,8 +31,8 @@ interface Page {
     path: string;
     label: string;
     icon: React.ReactNode;
-    /** Hidden without it: usability only, the backend checks every request. */
-    perm?: Permission;
+    /** Hidden without any of them: usability only, the backend checks every request. */
+    perm?: Permission | Permission[];
 }
 
 export const pages: Page[] = [
@@ -41,6 +42,7 @@ export const pages: Page[] = [
     { path: '/bets', label: 'Bets', icon: <ThunderboltOutlined />, perm: 'members.view' },
     { path: '/payments', label: 'Top-up orders', icon: <CreditCardOutlined />, perm: 'members.view' },
     { path: '/online', label: 'Online players', icon: <WifiOutlined />, perm: 'members.view' },
+    { path: '/approvals', label: 'Approvals', icon: <CheckSquareOutlined />, perm: ['wallet.adjust', 'wallet.bonus'] },
     { path: '/revenue', label: 'Revenue', icon: <BarChartOutlined />, perm: 'reports.view' },
     { path: '/top-players', label: 'Top players', icon: <CrownOutlined />, perm: 'reports.view' },
     { path: '/payment-reports', label: 'Payments', icon: <DollarOutlined />, perm: 'reports.view' },
@@ -59,7 +61,7 @@ export default function Shell() {
     const location = useLocation();
     const [collapsed, setCollapsed] = useState(false);
 
-    const visible = pages.filter((p) => !p.perm || admin.permissions.includes(p.perm));
+    const visible = pages.filter((p) => !p.perm || [p.perm].flat().some((perm) => admin.permissions.includes(perm)));
     const selected = visible.filter((p) => p.path !== '/' && location.pathname.startsWith(p.path)).map((p) => p.path);
     const account: MenuProps['items'] = [
         { key: 'account', icon: <UserOutlined />, label: 'Account', onClick: () => navigate('/account') },
