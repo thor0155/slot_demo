@@ -200,7 +200,7 @@ tasks:
   status:
     desc: What runs in slot-demo
     cmds:
-      - kubectl get all,pvc,certificate,stream,gateway,httproute -n {{.NS}}
+      - kubectl get all,pvc,certificate,stream,gateway,httproute,securitypolicy -n {{.NS}}
 
   # ------------------------------------------------------------- remove
   delete:

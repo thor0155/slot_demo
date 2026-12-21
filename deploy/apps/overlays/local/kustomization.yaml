@@ -40,6 +40,17 @@ patches:
       - op: replace
         path: /spec/hostnames
         value: ["admin.K8S_DOMAIN"]
+  # The admin site's allowlist (base/gateway/admin-allowlist.yaml), which
+  # allows no one in base. Docker Desktop hands Envoy every request from its
+  # own private address (172.20.0.6 here), wherever the browser is, so locally
+  # only "all" or "none" can be told apart: the private networks, as the
+  # Gateway is on localhost only. An overlay facing the internet lists its
+  # offices and VPN instead, never private networks behind a load balancer.
+  - target: { kind: SecurityPolicy, name: admin-allowlist }
+    patch: |-
+      - op: replace
+        path: /spec/authorization/rules/0/principal/clientCIDRs
+        value: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"]
   # the sites' runtime config: the public URLs
   - target: { kind: Deployment, name: platform-web }
     patch: |-

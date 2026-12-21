@@ -171,6 +171,15 @@ pending   ──超過 ADMIN_APPROVAL_TTL──▶ expired
 
 稽核（目標類型 `member`）：申請時記 `wallet.adjust_request`（後值 `{request_id, kind, amount, expires_at}`，原因為申請的原因）；核准時以核准者記一般的 `wallet.adjust`，後值多了 `request_id` 與 `requested_by`；駁回記 `wallet.adjust_reject`（後值 `{request_id, status}`，原因為駁回者的原因）。
 
+### 網段白名單
+
+Kubernetes 上的後台網站只接受白名單裡的網段，即使密碼與 TOTP 驗證碼外洩，也無法從其他地方使用。做法是 `admin` 路由上的 Envoy Gateway `SecurityPolicy`（`deploy/apps/base/gateway/admin-allowlist.yaml`）：名單外的請求在 Gateway 就回 `403`，到不了 admin-web；頁面、API 與 WebSocket 都一樣。platform 與 play 網站不受影響。
+
+- **名單：** base 預設拒絕：只允許 loopback，而經過 Gateway 的請求不會來自 loopback，所以 overlay 沒設定時，後台網站誰都連不到。每個 overlay 都要以 patch `/spec/authorization/rules/0/principal/clientCIDRs` 指定自己的網段；對外的 overlay 列出辦公室與 VPN。
+- **來源位址**是 Envoy 看到的 TCP 連線端：沒有 `ClientTrafficPolicy` 信任 `X-Forwarded-For`，所以用戶端無法冒充其他位址。若前面有會隱藏來源的負載平衡器或 SNAT，所有請求都會以它的內網位址到達，**這時名單若列私有網段就等於全部放行**：應設定信任負載平衡器的標頭（`clientIPDetection`），並列出公開位址。
+- **本機**的 Docker Desktop 讓所有請求都以它自己的位址（`172.20.0.6`）到達 Envoy，不論瀏覽器在哪裡，所以本機叢集只能全部允許或全部拒絕：local overlay 允許私有網段，因為它的 Gateway 只在 localhost。已在本機以縮小的名單驗證：後台網站、API 與 `/ws` 回 `403`，platform 網站回 `200`。
+- **Compose** 沒有白名單：它的後台網站在 localhost。
+
 ### 營運（5.2b 階段）
 
 - **線上玩家：** game 列出連在任一節點上的玩家（realtime presence）；admin 依會員由新到舊排序、取出該頁，再到 auth 查會員資料（`ListUsers` 帶 `ids`）。`page.total` 是全部線上玩家數。

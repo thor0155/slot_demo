@@ -171,6 +171,15 @@ pending   ──ADMIN_APPROVAL_TTL passed──▶ expired
 
 Audit (target type `member`): `wallet.adjust_request` when asked (after `{request_id, kind, amount, expires_at}`, with the request's reason); on approval, the usual `wallet.adjust` entry under the approver, its after adding `request_id` and `requested_by`; and `wallet.adjust_reject` (after `{request_id, status}`, with the rejecter's reason).
 
+### Network allowlist
+
+On Kubernetes the admin site answers only the networks of an allowlist, so a stolen password and TOTP code are not enough from anywhere else. It is an Envoy Gateway `SecurityPolicy` on the `admin` route (`deploy/apps/base/gateway/admin-allowlist.yaml`): a request from outside the list gets `403` at the Gateway, before admin-web, for the pages, the API and the WebSocket alike. The platform and play sites are not affected.
+
+- **The list:** the base fails closed: it allows loopback only, which no request through the Gateway comes from, so an overlay that sets nothing serves the admin site to no one. Each overlay names its networks, a patch on `/spec/authorization/rules/0/principal/clientCIDRs`; one facing the internet lists its offices and VPN.
+- **The client address** is the one Envoy sees, the TCP peer: no `ClientTrafficPolicy` trusts `X-Forwarded-For`, so a client cannot claim another address. Behind a load balancer or SNAT that hides the client, every request arrives from its private address, so **a list of private networks there lets everyone in**: trust the load balancer's header (`clientIPDetection`) and list public addresses.
+- **Locally** Docker Desktop hands Envoy every request from its own address (`172.20.0.6`), wherever the browser is, so the local cluster can only allow everyone or no one: the local overlay allows the private networks, as its Gateway is on localhost only. A narrowed list was checked there: the admin site, its API and `/ws` answer `403`, the platform site `200`.
+- **Compose** has no allowlist: its admin site is on localhost.
+
 ### Operations (phase 5.2b)
 
 - **Online players:** game lists the players connected to any node (realtime presence); admin sorts them newest member first, takes the page and looks the members up in auth (`ListUsers` with `ids`). `page.total` counts every player online.

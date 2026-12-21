@@ -1,0 +1,30 @@
+# The admin site answers only the networks listed here: anywhere else gets
+# 403 from the Gateway before the request reaches admin-web, so a stolen
+# password and TOTP code are not enough from outside them. The base fails
+# closed: it allows loopback only, which no request through the Gateway comes
+# from, so every overlay must name its own networks (its offices and VPN, a
+# patch on /spec/authorization/rules/0/principal/clientCIDRs).
+#
+# The client address is the one Envoy sees: the TCP peer, as no
+# ClientTrafficPolicy trusts X-Forwarded-For. Behind a load balancer or SNAT
+# that hides the client, every request comes from its private address: a
+# list of private networks then lets the whole internet in. Trust the load
+# balancer's header there (clientIPDetection) and list public addresses.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: admin-allowlist
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: allowed-networks
+        action: Allow
+        principal:
+          clientCIDRs:
+            - 127.0.0.1/32
+            - ::1/128

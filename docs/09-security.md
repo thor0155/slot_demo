@@ -53,7 +53,9 @@ A summary of the security measures across systems; see each service's document f
 |---|---|
 | Permissions | RBAC, checked by the backend on every request; hiding buttons in the frontend is only for usability |
 | Audit | Every write records the operator, before/after values, reason and IP |
-| Large adjustments | Above a threshold, super_admin is required |
+| Large adjustments | Above the approval threshold, another admin who could make the adjustment approves it, never the one who asked ([two-person approval](04-admin-service.md#two-person-approval)) |
+| Sensitive actions | A fresh TOTP code (step-up), even within a session ([step-up](04-admin-service.md#step-up)) |
+| Network | On Kubernetes the admin site answers only the allowed networks: the Gateway refuses anyone else with `403` before admin-web ([network allowlist](04-admin-service.md#network-allowlist)) |
 | Token storage | Access token in memory; refresh token in an HttpOnly + Secure + SameSite=Strict cookie |
 
 ## General web security

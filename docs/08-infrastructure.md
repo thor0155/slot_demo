@@ -235,7 +235,7 @@ The sites need the host names to point at `127.0.0.1` (Docker Desktop serves the
 
 Then the platform site is https://platform.<K8S_DOMAIN> and the back office https://admin.<K8S_DOMAIN> (the development super admin, as in compose). Verification mails: `kubectl port-forward -n slot-demo svc/mailpit 8025` and http://localhost:8025.
 
-Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs it when missing), with a GatewayClass `slot-demo` of the project's own, so its Envoy is its own and goes with the namespace. HTTPS with the wildcard certificate; plain HTTP only redirects to HTTPS. Only one project's Gateway can serve localhost's ports 80 and 443 at a time.
+Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs it when missing), with a GatewayClass `slot-demo` of the project's own, so its Envoy is its own and goes with the namespace. HTTPS with the wildcard certificate; plain HTTP only redirects to HTTPS. Only one project's Gateway can serve localhost's ports 80 and 443 at a time. The admin route answers only an allowlist of networks, a `SecurityPolicy` an overlay can change ([network allowlist](04-admin-service.md#network-allowlist)).
 
 | Host | Path | Backend |
 |---|---|---|
