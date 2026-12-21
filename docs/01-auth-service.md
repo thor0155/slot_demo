@@ -27,18 +27,20 @@ Public (prefix `/api/auth/v1`):
 | POST | `/register` | Register and send a verification code |
 | POST | `/register/verify` | Verify the email with the code **and the password**; returns tokens on success |
 | POST | `/register/resend` | Resend the code (60-second cooldown) |
-| POST | `/login` | Log in. Returns `{mfa_required: false, tokens}`, or for TOTP users `{mfa_required: true, mfa_token}` (short-lived) |
+| POST | `/login` | Log in. Returns `{mfa_required: false, tokens}`, or for TOTP users `{mfa_required: true, mfa_token}` (short-lived), with `totp_reset_due_at` while a request to turn TOTP off is pending; once that is due, `{tokens, totp_reset: true}` |
 | POST | `/login/mfa` | Complete login with `mfa_token` + a TOTP `code` or a `recovery_code` (exactly one); with a recovery code the tokens carry `reenroll` |
+| POST | `/login/totp-reset` | With `mfa_token`, no app and no code: ask to turn TOTP off after 72 hours (202 `{due_at}`; see below) |
 | POST | `/token/refresh` | Exchange a refresh token for a new token pair (rotation) |
 | POST | `/logout` | Revoke the current refresh token family (204) |
 | POST | `/password/forgot` | Send a password reset code |
 | POST | `/password/reset` | Reset the password with the code (204) |
-| GET | `/me` | Profile (login required) |
+| GET | `/me` | Profile (login required); `totp_reset_due_at` while a request to turn TOTP off is pending |
 | PATCH | `/me` | Change nickname |
 | POST | `/me/password` | Change password (requires the old password); signs out every session and returns a new token pair |
 | POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI. While TOTP is on, only with the `reenroll_token` of a recovery-code sign-in |
 | POST | `/me/totp/enable` | Enable TOTP after confirming one code (with a `reenroll_token`: replace the authenticator); returns the profile with `recovery_codes`, shown this once |
 | POST | `/me/totp/disable` | Disable TOTP with a TOTP `code` or a `recovery_code`; the recovery codes are deleted |
+| DELETE | `/me/totp/reset` | Cancel a pending request to turn TOTP off (any session) |
 | POST | `/me/totp/recovery-codes` | Issue a new set of recovery codes (requires a TOTP code); the old set stops working |
 
 Internal, for admin only: gRPC service `slotdemo.auth.v1.UserService` ([proto/slotdemo/auth/v1/user.proto](../app/backend/proto/slotdemo/auth/v1/user.proto)) on port 9090 (`go run`: 9081), with the internal token. The Gateway never routes it, and auth serves no `/internal` HTTP route. Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
@@ -79,7 +81,7 @@ Registering a pending email again replaces its password and nickname, so a playe
 
 1. `POST /login`: verify the password (Argon2id). Five consecutive failures lock the account for 15 minutes. While locked, every attempt (even with the right password) gets the same `401 InvalidCredentials` as an unknown email, so a lockout does not reveal that the email is registered; the login log records `locked`.
 2. TOTP not enabled → return tokens directly.
-3. TOTP enabled → return `{mfa_required: true, mfa_token}` (5 minutes, single use, stored in Redis).
+3. TOTP enabled → return `{mfa_required: true, mfa_token}` (5 minutes, single use, stored in Redis). If the player's own request to turn TOTP off has come due, this sign-in turns it off instead and returns tokens ([below](#no-authenticator-and-no-recovery-code-turning-totp-off-by-email)).
 4. `POST /login/mfa`: verify the TOTP code (one time step of drift allowed either way; used steps are recorded to prevent replay), or spend a recovery code → return tokens.
 
 ### Recovery codes
@@ -115,7 +117,7 @@ flowchart TD
 
     token --> mfa["Second step: the page asks for<br/>the authenticator's code"]
     mfa --> has{"Has a saved<br/>recovery code?"}
-    has -- no --> stuck(["No self-service path: contact support,<br/>who check who is asking and turn TOTP off (*)"])
+    has -- no --> stuck(["Ask on the sign-in page to turn TOTP off<br/>(72-hour wait, mails), or contact support,<br/>who check who is asking (*)"])
 
     subgraph S2["2 · Recovery code step"]
         enter["Switch to 'Use a recovery code' at once<br/>(no failed app code needed)<br/>POST /login/mfa {recovery_code}"]
@@ -161,7 +163,7 @@ The second step of the sign-in offers "Use a recovery code" from the start: a pl
 
 One recovery code is enough to get back in: the sign-in with it opens the re-enroll window, in which the player sets up a new authenticator without a code from the lost one. Until the new app's code is confirmed nothing changes, so a setup left unfinished keeps the old authenticator and the codes left.
 
-(*) A player with no recovery code left cannot get back in alone: support turns the player's TOTP off after checking who is asking ([04-admin-service.md](04-admin-service.md#player-totp-reset)), and the player signs in with the password and turns it on again. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
+(*) A player with no recovery code left has two ways back: ask on the sign-in page to turn TOTP off, which takes effect after a 72-hour wait ([below](#no-authenticator-and-no-recovery-code-turning-totp-off-by-email)), or ask support, who turn it off at once after checking who is asking ([04-admin-service.md](04-admin-service.md#player-totp-reset)). Then the player signs in with the password and turns it on again. Players see the count and a warning at 3 or fewer (platform-web), and every mail after a recovery-code sign-in says how many are left.
 
 What auth does on the recovery code step:
 
@@ -200,6 +202,39 @@ sequenceDiagram
     end
 ```
 
+### No authenticator and no recovery code: turning TOTP off by email
+
+A player with neither the app nor a code can still get back in alone, slowly, so the owner can stop someone else doing it:
+
+- At the second step of a sign-in (after the right password) platform-web offers "No recovery codes either?". `POST /login/totp-reset {mfa_token}` (it counts as an attempt of the `mfa_token`, which stays usable) records a request in `totp_reset_requests`, due after `auth.totpResetWait` (72 hours by default), and mails the player: when it takes effect, from which IP, and how to cancel. Asking again while one is pending answers the same request, without a new mail or a later time.
+- While it is pending, `/login` answers `totp_reset_due_at` with the `mfa_token`, and `/me` carries `totp_reset_due_at`. platform-web shows it on every page of a signed-in session, with a way to cancel: `DELETE /me/totp/reset` (any session; the player is mailed; `409` with none pending).
+- A password change or reset cancels it too (mailed), as does any other change of TOTP: turning it on, off, replacing the authenticator, or support's reset. So whoever asked needs the password at the moment it comes due, and the owner, warned by the mail, stops it by signing in with the app, or by changing the password.
+- It takes effect at the first password sign-in after the wait; no job runs it, and nothing changes until then. That sign-in turns TOTP off as support does (secret, recovery codes, re-enroll window, every token), mails the player, and answers the tokens with `totp_reset: true` and no second step; it is logged as `totp_reset`. platform-web goes to the security page to turn it on again.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant D as MySQL
+    participant M as Mail
+    C->>A: POST /login {email, password}
+    A-->>C: mfa_required, mfa_token
+    C->>A: POST /login/totp-reset {mfa_token}
+    A->>D: totp_reset_requests: pending, due in 72 h
+    A->>M: "Request to turn off two-step verification" (when, IP, how to cancel)
+    A-->>C: 202 {due_at}
+    alt the owner cancels (any signed-in session, or a password change)
+        C->>A: DELETE /me/totp/reset
+        A->>D: status = cancelled
+        A->>M: "reset cancelled"
+    else 72 hours later
+        C->>A: POST /login {email, password}
+        A->>D: one transaction: TOTP off, codes cleared,<br/>tokens revoked, status = done
+        A->>M: "Two-step verification was turned off"
+        A-->>C: tokens, totp_reset: true (no second step)
+    end
+```
+
 ### Refresh token rotation and reuse detection
 
 - Every refresh invalidates the old token and issues a new one in the same `family_id`.
@@ -234,7 +269,8 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `refresh_tokens` | id, user_id, family_id, token_hash (unique), expires_at, revoked_at, replaced_by, user_agent, ip, created_at |
 | `totp_recovery_codes` | id, user_id, code_hash (SHA-256; unique with user_id), used_at, created_at |
 | `totp_resets` | idempotency_key (primary key), user_id, created_at: support TOTP resets, for a retry |
-| `login_logs` | id, user_id, ip, user_agent, result (success/bad_password/locked/mfa_failed/recovery_code), created_at |
+| `totp_reset_requests` | id, user_id, status (pending/cancelled/done), due_at, ip, created_at, updated_at: the players' own requests to turn TOTP off |
+| `login_logs` | id, user_id, ip, user_agent, result (success/bad_password/locked/mfa_failed/recovery_code/totp_reset), created_at |
 
 - `totp_secret_enc`: encrypted with AES-256-GCM; the key comes from an environment variable.
 
@@ -257,7 +293,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 |---|---|
 | `/register`, `/password/forgot` | 10 per IP per hour |
 | `/login` | 20 per IP per minute; 5 consecutive failures per account lock it for 15 minutes |
-| `/register/verify`, `/login/mfa`, `/password/reset` | 30 per IP per minute; at most 5 attempts per code / mfa_token |
+| `/register/verify`, `/login/mfa`, `/login/totp-reset`, `/password/reset` | 30 per IP per minute; at most 5 attempts per code / mfa_token |
 | `/token/refresh`, `/logout` | 60 per IP per minute |
 | `/me/password`, `/me/totp/*` | 10 per player per minute |
 | Any TOTP or recovery code check (`/login/mfa`, `/me/totp/enable`, `/me/totp/disable`, `/me/totp/recovery-codes`) | 5 consecutive wrong codes per player block TOTP checks for 15 minutes (`429`) |
@@ -273,7 +309,7 @@ Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKe
 ## Tests
 
 - Unit tests in go-framework: `security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `authx` (expiry, token version, audience, foreign keys, `alg=none`), `httpx`.
-- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window, refused to another session), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window, refused to another session), the request to turn TOTP off by email (pending, cancelled by a session or a password change), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token; `internal/service/totpreset` (a MySQL container, a clock it sets) covers the wait, taking effect, cancelling, and two sign-ins at the moment it comes due.
 
 ## Email
 

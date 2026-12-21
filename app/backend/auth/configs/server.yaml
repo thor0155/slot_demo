@@ -68,6 +68,7 @@ auth:
   loginMaxFailures: ${AUTH_LOGIN_MAX_FAILURES:5}
   lockDuration: ${AUTH_LOCK_DURATION:15m}
   totpReenrollWindow: ${AUTH_TOTP_REENROLL_WINDOW:30m} # after a recovery-code sign-in
+  totpResetWait: ${AUTH_TOTP_RESET_WAIT:72h} # before a player's own TOTP reset request takes effect
   rateLimitMultiplier: ${AUTH_RATE_LIMIT_MULTIPLIER:1} # scales every per-IP limit
   smtp:
     host: ${SMTP_HOST:mailpit}

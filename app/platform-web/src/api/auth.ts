@@ -6,6 +6,15 @@ export interface LoginResult {
     mfa_required: boolean;
     mfa_token?: string;
     tokens?: TokenPair;
+    /** With mfa_required: a request to turn two-step verification off is pending until then. */
+    totp_reset_due_at?: string;
+    /** That request came due and turned two-step verification off at this sign-in. */
+    totp_reset?: boolean;
+}
+
+/** A pending request to turn two-step verification off. */
+export interface TotpResetPending {
+    due_at: string;
 }
 
 /** The second step: a code from the authenticator app or a recovery code. */
@@ -49,6 +58,11 @@ export class AuthApi {
         return this.http.post('/login/mfa', { mfa_token: mfaToken, ...factor }, false);
     }
 
+    /** At the second step, with no app and no recovery code: turn two-step verification off after the wait. */
+    requestTotpReset(mfaToken: string): Promise<TotpResetPending> {
+        return this.http.post('/login/totp-reset', { mfa_token: mfaToken }, false);
+    }
+
     refresh(refreshToken: string): Promise<TokenPair> {
         return this.http.post('/token/refresh', { refresh_token: refreshToken }, false);
     }
@@ -86,6 +100,11 @@ export class AuthApi {
     /** Turns two-step verification on (or replaces the authenticator); answers the recovery codes. */
     totpEnable(code: string, reenroll?: string): Promise<TotpRecovery> {
         return this.http.post('/me/totp/enable', reenroll ? { code, reenroll_token: reenroll } : { code });
+    }
+
+    /** Cancels a pending request to turn two-step verification off. */
+    cancelTotpReset(): Promise<UserInfo> {
+        return this.http.delete('/me/totp/reset');
     }
 
     totpDisable(factor: SecondFactor): Promise<UserInfo> {

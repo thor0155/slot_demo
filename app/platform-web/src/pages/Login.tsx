@@ -2,18 +2,24 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '../api/errors';
 import { KeyOutlined, LockOutlined, MailOutlined, SafetyOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
+import { Button, Typography } from 'antd';
 import { AsyncForm, AuthCard, Field, Notice } from '../components';
 import { useApp } from '../context';
+import { dateTime } from '../format';
 import { useI18n } from '../i18n';
 import VerifyEmail from './VerifyEmail';
 
+/** The second step: the app's code, a recovery code, or (with neither) asking to turn it off. */
+type Step = 'app' | 'recovery' | 'reset';
+
 /**
  * Email and password, then a TOTP code when two-step verification is on, or
- * a recovery code when the authenticator is lost.
+ * a recovery code when the authenticator is lost. With neither, the player
+ * asks to turn two-step verification off: it takes effect after a 72-hour
+ * wait, at the first sign-in after it, which then needs no second step.
  */
 export default function Login() {
-    const { t } = useI18n();
+    const { t, lang } = useI18n();
     const { api, afterSignIn } = useApp();
     const navigate = useNavigate();
     const state = useLocation().state as { expired?: boolean; reset?: boolean } | null;
@@ -21,7 +27,10 @@ export default function Login() {
     const [password, setPassword] = useState('');
     const [mfaToken, setMfaToken] = useState('');
     const [code, setCode] = useState('');
-    const [recovery, setRecovery] = useState(false);
+    const [step, setStep] = useState<Step>('app');
+    const recovery = step === 'recovery';
+    // when a request to turn two-step verification off takes effect
+    const [resetDue, setResetDue] = useState<string | undefined>();
     const [verifying, setVerifying] = useState(false);
 
     async function login() {
@@ -29,6 +38,12 @@ export default function Login() {
             const r = await api.auth.login(email.trim(), password);
             if (r.mfa_required && r.mfa_token) {
                 setMfaToken(r.mfa_token);
+                setResetDue(r.totp_reset_due_at);
+            } else if (r.tokens && r.totp_reset) {
+                // the request came due: straight to turning it on again
+                afterSignIn.current = '/member/security';
+                api.session.set(r.tokens);
+                navigate('/member/security', { replace: true, state: { totpReset: true } });
             } else if (r.tokens) {
                 api.session.set(r.tokens);
                 navigate('/', { replace: true });
@@ -54,6 +69,15 @@ export default function Login() {
         navigate(next, { replace: true });
     }
 
+    async function requestReset() {
+        setResetDue((await api.auth.requestTotpReset(mfaToken)).due_at);
+    }
+
+    function switchTo(next: Step) {
+        setStep(next);
+        setCode('');
+    }
+
     if (verifying) {
         return <VerifyEmail email={email.trim()} password={password} />;
     }
@@ -69,23 +93,38 @@ export default function Login() {
         >
             {state?.expired && <Notice>{t('login.expired')}</Notice>}
             {state?.reset && <Notice kind="success">{t('login.reset')}</Notice>}
-            {mfaToken ? (
+            {mfaToken && resetDue && <Notice kind="info">{t('login.resetPending', { due: dateTime(resetDue, lang) })}</Notice>}
+            {mfaToken && step === 'reset' ? (
                 <AsyncForm
-                    key={recovery ? 'recovery' : 'app'}
+                    key="reset"
+                    submit={requestReset}
+                    label={t('login.resetSubmit')}
+                    block
+                    extra={
+                        <Button type="link" block onClick={() => switchTo('app')}>
+                            {t('login.useApp')}
+                        </Button>
+                    }
+                >
+                    <Typography.Paragraph>{t('login.resetExplain')}</Typography.Paragraph>
+                </AsyncForm>
+            ) : mfaToken ? (
+                <AsyncForm
+                    key={step}
                     submit={mfa}
                     label={t('login.mfaSubmit')}
                     block
                     extra={
-                        <Button
-                            type="link"
-                            block
-                            onClick={() => {
-                                setRecovery(!recovery);
-                                setCode('');
-                            }}
-                        >
-                            {recovery ? t('login.useApp') : t('login.useRecovery')}
-                        </Button>
+                        <>
+                            <Button type="link" block onClick={() => switchTo(recovery ? 'app' : 'recovery')}>
+                                {recovery ? t('login.useApp') : t('login.useRecovery')}
+                            </Button>
+                            {recovery && !resetDue && (
+                                <Button type="link" block onClick={() => switchTo('reset')}>
+                                    {t('login.noCodes')}
+                                </Button>
+                            )}
+                        </>
                     }
                 >
                     <Notice>{recovery ? t('login.recovery') : t('login.mfa')}</Notice>

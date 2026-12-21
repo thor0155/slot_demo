@@ -40,10 +40,12 @@ type Service struct {
 	tokens   *tokens.Service
 	recovery Recovery
 	resets   resetd.TotpResetDao
+	requests resetd.TotpResetRequestDao
 }
 
-func NewService(mysql db.MysqlDB, users userd.UserDao, logs loginlogd.LoginLogDao, tokenSvc *tokens.Service, rec Recovery, resets resetd.TotpResetDao) *Service {
-	return &Service{mysql: mysql, users: users, logs: logs, tokens: tokenSvc, recovery: rec, resets: resets}
+func NewService(mysql db.MysqlDB, users userd.UserDao, logs loginlogd.LoginLogDao, tokenSvc *tokens.Service, rec Recovery, resets resetd.TotpResetDao,
+	requests resetd.TotpResetRequestDao) *Service {
+	return &Service{mysql: mysql, users: users, logs: logs, tokens: tokenSvc, recovery: rec, resets: resets, requests: requests}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -166,6 +168,10 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.
 			return err
 		}
 		if err := s.recovery.Clear(tx, id); err != nil {
+			return err
+		}
+		// the player's own pending reset is moot now
+		if _, err := s.requests.Close(tx, id, entity.TotpResetCancelled); err != nil {
 			return err
 		}
 		if tv, err = s.tokens.RevokeAll(tx, id); err != nil {

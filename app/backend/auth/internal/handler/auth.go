@@ -27,6 +27,7 @@ func (ctrl *authController) Register(rg *gin.RouterGroup) {
 	g.POST("/register/resend", ctrl.limiter.ByIP("register", limitRegister), httpx.Handle(ctrl.resend))
 	g.POST("/login", ctrl.limiter.ByIP("login", limitLogin), httpx.Handle(ctrl.login))
 	g.POST("/login/mfa", ctrl.limiter.ByIP("verify", limitVerify), httpx.Handle(ctrl.loginMFA))
+	g.POST("/login/totp-reset", ctrl.limiter.ByIP("verify", limitVerify), httpx.Handle(ctrl.requestTOTPReset))
 	g.POST("/token/refresh", ctrl.limiter.ByIP("refresh", limitRefresh), httpx.Handle(ctrl.refresh))
 	g.POST("/logout", ctrl.limiter.ByIP("refresh", limitRefresh), httpx.Handle(ctrl.logout))
 	g.POST("/password/forgot", ctrl.limiter.ByIP("register", limitRegister), httpx.Handle(ctrl.forgot))
@@ -123,6 +124,24 @@ func (ctrl *authController) loginMFA(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, pair)
+	return nil
+}
+
+type mfaTokenReq struct {
+	MfaToken string `json:"mfa_token" binding:"required,max=64"`
+}
+
+// requestTOTPReset asks, at the second step, to turn TOTP off after the wait.
+func (ctrl *authController) requestTOTPReset(c *gin.Context) error {
+	var req mfaTokenReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	pending, err := ctrl.sessions.RequestTOTPReset(c.Request.Context(), req.MfaToken, clientMeta(c))
+	if err != nil {
+		return err
+	}
+	httpx.Status(c, http.StatusAccepted, pending)
 	return nil
 }
 

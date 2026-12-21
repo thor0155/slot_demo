@@ -18,6 +18,7 @@ import (
 	"slotdemo/auth/internal/service/mfa"
 	"slotdemo/auth/internal/service/recovery"
 	"slotdemo/auth/internal/service/tokens"
+	"slotdemo/auth/internal/service/totpreset"
 	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
@@ -44,14 +45,15 @@ type Service struct {
 	tokens   *tokens.Service
 	mfa      *mfa.Guard
 	recovery *recovery.Service
+	resets   *totpreset.Service
 	logger   *zap.Logger
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, users userd.UserDao, logs loginlogd.LoginLogDao,
 	codeStore *codes.Store, mailer mails.Sender, tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service,
-	logger *zap.Logger) *Service {
+	resets *totpreset.Service, logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, codes: codeStore,
-		mailer: mailer, tokens: tokenSvc, mfa: guard, recovery: recoverySvc, logger: logger.Named("accounts")}
+		mailer: mailer, tokens: tokenSvc, mfa: guard, recovery: recoverySvc, resets: resets, logger: logger.Named("accounts")}
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -214,8 +216,9 @@ func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword st
 	if err != nil {
 		return err
 	}
-	var userID uint64
+	var user *entity.User
 	var tv uint32
+	cancelled := false
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		u, err := s.users.FindByEmail(tx, email)
 		if err != nil {
@@ -224,8 +227,12 @@ func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword st
 		if u == nil {
 			return apierr.InvalidOTPError
 		}
-		userID = u.ID
+		user = u
 		if err := s.users.Update(tx, u.ID, map[string]any{"password_hash": hash, "failed_login_count": 0, "locked_until": nil}); err != nil {
+			return err
+		}
+		// the owner taking the account back: a pending TOTP reset goes
+		if cancelled, err = s.resets.End(tx, u.ID); err != nil {
 			return err
 		}
 		tv, err = s.tokens.RevokeAll(tx, u.ID)
@@ -234,7 +241,10 @@ func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword st
 	if err != nil {
 		return err
 	}
-	return s.tokens.PublishVersion(ctx, userID, tv)
+	if cancelled {
+		s.resets.NotifyCancelled(ctx, user)
+	}
+	return s.tokens.PublishVersion(ctx, user.ID, tv)
 }
 
 // ------------------------------------------------------------------ profile
@@ -263,8 +273,25 @@ func (s *Service) Me(ctx context.Context, userID uint64) (*model.UserView, error
 			return nil, err
 		}
 		v.RecoveryCodesLeft = &left
+		if v.TotpResetDueAt, err = s.resets.DueAt(ctx, userID); err != nil {
+			return nil, err
+		}
 	}
 	return v, nil
+}
+
+// CancelTOTPReset cancels the player's own pending TOTP reset, from any
+// signed-in session, and mails the player; with none pending it is a
+// Conflict.
+func (s *Service) CancelTOTPReset(ctx context.Context, userID uint64) (*model.UserView, error) {
+	u, err := s.mustUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.resets.Cancel(ctx, u); err != nil {
+		return nil, err
+	}
+	return s.Me(ctx, userID)
 }
 
 func (s *Service) UpdateNickname(ctx context.Context, userID uint64, nickname string) (*model.UserView, error) {
@@ -296,8 +323,13 @@ func (s *Service) ChangePassword(ctx context.Context, userID uint64, oldPassword
 		return nil, err
 	}
 	var pair *model.TokenPair
+	cancelled := false
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.users.Update(tx, u.ID, map[string]any{"password_hash": hash}); err != nil {
+			return err
+		}
+		var err error
+		if cancelled, err = s.resets.End(tx, u.ID); err != nil {
 			return err
 		}
 		tv, err := s.tokens.RevokeAll(tx, u.ID)
@@ -308,6 +340,9 @@ func (s *Service) ChangePassword(ctx context.Context, userID uint64, oldPassword
 		pair, err = s.tokens.Issue(ctx, tx, u, meta) // also publishes the new version
 		return err
 	})
+	if err == nil && cancelled {
+		s.resets.NotifyCancelled(ctx, u)
+	}
 	return pair, err
 }
 
@@ -386,6 +421,10 @@ func (s *Service) EnableTOTP(ctx context.Context, userID uint64, code, reenroll 
 		if err := s.users.Update(tx, userID, map[string]any{"totp_secret_enc": sealed, "totp_enabled": true}); err != nil {
 			return err
 		}
+		// a new authenticator: a pending reset of the old one is moot
+		if _, err := s.resets.End(tx, userID); err != nil {
+			return err
+		}
 		var err error
 		codes, err = s.recovery.Issue(tx, userID)
 		return err
@@ -424,6 +463,9 @@ func (s *Service) DisableTOTP(ctx context.Context, userID uint64, code, recovery
 			}
 		}
 		if err := s.users.Update(tx, userID, map[string]any{"totp_secret_enc": nil, "totp_enabled": false}); err != nil {
+			return err
+		}
+		if _, err := s.resets.End(tx, userID); err != nil {
 			return err
 		}
 		return s.recovery.Clear(tx, userID)

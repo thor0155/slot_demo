@@ -27,6 +27,9 @@ type Config struct {
 	// TOTPReenrollWindow is how long after a recovery-code sign-in the
 	// player may replace the authenticator without a code from it.
 	TOTPReenrollWindow time.Duration `mapstructure:"totpReenrollWindow"`
+	// TOTPResetWait is how long a player's own TOTP reset request waits
+	// before it can take effect, for the player to see the mail and cancel.
+	TOTPResetWait time.Duration `mapstructure:"totpResetWait"`
 	// RateLimitMultiplier scales every per-IP rate limit (1 = production values).
 	// Development stacks raise it so repeated test runs are not throttled.
 	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
@@ -56,6 +59,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		LoginMaxFailures:    5,
 		LockDuration:        15 * time.Minute,
 		TOTPReenrollWindow:  30 * time.Minute,
+		TOTPResetWait:       72 * time.Hour,
 		RateLimitMultiplier: 1,
 		SMTP:                SMTPConfig{Timeout: 10 * time.Second},
 	}

@@ -17,6 +17,8 @@ export interface UserInfo {
     totp_enabled: boolean;
     /** Unused recovery codes, while two-step verification is on. */
     recovery_codes_left?: number;
+    /** When a pending request to turn two-step verification off takes effect (from /me). */
+    totp_reset_due_at?: string;
     last_login_at?: string;
     created_at?: string;
 }

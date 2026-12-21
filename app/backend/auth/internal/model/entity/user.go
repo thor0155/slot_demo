@@ -52,6 +52,9 @@ const (
 	// LoginResultRecoveryCode is a login whose second step was a recovery
 	// code, not a TOTP code.
 	LoginResultRecoveryCode = "recovery_code"
+	// LoginResultTotpReset is a login without a second step: the player's
+	// own TOTP reset request came due and turned TOTP off.
+	LoginResultTotpReset = "totp_reset"
 )
 
 type LoginLog struct {
@@ -86,3 +89,24 @@ type TotpReset struct {
 }
 
 func (*TotpReset) TableName() string { return "totp_resets" }
+
+const (
+	TotpResetPending   = "pending"
+	TotpResetCancelled = "cancelled"
+	TotpResetDone      = "done"
+)
+
+// TotpResetRequest is a player's own request to turn TOTP off, made from
+// the sign-in page without an authenticator or a recovery code; it takes
+// effect at the first password sign-in after DueAt, unless cancelled.
+type TotpResetRequest struct {
+	ID        uint64
+	UserID    uint64
+	Status    string
+	DueAt     time.Time
+	IP        string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (*TotpResetRequest) TableName() string { return "totp_reset_requests" }

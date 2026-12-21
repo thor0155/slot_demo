@@ -53,6 +53,10 @@ export class HttpClient {
         return this.send<T>('PATCH', path, { body }).then((r) => r.data);
     }
 
+    delete<T>(path: string): Promise<T> {
+        return this.send<T>('DELETE', path, {}).then((r) => r.data);
+    }
+
     private async send<T>(method: string, path: string, opts: Options): Promise<{ data: T; page?: PageInfo }> {
         const session = opts.auth !== false ? this.session : null;
         if (session && !session.accessToken && session.loggedIn) {

@@ -116,6 +116,17 @@ describe('Security', () => {
         expect(screen.getByText('Few recovery codes are left. Make a new set.')).toBeTruthy();
     });
 
+    it('cancels a pending request to turn two-step verification off', async () => {
+        const { api, calls } = setup({ ...on, totp_reset_due_at: '2026-12-25T10:00:00Z' }, () => ({ status: 200, body: { data: on } }));
+        expect((await screen.findByRole('alert')).textContent).toContain('Someone asked to turn off two-step verification');
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel the request' }));
+        await screen.findByText('The request was cancelled. Two-step verification stays on.');
+        const del = calls.find((c) => c.method === 'DELETE');
+        expect(del?.url).toBe('http://auth/me/totp/reset');
+        expect(screen.queryByRole('button', { name: 'Cancel the request' })).toBeNull();
+        expect(api.session.user?.totp_enabled).toBe(true);
+    });
+
     it('turns two-step verification off with a recovery code', async () => {
         const { api, calls } = setup(on, () => ({ status: 200, body: { data: user } }));
         await screen.findByTestId('codes-left');

@@ -27,18 +27,20 @@
 | POST | `/register` | 註冊並寄送驗證碼 |
 | POST | `/register/verify` | 以驗證碼**與密碼**驗證 Email，成功即回傳 Token |
 | POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
-| POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效） |
+| POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效），有關閉 TOTP 的申請時另帶 `totp_reset_due_at`；申請到期後回傳 `{tokens, totp_reset: true}` |
 | POST | `/login/mfa` | 以 `mfa_token` + TOTP 碼 `code` 或救援碼 `recovery_code`（擇一）完成登入；使用救援碼時回傳的 Token 會帶 `reenroll` |
+| POST | `/login/totp-reset` | 帶 `mfa_token`，沒有 App 也沒有救援碼時：申請在 72 小時後關閉 TOTP（202 `{due_at}`；見下文） |
 | POST | `/token/refresh` | 以 Refresh Token 換新一組 Token（輪替） |
 | POST | `/logout` | 撤銷目前的 Refresh Token 家族（204） |
 | POST | `/password/forgot` | 寄送重設密碼驗證碼 |
 | POST | `/password/reset` | 以驗證碼重設密碼（204） |
-| GET | `/me` | 個人資料（需登入） |
+| GET | `/me` | 個人資料（需登入）；有關閉 TOTP 的申請時帶 `totp_reset_due_at` |
 | PATCH | `/me` | 修改暱稱 |
 | POST | `/me/password` | 修改密碼（需舊密碼）；登出所有裝置並回傳新的 Token |
 | POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI。TOTP 已啟用時，需帶救援碼登入時取得的 `reenroll_token` |
 | POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用（帶 `reenroll_token` 時則是更換驗證器）；回傳個人資料與 `recovery_codes`，只顯示這一次 |
 | POST | `/me/totp/disable` | 輸入 TOTP 碼 `code` 或救援碼 `recovery_code` 後停用；救援碼一併刪除 |
+| DELETE | `/me/totp/reset` | 取消關閉 TOTP 的申請（任何 session 皆可） |
 | POST | `/me/totp/recovery-codes` | 重新產生一組救援碼（需輸入 TOTP 碼）；舊的隨即作廢 |
 
 內部，僅供 admin 使用：gRPC 服務 `slotdemo.auth.v1.UserService`（[proto/slotdemo/auth/v1/user.proto](../app/backend/proto/slotdemo/auth/v1/user.proto)），port 9090（`go run`：9081），需要內部 token。Gateway 不會路由到它，auth 也沒有 `/internal` HTTP 路由。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
@@ -79,7 +81,7 @@ sequenceDiagram
 
 1. `POST /login`：驗證密碼（Argon2id）。失敗累計 5 次鎖定 15 分鐘。鎖定期間不論密碼對錯，都回傳與 Email 不存在時相同的 `401 InvalidCredentials`，避免透過鎖定判斷 Email 是否已註冊；登入紀錄會記為 `locked`。
 2. 未啟用 TOTP → 直接回傳 Token。
-3. 已啟用 → 回傳 `{mfa_required: true, mfa_token}`（5 分鐘、單次使用，存 Redis）。
+3. 已啟用 → 回傳 `{mfa_required: true, mfa_token}`（5 分鐘、單次使用，存 Redis）。玩家自己申請關閉 TOTP 且已到期時，這次登入改為關閉 TOTP 並直接回傳 Token（[見下文](#沒有驗證器也沒有救援碼以-email-申請關閉-totp)）。
 4. `POST /login/mfa`：驗證 TOTP（允許前後 1 個時間窗，並記錄已用過的時間窗以防重放），或使用一組救援碼 → 回傳 Token。
 
 ### 救援碼
@@ -115,7 +117,7 @@ flowchart TD
 
     token --> mfa["第二步：頁面要求輸入<br/>驗證器的驗證碼"]
     mfa --> has{"手上有保存的<br/>救援碼？"}
-    has -- 否 --> stuck(["無法自助恢復：聯絡客服，<br/>核對身分後關閉 TOTP (*)"])
+    has -- 否 --> stuck(["在登入頁申請關閉 TOTP<br/>（等待 72 小時，寄信通知），或聯絡客服，<br/>核對身分後關閉 (*)"])
 
     subgraph S2["2 · 輸入救援碼"]
         enter["直接點「改用救援碼」<br/>（不需要先輸錯 App 驗證碼）<br/>POST /login/mfa {recovery_code}"]
@@ -161,7 +163,7 @@ flowchart TD
 
 一組救援碼就足以恢復：以救援碼登入會開啟更換驗證器的時間窗口，玩家可以直接設定新的驗證器，不需要遺失的那一個的驗證碼。新 App 的驗證碼確認之前什麼都不會改變，中途放棄的話，舊驗證器和剩下的救援碼都還有效。
 
-(*) 一組救援碼都沒有的玩家無法自行恢復：由客服核對身分後關閉玩家的 TOTP（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#重設玩家-totp)），玩家再以密碼登入並重新開啟。玩家可以看到剩餘數量，剩 3 組以下 platform-web 會提醒，每次以救援碼登入後的通知信也會寫剩幾組。
+(*) 一組救援碼都沒有的玩家有兩條路：在登入頁申請關閉 TOTP，等待 72 小時後生效（[見下文](#沒有驗證器也沒有救援碼以-email-申請關閉-totp)）；或聯絡客服，由客服核對身分後立即關閉（[04-admin-service.zh-TW.md](04-admin-service.zh-TW.md#重設玩家-totp)）。之後玩家以密碼登入並重新開啟。玩家可以看到剩餘數量，剩 3 組以下 platform-web 會提醒，每次以救援碼登入後的通知信也會寫剩幾組。
 
 auth 在輸入救援碼這一步的處理：
 
@@ -200,6 +202,39 @@ sequenceDiagram
     end
 ```
 
+### 沒有驗證器也沒有救援碼：以 Email 申請關閉 TOTP
+
+既沒有 App 也沒有救援碼的玩家仍然可以自行恢復，只是要等，讓帳號本人有機會阻止別人這麼做：
+
+- 登入的第二步（密碼正確之後），platform-web 提供「也沒有救援碼？」。`POST /login/totp-reset {mfa_token}`（算一次 `mfa_token` 的嘗試，token 仍可繼續使用）會在 `totp_reset_requests` 建立一筆申請，`auth.totpResetWait`（預設 72 小時）後到期，並寄信通知玩家：何時生效、來自哪個 IP、如何取消。申請中再申請一次，回覆的是同一筆，不會再寄信，也不會延後時間。
+- 申請中，`/login` 會連同 `mfa_token` 回傳 `totp_reset_due_at`，`/me` 也會帶 `totp_reset_due_at`。platform-web 在已登入 session 的每一頁都會顯示，並提供取消：`DELETE /me/totp/reset`（任何 session 皆可；會寄信通知；沒有申請時回 `409`）。
+- 變更或重設密碼也會取消申請（並寄信），TOTP 有任何其他變動時也一樣：開啟、關閉、更換驗證器，或客服重設。所以申請的人在到期那一刻必須知道密碼；帳號本人收到通知信後，用 App 登入取消，或變更密碼，就能阻止。
+- 等待期滿後的第一次密碼登入時生效；不靠排程，在那之前什麼都不會改變。那次登入會像客服重設一樣關閉 TOTP（金鑰、救援碼、更換驗證器的時間窗口、所有 Token），寄信通知玩家，直接回傳 Token 並帶 `totp_reset: true`，不需要第二步；登入紀錄記為 `totp_reset`。platform-web 會帶玩家到安全設定頁重新開啟。
+
+```mermaid
+sequenceDiagram
+    participant C as 用戶端
+    participant A as auth
+    participant D as MySQL
+    participant M as 郵件
+    C->>A: POST /login {email, password}
+    A-->>C: mfa_required、mfa_token
+    C->>A: POST /login/totp-reset {mfa_token}
+    A->>D: totp_reset_requests：pending，72 小時後到期
+    A->>M: 「申請關閉兩步驟驗證」（時間、IP、如何取消）
+    A-->>C: 202 {due_at}
+    alt 帳號本人取消（任何已登入的 session，或變更密碼）
+        C->>A: DELETE /me/totp/reset
+        A->>D: status = cancelled
+        A->>M: 「已取消關閉兩步驟驗證」
+    else 72 小時後
+        C->>A: POST /login {email, password}
+        A->>D: 同一個 transaction：關閉 TOTP、清除救援碼、<br/>撤銷 Token、status = done
+        A->>M: 「已關閉兩步驟驗證」
+        A-->>C: Token、totp_reset: true（不需第二步）
+    end
+```
+
 ### Refresh Token 輪替與重用偵測
 
 - 每次 refresh 都會作廢舊 Token、簽發新 Token，同屬一個 `family_id`。
@@ -234,7 +269,8 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `refresh_tokens` | id、user_id、family_id、token_hash（unique）、expires_at、revoked_at、replaced_by、user_agent、ip、created_at |
 | `totp_recovery_codes` | id、user_id、code_hash（SHA-256；與 user_id 組成 unique）、used_at、created_at |
 | `totp_resets` | idempotency_key（主鍵）、user_id、created_at：客服重設 TOTP 的紀錄，供重試使用 |
-| `login_logs` | id、user_id、ip、user_agent、result（success/bad_password/locked/mfa_failed/recovery_code）、created_at |
+| `totp_reset_requests` | id、user_id、status（pending/cancelled/done）、due_at、ip、created_at、updated_at：玩家自己申請關閉 TOTP 的紀錄 |
+| `login_logs` | id、user_id、ip、user_agent、result（success/bad_password/locked/mfa_failed/recovery_code/totp_reset）、created_at |
 
 - `totp_secret_enc`：以 AES-256-GCM 加密後儲存，金鑰來自環境變數。
 
@@ -257,7 +293,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 |---|---|
 | `/register`、`/password/forgot` | 每 IP 每小時 10 次 |
 | `/login` | 每 IP 每分鐘 20 次；每帳號連續失敗 5 次鎖 15 分鐘 |
-| `/register/verify`、`/login/mfa`、`/password/reset` | 每 IP 每分鐘 30 次；每個驗證碼/mfa_token 最多 5 次 |
+| `/register/verify`、`/login/mfa`、`/login/totp-reset`、`/password/reset` | 每 IP 每分鐘 30 次；每個驗證碼/mfa_token 最多 5 次 |
 | `/token/refresh`、`/logout` | 每 IP 每分鐘 60 次 |
 | `/me/password`、`/me/totp/*` | 每位玩家每分鐘 10 次 |
 | 所有 TOTP 與救援碼驗證（`/login/mfa`、`/me/totp/enable`、`/me/totp/disable`、`/me/totp/recovery-codes`） | 每位玩家連續錯 5 次，15 分鐘內拒絕所有 TOTP 驗證（`429`） |
@@ -273,7 +309,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - go-framework 的單元測試：`security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`authx`（過期、token version、audience、外部金鑰、`alg=none`）、`httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、以 Email 申請關閉 TOTP（申請中、由 session 或變更密碼取消）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token；`internal/service/totpreset`（使用 MySQL 容器與可調整的時鐘）涵蓋等待、生效、取消，以及到期那一刻同時兩次登入。
 
 ## Email
 
