@@ -46,14 +46,19 @@ type testDB struct {
 
 func (d testDB) Session() *gorm.DB { return d.g.Session(&gorm.Session{NewDB: true}) }
 
+// errRefused stands for a refusal of platform (InsufficientBalance, say).
+var errRefused = errors.New("platform: refused")
+
 // wallet stands in for members and platform: it checks like CheckAdjust
 // (a bonus-only role makes no correction) and applies each idempotency key
 // once, as platform does.
 type wallet struct {
 	mu      sync.Mutex
 	entries map[string]*members.LedgerEntry // by key
+	calls   int                             // ApplyAdjust calls: the money and the audit entry
 	applied int                             // calls that moved money
-	fail    bool                            // platform down
+	refuse  bool                            // platform refuses
+	lost    bool                            // the money moves, the answer is lost
 }
 
 func (w *wallet) CheckAdjust(_ context.Context, by members.Actor, id uint64, in members.AdjustInput) (*members.Detail, members.AdjustInput, error) {
@@ -65,16 +70,25 @@ func (w *wallet) CheckAdjust(_ context.Context, by members.Actor, id uint64, in 
 
 func (w *wallet) ApplyAdjust(_ context.Context, _ members.Actor, m *members.Detail, in members.AdjustInput, _ *members.Approval) (*members.LedgerEntry, error) {
 	w.mu.Lock()
+	w.calls++
+	w.mu.Unlock()
+	// as long as a call to platform: an approver racing this one would be
+	// in by now
+	time.Sleep(50 * time.Millisecond)
+	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.fail {
-		return nil, errors.New("platform: unavailable")
+	if w.refuse {
+		return nil, errRefused
 	}
-	if e, ok := w.entries[in.IdempotencyKey]; ok {
-		return e, nil
+	e, ok := w.entries[in.IdempotencyKey]
+	if !ok {
+		w.applied++
+		e = &members.LedgerEntry{ID: "L" + strconv.Itoa(w.applied), UserID: m.ID, Amount: in.Amount}
+		w.entries[in.IdempotencyKey] = e
 	}
-	w.applied++
-	e := &members.LedgerEntry{ID: "L" + strconv.Itoa(w.applied), UserID: m.ID, Amount: in.Amount}
-	w.entries[in.IdempotencyKey] = e
+	if w.lost {
+		return nil, errors.New("platform: deadline exceeded")
+	}
 	return e, nil
 }
 
@@ -98,6 +112,7 @@ func newFixture(t *testing.T) *fixture {
 	au := audit.NewService(mysql, auditd.NewAuditDao(), admind.NewAdminDao(), zap.NewNop())
 	f.svc = NewService(cfg, mysql, approvald.NewRequestDao(), f.wallet, au, zap.NewNop())
 	f.svc.now = func() time.Time { return f.clock }
+	f.svc.refused = func(err error) bool { return errors.Is(err, errRefused) }
 	return f
 }
 
@@ -199,14 +214,14 @@ func TestExpired(t *testing.T) {
 	assert.Zero(t, total)
 }
 
-// The money did not move (platform down): the request waits again, and a
-// retry approves it.
-func TestApproveFailsThenRetries(t *testing.T) {
+// Platform refused, so the money did not move: the request waits again,
+// and a retry approves it.
+func TestApproveRefusedThenRetries(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	r, err := f.svc.Ask(ctx, asker, 7, correction(-20000*credit, "key-fail-1"))
 	require.NoError(t, err)
-	f.wallet.fail = true
+	f.wallet.refuse = true
 	_, err = f.svc.Approve(ctx, approver, id(t, r))
 	require.Error(t, err)
 	list, _, err := f.svc.List(ctx, entity.RequestPending, 0, 20)
@@ -215,7 +230,7 @@ func TestApproveFailsThenRetries(t *testing.T) {
 	assert.Equal(t, entity.RequestPending, list[0].Status)
 	assert.Empty(t, list[0].DecidedBy)
 
-	f.wallet.fail = false
+	f.wallet.refuse = false
 	done, err := f.svc.Approve(ctx, approver, id(t, r))
 	require.NoError(t, err)
 	assert.Equal(t, entity.RequestApproved, done.Status)
@@ -238,12 +253,57 @@ func TestApproveRace(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	require.NoError(t, errs[0])
-	require.NoError(t, errs[1])
+	// one holds the request; the other is told it is being approved (or,
+	// coming late, answered the approved request)
+	assert.Equal(t, 1, f.wallet.calls, "only one approver reaches the money and the audit entry")
 	assert.Equal(t, 1, f.wallet.applied)
+	for _, err := range errs {
+		if err != nil {
+			assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+		}
+	}
+	assert.False(t, errs[0] != nil && errs[1] != nil, "one approves: %v", errs)
 	got, err := f.svc.answer(ctx, id(t, r))
 	require.NoError(t, err)
 	assert.Equal(t, entity.RequestApproved, got.Status)
+}
+
+// The answer of platform was lost: the money may have moved, so the request
+// stays approving. It cannot be rejected and does not expire; after the
+// hold it is approved again, with its key, and the money moves once.
+func TestApproveOutcomeUnknown(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	r, err := f.svc.Ask(ctx, asker, 7, correction(20000*credit, "key-lost-1"))
+	require.NoError(t, err)
+	f.wallet.lost = true
+	_, err = f.svc.Approve(ctx, approver, id(t, r))
+	require.Error(t, err)
+	assert.Equal(t, 1, f.wallet.applied, "the money moved")
+	f.wallet.lost = false
+
+	got, err := f.svc.answer(ctx, id(t, r))
+	require.NoError(t, err)
+	assert.Equal(t, entity.RequestApproving, got.Status)
+	_, err = f.svc.Reject(ctx, asker, id(t, r), "withdraw")
+	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	_, err = f.svc.Reject(ctx, approver, id(t, r), "no")
+	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	// held: not approved again at once, by anyone
+	_, err = f.svc.Approve(ctx, admin(4, rbac.RoleSuperAdmin), id(t, r))
+	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, 1, f.wallet.calls)
+
+	// past its expiry and the hold: still approving, and approved now
+	f.clock = r.ExpiresAt.Add(time.Minute)
+	got, err = f.svc.answer(ctx, id(t, r))
+	require.NoError(t, err)
+	assert.Equal(t, entity.RequestApproving, got.Status, "never expired")
+	done, err := f.svc.Approve(ctx, admin(4, rbac.RoleSuperAdmin), id(t, r))
+	require.NoError(t, err)
+	assert.Equal(t, entity.RequestApproved, done.Status)
+	assert.Equal(t, "L1", done.LedgerID)
+	assert.Equal(t, 1, f.wallet.applied, "the money moved once")
 }
 
 func TestReject(t *testing.T) {

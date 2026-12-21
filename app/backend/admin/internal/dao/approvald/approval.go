@@ -24,14 +24,16 @@ type RequestDao interface {
 	// first, and the total. Pending means waiting and not expired at now
 	// (approving included); expired is pending past its time.
 	List(db *gorm.DB, status string, now time.Time, offset, limit int) ([]*entity.AdjustRequest, int64, error)
-	// Claim makes a waiting request (pending and not expired at now, or
-	// left approving by an approval that failed) approving by admin, for
-	// the money to move; it reports whether it did.
-	Claim(tx *gorm.DB, id, admin uint64, email string, now time.Time) (bool, error)
-	// Approve marks an approving request approved with its ledger entry.
-	Approve(tx *gorm.DB, id uint64, ledgerID string, now time.Time) error
-	// Release makes an approving request pending again (the money did not
-	// move).
+	// Claim makes a request approving by admin, for the money to move: one
+	// pending and not expired at now, or one left approving (the outcome of
+	// its approval unknown) and untouched since before stale. Only one
+	// approver at a time holds it; it reports whether this one does.
+	Claim(tx *gorm.DB, id, admin uint64, email string, now, stale time.Time) (bool, error)
+	// Approve marks an approving request approved with its ledger entry;
+	// it reports whether it did.
+	Approve(tx *gorm.DB, id uint64, ledgerID string, now time.Time) (bool, error)
+	// Release makes an approving request pending again: platform refused,
+	// so the money did not move.
 	Release(db *gorm.DB, id uint64) error
 	// Reject marks a pending request rejected by admin; it reports whether
 	// it did (not one an approver is moving the money of).
@@ -86,17 +88,19 @@ func (*requestDao) List(db *gorm.DB, status string, now time.Time, offset, limit
 	return list, total, errors.WithStack(err)
 }
 
-func (*requestDao) Claim(tx *gorm.DB, id, admin uint64, email string, now time.Time) (bool, error) {
+func (*requestDao) Claim(tx *gorm.DB, id, admin uint64, email string, now, stale time.Time) (bool, error) {
 	res := tx.Model(&entity.AdjustRequest{}).
-		Where("id = ? AND ((status = ? AND expires_at > ?) OR status = ?)", id, entity.RequestPending, now, entity.RequestApproving).
+		Where("id = ? AND ((status = ? AND expires_at > ?) OR (status = ? AND updated_at <= ?))",
+			id, entity.RequestPending, now, entity.RequestApproving, stale).
 		Updates(map[string]any{"status": entity.RequestApproving, "decided_by": admin, "decided_by_email": email, "updated_at": now})
 	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }
 
-func (*requestDao) Approve(tx *gorm.DB, id uint64, ledgerID string, now time.Time) error {
-	return errors.WithStack(tx.Model(&entity.AdjustRequest{}).
+func (*requestDao) Approve(tx *gorm.DB, id uint64, ledgerID string, now time.Time) (bool, error) {
+	res := tx.Model(&entity.AdjustRequest{}).
 		Where("id = ? AND status = ?", id, entity.RequestApproving).
-		Updates(map[string]any{"status": entity.RequestApproved, "ledger_id": ledgerID, "decided_at": now, "updated_at": now}).Error)
+		Updates(map[string]any{"status": entity.RequestApproved, "ledger_id": ledgerID, "decided_at": now, "updated_at": now})
+	return res.RowsAffected == 1, errors.WithStack(res.Error)
 }
 
 func (*requestDao) Release(db *gorm.DB, id uint64) error {

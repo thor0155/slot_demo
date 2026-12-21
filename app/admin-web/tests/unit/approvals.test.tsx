@@ -102,6 +102,14 @@ describe('Approvals', () => {
         expect(within(bonus).getByRole('button', { name: /Approve/ })).toBeTruthy();
     });
 
+    it('offers to approve again a request whose approval did not finish, never to reject it', async () => {
+        open((c) => (c.url.includes('/approvals') ? list([request({ status: 'approving', decided_by: '3' })]) : ok([])));
+        const row = (await screen.findByText('player@example.test')).closest('tr')!;
+        expect(within(row).getByText('Approving')).toBeTruthy();
+        expect(within(row).getByRole('button', { name: /Approve again/ })).toBeTruthy();
+        expect(within(row).queryByRole('button', { name: /Reject/ })).toBeNull();
+    });
+
     it('is refused to a viewer', async () => {
         open(() => ok([]), ['members.view']);
         expect(await screen.findByText('Not allowed')).toBeTruthy();

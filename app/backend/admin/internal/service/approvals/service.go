@@ -24,6 +24,7 @@ import (
 	"slotdemo/admin/internal/model/entity"
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/members"
+	"slotdemo/admin/internal/service/upstream"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
@@ -48,12 +49,22 @@ type Service struct {
 	audit    *audit.Service
 	logger   *zap.Logger
 	now      func() time.Time
+	// refused reports a definite refusal of platform (the money did not
+	// move), as against an unknown outcome
+	refused func(error) bool
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, requests approvald.RequestDao, m Adjuster,
 	au *audit.Service, logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, mysql: mysql, requests: requests, members: m, audit: au,
-		logger: logger.Named("approvals"), now: time.Now}
+		logger: logger.Named("approvals"), now: time.Now, refused: upstream.Refused}
+}
+
+// hold is how long an approval holds its request: past it, a request left
+// approving by an unknown outcome may be approved again (with its key, so
+// the money moves once). It outlasts any call to platform.
+func (s *Service) hold() time.Duration {
+	return max(time.Minute, 3*s.cfg.UpstreamTimeout)
 }
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
@@ -197,32 +208,55 @@ func (s *Service) Approve(ctx context.Context, by members.Actor, id uint64) (*Re
 	if err != nil {
 		return nil, err
 	}
-	claimed, err := s.requests.Claim(s.db(ctx), r.ID, by.Admin.ID, by.Admin.Email, s.now())
+	now := s.now()
+	claimed, err := s.requests.Claim(s.db(ctx), r.ID, by.Admin.ID, by.Admin.Email, now, now.Add(-s.hold()))
 	if err != nil {
 		return nil, err
 	}
 	if !claimed {
-		if r, err = s.find(ctx, id); err != nil {
-			return nil, err
-		}
-		if r.Status == entity.RequestApproved {
-			return s.view(r), nil
-		}
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the request is "+s.view(r).Status)
+		return s.settled(ctx, id)
 	}
 	e, err := s.members.ApplyAdjust(ctx, by, m, in, &members.Approval{RequestID: r.ID, RequestedBy: r.RequestedBy})
 	if err != nil {
-		// platform refused or did not answer: waiting again, for a retry
-		// (the key moves the money once whatever happened)
-		if rerr := s.requests.Release(s.db(context.WithoutCancel(ctx)), r.ID); rerr != nil {
-			s.logger.Warn("release adjust request", zap.Uint64("request_id", r.ID), zap.Error(rerr))
+		if s.refused(err) {
+			// the money did not move: waiting again, to be approved later
+			// or rejected
+			if rerr := s.requests.Release(s.db(context.WithoutCancel(ctx)), r.ID); rerr != nil {
+				s.logger.Warn("release adjust request", zap.Uint64("request_id", r.ID), zap.Error(rerr))
+			}
+			return nil, err
 		}
+		// the money may have moved: the request stays approving, never
+		// rejected or expired, and is approved again (the key moves the
+		// money once) after the hold
+		s.logger.Warn("adjust request approval: outcome unknown", zap.Uint64("request_id", r.ID), zap.Error(err))
 		return nil, err
 	}
-	if err := s.requests.Approve(s.db(context.WithoutCancel(ctx)), r.ID, e.ID, s.now()); err != nil {
+	approved, err := s.requests.Approve(s.db(context.WithoutCancel(ctx)), r.ID, e.ID, s.now())
+	if err != nil {
 		return nil, err
+	}
+	if !approved {
+		return s.settled(ctx, id)
 	}
 	return s.answer(ctx, id)
+}
+
+// settled answers an approval that found request id held or closed: an
+// approved request as it is, any other a Conflict.
+func (s *Service) settled(ctx context.Context, id uint64) (*Request, error) {
+	r, err := s.find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	switch v := s.view(r); v.Status {
+	case entity.RequestApproved:
+		return v, nil
+	case entity.RequestApproving:
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the request is being approved: try again in a minute")
+	default:
+		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the request is "+v.Status)
+	}
 }
 
 // answer is request id as it is now.

@@ -157,13 +157,14 @@ admin 以內部 token（`INTERNAL_TOKEN_FILE`）呼叫內部 API：auth、game�
 
 ```
 pending   ──核准──────────────────▶ approving ──已入帳──▶ approved
-approving ──platform 拒絕或失敗──▶ pending
+approving ──platform 拒絕──────────▶ pending
+approving ──結果不明，保留期已過──▶ 再次核准（同一個冪等鍵）
 pending   ──駁回或撤回────────────▶ rejected
 pending   ──超過 ADMIN_APPROVAL_TTL──▶ expired
 ```
 
 - **申請：** 同一個呼叫 `POST /members/:id/wallet/adjust`，檢查也相同（權限、調整上限、原因、已驗證的會員）並需 step-up。超過門檻時回 `202` 與申請內容（狀態 `pending`），而不是帳變，錢不會動。申請保留冪等鍵：重試會回同一筆申請，拿這個鍵送另一筆調整則回 `409`。
-- **核准：** `POST /approvals/:id/approve` **（step-up）**，必須是申請人以外的管理員（否則 `403`），而且自己也能做這筆調整：權限與調整上限會以核准者的身分再檢查一次（finance 只能核准贈點）。只有核准會動錢，並使用申請的冪等鍵，所以不論核准送出幾次，錢包只變動一次。申請會先被認領（`approving`），兩位管理員同時核准時不會都入帳。platform 拒絕（例如 `InsufficientBalance`：餘額在動錢時才檢查）或失敗時，申請回到 pending。已核准的申請被重試時，回傳申請本身。
+- **核准：** `POST /approvals/:id/approve` **（step-up）**，必須是申請人以外的管理員（否則 `403`），而且自己也能做這筆調整：權限與調整上限會以核准者的身分再檢查一次（finance 只能核准贈點）。只有核准會動錢，並使用申請的冪等鍵，所以不論核准送出幾次，錢包只變動一次。申請會先被認領（`approving`）：同一時間只有一位核准者持有它，另一位會收到 `409`。platform 拒絕時（例如 `InsufficientBalance`：餘額在動錢時才檢查），錢沒有動，申請回到 pending。結果不明時（逾時、連線中斷），錢可能已經動了，所以申請維持 `approving`：不能駁回、不會過期；保留期過後（一分鐘，若 `ADMIN_UPSTREAM_TIMEOUT` 的三倍更長則取之），任何能核准它的管理員都可以再次核准，冪等鍵保證錢只動一次。已核准的申請被重試時，回傳申請本身。
 - **駁回：** `POST /approvals/:id/reject {reason}`（必填原因），由能核准它的管理員執行。申請人也可用同樣方式撤回自己的申請。只有 pending 的申請能駁回（否則 `409`）。
 - **過期：** 超過 `ADMIN_APPROVAL_TTL`（24 小時）仍為 pending 的申請即過期：不能再核准，並列為 `expired`。不會刪除任何資料；狀態在讀取時計算。
 - **列表：** `GET /approvals?status=pending|approved|rejected|expired|all`（預設 pending，包含 `approving`），給能調整錢包的角色（`wallet.adjust` 或 `wallet.bonus`）。`/me` 帶有 `approval_threshold`，管理後台在送出前就會說明這筆調整需要等候核准。

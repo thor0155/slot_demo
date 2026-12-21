@@ -128,8 +128,19 @@ export default function Approvals() {
     const list = useQuery({ queryKey: ['approvals', q], queryFn: () => api.approvals(q) });
 
     const actions = (r: AdjustRequest) => {
-        if (r.status !== 'pending') return null;
         const own = r.requested_by === me;
+        // approving: the outcome of an approval is unknown (the money may
+        // have moved); it is approved again, with its key, never rejected
+        if (r.status === 'approving') {
+            return own ? null : (
+                <Tooltip title="An approval did not finish; approving again moves the money once.">
+                    <Button size="small" icon={<CheckOutlined />} onClick={() => setDialog({ kind: 'approve', request: r })}>
+                        Approve again
+                    </Button>
+                </Tooltip>
+            );
+        }
+        if (r.status !== 'pending') return null;
         if (own) {
             return (
                 <Button size="small" icon={<RollbackOutlined />} onClick={() => setDialog({ kind: 'reject', request: r })}>

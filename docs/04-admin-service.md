@@ -157,13 +157,14 @@ Phase 9.2. An adjustment of more than `ADMIN_APPROVAL_THRESHOLD` credits (10,000
 
 ```
 pending   ──approve──────────────────▶ approving ──money moved──▶ approved
-approving ──platform refused or failed──▶ pending
+approving ──platform refused─────────▶ pending
+approving ──outcome unknown, hold passed──▶ approved again (same key)
 pending   ──reject or withdraw───────▶ rejected
 pending   ──ADMIN_APPROVAL_TTL passed──▶ expired
 ```
 
 - **Asking:** the same call, `POST /members/:id/wallet/adjust`, with the same checks (the permission, the adjust limit, a reason, a verified member) and step-up. Over the threshold the answer is `202` with the request (status `pending`) instead of the ledger entry, and no money moves. The request keeps the idempotency key: a retry answers the same request, and the key of another adjustment is `409`.
-- **Approving:** `POST /approvals/:id/approve` **(step-up)**, by an admin who did not ask (`403` otherwise) and who could make the adjustment themselves: the permission and the adjust limit are checked again, as the approver's (finance approves bonuses only). Only this moves the money, with the request's idempotency key, so the wallet changes once however often the approval is sent. The request is claimed first (`approving`), so two approvers at once cannot both move it. If platform refuses (`InsufficientBalance`, say: the balance is checked when the money moves) or fails, the request is pending again. An approved request answers a retry with itself.
+- **Approving:** `POST /approvals/:id/approve` **(step-up)**, by an admin who did not ask (`403` otherwise) and who could make the adjustment themselves: the permission and the adjust limit are checked again, as the approver's (finance approves bonuses only). Only this moves the money, with the request's idempotency key, so the wallet changes once however often the approval is sent. The request is claimed first (`approving`): one approver at a time holds it, and the other gets `409`. If platform refuses (`InsufficientBalance`, say: the balance is checked when the money moves), the money did not move and the request is pending again. If the outcome is unknown (a timeout, a lost connection), the money may have moved, so the request stays `approving`: it cannot be rejected and does not expire, and once the hold has passed (a minute, or three times `ADMIN_UPSTREAM_TIMEOUT` if longer) any admin who could approve it approves it again; the key moves the money once. An approved request answers a retry with itself.
 - **Rejecting:** `POST /approvals/:id/reject {reason}` (a reason is required), by an admin who could approve it. Whoever asked may withdraw their own request the same way. Only a pending request can be rejected (`409` otherwise).
 - **Expiry:** a request still pending after `ADMIN_APPROVAL_TTL` (24h) has expired: it can no longer be approved, and it is listed as `expired`. Nothing deletes it; the status is worked out when the request is read.
 - **Listing:** `GET /approvals?status=pending|approved|rejected|expired|all` (pending by default, which includes `approving`), for the roles that adjust (`wallet.adjust` or `wallet.bonus`). `/me` carries `approval_threshold`, so the admin web says before sending that the adjustment will wait.
