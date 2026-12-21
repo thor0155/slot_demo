@@ -179,11 +179,16 @@ func (s *Service) ResetBy(ctx context.Context, key string) (uint64, bool, error)
 	return v, true, nil
 }
 
-// MarkReset remembers a support reset by its key. A failure is logged: a
-// retry then finds TOTP off (Conflict) instead of the earlier reset.
-func (s *Service) MarkReset(ctx context.Context, key string, userID uint64) {
-	if err := s.redis().Set(ctx, resetKey(key), userID, resetKeyTTL).Err(); err != nil {
-		s.logger.Warn("mark totp reset", zap.Uint64("user_id", userID), zap.Error(err))
+// MarkReset remembers a support reset by its key, before the reset runs.
+func (s *Service) MarkReset(ctx context.Context, key string, userID uint64) error {
+	return errors.WithStack(s.redis().Set(ctx, resetKey(key), userID, resetKeyTTL).Err())
+}
+
+// UnmarkReset forgets a key whose reset did not commit. A failure is
+// logged: a retry with the key then finds TOTP still on and resets.
+func (s *Service) UnmarkReset(ctx context.Context, key string) {
+	if err := s.redis().Del(ctx, resetKey(key)).Err(); err != nil {
+		s.logger.Warn("unmark totp reset", zap.Error(err))
 	}
 }
 

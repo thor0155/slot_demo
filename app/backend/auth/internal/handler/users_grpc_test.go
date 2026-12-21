@@ -84,6 +84,7 @@ type fakeRecovery struct {
 	mu                      sync.Mutex
 	cleared, closed, mailed []uint64
 	keys                    map[string]uint64
+	onClose                 func() // runs as the window is closed, after the commit
 }
 
 func (r *fakeRecovery) ResetBy(_ context.Context, key string) (uint64, bool, error) {
@@ -93,10 +94,17 @@ func (r *fakeRecovery) ResetBy(_ context.Context, key string) (uint64, bool, err
 	return id, ok, nil
 }
 
-func (r *fakeRecovery) MarkReset(_ context.Context, key string, id uint64) {
+func (r *fakeRecovery) MarkReset(_ context.Context, key string, id uint64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.keys[key] = id
+	return nil
+}
+
+func (r *fakeRecovery) UnmarkReset(_ context.Context, key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.keys, key)
 }
 
 func (r *fakeRecovery) Clear(_ *gorm.DB, id uint64) error {
@@ -107,12 +115,19 @@ func (r *fakeRecovery) Clear(_ *gorm.DB, id uint64) error {
 }
 
 func (r *fakeRecovery) CloseReenroll(_ context.Context, id uint64) {
+	if r.onClose != nil {
+		r.onClose()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = append(r.closed, id)
 }
 
-func (r *fakeRecovery) NotifyReset(_ context.Context, u *entity.User) {
+// NotifyReset mails only under a live context, as the SMTP mailer does.
+func (r *fakeRecovery) NotifyReset(ctx context.Context, u *entity.User) {
+	if ctx.Err() != nil {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.mailed = append(r.mailed, u.ID)
@@ -123,6 +138,7 @@ type fixture struct {
 	users    authv1.UserServiceClient
 	versions *versions
 	recovery *fakeRecovery
+	members  *members.Service
 	dial     func(...grpc.DialOption) *grpcx.ClientConn
 }
 
@@ -144,7 +160,7 @@ func newFixture(t *testing.T) *fixture {
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Server().Serve(lis) }()
 	t.Cleanup(srv.Server().Stop)
-	f := &fixture{g: g, versions: v, recovery: rec}
+	f := &fixture{g: g, versions: v, recovery: rec, members: m}
 	f.dial = func(opts ...grpc.DialOption) *grpcx.ClientConn {
 		opts = append([]grpc.DialOption{grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return lis.DialContext(ctx)
@@ -293,6 +309,9 @@ func TestResetUserTotp(t *testing.T) {
 	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
 		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
 
+	// a key kept by an attempt that never committed finds TOTP still on:
+	// the reset runs
+	f.recovery.keys["reset-key-1"] = id
 	res, err := f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id, IdempotencyKey: "reset-key-1"})
 	require.NoError(t, err)
 	assert.False(t, res.GetUser().GetTotpEnabled())
@@ -330,11 +349,34 @@ func TestResetUserTotp(t *testing.T) {
 	assert.Equal(t, codes.FailedPrecondition, r.Status)
 	assert.Equal(t, errorx.ErrorCodeConflict, r.ErrorCode)
 	assert.Len(t, f.recovery.mailed, 1)
+	assert.NotContains(t, f.recovery.keys, "reset-key-2", "a refused reset keeps no key")
 
 	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id + 1000, IdempotencyKey: "reset-key-3"})
 	assert.Equal(t, codes.NotFound, refusal(t, err).Status)
 	_, err = f.users.ResetUserTotp(ctx, &authv1.ResetUserTotpRequest{Id: id})
 	assert.Equal(t, codes.InvalidArgument, refusal(t, err).Status, "a key is required")
+}
+
+// A caller that gives up after the commit (admin's request cancelled) still
+// gets the member mailed and signed out, and the key kept for its retry.
+func TestResetUserTotpAfterCancel(t *testing.T) {
+	f := newFixture(t)
+	id := f.user(t, "ivy@example.com", "Ivy", entity.UserStatusActive)
+	require.NoError(t, f.g.Model(&entity.User{}).Where("id = ?", id).
+		Updates(map[string]any{"totp_enabled": true, "totp_secret_enc": []byte("sealed")}).Error)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.recovery.onClose = cancel
+
+	view, replayed, err := f.members.ResetTOTP(ctx, id, "reset-key-cancel")
+	require.NoError(t, err)
+	assert.False(t, replayed)
+	assert.False(t, view.TotpEnabled)
+	assert.Equal(t, []uint64{id}, f.recovery.mailed, "mailed after the cancel")
+	v, ok, _ := f.versions.GetVersion(context.Background(), strconv.FormatUint(id, 10))
+	assert.True(t, ok, "published after the cancel")
+	assert.EqualValues(t, 1, v)
+	assert.Equal(t, id, f.recovery.keys["reset-key-cancel"])
 }
 
 func TestInternalToken(t *testing.T) {

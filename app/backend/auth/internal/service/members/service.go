@@ -3,6 +3,7 @@ package members
 
 import (
 	"context"
+	"time"
 
 	"slotdemo/auth/internal/dao/loginlogd"
 	"slotdemo/auth/internal/dao/userd"
@@ -25,8 +26,14 @@ type Recovery interface {
 	CloseReenroll(ctx context.Context, userID uint64)
 	NotifyReset(ctx context.Context, u *entity.User)
 	ResetBy(ctx context.Context, key string) (uint64, bool, error)
-	MarkReset(ctx context.Context, key string, userID uint64)
+	MarkReset(ctx context.Context, key string, userID uint64) error
+	UnmarkReset(ctx context.Context, key string)
 }
+
+// afterCommit bounds the work after a reset commits (key, mail, token
+// version). It runs without the caller's cancel: a caller that gave up must
+// not leave a committed reset half done.
+const afterCommit = 5 * time.Second
 
 type Service struct {
 	mysql    db.MysqlDB
@@ -131,32 +138,42 @@ func (s *Service) SetStatus(ctx context.Context, id uint64, status string) (*mod
 //
 // key makes a retry safe: admin records the reset after this answers, so
 // a retry of a reset whose answer or record was lost must find it rather
-// than TOTP off (Conflict). It answers the member again (replayed) and
-// publishes the token version again, in case that failed the first time.
-// After the commit the key, the window and the mail come before the token
-// version, so a failure to publish leaves nothing else undone.
+// than TOTP off (Conflict). The key is kept before the transaction (a
+// failure to keep it changes nothing) and dropped if the transaction
+// fails. A retry with a kept key finds TOTP off and answers the member
+// again (replayed), publishing the token version again; finding TOTP still
+// on, the first attempt never committed and the reset runs. After the
+// commit the work runs without the caller's cancel, so a caller that gave
+// up still gets the member signed out and mailed.
 func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.UserView, bool, error) {
 	done, ok, err := s.recovery.ResetBy(ctx, key)
 	if err != nil {
 		return nil, false, err
 	}
-	if ok {
-		if done != id {
-			return nil, false, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency key used for another member")
-		}
-		u, err := s.users.FindByID(s.db(ctx), id)
-		if err != nil {
-			return nil, false, err
-		}
-		if u == nil {
-			return nil, false, errorx.NotFoundError
+	if ok && done != id {
+		return nil, false, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency key used for another member")
+	}
+	u, err := s.users.FindByID(s.db(ctx), id)
+	if err != nil {
+		return nil, false, err
+	}
+	if u == nil {
+		return nil, false, errorx.NotFoundError
+	}
+	if !u.TotpEnabled {
+		if !ok {
+			return nil, false, errorx.Errorf(errorx.ErrorCodeConflict, "totp not enabled")
 		}
 		if err := s.tokens.PublishVersion(ctx, id, u.TokenVersion); err != nil {
 			return nil, false, err
 		}
 		return model.NewUserView(u), true, nil
 	}
-	var u *entity.User
+	if !ok {
+		if err := s.recovery.MarkReset(ctx, key, id); err != nil {
+			return nil, false, err
+		}
+	}
 	var tv uint32
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
@@ -179,16 +196,18 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.
 		tv, err = s.tokens.RevokeAll(tx, id)
 		return err
 	})
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCommit)
+	defer cancel()
 	if err != nil {
+		s.recovery.UnmarkReset(pctx, key)
 		return nil, false, err
 	}
-	s.recovery.MarkReset(ctx, key, id)
-	s.recovery.CloseReenroll(ctx, id)
-	s.recovery.NotifyReset(ctx, u)
-	if err := s.tokens.PublishVersion(ctx, id, tv); err != nil {
+	s.recovery.CloseReenroll(pctx, id)
+	s.recovery.NotifyReset(pctx, u)
+	if err := s.tokens.PublishVersion(pctx, id, tv); err != nil {
 		return nil, false, err
 	}
-	after, err := s.users.FindByID(s.db(ctx), id)
+	after, err := s.users.FindByID(s.db(pctx), id)
 	if err != nil {
 		return nil, false, err
 	}
