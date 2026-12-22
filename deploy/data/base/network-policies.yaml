@@ -1,5 +1,6 @@
 # Who may reach the data stores: the backend services and their migration
-# Jobs for MySQL, the services for Redis, auth for Mailpit's SMTP. Each
+# Jobs for MySQL, the services for Redis, auth and the cluster's Alertmanager
+# (monitoring namespace, mailing slot-demo's alerts) for Mailpit's SMTP. Each
 # service still logs in to its own database only; these keep every other pod
 # (the sites, say, or one that was broken into) from connecting at all.
 # MySQL and Redis are probed by exec, so no probe needs a port. Mailpit's web
@@ -53,4 +54,6 @@ spec:
     - ports: [{ port: 8025 }]
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: auth } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: alertmanager } }
       ports: [{ port: 1025 }]

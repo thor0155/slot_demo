@@ -5,6 +5,9 @@
 # k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
 #   task k8s:grafana  Grafana on http://localhost:3000 (and its password)
+#   task k8s:mailpit  Mailpit on http://localhost:8026: the services' mails
+#                     and slot-demo's alerts
+#   task k8s:alerts:test  the alerts' promtool tests (Docker)
 #   task k8s:upgrade  after a release: k8s:apply, restarting the services on
 #                     the new latest images
 # The sites are https://{platform,play,admin}.$K8S_DOMAIN, a domain of your
@@ -39,6 +42,8 @@ vars:
   ENVOY_GATEWAY_VERSION: v1.8.3
   PROMETHEUS_CHARTS: https://prometheus-community.github.io/helm-charts
   KUBE_PROMETHEUS_STACK_VERSION: 96.9.2
+  # promtool of the Prometheus the stack runs, for k8s:alerts:test
+  PROMETHEUS_VERSION: v3.17.0
   MONITORING_NS: monitoring
 
 # Helm with --repo still reads the local repo index cache; a repository added
@@ -229,9 +234,29 @@ tasks:
       - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-grafana 3000:80
 
   prometheus:
-    desc: "Prometheus on http://localhost:9090 until Ctrl+C (its targets: /targets)"
+    desc: "Prometheus on http://localhost:9090 until Ctrl+C (its targets: /targets, the alerts: /alerts)"
     cmds:
       - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-kube-prometheus-prometheus 9090:9090
+
+  alertmanager:
+    desc: "Alertmanager on http://localhost:9093 until Ctrl+C: the alerts it holds, silences"
+    cmds:
+      - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-kube-prometheus-alertmanager 9093:9093
+
+  mailpit:
+    desc: "Mailpit on http://localhost:8026 until Ctrl+C: the services' mails and slot-demo's alerts (compose's Mailpit keeps 8025)"
+    cmds:
+      - kubectl port-forward -n {{.NS}} svc/mailpit 8026:8025
+
+  alerts:test:
+    desc: "Test deploy/monitoring's alerts with promtool, in Docker: the PrometheusRule's rules against tests/alerts.test.yaml"
+    dir: "{{.ROOT_DIR}}/deploy/monitoring"
+    env:
+      MSYS_NO_PATHCONV: "1" # Git Bash: hand docker the volume path as it is
+    cmds:
+      # promtool reads plain rule files: the PrometheusRule's spec is one
+      - docker run --rm -i mikefarah/yq:4 '.spec' - < base/alerts.yaml > tests/alerts.rules.yaml
+      - docker run --rm -v "{{.ROOT_DIR}}/deploy/monitoring/tests:/tests" -w /tests --entrypoint promtool prom/prometheus:{{.PROMETHEUS_VERSION}} test rules alerts.test.yaml
 
   # ------------------------------------------------------------- inspect
   status:

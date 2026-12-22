@@ -30,3 +30,6 @@ Thumbs.db
 
 # Task runner cache
 .task/
+
+# promtool reads this from deploy/monitoring/base/alerts.yaml (task k8s:alerts:test)
+deploy/monitoring/tests/alerts.rules.yaml

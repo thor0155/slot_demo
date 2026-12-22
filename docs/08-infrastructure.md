@@ -190,7 +190,7 @@ deploy/
 ├── data/        MySQL (StatefulSet), Redis, Mailpit, NACK Stream resources
 ├── migration/   a migration Job per service, on the release images
 ├── apps/        the services, the sites, the Gateway and its routes, the onboarding Job
-└── monitoring/  what Prometheus scrapes of slot-demo, and the Grafana dashboards
+└── monitoring/  what Prometheus scrapes of slot-demo, the alerts and where they go, the Grafana dashboards
 resources/helm/  values of the NATS, NACK and kube-prometheus-stack charts
 ```
 
@@ -221,6 +221,9 @@ task k8s:hosts                      # the hosts file line for K8S_DOMAIN
 task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes, scrape targets
 task k8s:grafana                    # Grafana on http://localhost:3000, with its admin password
 task k8s:prometheus                 # Prometheus on http://localhost:9090
+task k8s:alertmanager               # Alertmanager on http://localhost:9093
+task k8s:mailpit                    # Mailpit on http://localhost:8026: the mails, the alerts' included
+task k8s:alerts:test                # the alerts' promtool tests, in Docker
 task k8s:delete                     # the project: the namespace with its data, the ClusterIssuers, the GatewayClass, NACK's CRDs
 task k8s:delete:all                 # also cert-manager, Envoy Gateway, the monitoring stack, their CRDs and the Cloudflare token (asks first)
 ```
@@ -271,9 +274,30 @@ Both split gRPC failures as `grpcx` does ([07](07-protocol.md#internal-grpc-apis
 
 A dashboard edited in Grafana is lost when its ConfigMap is applied again. To keep a change, export its JSON (Share → Export) into `dashboards/` and apply.
 
+### Alerts
+
+`deploy/monitoring/base/alerts.yaml` is a PrometheusRule with slot-demo's alerts. The money paths come first: the requests and calls that move credits. Each of them is idempotent and retried, so an error loses no money; a sustained one means players who cannot play or top up, and deposits and adjustments that wait.
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `SlotDemoMoneyPathErrors` / `…Critical` | a server error (5xx) on a money route in the last 10 minutes, the first one of a counter too / over 5% of them for 5 minutes | warning / critical |
+| `SlotDemoMoneyPathSlow` / `…Critical` | their p99 over 1 s for 10 minutes / over 2.5 s for 5 minutes | warning / critical |
+| `SlotDemoWalletCallErrors` / `…Critical` | payment's `Deposit` or admin's `AdjustWallet` to platform ended with an error (outcome unknown) in the last 10 minutes / over 5% of them for 5 minutes | warning / critical |
+| `SlotDemoWalletCallSlow` | those calls' p99 over 1 s for 10 minutes | warning |
+| `SlotDemoServiceDown` | Prometheus cannot scrape a service's pod for 2 minutes | critical |
+| `SlotDemoServerErrors` | over 5% of a service's requests, on every route, fail for 10 minutes | warning |
+| `SlotDemoJobFailed` | a migration Job or `platform-onboard` ran out of retries | critical |
+| `SlotDemoJobStuck` | one of them has run for over 15 minutes | warning |
+
+The money routes are the provider API's `/rounds/debit`, `credit`, `rollback` and `settle` (platform), `POST /orders` and the provider's callback `/mock/notify` (payment), and an adjustment and its approval (admin). The wallet calls are counted by the caller, which also sees the calls that never reached platform. gRPC refusals are answers, not errors, as on the dashboards; a 4xx is not an error either.
+
+A warning's critical counterpart is named `<name>Critical`. The stack's own inhibition compares only the namespace and the alert's name, so a shared name would let a critical alert on one route hold back the warnings of every other route. `alertmanager-config.yaml` holds a warning back only while the critical alert for the same route (job, method, route) or call (job, service, method) fires. A counter appears with its first error already counted, which `increase()` cannot see, so the warnings also count a series that is new in their window, when it surely is: Prometheus scraped its pod 10 minutes earlier without it, or the pod's process started since. A series Prometheus merely has no history of, after its own restart (its data is in an emptyDir) or a gap in the scrapes, holds older errors and fires nothing. `alertmanager-config.yaml`, an AlertmanagerConfig, gives the alerts whose `namespace` label is `slot-demo` a route of their own (the stack's generic ones about the namespace's pods, Deployments and Jobs included) and holds back the generic `TargetDown`, `KubeJobFailed` and `KubeJobNotCompleted` while slot-demo's own alert about the same service or Job fires. They are mailed to Mailpit, as the services' mails are (`task k8s:mailpit`, http://localhost:8026), grouped by alert and service: a critical one again every hour while it fires, a warning every 4 hours, and a mail when it ends. A real cluster's overlay replaces the receiver with a team's mailbox, chat or pager. Mailpit's NetworkPolicy lets the `monitoring` namespace's Alertmanager reach its SMTP port.
+
+`deploy/monitoring/tests/alerts.test.yaml` tests every alert with promtool: series a minute apart, and the alerts that must fire, or not, at given times, with their texts. `task k8s:alerts:test` runs it in Docker, and CI's `alerts` job when `deploy/monitoring` changes. A new alert comes with its test.
+
 ## CI (GitHub Actions)
 
-[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change code under `app/`, the task files or the workflow (a change to docs or `deploy/` alone runs nothing). Within that, the `changes` job picks what to check: only the Go modules, front ends and end-to-end suites whose code changed. A change to `pkg` or to the shared `app/backend/.golangci.yml` checks every module; a change to the task files runs only `e2e` (`go` and `web` call go and npm directly), and a change to `ci.yml`, like a release, checks everything. A daily scheduled run checks every Go module on main, since govulncheck's database changes even when the code does not.
+[`ci.yml`](../.github/workflows/ci.yml) checks the pull requests and pushes to main that change code under `app/`, the task files, the workflow or the alerts in `deploy/monitoring` (a change to docs or the rest of `deploy/` alone runs nothing). Within that, the `changes` job picks what to check: only the Go modules, front ends and end-to-end suites whose code changed. A change to `pkg` or to the shared `app/backend/.golangci.yml` checks every module; a change to the task files runs only `e2e` (`go` and `web` call go and npm directly), and a change to `ci.yml`, like a release, checks everything. A daily scheduled run checks every Go module on main, since govulncheck's database changes even when the code does not.
 
 | Job | Contents |
 |---|---|
@@ -281,6 +305,7 @@ A dashboard edited in Grafana is lost when its ConfigMap is applied again. To ke
 | `proto` | `buf format` and `buf lint` of `app/backend/proto`, `pkg/pb` up to date with it (`buf generate` changes nothing), and `buf breaking` against the base commit (the pull request's base, or the commit before a push). Only when `proto/`, the buf files or `pkg/pb` changed. See [07-protocol.md](07-protocol.md#internal-grpc-apis). |
 | `web` (one per front end) | The platform site and the back office build (type check included) and run their unit tests; the game client runs its unit tests (its type check needs the Cocos editor's `temp/`). Only the front ends that changed. |
 | `e2e` | Builds the images from the commit, starts the compose stack and runs every service's end-to-end suite; on failure the services' logs are uploaded as the `e2e-compose-logs` artifact. The image layers are cached in the GitHub Actions cache: with unchanged code an image only links again, since the build metadata changes every build. Only when the backend, `app/infra`, compose or a task file changed. The Cocos build needs a GUI, so CI has no game client image: an nginx answers on its port for the conformance checks. |
+| `alerts` | promtool tests the alerts of `deploy/monitoring` against `tests/alerts.test.yaml`, as `task k8s:alerts:test` does. Only when `deploy/monitoring` changed. |
 
 Locally, `task backend:lint` and `task backend:vuln` run the same golangci-lint and govulncheck versions (golangci-lint v2: a v1 binary cannot read the config).
 

@@ -214,7 +214,7 @@ slot_demo/
 
    進行順序：9.1、9.4、9.5、9.2、9.3。
 10. 以 Grafana 做可觀測性：服務或內部 API 出問題時能及時知道，先做 Kubernetes（之後 compose 也可以跑同一套）
-   - **10.1** metrics：go-framework 的 `grpcserver`、`grpcx` 與 HTTP server 依 method 統計呼叫數、錯誤與延遲（Prometheus 格式，每個服務提供 `/metrics`）；叢集安裝 kube-prometheus-stack（Prometheus、Grafana、Alertmanager）；Grafana 上建立各服務與內部 RPC 的 dashboard
-   - **10.2** 告警：Alertmanager 依錯誤率與延遲設定規則，先從金流路徑（扣款、派彩、儲值入帳、人工調整）以及上架、migration Job 開始
+   - **10.1** metrics：go-framework 的 `grpcserver`、`grpcx` 與 HTTP server 依 method 統計呼叫數、錯誤與延遲（Prometheus 格式，每個服務提供 `/metrics`）；叢集安裝 kube-prometheus-stack（Prometheus、Grafana、Alertmanager）；Grafana 上建立各服務與內部 RPC 的 dashboard ✅
+   - **10.2** 告警：Alertmanager 依錯誤率與延遲設定規則，先從金流路徑（扣款、派彩、儲值入帳、人工調整）以及上架、migration Job 開始，寄到 Mailpit ✅
    - **10.3** 集中 log：Loki 收集所有 pod 的 log，在 Grafana 上與 metrics 一起查詢
    - **10.4** tracing：OpenTelemetry 讓 trace id 跨 HTTP、gRPC 與 NATS 傳遞；Tempo 儲存 trace，從 Grafana 開啟
