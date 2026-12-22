@@ -3,6 +3,7 @@ import { Alert, Button, Flex, Form, Input, Modal, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useServices } from '../context';
 import { errorText } from '../format';
+import { useI18n } from '../i18n';
 
 /**
  * Asks for a fresh TOTP code when a sensitive action needs one (step-up,
@@ -12,6 +13,7 @@ import { errorText } from '../format';
  */
 export default function StepUpDialog() {
     const { session } = useServices();
+    const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<unknown>(null);
@@ -53,7 +55,7 @@ export default function StepUpDialog() {
     return (
         <Modal
             open={open}
-            title="Confirm with your authenticator"
+            title={t('stepup.title')}
             footer={null}
             onCancel={() => {
                 if (!busy) close(false);
@@ -62,20 +64,20 @@ export default function StepUpDialog() {
             data-testid="step-up"
         >
             <Typography.Paragraph type="secondary">
-                This change needs a fresh code from your authenticator app. One code covers your changes of the next few minutes.
+                {t('stepup.hint')}
             </Typography.Paragraph>
             {/* its own name: the field ids must not clash with the form it opens over */}
             <Form name="step-up" layout="vertical" onFinish={submit} requiredMark={false}>
-                <Form.Item name="code" label="Authentication code" rules={[{ required: true, pattern: /^\d{6}$/, message: 'Enter the 6 digits' }]}>
+                <Form.Item name="code" label={t('common.code')} rules={[{ required: true, pattern: /^\d{6}$/, message: t('common.code6') }]}>
                     <Input prefix={<SafetyOutlined />} inputMode="numeric" maxLength={6} autoComplete="one-time-code" autoFocus />
                 </Form.Item>
-                {error !== null && <Alert type="error" showIcon title={errorText(error)} style={{ marginBottom: 16 }} />}
+                {error !== null && <Alert type="error" showIcon title={errorText(t, error)} style={{ marginBottom: 16 }} />}
                 <Flex justify="end" gap={8}>
                     <Button onClick={() => close(false)} disabled={busy}>
-                        Cancel
+                        {t('common.cancel')}
                     </Button>
                     <Button type="primary" htmlType="submit" loading={busy}>
-                        Confirm
+                        {t('common.confirm')}
                     </Button>
                 </Flex>
             </Form>

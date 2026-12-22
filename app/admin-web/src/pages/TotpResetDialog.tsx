@@ -5,6 +5,7 @@ import type { Member } from '../api/admin';
 import { useServices } from '../context';
 import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { errorText } from '../format';
+import { useI18n } from '../i18n';
 
 /**
  * Turns a member's two-step verification off: for a member who lost the
@@ -14,6 +15,7 @@ import { errorText } from '../format';
  */
 export default function TotpResetDialog({ member, onClose }: { member: Pick<Member, 'id' | 'email'>; onClose: () => void }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const { message } = App.useApp();
     const queries = useQueryClient();
     // one key for the dialog: a retry after an error (the answer lost, say)
@@ -24,7 +26,7 @@ export default function TotpResetDialog({ member, onClose }: { member: Pick<Memb
     const reset = useMutation({
         mutationFn: (reason: string) => api.resetMemberTotp(member.id, reason, key),
         onSuccess: () => {
-            message.success(`2FA of ${member.email} turned off`);
+            message.success(t('totp.done', { email: member.email }));
             void queries.invalidateQueries({ queryKey: ['member', member.id] });
             void queries.invalidateQueries({ queryKey: ['audit'] });
         },
@@ -33,23 +35,21 @@ export default function TotpResetDialog({ member, onClose }: { member: Pick<Memb
     return (
         <Modal
             open
-            title={`Reset 2FA of ${member.email}`}
-            okText="Turn 2FA off"
+            title={t('totp.title', { email: member.email })}
+            okText={t('totp.ok')}
             okButtonProps={{ danger: true }}
             onOk={() => form.submit()}
             {...lockWhile(reset.isPending, onClose)}
         >
             <Typography.Paragraph type="secondary">
-                Only for a member who lost the authenticator app and every recovery code. Check who is asking first: the request should come from the
-                account's email, and the member should know details only they would (recent top-ups, when they joined).
+                {t('totp.hint1')}
             </Typography.Paragraph>
             <Typography.Paragraph type="secondary">
-                Two-step verification and the recovery codes are removed, every session of the member ends, and the member is mailed. They sign in
-                with the password and can turn it on again.
+                {t('totp.hint2')}
             </Typography.Paragraph>
-            {reset.error && <Alert type="error" showIcon title={errorText(reset.error)} style={{ marginBottom: 12 }} />}
+            {reset.error && <Alert type="error" showIcon title={errorText(t, reset.error)} style={{ marginBottom: 12 }} />}
             <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => reset.mutate(v.reason.trim(), { onSuccess: onClose })}>
-                <Form.Item name="reason" label="Reason" extra="How you checked who is asking: it goes to the audit log" rules={reasonRule}>
+                <Form.Item name="reason" label={t('common.reason')} extra={t('totp.reasonHint')} rules={reasonRule(t)}>
                     <Input.TextArea rows={2} maxLength={255} autoFocus />
                 </Form.Item>
             </Form>

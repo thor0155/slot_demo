@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Announcement, Game, Member } from '../../src/api/admin';
 import AppRoutes from '../../src/App';
 import { phaseOf } from '../../src/pages/Announcements';
+import { messages } from '../../src/i18n';
 import { admin, fail, ok, renderWith, session, type Handler } from './helpers';
 
 afterEach(cleanup);
@@ -76,7 +77,7 @@ describe('Games', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
         await waitFor(() => expect(v.calls.find((c) => c.method === 'PUT')).toBeTruthy());
         expect(v.calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ provider: 'slotdemo', name: 'Copy', create: true });
-        expect(await within(dialog).findByText('Conflict')).toBeTruthy();
+        expect(await within(dialog).findByText(messages.en['err.Conflict'])).toBeTruthy();
     });
 
     it('checks a new game code', async () => {
@@ -108,7 +109,7 @@ describe('Games', () => {
         const dialog = await screen.findByRole('dialog');
         fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'retired' } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
-        expect(await within(dialog).findByText('NotFound')).toBeTruthy();
+        expect(await within(dialog).findByText(messages.en['err.NotFound'])).toBeTruthy();
         expect(v.calls.find((c) => c.method === 'DELETE')?.body).toEqual({ reason: 'retired' });
     });
 });
@@ -132,7 +133,7 @@ describe('Announcements', () => {
         const dialog = await screen.findByRole('dialog');
         fireEvent.change(within(dialog).getByLabelText('Text'), { target: { value: ' Maintenance at 3 am ' } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
-        expect(await within(dialog).findByText('Unavailable')).toBeTruthy();
+        expect(await within(dialog).findByText('Something went wrong (Unavailable).')).toBeTruthy();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         const bodies = v.calls.filter((c) => c.method === 'POST').map((c) => c.body as { idempotency_key: string });

@@ -2,6 +2,7 @@ import { Flex, Result, Spin } from 'antd';
 import { Navigate, Route, Routes } from 'react-router';
 import type { Permission } from './api/admin';
 import { useSession } from './context';
+import { useI18n } from './i18n';
 import Account from './pages/Account';
 import Admins from './pages/Admins';
 import Announcements from './pages/Announcements';
@@ -23,7 +24,12 @@ import TopPlayers from './pages/TopPlayers';
 /** A page the role may open; the menu hides it anyway, the backend checks it. */
 function Allowed({ perm, children }: { perm: Permission | Permission[]; children: React.ReactNode }) {
     const permissions = useSession((s) => s.admin?.permissions ?? []);
-    return [perm].flat().some((p) => permissions.includes(p)) ? children : <Result status="403" title="Not allowed" subTitle="Your role cannot open this page." />;
+    const { t } = useI18n();
+    return [perm].flat().some((p) => permissions.includes(p)) ? (
+        children
+    ) : (
+        <Result status="403" title={t('common.notAllowed')} subTitle={t('common.notAllowedPage')} />
+    );
 }
 
 export default function AppRoutes() {

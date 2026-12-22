@@ -6,6 +6,7 @@ import { lazy, Suspense, useState } from 'react';
 import type { PaymentPeriod } from '../api/admin';
 import { useServices } from '../context';
 import { credits, errorText } from '../format';
+import { locale, useI18n, type MessageKey } from '../i18n';
 import { count, dayRange, defaultRange, ExportButton, PeriodCell, PeriodPicker, Tiles, type Period } from './reports';
 
 const ReportChart = lazy(() => import('./ReportChart'));
@@ -13,7 +14,7 @@ const ReportChart = lazy(() => import('./ReportChart'));
 const right = 'right' as const;
 
 /** Simulated TWD, whole dollars. */
-export const twd = (v: number) => `TWD ${v.toLocaleString('en-US')}`;
+export const twd = (v: number) => `TWD ${v.toLocaleString(locale())}`;
 
 export function paymentTotals(rows: PaymentPeriod[]) {
     const t = { paid_amount: 0, credited_credits: 0, created: 0, paid: 0, credited: 0, failed: 0, expired: 0 };
@@ -25,6 +26,7 @@ export function paymentTotals(rows: PaymentPeriod[]) {
 
 export default function PaymentReports() {
     const { api } = useServices();
+    const { t } = useI18n();
     const [period, setPeriod] = useState<Period>({ group: 'day', range: defaultRange('day') });
     const [byPack, setByPack] = useState(false);
     const range = dayRange(period.group, period.range);
@@ -40,56 +42,56 @@ export default function PaymentReports() {
         enabled: byPack,
     });
     const chart = report.data ?? [];
-    const t = paymentTotals(chart);
+    const sum = paymentTotals(chart);
     const table = byPack ? packs : report;
     const rows = table.data ?? [];
-    const unit = { day: 'day', month: 'month', year: 'year' }[period.group];
+    const by = t(`reports.by.${period.group}` as MessageKey);
 
     const columns = [
-        { title: 'Period', dataIndex: 'period', fixed: 'left' as const, render: (p: string, r: PaymentPeriod) => <PeriodCell period={p} closed={r.closed} /> },
-        ...(byPack ? [{ title: 'Pack', dataIndex: 'pack_code' }] : []),
-        { title: 'Cash-in', dataIndex: 'paid_amount', align: right, render: (v: number) => <span className="nowrap amount">{twd(v)}</span> },
-        { title: 'Credits issued', dataIndex: 'credited_credits', align: right, render: (v: number) => <span className="nowrap amount">{credits(v)}</span> },
-        { title: 'Created', dataIndex: 'created', align: right, render: count },
-        { title: 'Paid', dataIndex: 'paid', align: right, render: count },
-        { title: 'Credited', dataIndex: 'credited', align: right, render: count },
-        { title: 'Failed', dataIndex: 'failed', align: right, render: count },
-        { title: 'Expired', dataIndex: 'expired', align: right, render: count },
+        { title: t('reports.period'), dataIndex: 'period', fixed: 'left' as const, render: (p: string, r: PaymentPeriod) => <PeriodCell period={p} closed={r.closed} /> },
+        ...(byPack ? [{ title: t('records.pack'), dataIndex: 'pack_code' }] : []),
+        { title: t('payrep.cashIn'), dataIndex: 'paid_amount', align: right, render: (v: number) => <span className="nowrap amount">{twd(v)}</span> },
+        { title: t('payrep.issued'), dataIndex: 'credited_credits', align: right, render: (v: number) => <span className="nowrap amount">{credits(v)}</span> },
+        { title: t('payrep.created'), dataIndex: 'created', align: right, render: count },
+        { title: t('payrep.paid'), dataIndex: 'paid', align: right, render: count },
+        { title: t('order.credited'), dataIndex: 'credited', align: right, render: count },
+        { title: t('order.failed'), dataIndex: 'failed', align: right, render: count },
+        { title: t('order.expired'), dataIndex: 'expired', align: right, render: count },
     ];
 
     return (
         <Flex vertical gap={16}>
             <Flex justify="space-between" align="center" wrap gap={12}>
                 <Typography.Title level={3} style={{ margin: 0 }}>
-                    Payments
+                    {t('nav.paymentReports')}
                 </Typography.Title>
                 <Flex gap={8} wrap align="center">
                     <PeriodPicker value={period} onChange={setPeriod} />
                     <Flex gap={6} align="center">
                         <Switch checked={byPack} onChange={setByPack} size="small" data-testid="by-pack" />
-                        <Typography.Text>By pack</Typography.Text>
+                        <Typography.Text>{t('payrep.byPack')}</Typography.Text>
                     </Flex>
-                    <Button icon={<ReloadOutlined />} aria-label="Reload" onClick={() => void Promise.all([report.refetch(), byPack && packs.refetch()])} />
+                    <Button icon={<ReloadOutlined />} aria-label={t('common.reload')} onClick={() => void Promise.all([report.refetch(), byPack && packs.refetch()])} />
                 </Flex>
             </Flex>
-            {(report.error || table.error) && <Typography.Text type="danger">{errorText(report.error ?? table.error)}</Typography.Text>}
+            {(report.error || table.error) && <Typography.Text type="danger">{errorText(t, report.error ?? table.error)}</Typography.Text>}
             <Tiles
                 loading={report.isLoading}
                 tiles={[
-                    { title: 'Cash-in', value: twd(t.paid_amount), hint: 'Orders paid, by the day they were paid' },
-                    { title: 'Credits issued', value: credits(t.credited_credits), hint: 'Credits of the orders credited, by the day they were credited' },
-                    { title: 'Orders paid', value: count(t.paid) },
-                    { title: 'Orders failed', value: count(t.failed) },
-                    { title: 'Orders expired', value: count(t.expired) },
+                    { title: t('payrep.cashIn'), value: twd(sum.paid_amount), hint: t('payrep.cashInHint') },
+                    { title: t('payrep.issued'), value: credits(sum.credited_credits), hint: t('payrep.issuedHint') },
+                    { title: t('payrep.ordersPaid'), value: count(sum.paid) },
+                    { title: t('payrep.ordersFailed'), value: count(sum.failed) },
+                    { title: t('payrep.ordersExpired'), value: count(sum.expired) },
                 ]}
             />
-            <Card title="Cash-in (TWD)" size="small">
+            <Card title={t('payrep.cashInTwd')} size="small">
                 <Suspense fallback={<Spin />}>
-                    <ReportChart unit="TWD" periods={chart.map((r) => r.period)} series={[{ name: 'Cash-in', type: 'bar', data: chart.map((r) => r.paid_amount) }]} />
+                    <ReportChart unit="TWD" periods={chart.map((r) => r.period)} series={[{ name: t('payrep.cashIn'), type: 'bar', data: chart.map((r) => r.paid_amount) }]} />
                 </Suspense>
             </Card>
             <Card
-                title={byPack ? `By ${unit} and pack` : `By ${unit}`}
+                title={byPack ? t('payrep.byAndPack', { by }) : by}
                 size="small"
                 extra={<ExportButton report="payments" query={{ ...range, group: period.group, by: byPack ? 'pack' : undefined }} disabled={!rows.length} />}
             >
@@ -105,8 +107,7 @@ export default function PaymentReports() {
                 />
             </Card>
             <Typography.Text type="secondary">
-                Top-ups are simulated: the only provider is the mock one. Orders are counted by the day they were created; failed and expired ones too. Paid and credited orders count on
-                the day they were paid or credited.
+                {t('payrep.note')}
             </Typography.Text>
         </Flex>
     );

@@ -5,41 +5,44 @@ import { useState } from 'react';
 import type { AuditLog, AuditQuery } from '../api/admin';
 import { useServices } from '../context';
 import { dateTime } from '../format';
+import { useI18n, type MessageKey } from '../i18n';
 
-const actions: Record<string, { label: string; color: string }> = {
-    'auth.login': { label: 'Sign-in', color: 'default' },
-    'self.password_change': { label: 'Password change', color: 'blue' },
-    'admin.create': { label: 'Admin created', color: 'green' },
-    'admin.update': { label: 'Admin changed', color: 'gold' },
-    'admin.totp_reset': { label: '2FA reset', color: 'red' },
-    'admin.password_reset': { label: 'Password reset (CLI)', color: 'red' },
-    'admin.step_up': { label: 'Step-up (fresh 2FA code)', color: 'default' },
-    'member.status': { label: 'Member ban/unban', color: 'volcano' },
-    'wallet.adjust': { label: 'Wallet adjustment', color: 'magenta' },
-    'wallet.adjust_request': { label: 'Adjustment requested', color: 'magenta' },
-    'wallet.adjust_reject': { label: 'Adjustment rejected', color: 'magenta' },
-    'member.kick': { label: 'Member kicked', color: 'orange' },
-    'member.totp_reset': { label: 'Member 2FA reset', color: 'red' },
-    'game.put': { label: 'Game saved', color: 'cyan' },
-    'game.icon': { label: 'Game icon', color: 'cyan' },
-    'game.delete': { label: 'Game removed', color: 'red' },
-    'announcement.create': { label: 'Announcement added', color: 'purple' },
-    'announcement.update': { label: 'Announcement changed', color: 'purple' },
-    'announcement.delete': { label: 'Announcement deleted', color: 'purple' },
-    'report.export': { label: 'Report exported', color: 'gold' },
-    'recon.start': { label: 'Reconciliation started', color: 'gold' },
-    'recon.resolve': { label: 'Issue resolved', color: 'gold' },
+const actions: Record<string, { label: MessageKey; color: string }> = {
+    'auth.login': { label: 'audit.action.auth.login', color: 'default' },
+    'self.password_change': { label: 'audit.action.self.password_change', color: 'blue' },
+    'admin.create': { label: 'audit.action.admin.create', color: 'green' },
+    'admin.update': { label: 'audit.action.admin.update', color: 'gold' },
+    'admin.totp_reset': { label: 'audit.action.admin.totp_reset', color: 'red' },
+    'admin.password_reset': { label: 'audit.action.admin.password_reset', color: 'red' },
+    'admin.step_up': { label: 'audit.action.admin.step_up', color: 'default' },
+    'member.status': { label: 'audit.action.member.status', color: 'volcano' },
+    'wallet.adjust': { label: 'audit.action.wallet.adjust', color: 'magenta' },
+    'wallet.adjust_request': { label: 'audit.action.wallet.adjust_request', color: 'magenta' },
+    'wallet.adjust_reject': { label: 'audit.action.wallet.adjust_reject', color: 'magenta' },
+    'member.kick': { label: 'audit.action.member.kick', color: 'orange' },
+    'member.totp_reset': { label: 'audit.action.member.totp_reset', color: 'red' },
+    'game.put': { label: 'audit.action.game.put', color: 'cyan' },
+    'game.icon': { label: 'audit.action.game.icon', color: 'cyan' },
+    'game.delete': { label: 'audit.action.game.delete', color: 'red' },
+    'announcement.create': { label: 'audit.action.announcement.create', color: 'purple' },
+    'announcement.update': { label: 'audit.action.announcement.update', color: 'purple' },
+    'announcement.delete': { label: 'audit.action.announcement.delete', color: 'purple' },
+    'report.export': { label: 'audit.action.report.export', color: 'gold' },
+    'recon.start': { label: 'audit.action.recon.start', color: 'gold' },
+    'recon.resolve': { label: 'audit.action.recon.resolve', color: 'gold' },
 };
 
 function ActionTag({ action }: { action: string }) {
+    const { t } = useI18n();
     const a = actions[action];
-    return <Tag color={a?.color}>{a?.label ?? action}</Tag>;
+    return <Tag color={a?.color}>{a ? t(a.label) : action}</Tag>;
 }
 
 /** before → after, one row per field that changed. */
 function Changes({ log }: { log: AuditLog }) {
+    const { t } = useI18n();
     const keys = [...new Set([...Object.keys(log.before ?? {}), ...Object.keys(log.after ?? {})])];
-    if (!keys.length) return <Typography.Text type="secondary">No values recorded.</Typography.Text>;
+    if (!keys.length) return <Typography.Text type="secondary">{t('audit.noValues')}</Typography.Text>;
     const show = (v: unknown) => (v === undefined ? '—' : String(v));
     return (
         <Descriptions size="small" column={1} bordered>
@@ -59,20 +62,21 @@ function Changes({ log }: { log: AuditLog }) {
 /** Every write made by an admin, newest first (super admins). */
 export default function AuditLogs() {
     const { api } = useServices();
+    const { t } = useI18n();
     const [query, setQuery] = useState<AuditQuery>({ page: 1, size: 20 });
     const logs = useQuery({ queryKey: ['audit', query], queryFn: () => api.auditLogs(query) });
 
     const columns = [
-        { title: 'Time', dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
-        { title: 'Admin', dataIndex: 'admin_email' },
-        { title: 'Action', dataIndex: 'action', render: (a: string) => <ActionTag action={a} /> },
-        { title: 'Target', key: 'target', render: (_: unknown, l: AuditLog) => `${l.target_type} #${l.target_id}` },
-        { title: 'Reason', dataIndex: 'reason', render: (r: string) => r || <Typography.Text type="secondary">—</Typography.Text> },
+        { title: t('common.time'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
+        { title: t('audit.admin'), dataIndex: 'admin_email' },
+        { title: t('audit.action'), dataIndex: 'action', render: (a: string) => <ActionTag action={a} /> },
+        { title: t('audit.target'), key: 'target', render: (_: unknown, l: AuditLog) => `${l.target_type} #${l.target_id}` },
+        { title: t('common.reason'), dataIndex: 'reason', render: (r: string) => r || <Typography.Text type="secondary">—</Typography.Text> },
         { title: 'IP', dataIndex: 'ip' },
     ];
 
     return (
-        <Card title="Audit log" extra={<Button icon={<ReloadOutlined />} onClick={() => void logs.refetch()} aria-label="Reload" />}>
+        <Card title={t('nav.auditLogs')} extra={<Button icon={<ReloadOutlined />} onClick={() => void logs.refetch()} aria-label={t('common.reload')} />}>
             <Form
                 layout="inline"
                 onFinish={(v: { action?: string; target_id?: string }) => setQuery({ page: 1, size: query.size, action: v.action, target_id: v.target_id?.trim() })}
@@ -81,16 +85,16 @@ export default function AuditLogs() {
                 <Form.Item name="action">
                     <Select
                         allowClear
-                        placeholder="Any action"
+                        placeholder={t('audit.anyAction')}
                         style={{ width: 200 }}
-                        options={Object.entries(actions).map(([value, a]) => ({ value, label: a.label }))}
+                        options={Object.entries(actions).map(([value, a]) => ({ value, label: t(a.label) }))}
                     />
                 </Form.Item>
                 <Form.Item name="target_id">
-                    <Input placeholder="Target id" allowClear style={{ width: 160 }} />
+                    <Input placeholder={t('audit.targetId')} allowClear style={{ width: 160 }} />
                 </Form.Item>
                 <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
-                    Search
+                    {t('common.search')}
                 </Button>
             </Form>
             <Table<AuditLog>

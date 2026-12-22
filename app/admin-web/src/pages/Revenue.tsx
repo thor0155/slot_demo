@@ -7,6 +7,7 @@ import { lazy, Suspense, useState } from 'react';
 import type { GameFigures, RevenuePeriod } from '../api/admin';
 import { useServices } from '../context';
 import { credits, errorText, signedCredits } from '../format';
+import { useI18n, type MessageKey } from '../i18n';
 import { count, dayRange, defaultRange, ExportButton, percent, PeriodCell, PeriodPicker, Tiles, type Period } from './reports';
 
 const ReportChart = lazy(() => import('./ReportChart'));
@@ -35,81 +36,82 @@ export function totals(rows: RevenuePeriod[]) {
 
 export default function Revenue() {
     const { api } = useServices();
+    const { t } = useI18n();
     const [period, setPeriod] = useState<Period>({ group: 'day', range: defaultRange('day') });
     const range = dayRange(period.group, period.range);
     const summary = useQuery({ queryKey: ['revenue', range, period.group], queryFn: () => api.revenue(range, period.group) });
     const games = useQuery({ queryKey: ['game-report', range, period.group], queryFn: () => api.gameReport(range, period.group) });
     const rows = summary.data ?? [];
-    const t = totals(rows);
-    const unit = { day: 'day', month: 'month', year: 'year' }[period.group];
+    const sum = totals(rows);
+    const by = t(`reports.by.${period.group}` as MessageKey);
 
     const columns = [
-        { title: 'Period', dataIndex: 'period', fixed: 'left' as const, render: (p: string, r: RevenuePeriod) => <PeriodCell period={p} closed={r.closed} /> },
-        { title: 'Bets', dataIndex: 'bets', align: right, render: money },
-        { title: 'Wins', dataIndex: 'wins', align: right, render: money },
+        { title: t('reports.period'), dataIndex: 'period', fixed: 'left' as const, render: (p: string, r: RevenuePeriod) => <PeriodCell period={p} closed={r.closed} /> },
+        { title: t('chart.bets'), dataIndex: 'bets', align: right, render: money },
+        { title: t('chart.wins'), dataIndex: 'wins', align: right, render: money },
         { title: 'GGR', dataIndex: 'ggr', align: right, render: signed },
         { title: 'RTP', dataIndex: 'rtp', align: right, render: (v: number, r: RevenuePeriod) => (r.bets > 0 ? percent(v) : '—') },
-        { title: 'Bonuses', dataIndex: 'bonuses', align: right, render: money },
+        { title: t('revenue.bonuses'), dataIndex: 'bonuses', align: right, render: money },
         { title: 'NGR', dataIndex: 'ngr', align: right, render: signed },
-        { title: 'Corrections', dataIndex: 'adjustments', align: right, render: signed },
-        { title: 'Top-ups', dataIndex: 'deposits', align: right, render: money },
-        { title: 'Rounds', dataIndex: 'rounds', align: right, render: count },
-        { title: 'Players', dataIndex: 'players', align: right, render: count },
-        { title: 'New wallets', dataIndex: 'new_wallets', align: right, render: count },
+        { title: t('revenue.corrections'), dataIndex: 'adjustments', align: right, render: signed },
+        { title: t('member.topUps'), dataIndex: 'deposits', align: right, render: money },
+        { title: t('chart.rounds'), dataIndex: 'rounds', align: right, render: count },
+        { title: t('revenue.players'), dataIndex: 'players', align: right, render: count },
+        { title: t('revenue.newWallets'), dataIndex: 'new_wallets', align: right, render: count },
     ];
     const gameColumns = [
-        { title: 'Game', dataIndex: 'game_code' },
-        { title: 'Provider', dataIndex: 'provider', render: (p: string) => p || <Typography.Text type="secondary">not in the catalog</Typography.Text> },
-        { title: 'Bets', dataIndex: 'bets', align: right, render: money },
-        { title: 'Wins', dataIndex: 'wins', align: right, render: money },
+        { title: t('dashboard.game'), dataIndex: 'game_code' },
+        { title: t('revenue.provider'), dataIndex: 'provider', render: (p: string) => p || <Typography.Text type="secondary">{t('revenue.notInCatalog')}</Typography.Text> },
+        { title: t('chart.bets'), dataIndex: 'bets', align: right, render: money },
+        { title: t('chart.wins'), dataIndex: 'wins', align: right, render: money },
         { title: 'GGR', dataIndex: 'ggr', align: right, render: signed },
         { title: 'RTP', dataIndex: 'rtp', align: right, render: (v: number, g: GameFigures) => (g.bets > 0 ? percent(v) : '—') },
-        { title: 'Rounds', dataIndex: 'rounds', align: right, render: count },
-        { title: 'Players', dataIndex: 'players', align: right, render: count },
+        { title: t('chart.rounds'), dataIndex: 'rounds', align: right, render: count },
+        { title: t('revenue.players'), dataIndex: 'players', align: right, render: count },
     ];
 
     return (
         <Flex vertical gap={16}>
             <Flex justify="space-between" align="center" wrap gap={12}>
                 <Typography.Title level={3} style={{ margin: 0 }}>
-                    Revenue
+                    {t('nav.revenue')}
                 </Typography.Title>
                 <Flex gap={8} wrap>
                     <PeriodPicker value={period} onChange={setPeriod} />
-                    <Button icon={<ReloadOutlined />} aria-label="Reload" onClick={() => void Promise.all([summary.refetch(), games.refetch()])} />
+                    <Button icon={<ReloadOutlined />} aria-label={t('common.reload')} onClick={() => void Promise.all([summary.refetch(), games.refetch()])} />
                 </Flex>
             </Flex>
-            {summary.error && <Typography.Text type="danger">{errorText(summary.error)}</Typography.Text>}
+            {summary.error && <Typography.Text type="danger">{errorText(t, summary.error)}</Typography.Text>}
             <Tiles
                 loading={summary.isLoading}
                 tiles={[
-                    { title: 'Bets', value: credits(t.bets), hint: 'Stakes that stood: bets less refunded bets' },
-                    { title: 'Wins', value: credits(t.wins) },
-                    { title: 'GGR', value: signedCredits(t.ggr), hint: 'Bets − wins', tone: t.ggr < 0 ? 'down' : undefined },
-                    { title: 'RTP', value: t.bets > 0 ? percent(t.rtp) : '—', hint: 'Wins ÷ bets' },
-                    { title: 'Bonuses', value: credits(t.bonuses), hint: 'Signup bonuses and the bonuses admins gave' },
-                    { title: 'NGR', value: signedCredits(t.ngr), hint: 'GGR − bonuses', tone: t.ngr < 0 ? 'down' : undefined },
+                    { title: t('chart.bets'), value: credits(sum.bets), hint: t('revenue.betsHint') },
+                    { title: t('chart.wins'), value: credits(sum.wins) },
+                    { title: 'GGR', value: signedCredits(sum.ggr), hint: t('revenue.ggrHint'), tone: sum.ggr < 0 ? 'down' : undefined },
+                    { title: 'RTP', value: sum.bets > 0 ? percent(sum.rtp) : '—', hint: t('revenue.rtpHint') },
+                    { title: t('revenue.bonuses'), value: credits(sum.bonuses), hint: t('revenue.bonusesHint') },
+                    { title: 'NGR', value: signedCredits(sum.ngr), hint: t('revenue.ngrHint'), tone: sum.ngr < 0 ? 'down' : undefined },
                     {
-                        title: 'Active players',
-                        value: count(t.players),
-                        hint: rows.length > 1 ? `The most in one ${unit}: a player of several ${unit}s counts in each` : 'Players with a round in the period',
+                        title: t('dashboard.activePlayers'),
+                        value: count(sum.players),
+                        hint: rows.length > 1 ? t(`revenue.playersHint.${period.group}` as MessageKey) : t('revenue.playersHint'),
                     },
                 ]}
             />
-            <Card title="Trend (credits)" size="small">
+            <Card title={t('revenue.trend')} size="small">
                 <Suspense fallback={<Spin />}>
                     <ReportChart
-                        unit="Credits"
+                        unit={t('common.credits')}
                         periods={rows.map((r) => r.period)}
                         series={[
                             { name: 'GGR', type: 'bar', data: rows.map((r) => r.ggr / 100) },
                             { name: 'NGR', type: 'bar', data: rows.map((r) => r.ngr / 100) },
-                            { name: 'Bets', type: 'line', data: rows.map((r) => r.bets / 100) },
+                            { name: t('chart.bets'), type: 'line', data: rows.map((r) => r.bets / 100) },
                         ]}
                     />
                 </Suspense>
             </Card>
-            <Card title={`By ${unit}`} size="small" extra={<ExportButton report="revenue" query={{ ...range, group: period.group }} disabled={!rows.length} />}>
+            <Card title={by} size="small" extra={<ExportButton report="revenue" query={{ ...range, group: period.group }} disabled={!rows.length} />}>
                 <Table<RevenuePeriod>
                     rowKey="period"
                     size="small"
@@ -121,8 +123,8 @@ export default function Revenue() {
                     data-testid="revenue-table"
                 />
             </Card>
-            <Card title="By game" size="small" extra={<ExportButton report="games" query={{ ...range, group: period.group }} disabled={!games.data?.length} />}>
-                {games.error && <Typography.Text type="danger">{errorText(games.error)}</Typography.Text>}
+            <Card title={t('revenue.byGame')} size="small" extra={<ExportButton report="games" query={{ ...range, group: period.group }} disabled={!games.data?.length} />}>
+                {games.error && <Typography.Text type="danger">{errorText(t, games.error)}</Typography.Text>}
                 <Table<GameFigures>
                     rowKey="game_code"
                     size="small"
@@ -135,7 +137,7 @@ export default function Revenue() {
                 />
             </Card>
             <Typography.Text type="secondary">
-                Credits, by the day each ledger entry was written ({range.from} to {range.to}). A period still changing has a day not closed yet. Corrections are not in NGR.
+                {t('revenue.note', { from: range.from, to: range.to })}
             </Typography.Text>
         </Flex>
     );

@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import type { Member, MemberStatus } from '../api/admin';
 import { useCan, useServices } from '../context';
 import { dateTime, errorText } from '../format';
+import { useI18n } from '../i18n';
 import KickDialog from './KickDialog';
 import { MemberStatusBadge } from './Members';
 
@@ -15,6 +16,7 @@ const refreshEvery = 15_000;
 /** Members with a game session open, across every game node. */
 export default function Online() {
     const { api } = useServices();
+    const { t } = useI18n();
     const canKick = useCan('members.kick');
     const [page, setPage] = useState({ page: 1, size: 20 });
     const [kicking, setKicking] = useState<Member | null>(null);
@@ -22,7 +24,7 @@ export default function Online() {
 
     const columns = [
         {
-            title: 'Member',
+            title: t('common.member'),
             key: 'member',
             render: (_: unknown, m: Member) => (
                 <Flex vertical>
@@ -33,17 +35,17 @@ export default function Online() {
                 </Flex>
             ),
         },
-        { title: 'Id', dataIndex: 'id', render: (id: string) => <Typography.Text type="secondary">#{id}</Typography.Text> },
-        { title: 'Status', dataIndex: 'status', render: (s: MemberStatus) => <MemberStatusBadge status={s} /> },
-        { title: 'Last sign-in', dataIndex: 'last_login_at', render: (v: string | null) => <span className="nowrap">{dateTime(v)}</span> },
+        { title: t('common.id'), dataIndex: 'id', render: (id: string) => <Typography.Text type="secondary">#{id}</Typography.Text> },
+        { title: t('common.status'), dataIndex: 'status', render: (s: MemberStatus) => <MemberStatusBadge status={s} /> },
+        { title: t('common.lastSignIn'), dataIndex: 'last_login_at', render: (v: string | null) => <span className="nowrap">{dateTime(v)}</span> },
         ...(canKick
             ? [
                   {
-                      title: 'Actions',
+                      title: t('common.actions'),
                       key: 'actions',
                       render: (_: unknown, m: Member) => (
-                          <Tooltip title="Kick">
-                              <Button type="text" danger icon={<DisconnectOutlined />} onClick={() => setKicking(m)} aria-label={`Kick ${m.email}`} />
+                          <Tooltip title={t('kick.ok')}>
+                              <Button type="text" danger icon={<DisconnectOutlined />} onClick={() => setKicking(m)} aria-label={t('kick.title', { email: m.email })} />
                           </Tooltip>
                       ),
                   },
@@ -53,16 +55,16 @@ export default function Online() {
 
     return (
         <Card
-            title="Online players"
+            title={t('nav.online')}
             extra={
                 <Flex align="center" gap={16}>
-                    <Statistic value={list.data?.page.total ?? 0} suffix="online" styles={{ content: { fontSize: 18 } }} data-testid="online-count" />
-                    <Button icon={<ReloadOutlined />} onClick={() => void list.refetch()} aria-label="Reload" />
+                    <Statistic value={list.data?.page.total ?? 0} suffix={t('online.suffix')} styles={{ content: { fontSize: 18 } }} data-testid="online-count" />
+                    <Button icon={<ReloadOutlined />} onClick={() => void list.refetch()} aria-label={t('common.reload')} />
                 </Flex>
             }
         >
-            <Typography.Paragraph type="secondary">Players connected to a game right now; the list refreshes every {refreshEvery / 1000} seconds.</Typography.Paragraph>
-            {list.error && <Typography.Text type="danger">{errorText(list.error)}</Typography.Text>}
+            <Typography.Paragraph type="secondary">{t('online.hint', { n: refreshEvery / 1000 })}</Typography.Paragraph>
+            {list.error && <Typography.Text type="danger">{errorText(t, list.error)}</Typography.Text>}
             <Table<Member>
                 rowKey="id"
                 columns={columns}

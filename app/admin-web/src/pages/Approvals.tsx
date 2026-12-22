@@ -9,23 +9,24 @@ import type { AdjustRequest, ApprovalQuery, RequestStatus } from '../api/admin';
 import { useCan, useServices, useSession } from '../context';
 import { lockWhile, reasonRule } from '../dialogs';
 import { dateTime, errorText, signedCredits } from '../format';
+import { useI18n, type MessageKey } from '../i18n';
 
-const statuses: Record<RequestStatus, { label: string; color: string }> = {
-    pending: { label: 'Pending', color: 'gold' },
-    approving: { label: 'Approving', color: 'processing' },
-    approved: { label: 'Approved', color: 'green' },
-    rejected: { label: 'Rejected', color: 'red' },
-    expired: { label: 'Expired', color: 'default' },
+const statuses: Record<RequestStatus, { label: MessageKey; color: string }> = {
+    pending: { label: 'approvals.pending', color: 'gold' },
+    approving: { label: 'approvals.approving', color: 'processing' },
+    approved: { label: 'approvals.approved', color: 'green' },
+    rejected: { label: 'approvals.rejected', color: 'red' },
+    expired: { label: 'approvals.expired', color: 'default' },
 };
 
 type Filter = NonNullable<ApprovalQuery['status']>;
 
-const filters: { value: Filter; label: string }[] = [
-    { value: 'pending', label: 'Pending' },
-    { value: 'approved', label: 'Approved' },
-    { value: 'rejected', label: 'Rejected' },
-    { value: 'expired', label: 'Expired' },
-    { value: 'all', label: 'All' },
+const filters: { value: Filter; label: MessageKey }[] = [
+    { value: 'pending', label: 'approvals.pending' },
+    { value: 'approved', label: 'approvals.approved' },
+    { value: 'rejected', label: 'approvals.rejected' },
+    { value: 'expired', label: 'approvals.expired' },
+    { value: 'all', label: 'common.all' },
 ];
 
 /** After a decision: the requests, and (approved) the member's wallet and records, are stale. */
@@ -48,11 +49,12 @@ function Change({ r }: { r: AdjustRequest }) {
 function ApproveDialog({ request, onClose }: { request: AdjustRequest; onClose: () => void }) {
     const { api } = useServices();
     const { message } = App.useApp();
+    const { t } = useI18n();
     const refresh = useRefresh();
     const approve = useMutation({
         mutationFn: () => api.approveRequest(request.id),
         onSuccess: (r) => {
-            message.success(`Approved: ${signedCredits(r.amount)} credits for ${r.member_email}`);
+            message.success(t('approvals.approvedMsg', { amount: signedCredits(r.amount), email: r.member_email }));
             refresh();
         },
         // a failed approval (say the balance is too low now) leaves it pending
@@ -61,22 +63,22 @@ function ApproveDialog({ request, onClose }: { request: AdjustRequest; onClose: 
     return (
         <Modal
             open
-            title="Approve the adjustment"
-            okText="Approve"
+            title={t('approvals.approveTitle')}
+            okText={t('approvals.approve')}
             okButtonProps={{ danger: request.amount < 0 }}
             onOk={() => approve.mutate(undefined, { onSuccess: onClose })}
             {...lockWhile(approve.isPending, onClose)}
         >
-            {approve.error && <Alert type="error" showIcon title={errorText(approve.error)} style={{ marginBottom: 12 }} />}
+            {approve.error && <Alert type="error" showIcon title={errorText(t, approve.error)} style={{ marginBottom: 12 }} />}
             <Flex vertical gap={8} data-testid="approve-review">
                 <Typography.Text>
-                    <Change r={request} /> credits ({request.kind === 'bonus' ? 'bonus' : 'correction'}) for{' '}
+                    <Change r={request} /> {t('approvals.creditsFor', { kind: request.kind === 'bonus' ? t('common.bonus') : t('common.correction') })}{' '}
                     <Link to={`/members/${request.member_id}`}>{request.member_email}</Link>
                 </Typography.Text>
                 <Typography.Text>
-                    Asked by {request.requested_by_email}: “{request.reason}”
+                    {t('approvals.askedByReason', { email: request.requested_by_email, reason: request.reason })}
                 </Typography.Text>
-                <Typography.Text type="secondary">The money moves now; the adjustment goes to the ledger and the audit log under your name.</Typography.Text>
+                <Typography.Text type="secondary">{t('approvals.approveHint')}</Typography.Text>
             </Flex>
         </Modal>
     );
@@ -86,30 +88,31 @@ function ApproveDialog({ request, onClose }: { request: AdjustRequest; onClose: 
 function RejectDialog({ request, own, onClose }: { request: AdjustRequest; own: boolean; onClose: () => void }) {
     const { api } = useServices();
     const { message } = App.useApp();
+    const { t } = useI18n();
     const refresh = useRefresh();
     const [form] = Form.useForm<{ reason: string }>();
     const reject = useMutation({
         mutationFn: (reason: string) => api.rejectRequest(request.id, reason),
         onSuccess: () => {
-            message.success(own ? 'Request withdrawn' : 'Request rejected');
+            message.success(own ? t('approvals.withdrawn') : t('approvals.rejectedMsg'));
             refresh();
         },
     });
     return (
         <Modal
             open
-            title={own ? 'Withdraw your request' : 'Reject the adjustment'}
-            okText={own ? 'Withdraw' : 'Reject'}
+            title={own ? t('approvals.withdrawTitle') : t('approvals.rejectTitle')}
+            okText={own ? t('approvals.withdraw') : t('approvals.reject')}
             okButtonProps={{ danger: true }}
             onOk={() => form.submit()}
             {...lockWhile(reject.isPending, onClose)}
         >
             <Typography.Paragraph type="secondary">
-                <Change r={request} /> credits for {request.member_email}: no money moves.
+                <Change r={request} /> {t('approvals.noMoney', { email: request.member_email })}
             </Typography.Paragraph>
-            {reject.error && <Alert type="error" showIcon title={errorText(reject.error)} style={{ marginBottom: 12 }} />}
+            {reject.error && <Alert type="error" showIcon title={errorText(t, reject.error)} style={{ marginBottom: 12 }} />}
             <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => reject.mutate(v.reason.trim(), { onSuccess: onClose })}>
-                <Form.Item name="reason" label="Reason" rules={reasonRule}>
+                <Form.Item name="reason" label={t('common.reason')} rules={reasonRule(t)}>
                     <Input.TextArea rows={2} maxLength={255} autoFocus />
                 </Form.Item>
             </Form>
@@ -119,6 +122,7 @@ function RejectDialog({ request, own, onClose }: { request: AdjustRequest; own: 
 
 export default function Approvals() {
     const { api } = useServices();
+    const { t } = useI18n();
     const me = useSession((s) => s.admin?.id);
     const canCorrect = useCan('wallet.adjust');
     const [status, setStatus] = useState<Filter>('pending');
@@ -133,9 +137,9 @@ export default function Approvals() {
         // have moved); it is approved again, with its key, never rejected
         if (r.status === 'approving') {
             return own ? null : (
-                <Tooltip title="An approval did not finish; approving again moves the money once.">
+                <Tooltip title={t('approvals.againHint')}>
                     <Button size="small" icon={<CheckOutlined />} onClick={() => setDialog({ kind: 'approve', request: r })}>
-                        Approve again
+                        {t('approvals.again')}
                     </Button>
                 </Tooltip>
             );
@@ -144,38 +148,38 @@ export default function Approvals() {
         if (own) {
             return (
                 <Button size="small" icon={<RollbackOutlined />} onClick={() => setDialog({ kind: 'reject', request: r })}>
-                    Withdraw
+                    {t('approvals.withdraw')}
                 </Button>
             );
         }
         // a bonus-only role (finance) decides bonuses only: the backend checks it anyway
         if (r.kind === 'correction' && !canCorrect) {
-            return <Typography.Text type="secondary">Corrections only</Typography.Text>;
+            return <Typography.Text type="secondary">{t('approvals.correctionsOnly')}</Typography.Text>;
         }
         return (
             <Space>
                 <Button size="small" type="primary" icon={<CheckOutlined />} onClick={() => setDialog({ kind: 'approve', request: r })}>
-                    Approve
+                    {t('approvals.approve')}
                 </Button>
                 <Button size="small" danger icon={<CloseOutlined />} onClick={() => setDialog({ kind: 'reject', request: r })}>
-                    Reject
+                    {t('approvals.reject')}
                 </Button>
             </Space>
         );
     };
 
     const columns = [
-        { title: 'Asked', dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
-        { title: 'Member', dataIndex: 'member_email', render: (e: string, r: AdjustRequest) => <Link to={`/members/${r.member_id}`}>{e}</Link> },
-        { title: 'Kind', dataIndex: 'kind', render: (k: string) => (k === 'bonus' ? 'Bonus' : 'Correction') },
-        { title: 'Credits', dataIndex: 'amount', align: 'right' as const, render: (_: number, r: AdjustRequest) => <Change r={r} /> },
-        { title: 'Reason', dataIndex: 'reason', ellipsis: true },
-        { title: 'Asked by', dataIndex: 'requested_by_email' },
+        { title: t('approvals.asked'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
+        { title: t('common.member'), dataIndex: 'member_email', render: (e: string, r: AdjustRequest) => <Link to={`/members/${r.member_id}`}>{e}</Link> },
+        { title: t('common.kind'), dataIndex: 'kind', render: (k: string) => (k === 'bonus' ? t('common.bonus') : t('common.correction')) },
+        { title: t('common.credits'), dataIndex: 'amount', align: 'right' as const, render: (_: number, r: AdjustRequest) => <Change r={r} /> },
+        { title: t('common.reason'), dataIndex: 'reason', ellipsis: true },
+        { title: t('approvals.askedBy'), dataIndex: 'requested_by_email' },
         {
-            title: 'Status',
+            title: t('common.status'),
             dataIndex: 'status',
             render: (s: RequestStatus, r: AdjustRequest) => {
-                const tag = <Tag color={statuses[s]?.color}>{statuses[s]?.label ?? s}</Tag>;
+                const tag = <Tag color={statuses[s]?.color}>{statuses[s] ? t(statuses[s].label) : s}</Tag>;
                 if (r.decided_by_email) {
                     return (
                         <Tooltip title={`${r.decided_by_email}, ${dateTime(r.decided_at)}${r.decision_reason ? `: ${r.decision_reason}` : ''}`}>{tag}</Tooltip>
@@ -185,7 +189,7 @@ export default function Approvals() {
             },
         },
         {
-            title: 'Expires',
+            title: t('approvals.expires'),
             dataIndex: 'expires_at',
             render: (v: string, r: AdjustRequest) => (r.status === 'pending' || r.status === 'expired' ? <span className="nowrap">{dateTime(v)}</span> : '—'),
         },
@@ -195,29 +199,26 @@ export default function Approvals() {
     return (
         <Flex vertical gap={16}>
             <Typography.Title level={3} style={{ margin: 0 }}>
-                Approvals
+                {t('nav.approvals')}
             </Typography.Title>
-            <Typography.Text type="secondary">
-                An adjustment over the threshold waits here: another admin who could make it approves it, and only that moves the money. A request expires
-                unanswered.
-            </Typography.Text>
+            <Typography.Text type="secondary">{t('approvals.hint')}</Typography.Text>
             <Card
                 size="small"
                 extra={
                     <Flex gap={8} wrap>
                         <Segmented
                             value={status}
-                            options={filters}
+                            options={filters.map((f) => ({ value: f.value, label: t(f.label) }))}
                             onChange={(s) => {
                                 setStatus(s as Filter);
                                 setPage({ ...page, page: 1 });
                             }}
                         />
-                        <Button icon={<ReloadOutlined />} onClick={() => void list.refetch()} aria-label="Refresh" />
+                        <Button icon={<ReloadOutlined />} onClick={() => void list.refetch()} aria-label={t('common.reload')} />
                     </Flex>
                 }
             >
-                {list.error && <Alert type="error" showIcon title={errorText(list.error)} style={{ marginBottom: 12 }} />}
+                {list.error && <Alert type="error" showIcon title={errorText(t, list.error)} style={{ marginBottom: 12 }} />}
                 <Table<AdjustRequest>
                     rowKey="id"
                     size="middle"

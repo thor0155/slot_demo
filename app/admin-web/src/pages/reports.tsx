@@ -8,6 +8,7 @@ import type { DayRange, ReportGroup } from '../api/admin';
 import type { Download, Query } from '../api/http';
 import { useServices } from '../context';
 import { errorText } from '../format';
+import { locale, useI18n, type MessageKey } from '../i18n';
 
 export const DAY = 'YYYY-MM-DD';
 
@@ -30,10 +31,10 @@ export interface Period {
     range: [Dayjs, Dayjs];
 }
 
-export const groupOptions = [
-    { value: 'day', label: 'Day' },
-    { value: 'month', label: 'Month' },
-    { value: 'year', label: 'Year' },
+export const groupOptions: { value: ReportGroup; label: MessageKey }[] = [
+    { value: 'day', label: 'reports.day' },
+    { value: 'month', label: 'reports.month' },
+    { value: 'year', label: 'reports.year' },
 ];
 
 /** The most periods a report covers, as the services allow. */
@@ -41,12 +42,13 @@ const maxSpan: Record<ReportGroup, [number, 'day' | 'month' | 'year']> = { day: 
 
 /** Picks the grouping and the range; a new grouping starts from its default range. */
 export function PeriodPicker({ value, onChange, groups = true }: { value: Period; onChange: (p: Period) => void; groups?: boolean }) {
+    const { t } = useI18n();
     const [n, unit] = maxSpan[value.group];
     return (
         <Flex gap={12} wrap align="center">
             {groups && (
                 <Segmented
-                    options={groupOptions}
+                    options={groupOptions.map((g) => ({ value: g.value, label: t(g.label) }))}
                     value={value.group}
                     onChange={(g) => onChange({ group: g as ReportGroup, range: defaultRange(g as ReportGroup) })}
                     data-testid="group"
@@ -82,14 +84,15 @@ export function saveFile(d: Download) {
 /** Downloads a report as CSV; the server writes the export to the audit log. */
 export function ExportButton({ report, query, disabled }: { report: 'revenue' | 'games' | 'players' | 'payments'; query: Query; disabled?: boolean }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const { message } = App.useApp();
     const exp = useMutation({
         mutationFn: () => api.reportCsv(report, query),
         onSuccess: saveFile,
-        onError: (err) => message.error(errorText(err)),
+        onError: (err) => message.error(errorText(t, err)),
     });
     return (
-        <Tooltip title="Exports are recorded in the audit log">
+        <Tooltip title={t('reports.exportHint')}>
             <Button icon={<DownloadOutlined />} loading={exp.isPending} disabled={disabled} onClick={() => exp.mutate()} data-testid={`export-${report}`}>
                 CSV
             </Button>
@@ -124,12 +127,13 @@ export function Tiles({ tiles, loading }: { tiles: Tile[]; loading?: boolean }) 
 
 /** A period whose days are not all closed: its figures may still change. */
 export function PeriodCell({ period, closed }: { period: string; closed: boolean }) {
+    const { t } = useI18n();
     return (
         <Flex gap={6} align="center" className="nowrap">
             {period}
             {!closed && (
-                <Tooltip title="Not closed yet: the figures are updated every few minutes and may still change">
-                    <Tag color="processing">still changing</Tag>
+                <Tooltip title={t('reports.openHint')}>
+                    <Tag color="processing">{t('reports.open')}</Tag>
                 </Tooltip>
             )}
         </Flex>
@@ -139,4 +143,4 @@ export function PeriodCell({ period, closed }: { period: string; closed: boolean
 export const percent = (v: number) => `${(v * 100).toFixed(2)}%`;
 
 /** A whole number with separators. */
-export const count = (v: number) => v.toLocaleString('en-US');
+export const count = (v: number) => v.toLocaleString(locale());

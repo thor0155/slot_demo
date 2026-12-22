@@ -55,11 +55,16 @@ app/admin-web/src/
 │                 Announcements、Admins、AuditLogs、Account
 ├── dialogs.ts    變更對話框共用的部分：送出期間鎖住、原因規則
 ├── theme.ts      Ant Design 主題
-├── format.ts     日期、點數、角色名稱、錯誤訊息
+├── i18n.tsx      英文與繁體中文文字、依 code 的錯誤訊息、語言 provider
+├── format.ts     日期、點數、角色名稱
 └── main.tsx、App.tsx（路由、依權限顯示頁面）
 ```
 
 之後的階段視需要加入共用元件。
+
+## 語言
+
+頁面可顯示英文或繁體中文。語言預設依瀏覽器（`zh*` → 繁體中文，其他為英文），可用頁首或登入卡片上的按鈕切換；選擇會存在 `localStorage`（`slotdemo.admin.lang`）。日期、數字與 Ant Design 本身的文字（分頁、日期選擇器）也會跟著切換。伺服器錯誤依穩定的 `code` 以所選語言顯示，不會顯示伺服器的英文 `message`（[07-protocol.zh-TW.md](07-protocol.zh-TW.md)）；頁面不認得的 code 會顯示一段帶有該 code 的通用文字。單元測試會檢查兩種語言都有每個 key、相同的佔位符，以及每個錯誤 code 的文字。
 
 ## 即時儀表板
 
