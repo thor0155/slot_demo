@@ -17,16 +17,17 @@ export default function Login() {
     const { api, session } = useServices();
     const { t } = useI18n();
     const [step, setStep] = useState<LoginStep | null>(null);
-    const [error, setError] = useState('');
+    // the error, not its text: a switch of language rewrites it
+    const [error, setError] = useState<unknown>(null);
     const [busy, setBusy] = useState(false);
 
     async function run(fn: () => Promise<void>) {
         setBusy(true);
-        setError('');
+        setError(null);
         try {
             await fn();
         } catch (err) {
-            setError(errorText(t, err));
+            setError(err);
         } finally {
             setBusy(false);
         }
@@ -40,7 +41,7 @@ export default function Login() {
         });
     const restart = () => {
         setStep(null);
-        setError('');
+        setError(null);
     };
 
     return (
@@ -59,7 +60,7 @@ export default function Login() {
                     items={[{ title: t('login.stepPassword') }, { title: step?.enroll_required ? t('login.stepEnroll') : t('login.stepVerify') }]}
                     style={{ marginBottom: 24 }}
                 />
-                {error && <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} data-testid="login-error" />}
+                {error != null && <Alert type="error" title={errorText(t, error)} showIcon style={{ marginBottom: 16 }} data-testid="login-error" />}
 
                 {!step && (
                     <Form layout="vertical" onFinish={password} requiredMark={false} size="large">
