@@ -190,7 +190,7 @@ export default function Security() {
                                     {setupButton(t('security.reenrollStart'))}
                                 </Flex>
                             )}
-                            <Typography.Paragraph data-testid="codes-left">{t('security.codesLeft', { n: left })}</Typography.Paragraph>
+                            <Typography.Paragraph data-testid="codes-left">{t('security.codesLeft', { count: left })}</Typography.Paragraph>
                             {left <= FEW_CODES && <Notice kind="error">{t('security.codesLow')}</Notice>}
                             <Divider titlePlacement="start" plain>
                                 {t('security.newCodes')}

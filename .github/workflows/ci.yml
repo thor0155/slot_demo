@@ -114,10 +114,13 @@ jobs:
               - "app/backend/pkg/pb/**"
             web-platform-web:
               - "app/platform-web/**"
+              - "app/backend/pkg/apierr/codes.json" # the codes it must have a text for
             web-admin-web:
               - "app/admin-web/**"
+              - "app/backend/pkg/apierr/codes.json" # the codes it must have a text for
             web-game-client:
               - "app/game-client/**"
+              - "app/backend/pkg/apierr/codes.json" # the codes it must have a text for
             e2e:
               - "app/backend/**"
               - "app/infra/**"

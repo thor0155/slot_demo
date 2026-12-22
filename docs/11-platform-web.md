@@ -43,6 +43,8 @@ flowchart LR
 
 **Tokens.** The access token lives in memory only. The refresh token and the user are kept in `localStorage`, so a reload or a new tab stays signed in: the first request after a page load refreshes first. Refresh tokens rotate, and a second refresh with the same token would look like reuse and revoke the whole family. So concurrent requests share one refresh, and across tabs refreshes run one at a time under a Web Lock, each reading the latest token from storage first. Tabs follow each other through the `storage` event: a sign-out in one tab signs out all of them. A request that gets `TokenExpired` refreshes once and retries. A refresh the server refuses (4xx) ends the session; a network failure keeps it.
 
+**Language.** English or 繁體中文: the browser's language at first (`zh*` → 繁體中文), then the one chosen in the header, kept in `localStorage` (`slotdemo.platform.lang`). The texts are in `src/locales/en.json` and `src/locales/zh-TW.json`, on i18next; errors are shown from their `code` ([07-protocol.md](07-protocol.md#texts-and-translations)).
+
 **Runtime config.** The nginx image writes `config.js` (`window.__APP_CONFIG__`) at container start from `AUTH_URL`, `PLATFORM_URL` and `PAYMENT_URL`, so one image runs everywhere. An empty value keeps the docker-compose default on localhost. In compose they are set by `WEB_AUTH_URL`, `WEB_PLATFORM_URL` and `WEB_PAYMENT_URL`. A game's address is not part of it: it is the game's `launch_url` in platform's catalog. nginx sends every unknown path to `index.html` (client-side routes) and never caches `config.js`.
 
 ```bash

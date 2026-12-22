@@ -1,51 +1,17 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../src/api/errors';
-import { errorText, messages, translator, type Lang, type MessageKey } from '../../src/i18n';
+import { errorText, messages, translator, type Lang } from '../../src/i18n';
 import Login from '../../src/pages/Login';
+import { serverCodes } from './codes';
+import { localeProblems } from './locales';
 import { fail, renderWith } from './helpers';
 
 const langs: Lang[] = ['en', 'zh-TW'];
 
-// The codes the admin API answers with (docs/07-protocol.md), and the client's own.
-const codes = [
-    'InvalidRequest',
-    'Unauthorized',
-    'TokenExpired',
-    'InvalidToken',
-    'MfaRequired',
-    'StepUpRequired',
-    'Forbidden',
-    'NotFound',
-    'Conflict',
-    'Failure',
-    'InvalidCredentials',
-    'InvalidOTP',
-    'InvalidPassword',
-    'WeakPassword',
-    'AccountLocked',
-    'TooManyRequests',
-    'NetworkError',
-    'BadResponse',
-    'ConnectionClosed',
-    'Timeout',
-    // handed on from platform and payment by admin's upstream
-    'RoundClosed',
-    'TransactionRolledBack',
-    'InsufficientBalance',
-    'Maintenance',
-    // admin refusals with a reason the admin can act on
-    'EmailTaken',
-    'LastSuperAdmin',
-    'SelfChange',
-    'GameExists',
-    'MemberNotVerified',
-    'BonusOnly',
-    'AdjustLimitExceeded',
-    'OwnRequest',
-    'ApprovalInProgress',
-    'RequestClosed',
-];
+// The codes the admin API answers with, from the backend's catalog
+// (docs/07-protocol.md#common-error-codes), and the client's own.
+const codes = [...serverCodes('admin-web'), 'NetworkError', 'BadResponse', 'ConnectionClosed', 'Timeout'];
 
 // Keys the pages build at run time, so the compiler cannot check them.
 const built = [
@@ -56,15 +22,11 @@ const built = [
     ]),
 ];
 
-const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-
 afterEach(() => localStorage.clear());
 
 describe('i18n', () => {
-    it('has the same placeholders in both languages', () => {
-        for (const k of Object.keys(messages.en) as MessageKey[]) {
-            expect(placeholders(messages['zh-TW'][k]), k).toEqual(placeholders(messages.en[k]));
-        }
+    it('has the same texts, plural forms and placeholders in both languages', () => {
+        expect(localeProblems()).toEqual([]);
     });
 
     it('has every key the pages build', () => {
@@ -80,6 +42,8 @@ describe('i18n', () => {
 
     it('switches the language, server errors included, and remembers it', async () => {
         renderWith(<Login />, () => fail(401, 'InvalidCredentials'));
+        // only a choice is remembered, not the language the page started in
+        expect(localStorage.getItem('slotdemo.admin.lang')).toBeNull();
         fireEvent.click(screen.getByTestId('lang-switch'));
         expect(localStorage.getItem('slotdemo.admin.lang')).toBe('zh-TW');
         fireEvent.change(screen.getByLabelText(messages['zh-TW']['common.email']), { target: { value: 'root@example.test' } });

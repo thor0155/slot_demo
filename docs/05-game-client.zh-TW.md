@@ -105,7 +105,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
 | 連線上的 Token 過期或被撤銷 | 停止連線，尚未完成的 Spin 失敗，session 結束 |
 | 冪等 | 每次 Spin 產生 `req_id`（24 個十六進位字元）；斷線時尚未收到結果的 Spin 會在重連後以同一個 `req_id` 重送 |
 
-語言以啟動時的 `lang` 為準，沒有時依瀏覽器設定（`zh*` → 繁體中文，其他 → English），可在上方列切換，選擇保存在 `localStorage`。錯誤訊息依穩定的錯誤 `code` 顯示，不使用伺服器的 `message`。
+語言以啟動時的 `lang` 為準，沒有時依瀏覽器設定（`zh*` → 繁體中文，其他 → English），可在上方列切換，選擇保存在 `localStorage`。錯誤訊息依穩定的錯誤 `code` 顯示，不使用伺服器的 `message`。文字放在 `locales/en.json` 與 `locales/zh-TW.json`；修改後執行 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`，兩者不一致時測試會失敗（[07-protocol.zh-TW.md](07-protocol.zh-TW.md#文字與翻譯)）。
 
 ## 建置與部署
 

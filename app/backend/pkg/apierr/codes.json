@@ -1,0 +1,150 @@
+{
+  "AccountBanned": [
+    "platform-web",
+    "game-client"
+  ],
+  "AccountLocked": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "AdjustLimitExceeded": [
+    "admin-web"
+  ],
+  "ApprovalInProgress": [
+    "admin-web"
+  ],
+  "BonusOnly": [
+    "admin-web"
+  ],
+  "Conflict": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "DepositLimitExceeded": [
+    "platform-web",
+    "game-client"
+  ],
+  "EmailNotVerified": [
+    "platform-web",
+    "game-client"
+  ],
+  "EmailTaken": [
+    "admin-web"
+  ],
+  "Failure": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "Forbidden": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "GameExists": [
+    "admin-web"
+  ],
+  "InsufficientBalance": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "InvalidCredentials": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "InvalidOTP": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "InvalidPassword": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "InvalidRequest": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "InvalidToken": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "LastSuperAdmin": [
+    "admin-web"
+  ],
+  "Maintenance": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "MemberNotVerified": [
+    "admin-web"
+  ],
+  "MfaRequired": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "NotFound": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "OwnRequest": [
+    "admin-web"
+  ],
+  "ProviderUnavailable": [
+    "platform-web",
+    "game-client"
+  ],
+  "RequestClosed": [
+    "admin-web"
+  ],
+  "RoundClosed": [
+    "admin-web"
+  ],
+  "SelfChange": [
+    "admin-web"
+  ],
+  "SpinCancelled": [
+    "platform-web",
+    "game-client"
+  ],
+  "StepUpRequired": [
+    "admin-web"
+  ],
+  "TokenExpired": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "TooManyRequests": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "TransactionRolledBack": [
+    "admin-web"
+  ],
+  "Unauthorized": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ],
+  "WalletUnavailable": [
+    "platform-web",
+    "game-client"
+  ],
+  "WeakPassword": [
+    "platform-web",
+    "game-client",
+    "admin-web"
+  ]
+}
