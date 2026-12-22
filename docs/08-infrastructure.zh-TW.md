@@ -279,7 +279,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 |---|---|
 | `go`（每個模組一個） | `go.mod` 是否 tidy、wire、build、golangci-lint（`app/backend/.golangci.yml`）、govulncheck、帶 `-race` 的單元測試。測試以 testcontainers 在 runner 的 Docker 上啟動 MySQL、Redis、NATS；有測試被 skip 就讓 job 失敗，測試不會因為沒跑而通過。只跑有變更的模組，改到 `pkg` 或 `.golangci.yml` 時全部跑。 |
 | `proto` | 對 `app/backend/proto` 執行 `buf format` 與 `buf lint`，確認 `pkg/pb` 與它一致（`buf generate` 不會產生任何變更），並對 base commit 執行 `buf breaking`（pull request 的 base，或 push 之前的 commit）。只在 `proto/`、buf 設定檔或 `pkg/pb` 有變更時執行。見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。 |
-| `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）與單元測試；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。只跑有變更的前端。 |
+| `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）、單元測試，並以只含該 app 的 context 建置映像（與發版時相同）；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。只跑有變更的前端。 |
 | `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。映像的 layer 存在 GitHub Actions 快取：程式碼沒變的映像只重新連結，因為建置資訊每次都會變。只在 backend、`app/infra`、compose 或 task 檔有變更時執行。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
 
 本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。

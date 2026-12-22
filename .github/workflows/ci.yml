@@ -19,8 +19,8 @@
 #   pkg/pb up to date with it, and no breaking change against the base (the
 #   commit before, for a push). Only when proto/, the buf files or pkg/pb
 #   changed.
-# - web: the platform site and the back office build (type check included)
-#   and run their unit tests; the game client runs its unit tests (its type
+# - web: the platform site and the back office build (type check included),
+#   run their unit tests and build their image, as the release does; the game client runs its unit tests (its type
 #   check needs the Cocos editor's temp/). Only the apps that changed.
 # - e2e: the compose stack, built from this commit, and every service's
 #   end-to-end suite, when the backend, its infra, compose or a task file
@@ -277,6 +277,12 @@ jobs:
         run: npm run build
       - name: Unit tests
         run: npm test
+      # The release builds the image with only the app in its context: a
+      # build that reads outside it passes above, on the full checkout, and
+      # fails there
+      - name: The image builds
+        if: matrix.app != 'game-client'
+        run: docker build -t ${{ matrix.app }}:ci .
 
   e2e:
     needs: changes
