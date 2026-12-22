@@ -18,6 +18,7 @@ import (
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/rbac"
+	"slotdemo/pkg/apierr"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/stretchr/testify/assert"
@@ -174,7 +175,7 @@ func TestAskThenApprove(t *testing.T) {
 
 	// never by whoever asked; never by a role that could not make it
 	_, err = f.svc.Approve(ctx, asker, id(t, r))
-	assert.Equal(t, errorx.ErrorCodeForbidden, code(err))
+	assert.Equal(t, apierr.CodeOwnRequest, code(err))
 	_, err = f.svc.Approve(ctx, finance, id(t, r))
 	assert.Equal(t, errorx.ErrorCodeForbidden, code(err))
 	assert.Zero(t, f.wallet.applied)
@@ -192,7 +193,7 @@ func TestAskThenApprove(t *testing.T) {
 	assert.Equal(t, "L1", again.LedgerID)
 	assert.Equal(t, 1, f.wallet.applied)
 	_, err = f.svc.Reject(ctx, approver, id(t, r), "too late")
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeRequestClosed, code(err))
 }
 
 func TestExpired(t *testing.T) {
@@ -202,13 +203,13 @@ func TestExpired(t *testing.T) {
 	require.NoError(t, err)
 	f.clock = r.ExpiresAt
 	_, err = f.svc.Approve(ctx, approver, id(t, r))
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeRequestClosed, code(err))
 	assert.Zero(t, f.wallet.applied)
 	// expired is closed: neither rejected nor withdrawn
 	_, err = f.svc.Reject(ctx, approver, id(t, r), "too late")
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeRequestClosed, code(err))
 	_, err = f.svc.Reject(ctx, asker, id(t, r), "too late")
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeRequestClosed, code(err))
 	assert.Zero(t, f.audits(t, audit.ActionAdjustReject))
 
 	list, total, err := f.svc.List(ctx, entity.RequestExpired, 0, 20)
@@ -265,7 +266,7 @@ func TestApproveRace(t *testing.T) {
 	assert.Equal(t, 1, f.wallet.applied)
 	for _, err := range errs {
 		if err != nil {
-			assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+			assert.Equal(t, apierr.CodeApprovalInProgress, code(err))
 		}
 	}
 	assert.False(t, errs[0] != nil && errs[1] != nil, "one approves: %v", errs)
@@ -292,12 +293,12 @@ func TestApproveOutcomeUnknown(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, entity.RequestApproving, got.Status)
 	_, err = f.svc.Reject(ctx, asker, id(t, r), "withdraw")
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeApprovalInProgress, code(err))
 	_, err = f.svc.Reject(ctx, approver, id(t, r), "no")
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeApprovalInProgress, code(err))
 	// held: not approved again at once, by anyone
 	_, err = f.svc.Approve(ctx, admin(4, rbac.RoleSuperAdmin), id(t, r))
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeApprovalInProgress, code(err))
 	assert.Equal(t, 1, f.wallet.calls)
 
 	// past its expiry and the hold: still approving, and approved now
@@ -331,9 +332,9 @@ func TestReject(t *testing.T) {
 	assert.Equal(t, "wrong amount", done.DecisionReason)
 	assert.EqualValues(t, 1, f.audits(t, audit.ActionAdjustReject))
 	_, err = f.svc.Approve(ctx, approver, id(t, r))
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeRequestClosed, code(err))
 	_, err = f.svc.Reject(ctx, approver, id(t, r), "again")
-	assert.Equal(t, errorx.ErrorCodeConflict, code(err))
+	assert.Equal(t, apierr.CodeRequestClosed, code(err))
 	assert.Zero(t, f.wallet.applied)
 
 	_, err = f.svc.Reject(ctx, approver, 999999, "none")

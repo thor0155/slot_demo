@@ -79,7 +79,7 @@ func TestAdjustApproval(t *testing.T) {
 	// never by whoever asked; never by a role that could not make it
 	resp = sensitive(t, "POST", approve, nil, operator)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "OwnRequest", resp.Error.Code)
 	resp = sensitive(t, "POST", approve, nil, fin)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "Forbidden", resp.Error.Code)

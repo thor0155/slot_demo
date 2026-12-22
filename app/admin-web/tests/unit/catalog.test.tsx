@@ -67,7 +67,7 @@ describe('Games', () => {
     });
 
     it('adds a new game as such, so an existing code is refused', async () => {
-        const v = open('/games', (c) => (c.method === 'PUT' ? fail(409, 'Conflict') : catalog(c)));
+        const v = open('/games', (c) => (c.method === 'PUT' ? fail(409, 'GameExists') : catalog(c)));
         fireEvent.click(await screen.findByRole('button', { name: /Add game/ }));
         const dialog = await screen.findByRole('dialog');
         fireEvent.change(within(dialog).getByLabelText('Code'), { target: { value: 'cosmic-cascade' } });
@@ -77,7 +77,7 @@ describe('Games', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
         await waitFor(() => expect(v.calls.find((c) => c.method === 'PUT')).toBeTruthy());
         expect(v.calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ provider: 'slotdemo', name: 'Copy', create: true });
-        expect(await within(dialog).findByText(messages.en['err.Conflict'])).toBeTruthy();
+        expect(await within(dialog).findByText(messages.en['err.GameExists'])).toBeTruthy();
     });
 
     it('checks a new game code', async () => {

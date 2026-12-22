@@ -35,6 +35,19 @@ const (
 	CodeProviderUnavailable  errorx.ErrorCode = "ProviderUnavailable"
 	// A sensitive admin action without a fresh TOTP code (docs/04-admin-service.md#step-up).
 	CodeStepUpRequired errorx.ErrorCode = "StepUpRequired"
+	// Admin actions refused for a reason the admin can act on: each has its
+	// own code, so admin-web shows the reason in the admin's language rather
+	// than one text for every Conflict (docs/07-protocol.md#admin-refusals).
+	CodeEmailTaken          errorx.ErrorCode = "EmailTaken"
+	CodeLastSuperAdmin      errorx.ErrorCode = "LastSuperAdmin"
+	CodeSelfChange          errorx.ErrorCode = "SelfChange"
+	CodeGameExists          errorx.ErrorCode = "GameExists"
+	CodeMemberNotVerified   errorx.ErrorCode = "MemberNotVerified"
+	CodeBonusOnly           errorx.ErrorCode = "BonusOnly"
+	CodeAdjustLimitExceeded errorx.ErrorCode = "AdjustLimitExceeded"
+	CodeOwnRequest          errorx.ErrorCode = "OwnRequest"
+	CodeApprovalInProgress  errorx.ErrorCode = "ApprovalInProgress"
+	CodeRequestClosed       errorx.ErrorCode = "RequestClosed"
 )
 
 var (
@@ -74,6 +87,16 @@ func init() {
 		CodeMaintenance:           http.StatusServiceUnavailable,
 		CodeDepositLimitExceeded:  http.StatusConflict,
 		CodeProviderUnavailable:   http.StatusServiceUnavailable,
+		CodeEmailTaken:            http.StatusConflict,
+		CodeLastSuperAdmin:        http.StatusConflict,
+		CodeSelfChange:            http.StatusForbidden,
+		CodeGameExists:            http.StatusConflict,
+		CodeMemberNotVerified:     http.StatusConflict,
+		CodeBonusOnly:             http.StatusForbidden,
+		CodeAdjustLimitExceeded:   http.StatusForbidden,
+		CodeOwnRequest:            http.StatusForbidden,
+		CodeApprovalInProgress:    http.StatusConflict,
+		CodeRequestClosed:         http.StatusConflict,
 	} {
 		httpx.RegisterStatus(code, status)
 	}

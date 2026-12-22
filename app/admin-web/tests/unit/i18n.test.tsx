@@ -29,6 +29,22 @@ const codes = [
     'BadResponse',
     'ConnectionClosed',
     'Timeout',
+    // handed on from platform and payment by admin's upstream
+    'RoundClosed',
+    'TransactionRolledBack',
+    'InsufficientBalance',
+    'Maintenance',
+    // admin refusals with a reason the admin can act on
+    'EmailTaken',
+    'LastSuperAdmin',
+    'SelfChange',
+    'GameExists',
+    'MemberNotVerified',
+    'BonusOnly',
+    'AdjustLimitExceeded',
+    'OwnRequest',
+    'ApprovalInProgress',
+    'RequestClosed',
 ];
 
 // Keys the pages build at run time, so the compiler cannot check them.
@@ -71,5 +87,8 @@ describe('i18n', () => {
         // antd puts a space between two CJK characters on a button
         fireEvent.click(screen.getByRole('button', { name: /繼\s?續/ }));
         expect(await screen.findByText(messages['zh-TW']['err.InvalidCredentials'])).toBeTruthy();
+        // an error already shown follows a later switch too
+        fireEvent.click(screen.getByTestId('lang-switch'));
+        expect(await screen.findByText(messages.en['err.InvalidCredentials'])).toBeTruthy();
     });
 });

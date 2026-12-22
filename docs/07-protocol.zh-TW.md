@@ -70,6 +70,23 @@
 | `ProviderUnavailable` | 503 | 金流服務沒有回應，請再試一次 |
 | `Failure` | 500 | 其他所有錯誤：伺服器端的問題，會連同 request id 寫入日誌 |
 
+### 後台拒絕的原因
+
+後台 API 拒絕某些操作時，原因是管理員能自己處理的。這類原因各有專用的 code，HTTP status 與它細分的通用 code（`Conflict` 或 `Forbidden`）相同，讓 admin-web 能以管理員選的語言顯示原因。沒有列在這裡的後台拒絕，仍使用通用 code。
+
+| code | HTTP | 意義 |
+|---|---|---|
+| `EmailTaken` | 409 | 已有其他管理員使用這個 Email |
+| `LastSuperAdmin` | 409 | 最後一位啟用中的超級管理員不能降級或停用 |
+| `SelfChange` | 403 | 管理員變更自己的角色或狀態，或重設自己的 TOTP |
+| `GameExists` | 409 | 新增的遊戲與既有遊戲代碼相同 |
+| `MemberNotVerified` | 409 | 為尚未驗證 Email 的會員做調整 |
+| `BonusOnly` | 403 | 只能發放贈點的角色做更正 |
+| `AdjustLimitExceeded` | 403 | 調整金額超過管理員的上限（`ADMIN_ADJUST_LIMIT`） |
+| `OwnRequest` | 403 | 管理員核准自己提出的調整申請 |
+| `ApprovalInProgress` | 409 | 另一位管理員正在核准這筆申請；請一分鐘後再試 |
+| `RequestClosed` | 409 | 申請已經核准、駁回或過期 |
+
 ## 內部 gRPC API
 
 服務之間的內部 API 只走 gRPC。階段 7 把它們從 HTTP（`/internal/v1/*`、`X-Internal-Token`）一次一個服務地改過來（見 [roadmap](00-overview.zh-TW.md#開發階段)）；現在沒有任何服務提供內部 HTTP 路由。

@@ -70,6 +70,23 @@ Failure (HTTP status 4xx/5xx):
 | `ProviderUnavailable` | 503 | The payment provider did not answer; try again |
 | `Failure` | 500 | Any other error: the server's fault, logged with the request id |
 
+### Admin refusals
+
+The admin API refuses some actions for a reason the admin can act on. Each such reason has its own code, with the status of the generic code it refines (`Conflict` or `Forbidden`), so admin-web shows the reason in the admin's language. An admin refusal not listed here keeps the generic code.
+
+| code | HTTP | Meaning |
+|---|---|---|
+| `EmailTaken` | 409 | Another admin already uses the email |
+| `LastSuperAdmin` | 409 | The last active super admin cannot be demoted or disabled |
+| `SelfChange` | 403 | An admin changing their own role or status, or resetting their own TOTP |
+| `GameExists` | 409 | A new game with the code of an existing one |
+| `MemberNotVerified` | 409 | An adjustment for a member whose email is not verified |
+| `BonusOnly` | 403 | A correction by a role that may only give bonuses |
+| `AdjustLimitExceeded` | 403 | An adjustment over the admin's limit (`ADMIN_ADJUST_LIMIT`) |
+| `OwnRequest` | 403 | An admin approving the adjustment request they made |
+| `ApprovalInProgress` | 409 | A request another admin is approving now; try again in a minute |
+| `RequestClosed` | 409 | A request already approved, rejected or expired |
+
 ## Internal gRPC APIs
 
 The internal service-to-service APIs are gRPC only. Phase 7 moved them from HTTP (`/internal/v1/*`, `X-Internal-Token`) one service at a time (see the [roadmap](00-overview.md#development-phases)); no service serves an internal HTTP route any more.

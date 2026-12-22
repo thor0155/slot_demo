@@ -205,7 +205,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (*mod
 	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.admins.Create(tx, a); err != nil {
 			if isDuplicate(err) {
-				return errorx.Errorf(errorx.ErrorCodeConflict, "email already used by another admin")
+				return errorx.Errorf(apierr.CodeEmailTaken, "email already used by another admin")
 			}
 			return err
 		}
@@ -245,7 +245,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uint64, in UpdateI
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "status is active or disabled")
 	}
 	if id == actor.Admin.ID && (in.Role != nil || in.Status != nil) {
-		return nil, errorx.Errorf(errorx.ErrorCodeForbidden, "you cannot change your own role or status")
+		return nil, errorx.Errorf(apierr.CodeSelfChange, "you cannot change your own role or status")
 	}
 	var out *entity.AdminUser
 	var tv uint32
@@ -284,7 +284,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uint64, in UpdateI
 		}
 		isActiveSuper := a.Role == rbac.RoleSuperAdmin && a.Status == entity.StatusActive
 		if wasActiveSuper && !isActiveSuper && supers <= 1 {
-			return errorx.Errorf(errorx.ErrorCodeConflict, "the last active super admin cannot be demoted or disabled")
+			return errorx.Errorf(apierr.CodeLastSuperAdmin, "the last active super admin cannot be demoted or disabled")
 		}
 		if err := s.admins.Update(tx, a.ID, values); err != nil {
 			return err
@@ -314,7 +314,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uint64, in UpdateI
 // next login they enroll a new authenticator (a lost phone).
 func (s *Service) ResetTOTP(ctx context.Context, actor Actor, id uint64, reason string) (*model.AdminView, error) {
 	if id == actor.Admin.ID {
-		return nil, errorx.Errorf(errorx.ErrorCodeForbidden, "you cannot reset your own TOTP")
+		return nil, errorx.Errorf(apierr.CodeSelfChange, "you cannot reset your own TOTP")
 	}
 	var out *entity.AdminUser
 	var tv uint32
