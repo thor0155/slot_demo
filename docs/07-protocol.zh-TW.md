@@ -25,6 +25,7 @@
 ```
 
 - `code` 為穩定的錯誤碼（通用錯誤碼定義在 go-framework 的 `errorx`，平台業務錯誤碼在 `pkg/apierr`），客戶端依 `code` 判斷，不依 `message`。
+- `message` 是英文，給開發者與日誌看。使用者看到的是客戶端依 `code` 顯示的文字，語言由使用者選擇（platform-web、admin-web 與遊戲客戶端都能切換英文與繁體中文，並有測試確認下表每個錯誤碼兩種語言都有文字），所以伺服器不需要知道讀者的語言。客戶端不認得的錯誤碼，會顯示一段帶有該錯誤碼的通用文字。
 - 每個回應都有 `X-Request-Id` 標頭，方便對照伺服器日誌。
 
 ### 慣例
@@ -45,10 +46,17 @@
 | `InvalidRequest` | 400 | 參數錯誤 |
 | `Unauthorized` | 401 | 未登入或 Token 無效 |
 | `TokenExpired` | 401 | Access Token 過期（客戶端應 refresh） |
+| `InvalidToken` | 401 | Token 格式錯誤、已撤銷，或種類不對 |
+| `InvalidCredentials` | 401 | Email 或密碼錯誤，或帳號鎖定中（見 `AccountLocked`） |
 | `MfaRequired` | 401 | 需要第二步驟驗證 |
 | `StepUpRequired` | 403 | 敏感的後台操作需要新的 TOTP 驗證碼（[step-up](04-admin-service.zh-TW.md#step-up再次驗證)） |
 | `InvalidOTP` | 400 | 驗證碼錯誤 |
+| `InvalidPassword` | 400 | 目前的密碼錯誤（變更密碼或需要輸入密碼的步驟） |
+| `WeakPassword` | 400 | 新密碼不是 8–128 個字元，或沒有同時包含英文字母與數字 |
+| `EmailNotVerified` | 403 | Email 尚未驗證 |
 | `Forbidden` | 403 | 權限不足 |
+| `NotFound` | 404 | 資源不存在 |
+| `Conflict` | 409 | 目前狀態不允許，或相同請求正在處理中 |
 | `AccountLocked` | 423 | 保留。登入**不會**回傳此錯誤：鎖定中的帳號與 Email 不存在時一樣回 `InvalidCredentials`（401），避免透過鎖定判斷 Email 是否已註冊 |
 | `AccountBanned` | 403 | 帳號已封鎖 |
 | `InsufficientBalance` | 409 | 餘額不足 |
@@ -58,6 +66,9 @@
 | `WalletUnavailable` | 503 | game 連不上 platform 的錢包；該 spin 會在背景取消（或完成），請再試一次 |
 | `TooManyRequests` | 429 | 觸發速率限制，或 TOTP 錯誤次數過多（最多等待 15 分鐘） |
 | `Maintenance` | 503 | 維護中 |
+| `DepositLimitExceeded` | 409 | 儲值超過玩家的儲值上限（[03](03-payment.zh-TW.md)） |
+| `ProviderUnavailable` | 503 | 金流服務沒有回應，請再試一次 |
+| `Failure` | 500 | 其他所有錯誤：伺服器端的問題，會連同 request id 寫入日誌 |
 
 ## 內部 gRPC API
 
