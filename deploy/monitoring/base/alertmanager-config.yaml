@@ -1,0 +1,45 @@
+# Where slot-demo's alerts go (docs/08-infrastructure.md#alerts). The
+# Prometheus Operator adds this to the cluster's Alertmanager as a route of
+# its own, for the alerts whose namespace label is slot-demo: alerts.yaml's,
+# and the stack's generic ones about this namespace's pods, Deployments and
+# Jobs.
+#
+# They are mailed to Mailpit (http://localhost:8026 with task k8s:mailpit),
+# like the services' mails; a real cluster's overlay replaces the receiver
+# (a team's mailbox, chat or pager). A critical alert is sent again every
+# hour while it fires, a warning every 4 hours, and each says when it ends.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: slot-demo
+spec:
+  route:
+    receiver: mailpit
+    groupBy: [alertname, job]
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+    routes:
+      - matchers: [{ name: severity, value: critical }]
+        receiver: mailpit
+        repeatInterval: 1h
+  receivers:
+    - name: mailpit
+      emailConfigs:
+        - to: oncall@slot-demo.local
+          from: alertmanager@slot-demo.local
+          smarthost: mailpit.slot-demo.svc:1025
+          requireTLS: false # Mailpit speaks plain SMTP
+          sendResolved: true
+  inhibitRules:
+    # alerts.yaml's own alerts say it first, and say what to do: the stack's
+    # generic ones about the same service or Job are held back
+    - sourceMatch: [{ name: alertname, value: SlotDemoServiceDown }]
+      targetMatch: [{ name: alertname, value: TargetDown }]
+      equal: [job]
+    - sourceMatch: [{ name: alertname, value: SlotDemoJobFailed }]
+      targetMatch: [{ name: alertname, matchType: "=~", value: "KubeJobFailed|KubeJobNotCompleted" }]
+      equal: [job_name]
+    - sourceMatch: [{ name: alertname, value: SlotDemoJobStuck }]
+      targetMatch: [{ name: alertname, value: KubeJobNotCompleted }]
+      equal: [job_name]

@@ -1,0 +1,166 @@
+# promtool unit tests of ../base/alerts.yaml: task k8s:alerts:test. promtool
+# reads plain rule files, so the task writes the PrometheusRule's spec to
+# alerts.rules.yaml (not kept) first. Each test feeds series a minute apart
+# and says which alerts fire when.
+rule_files: [alerts.rules.yaml]
+evaluation_interval: 1m
+
+tests:
+  # A server error on a debit is a warning at once; one in ten for five
+  # minutes is critical (Alertmanager then holds the warning back). A 4xx,
+  # or a 5xx on a route that moves no money, is neither.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", code="200"}'
+        values: "0+90x30"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", code="500"}'
+        values: "0 0 1 1 1 1 1 1 1 1 1+10x20"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/credit", code="409"}'
+        values: "0+50x30"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="GET", route="/api/platform/v1/lobby", code="500"}'
+        values: "0+1x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SlotDemoMoneyPathErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
+            exp_annotations:
+              summary: "platform: server errors on POST /api/platform/v1/provider/rounds/debit"
+              description: "1 requests that move credits failed with a server error in the last 10 minutes. The callers retry them with the same idempotency key; look at the service's logs for the cause."
+      - eval_time: 20m
+        alertname: SlotDemoMoneyPathErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
+            exp_annotations:
+              summary: "platform: server errors on POST /api/platform/v1/provider/rounds/debit"
+              description: "100 requests that move credits failed with a server error in the last 10 minutes. The callers retry them with the same idempotency key; look at the service's logs for the cause."
+          - exp_labels: { severity: critical, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
+            exp_annotations:
+              summary: "platform: 10% of POST /api/platform/v1/provider/rounds/debit fail"
+              description: "More than 5% of the requests that move credits have failed with a server error for 5 minutes: players cannot play or top up, or adjustments wait."
+
+  # The slowest debits: over a second for 10 minutes is a warning, over 2.5
+  # seconds for 5 minutes is critical. Each minute, 100 debits: 98 in 50 ms,
+  # 2 slow ones (in the 1–2.5 s bucket first, then in 2.5–5 s).
+  - interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", le="0.05"}'
+        values: "0+98x30"
+      - series: 'http_request_duration_seconds_bucket{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", le="1"}'
+        values: "0+98x30"
+      - series: 'http_request_duration_seconds_bucket{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", le="2.5"}'
+        values: "0+100x15 1500+98x15"
+      - series: 'http_request_duration_seconds_bucket{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", le="5"}'
+        values: "0+100x30"
+      - series: 'http_request_duration_seconds_bucket{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", le="+Inf"}'
+        values: "0+100x30"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: SlotDemoMoneyPathSlow
+        exp_alerts: [] # not yet 10 minutes
+      - eval_time: 12m
+        alertname: SlotDemoMoneyPathSlow
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
+            exp_annotations:
+              summary: "platform: POST /api/platform/v1/provider/rounds/debit takes 1.75s (p99)"
+              description: "The slowest 1% of the requests that move credits have taken over a second for 10 minutes. A game waits for a debit before the reels spin."
+      - eval_time: 26m
+        alertname: SlotDemoMoneyPathSlow
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
+            exp_annotations:
+              summary: "platform: POST /api/platform/v1/provider/rounds/debit takes 3.75s (p99)"
+              description: "The slowest 1% of the requests that move credits have taken over a second for 10 minutes. A game waits for a debit before the reels spin."
+          - exp_labels: { severity: critical, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
+            exp_annotations:
+              summary: "platform: POST /api/platform/v1/provider/rounds/debit takes 3.75s (p99)"
+              description: "The slowest 1% of the requests that move credits have taken over 2.5 seconds for 5 minutes: callers start to time out and retry."
+
+  # payment's deposits to platform: Unavailable is an error (the outcome is
+  # unknown); FailedPrecondition is a refusal and fires nothing.
+  - interval: 1m
+    input_series:
+      - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="OK"}'
+        values: "0+10x30"
+      - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="Unavailable"}'
+        values: "0 0 0 0 0 1+5x25"
+      - series: 'grpc_client_handled_total{namespace="slot-demo", job="admin", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="AdjustWallet", grpc_code="FailedPrecondition"}'
+        values: "0+5x30"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SlotDemoWalletCallErrors
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: SlotDemoWalletCallErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: payment, grpc_service: slotdemo.platform.v1.WalletService, grpc_method: Deposit, grpc_code: Unavailable }
+            exp_annotations:
+              summary: "payment: Deposit to platform failed (Unavailable)"
+              description: "50 wallet changes ended with their outcome unknown in the last 10 minutes. payment retries them idempotently; a deposit or adjustment waits until one succeeds."
+          - exp_labels: { severity: critical, namespace: slot-demo, job: payment, grpc_service: slotdemo.platform.v1.WalletService, grpc_method: Deposit }
+            exp_annotations:
+              summary: "payment: 33.33% of Deposit to platform fail"
+              description: "More than 5% of the wallet changes have ended with their outcome unknown for 5 minutes: deposits and adjustments are not credited."
+
+  # A pod Prometheus cannot scrape for 2 minutes; most server errors on one
+  # service for 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'up{namespace="slot-demo", job="auth", pod="auth-1"}'
+        values: "1 1 0 0 0 0"
+      - series: 'up{namespace="slot-demo", job="game", pod="game-1"}'
+        values: "1 1 1 1 1 1"
+      - series: 'http_requests_total{namespace="slot-demo", job="game", method="GET", route="/api/game/v1/session", code="200"}'
+        values: "0+10x20"
+      - series: 'http_requests_total{namespace="slot-demo", job="game", method="GET", route="/api/game/v1/session", code="503"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SlotDemoServiceDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: SlotDemoServiceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: slot-demo, job: auth, pod: auth-1 }
+            exp_annotations:
+              summary: "auth: auth-1 does not answer /metrics"
+              description: "Prometheus has not scraped auth-1 for 2 minutes: the pod is down, not ready to serve, or its image has no /metrics."
+      - eval_time: 16m
+        alertname: SlotDemoServerErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: game }
+            exp_annotations:
+              summary: "game: 50% of the requests fail"
+              description: "More than 5% of game's HTTP requests, on every route, have failed with a server error for 10 minutes."
+
+  # A failed migration at once; one that runs on for over 15 minutes. Other
+  # Jobs, and a Job that has not failed, fire nothing.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{namespace="slot-demo", job_name="auth-migrate", condition="true"}'
+        values: "0 1 1"
+      - series: 'kube_job_failed{namespace="slot-demo", job_name="auth-migrate", condition="false"}'
+        values: "1 0 0"
+      - series: 'kube_job_failed{namespace="slot-demo", job_name="some-other-job", condition="true"}'
+        values: "1 1 1"
+      - series: 'kube_job_status_active{namespace="slot-demo", job_name="platform-onboard"}'
+        values: "1+0x20"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SlotDemoJobFailed
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: slot-demo, job_name: auth-migrate, condition: "true" }
+            exp_annotations:
+              summary: "Job auth-migrate failed"
+              description: "auth-migrate ran out of retries. A failed migration leaves its service on the old schema: read the Job's logs (kubectl logs -n slot-demo job/auth-migrate), fix, and apply the release again."
+      - eval_time: 14m
+        alertname: SlotDemoJobStuck
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: SlotDemoJobStuck
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job_name: platform-onboard }
+            exp_annotations:
+              summary: "Job platform-onboard has run for over 15 minutes"
+              description: "platform-onboard usually takes seconds: its pod may wait for an image, a volume, or a database it cannot reach (kubectl describe -n slot-demo job/platform-onboard)."

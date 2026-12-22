@@ -190,7 +190,7 @@ deploy/
 ├── data/        MySQL（StatefulSet）、Redis、Mailpit、NACK Stream 資源
 ├── migration/   各服務的 migration Job，使用發布的映像
 ├── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
-└── monitoring/  Prometheus 要抓取的 slot-demo 目標，以及 Grafana dashboard
+└── monitoring/  Prometheus 要抓取的 slot-demo 目標、告警與寄送對象、Grafana dashboard
 resources/helm/  NATS、NACK 與 kube-prometheus-stack chart 的 values
 ```
 
@@ -220,6 +220,9 @@ task k8s:upgrade                    # 發版後：同上，並讓服務與網站
 task k8s:hosts                      # K8S_DOMAIN 要加到 hosts 檔的那一行
 task k8s:status                     # pod、volume、憑證、streams、Gateway、路由與抓取目標
 task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼
+task k8s:alertmanager               # Alertmanager 開在 http://localhost:9093
+task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各服務的信，以及告警信
+task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:prometheus                 # Prometheus 開在 http://localhost:9090
 task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
 task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、它們的 CRD 與 Cloudflare token（會先確認）
@@ -271,9 +274,30 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 在 Grafana 上修改的 dashboard，下次套用 ConfigMap 時就會被覆蓋。要保留修改，請匯出 JSON（Share → Export）存到 `dashboards/` 再套用。
 
+### 告警
+
+`deploy/monitoring/base/alerts.yaml` 是一個 PrometheusRule，內含 slot-demo 的告警。最優先的是金流路徑，也就是會移動點數的請求與呼叫。這些請求與呼叫都是冪等且會重試的，所以單一錯誤不會讓錢不見；但錯誤持續發生，代表玩家無法遊戲或儲值，儲值與人工調整也會延遲入帳。
+
+| 告警 | 觸發條件 | 嚴重度 |
+|---|---|---|
+| `SlotDemoMoneyPathErrors` | 最近 10 分鐘內，金流路由出現伺服器錯誤（5xx）／5 分鐘內超過 5% 失敗 | warning／critical |
+| `SlotDemoMoneyPathSlow` | 這些路由的 p99 在 10 分鐘內超過 1 秒／5 分鐘內超過 2.5 秒 | warning／critical |
+| `SlotDemoWalletCallErrors` | 最近 10 分鐘內，payment 的 `Deposit` 或 admin 的 `AdjustWallet` 呼叫 platform 以錯誤（結果未知）結束／5 分鐘內超過 5% | warning／critical |
+| `SlotDemoWalletCallSlow` | 這些呼叫的 p99 在 10 分鐘內超過 1 秒 | warning |
+| `SlotDemoServiceDown` | Prometheus 連續 2 分鐘抓不到某服務的 pod | critical |
+| `SlotDemoServerErrors` | 某服務所有路由的請求，10 分鐘內超過 5% 失敗 | warning |
+| `SlotDemoJobFailed` | migration Job 或 `platform-onboard` 用完重試次數 | critical |
+| `SlotDemoJobStuck` | 上述 Job 執行超過 15 分鐘 | warning |
+
+金流路由包括：provider API 的 `/rounds/debit`、`credit`、`rollback`、`settle`（platform），`POST /orders` 與金流商回呼 `/mock/notify`（payment），以及人工調整與其審核（admin）。錢包呼叫由呼叫方統計，因為呼叫方也看得到沒能送達 platform 的呼叫。gRPC 的拒絕是正常回應，不算錯誤，與 dashboard 的分類相同；4xx 也不算錯誤。
+
+有兩種嚴重度的告警使用同一個名稱，stack 的 inhibition 會在 critical 觸發時壓住 warning。`alertmanager-config.yaml` 是一個 AlertmanagerConfig：`namespace` label 為 `slot-demo` 的告警（包含 stack 內建、與這個 namespace 的 pod、Deployment、Job 有關的通用告警）走自己的路由；當 slot-demo 自己針對同一服務或 Job 的告警觸發時，會壓住通用的 `TargetDown`、`KubeJobFailed` 與 `KubeJobNotCompleted`。告警會寄到 Mailpit，與各服務的信件放在一起（`task k8s:mailpit`，http://localhost:8026），依告警與服務分組：critical 在觸發期間每小時重寄一次，warning 每 4 小時一次，結束時也會寄信通知。正式叢集的 overlay 會把收件對象換成團隊的信箱、聊天室或 pager。Mailpit 的 NetworkPolicy 允許 `monitoring` namespace 的 Alertmanager 連到它的 SMTP port。
+
+`deploy/monitoring/tests/alerts.test.yaml` 以 promtool 測試每個告警：輸入每分鐘一筆的時間序列，檢查指定時間點應該觸發或不該觸發的告警，以及告警的文字。`task k8s:alerts:test` 用 Docker 執行；`deploy/monitoring` 有變動時，CI 的 `alerts` job 也會執行。新增告警時要一併加上測試。
+
 ## CI（GitHub Actions）
 
-[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔或 workflow 的 pull request 與推送到 main（只改文件或 `deploy/` 不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。另有每天一次的排程，對 main 檢查所有 Go 模組：程式碼沒變，govulncheck 的弱點資料庫也會更新。
+[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔、workflow 或 `deploy/monitoring` 告警的 pull request 與推送到 main（只改文件或 `deploy/` 的其他部分不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。另有每天一次的排程，對 main 檢查所有 Go 模組：程式碼沒變，govulncheck 的弱點資料庫也會更新。
 
 | Job | 內容 |
 |---|---|
@@ -281,6 +305,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | `proto` | 對 `app/backend/proto` 執行 `buf format` 與 `buf lint`，確認 `pkg/pb` 與它一致（`buf generate` 不會產生任何變更），並對 base commit 執行 `buf breaking`（pull request 的 base，或 push 之前的 commit）。只在 `proto/`、buf 設定檔或 `pkg/pb` 有變更時執行。見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。 |
 | `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）與單元測試；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。只跑有變更的前端。 |
 | `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。映像的 layer 存在 GitHub Actions 快取：程式碼沒變的映像只重新連結，因為建置資訊每次都會變。只在 backend、`app/infra`、compose 或 task 檔有變更時執行。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
+| `alerts` | 以 promtool 依 `tests/alerts.test.yaml` 測試 `deploy/monitoring` 的告警，與 `task k8s:alerts:test` 相同。只在 `deploy/monitoring` 有變動時執行。 |
 
 本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。
 

@@ -1,7 +1,7 @@
 # What the monitoring stack (kube-prometheus-stack, task
-# k8s:monitoring:install) watches of slot-demo: the services' scrape targets
-# and the Grafana dashboards, which Grafana loads from ConfigMaps labelled
-# grafana_dashboard=1. A dashboard changed in Grafana is not kept: export its
+# k8s:monitoring:install) watches of slot-demo: the services' scrape targets,
+# the alerts and where they are sent, and the Grafana dashboards, which
+# Grafana loads from ConfigMaps labelled grafana_dashboard=1. A dashboard changed in Grafana is not kept: export its
 # JSON into dashboards/ and apply again.
 labels:
   - pairs:
@@ -10,6 +10,8 @@ labels:
 
 resources:
   - service-monitor.yaml
+  - alerts.yaml
+  - alertmanager-config.yaml
 
 configMapGenerator:
   - name: dashboard-services
