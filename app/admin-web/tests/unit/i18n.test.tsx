@@ -49,6 +49,8 @@ describe('i18n', () => {
 
     it('switches the language, server errors included, and remembers it', async () => {
         renderWith(<Login />, () => fail(401, 'InvalidCredentials'));
+        // only a choice is remembered, not the language the page started in
+        expect(localStorage.getItem('slotdemo.admin.lang')).toBeNull();
         fireEvent.click(screen.getByTestId('lang-switch'));
         expect(localStorage.getItem('slotdemo.admin.lang')).toBe('zh-TW');
         fireEvent.change(screen.getByLabelText(messages['zh-TW']['common.email']), { target: { value: 'root@example.test' } });

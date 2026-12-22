@@ -38,7 +38,9 @@ void i18n
         detection: {
             order: ['localStorage', 'navigator'],
             lookupLocalStorage: STORAGE_KEY,
-            caches: ['localStorage'],
+            // Only a choice is remembered (setLang): a language detected from
+            // the browser follows the browser when it changes.
+            caches: [],
             convertDetectedLanguage: supported,
         },
         initAsync: false, // the texts are bundled: ready before the first render
@@ -86,7 +88,10 @@ export function useI18n(): I18n {
         () => ({
             lang,
             t: (key, vars) => t(key, vars ?? {}),
-            setLang: (l) => void i18n.changeLanguage(l),
+            setLang: (l) => {
+                globalThis.localStorage?.setItem(STORAGE_KEY, l);
+                void i18n.changeLanguage(l);
+            },
         }),
         [lang, t],
     );
