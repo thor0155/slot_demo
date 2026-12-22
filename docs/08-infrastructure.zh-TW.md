@@ -280,9 +280,9 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 | 告警 | 觸發條件 | 嚴重度 |
 |---|---|---|
-| `SlotDemoMoneyPathErrors` | 最近 10 分鐘內，金流路由出現伺服器錯誤（5xx）／5 分鐘內超過 5% 失敗 | warning／critical |
-| `SlotDemoMoneyPathSlow` | 這些路由的 p99 在 10 分鐘內超過 1 秒／5 分鐘內超過 2.5 秒 | warning／critical |
-| `SlotDemoWalletCallErrors` | 最近 10 分鐘內，payment 的 `Deposit` 或 admin 的 `AdjustWallet` 呼叫 platform 以錯誤（結果未知）結束／5 分鐘內超過 5% | warning／critical |
+| `SlotDemoMoneyPathErrors` / `…Critical` | 最近 10 分鐘內，金流路由出現伺服器錯誤（5xx），counter 的第一筆錯誤也算／5 分鐘內超過 5% 失敗 | warning／critical |
+| `SlotDemoMoneyPathSlow` / `…Critical` | 這些路由的 p99 在 10 分鐘內超過 1 秒／5 分鐘內超過 2.5 秒 | warning／critical |
+| `SlotDemoWalletCallErrors` / `…Critical` | 最近 10 分鐘內，payment 的 `Deposit` 或 admin 的 `AdjustWallet` 呼叫 platform 以錯誤（結果未知）結束／5 分鐘內超過 5% | warning／critical |
 | `SlotDemoWalletCallSlow` | 這些呼叫的 p99 在 10 分鐘內超過 1 秒 | warning |
 | `SlotDemoServiceDown` | Prometheus 連續 2 分鐘抓不到某服務的 pod | critical |
 | `SlotDemoServerErrors` | 某服務所有路由的請求，10 分鐘內超過 5% 失敗 | warning |
@@ -291,7 +291,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 金流路由包括：provider API 的 `/rounds/debit`、`credit`、`rollback`、`settle`（platform），`POST /orders` 與金流商回呼 `/mock/notify`（payment），以及人工調整與其審核（admin）。錢包呼叫由呼叫方統計，因為呼叫方也看得到沒能送達 platform 的呼叫。gRPC 的拒絕是正常回應，不算錯誤，與 dashboard 的分類相同；4xx 也不算錯誤。
 
-有兩種嚴重度的告警使用同一個名稱，stack 的 inhibition 會在 critical 觸發時壓住 warning。`alertmanager-config.yaml` 是一個 AlertmanagerConfig：`namespace` label 為 `slot-demo` 的告警（包含 stack 內建、與這個 namespace 的 pod、Deployment、Job 有關的通用告警）走自己的路由；當 slot-demo 自己針對同一服務或 Job 的告警觸發時，會壓住通用的 `TargetDown`、`KubeJobFailed` 與 `KubeJobNotCompleted`。告警會寄到 Mailpit，與各服務的信件放在一起（`task k8s:mailpit`，http://localhost:8026），依告警與服務分組：critical 在觸發期間每小時重寄一次，warning 每 4 小時一次，結束時也會寄信通知。正式叢集的 overlay 會把收件對象換成團隊的信箱、聊天室或 pager。Mailpit 的 NetworkPolicy 允許 `monitoring` namespace 的 Alertmanager 連到它的 SMTP port。
+warning 對應的 critical 告警命名為 `<名稱>Critical`。stack 本身的 inhibition 只比對 namespace 與告警名稱，若共用名稱，某條路由的 critical 會壓住其他所有路由的 warning。`alertmanager-config.yaml` 只在同一路由（job、method、route）或同一呼叫（job、service、method）的 critical 觸發時壓住 warning。counter 第一次出現時就已經算進第一筆錯誤，`increase()` 看不到，所以 warning 也會把時間窗內新出現的 series 算進去。`alertmanager-config.yaml` 是一個 AlertmanagerConfig：`namespace` label 為 `slot-demo` 的告警（包含 stack 內建、與這個 namespace 的 pod、Deployment、Job 有關的通用告警）走自己的路由；當 slot-demo 自己針對同一服務或 Job 的告警觸發時，會壓住通用的 `TargetDown`、`KubeJobFailed` 與 `KubeJobNotCompleted`。告警會寄到 Mailpit，與各服務的信件放在一起（`task k8s:mailpit`，http://localhost:8026），依告警與服務分組：critical 在觸發期間每小時重寄一次，warning 每 4 小時一次，結束時也會寄信通知。正式叢集的 overlay 會把收件對象換成團隊的信箱、聊天室或 pager。Mailpit 的 NetworkPolicy 允許 `monitoring` namespace 的 Alertmanager 連到它的 SMTP port。
 
 `deploy/monitoring/tests/alerts.test.yaml` 以 promtool 測試每個告警：輸入每分鐘一筆的時間序列，檢查指定時間點應該觸發或不該觸發的告警，以及告警的文字。`task k8s:alerts:test` 用 Docker 執行；`deploy/monitoring` 有變動時，CI 的 `alerts` job 也會執行。新增告警時要一併加上測試。
 

@@ -32,6 +32,17 @@ spec:
           requireTLS: false # Mailpit speaks plain SMTP
           sendResolved: true
   inhibitRules:
+    # a critical alert holds back its warning, for the same route or call
+    # only: another route's warning still goes out
+    - sourceMatch: [{ name: alertname, value: SlotDemoMoneyPathErrorsCritical }]
+      targetMatch: [{ name: alertname, value: SlotDemoMoneyPathErrors }]
+      equal: [job, method, route]
+    - sourceMatch: [{ name: alertname, value: SlotDemoMoneyPathSlowCritical }]
+      targetMatch: [{ name: alertname, value: SlotDemoMoneyPathSlow }]
+      equal: [job, method, route]
+    - sourceMatch: [{ name: alertname, value: SlotDemoWalletCallErrorsCritical }]
+      targetMatch: [{ name: alertname, value: SlotDemoWalletCallErrors }]
+      equal: [job, grpc_service, grpc_method]
     # alerts.yaml's own alerts say it first, and say what to do: the stack's
     # generic ones about the same service or Job are held back
     - sourceMatch: [{ name: alertname, value: SlotDemoServiceDown }]

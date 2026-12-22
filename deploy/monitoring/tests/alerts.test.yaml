@@ -6,15 +6,16 @@ rule_files: [alerts.rules.yaml]
 evaluation_interval: 1m
 
 tests:
-  # A server error on a debit is a warning at once; one in ten for five
-  # minutes is critical (Alertmanager then holds the warning back). A 4xx,
-  # or a 5xx on a route that moves no money, is neither.
+  # A server error on a debit is a warning at once, the first one too: its
+  # counter appears with it, at 1. One in ten for five minutes is critical
+  # (Alertmanager then holds the warning of the same route back). A 4xx, or
+  # a 5xx on a route that moves no money, is neither.
   - interval: 1m
     input_series:
       - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", code="200"}'
         values: "0+90x30"
       - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", code="500"}'
-        values: "0 0 1 1 1 1 1 1 1 1 1+10x20"
+        values: "_ _ 1 1 1 1 1 1 1 1 1+10x20" # appears with its first error
       - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/credit", code="409"}'
         values: "0+50x30"
       - series: 'http_requests_total{namespace="slot-demo", job="platform", method="GET", route="/api/platform/v1/lobby", code="500"}'
@@ -34,6 +35,9 @@ tests:
             exp_annotations:
               summary: "platform: server errors on POST /api/platform/v1/provider/rounds/debit"
               description: "100 requests that move credits failed with a server error in the last 10 minutes. The callers retry them with the same idempotency key; look at the service's logs for the cause."
+      - eval_time: 20m
+        alertname: SlotDemoMoneyPathErrorsCritical
+        exp_alerts:
           - exp_labels: { severity: critical, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
             exp_annotations:
               summary: "platform: 10% of POST /api/platform/v1/provider/rounds/debit fail"
@@ -72,6 +76,9 @@ tests:
             exp_annotations:
               summary: "platform: POST /api/platform/v1/provider/rounds/debit takes 3.75s (p99)"
               description: "The slowest 1% of the requests that move credits have taken over a second for 10 minutes. A game waits for a debit before the reels spin."
+      - eval_time: 26m
+        alertname: SlotDemoMoneyPathSlowCritical
+        exp_alerts:
           - exp_labels: { severity: critical, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/debit }
             exp_annotations:
               summary: "platform: POST /api/platform/v1/provider/rounds/debit takes 3.75s (p99)"
@@ -84,7 +91,7 @@ tests:
       - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="OK"}'
         values: "0+10x30"
       - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="Unavailable"}'
-        values: "0 0 0 0 0 1+5x25"
+        values: "_ _ _ _ _ 1+5x25" # appears with its first error
       - series: 'grpc_client_handled_total{namespace="slot-demo", job="admin", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="AdjustWallet", grpc_code="FailedPrecondition"}'
         values: "0+5x30"
     alert_rule_test:
@@ -98,6 +105,9 @@ tests:
             exp_annotations:
               summary: "payment: Deposit to platform failed (Unavailable)"
               description: "50 wallet changes ended with their outcome unknown in the last 10 minutes. payment retries them idempotently; a deposit or adjustment waits until one succeeds."
+      - eval_time: 15m
+        alertname: SlotDemoWalletCallErrorsCritical
+        exp_alerts:
           - exp_labels: { severity: critical, namespace: slot-demo, job: payment, grpc_service: slotdemo.platform.v1.WalletService, grpc_method: Deposit }
             exp_annotations:
               summary: "payment: 33.33% of Deposit to platform fail"
