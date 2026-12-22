@@ -267,7 +267,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | Slot demo / Services | 所有服務：HTTP 請求數、5xx 比例、p95 延遲、收到的 gRPC 呼叫數與錯誤比例。選定的服務：依路由的請求數、狀態碼、5xx 與延遲，處理中的請求數、回應大小；依 method 的 gRPC 呼叫數、狀態碼、延遲與錯誤；CPU、記憶體、goroutine、heap、GC 暫停時間、容器重啟次數 |
 | Slot demo / Internal RPCs | 從兩端看內部 gRPC API：依呼叫方與 API 的呼叫數；依 method 的結果未知與拒絕；呼叫方等待的 p95 延遲與 server 處理的 p95 延遲；以及時間範圍內每個 method 的總表 |
 
-兩個 dashboard 都依程式的分類區分 gRPC 失敗（[07](07-protocol.zh-TW.md#內部-grpc-api)）。**錯誤**是 `Unknown`、`Internal`、`Unavailable`、`DeadlineExceeded`、`DataLoss` 與 `Unimplemented`：結果未知，所以呼叫方要以冪等的方式重試，或做補償。**拒絕**是 `grpcx.Refused` 的狀態碼，例如 `InvalidArgument`、`FailedPrecondition` 與 `NotFound`：呼叫沒有被執行，少量出現是正常的。HTTP 的錯誤是 5xx；4xx 是呼叫方的錯。
+兩個 dashboard 都依 `grpcx` 的分類區分 gRPC 失敗（[07](07-protocol.zh-TW.md#內部-grpc-api)）。**拒絕**是 `grpcx.Refused` 的狀態碼：`InvalidArgument`、`OutOfRange`、`Unauthenticated`、`PermissionDenied`、`NotFound`、`AlreadyExists`、`FailedPrecondition`、`Aborted`、`ResourceExhausted` 與 `Unimplemented`。呼叫沒有被執行，少量出現是正常的。**錯誤**是 `OK` 以外的其他所有狀態碼，例如 `Unknown`、`Internal`、`Unavailable`、`DeadlineExceeded` 與 `Canceled`。結果未知：呼叫可能已經執行，所以呼叫方要以冪等的方式重試，或做補償。HTTP 的錯誤是 5xx；4xx 是呼叫方的錯。
 
 在 Grafana 上修改的 dashboard，下次套用 ConfigMap 時就會被覆蓋。要保留修改，請匯出 JSON（Share → Export）存到 `dashboards/` 再套用。
 

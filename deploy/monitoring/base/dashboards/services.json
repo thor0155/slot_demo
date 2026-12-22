@@ -306,7 +306,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "The share of calls that failed on the server's side (Unknown, Internal, Unavailable, DeadlineExceeded, DataLoss, Unimplemented): the caller cannot tell whether they were applied. Refusals (InvalidArgument, FailedPrecondition, ...) are left out.",
+      "description": "The share of calls whose outcome is unknown (any code but OK and the refusals: Unknown, Internal, Unavailable, DeadlineExceeded, Canceled, ...): the caller cannot tell whether they were applied. Refusals (InvalidArgument, FailedPrecondition, Unimplemented, ...; grpcx.Refused) are left out.",
       "gridPos": {
         "h": 8,
         "w": 8,
@@ -320,7 +320,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (job) (rate(grpc_server_handled_total{namespace=\"slot-demo\", job=~\"$service\", grpc_code=~\"Unknown|Internal|Unavailable|DeadlineExceeded|DataLoss|Unimplemented\"}[$__rate_interval])) / sum by (job) (rate(grpc_server_handled_total{namespace=\"slot-demo\", job=~\"$service\"}[$__rate_interval]))",
+          "expr": "sum by (job) (rate(grpc_server_handled_total{namespace=\"slot-demo\", job=~\"$service\", grpc_code!~\"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented\"}[$__rate_interval])) / sum by (job) (rate(grpc_server_handled_total{namespace=\"slot-demo\", job=~\"$service\"}[$__rate_interval]))",
           "legendFormat": "{{job}}"
         }
       ],
@@ -984,7 +984,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (job, grpc_service, grpc_method, grpc_code) (rate(grpc_server_handled_total{namespace=\"slot-demo\", job=~\"$service\", grpc_code=~\"Unknown|Internal|Unavailable|DeadlineExceeded|DataLoss|Unimplemented\"}[$__rate_interval])) > 0",
+          "expr": "sum by (job, grpc_service, grpc_method, grpc_code) (rate(grpc_server_handled_total{namespace=\"slot-demo\", job=~\"$service\", grpc_code!~\"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented\"}[$__rate_interval])) > 0",
           "legendFormat": "{{job}} {{grpc_service}}/{{grpc_method}} {{grpc_code}}"
         }
       ],

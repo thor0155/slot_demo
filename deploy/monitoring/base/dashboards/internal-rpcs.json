@@ -155,7 +155,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Calls that failed with the outcome unknown: unavailable, timed out or a server error. The call may have been applied: the caller retries it idempotently or compensates. Unavailable with no server-side count means the call never reached the service.",
+      "description": "Calls that failed with the outcome unknown: any code but OK and the refusals (unavailable, timed out, cancelled, a server error). The call may have been applied: the caller retries it idempotently or compensates. Unavailable with no server-side count means the call never reached the service.",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -169,7 +169,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (job, grpc_service, grpc_method, grpc_code) (rate(grpc_client_handled_total{namespace=\"slot-demo\", job=~\"$caller\", grpc_service=~\"$grpc_service\", grpc_code=~\"Unknown|Internal|Unavailable|DeadlineExceeded|DataLoss|Unimplemented\"}[$__rate_interval])) > 0",
+          "expr": "sum by (job, grpc_service, grpc_method, grpc_code) (rate(grpc_client_handled_total{namespace=\"slot-demo\", job=~\"$caller\", grpc_service=~\"$grpc_service\", grpc_code!~\"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented\"}[$__rate_interval])) > 0",
           "legendFormat": "{{job}} → {{grpc_service}}/{{grpc_method}} {{grpc_code}}"
         }
       ],
@@ -213,7 +213,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Calls the service refused and did not apply (grpcx.Refused): invalid input, a failed precondition such as a low balance, not found. Normal in small numbers.",
+      "description": "Calls the service refused and did not apply (grpcx.Refused): invalid input, a failed precondition such as a low balance, not found, a method the server does not have. Normal in small numbers.",
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -227,7 +227,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (job, grpc_service, grpc_method, grpc_code) (rate(grpc_client_handled_total{namespace=\"slot-demo\", job=~\"$caller\", grpc_service=~\"$grpc_service\", grpc_code=~\"InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Canceled\"}[$__rate_interval])) > 0",
+          "expr": "sum by (job, grpc_service, grpc_method, grpc_code) (rate(grpc_client_handled_total{namespace=\"slot-demo\", job=~\"$caller\", grpc_service=~\"$grpc_service\", grpc_code=~\"InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented\"}[$__rate_interval])) > 0",
           "legendFormat": "{{job}} → {{grpc_service}}/{{grpc_method}} {{grpc_code}}"
         }
       ],
@@ -483,7 +483,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (job, grpc_service, grpc_method) (rate(grpc_server_handled_total{namespace=\"slot-demo\", grpc_service=~\"$grpc_service\", grpc_code=~\"Unknown|Internal|Unavailable|DeadlineExceeded|DataLoss|Unimplemented\"}[$__range]))",
+          "expr": "sum by (job, grpc_service, grpc_method) (rate(grpc_server_handled_total{namespace=\"slot-demo\", grpc_service=~\"$grpc_service\", grpc_code!~\"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented\"}[$__range]))",
           "legendFormat": "",
           "instant": true,
           "format": "table"
@@ -494,7 +494,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (job, grpc_service, grpc_method) (rate(grpc_server_handled_total{namespace=\"slot-demo\", grpc_service=~\"$grpc_service\", grpc_code=~\"InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Canceled\"}[$__range]))",
+          "expr": "sum by (job, grpc_service, grpc_method) (rate(grpc_server_handled_total{namespace=\"slot-demo\", grpc_service=~\"$grpc_service\", grpc_code=~\"InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented\"}[$__range]))",
           "legendFormat": "",
           "instant": true,
           "format": "table"
