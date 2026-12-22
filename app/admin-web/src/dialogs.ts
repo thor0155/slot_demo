@@ -1,3 +1,5 @@
+import type { Translate } from './i18n';
+
 // What the back office's change dialogs share.
 
 /**
@@ -19,7 +21,10 @@ export function lockWhile(pending: boolean, onCancel: () => void) {
     };
 }
 
-export const reasonRule = [{ required: true, whitespace: true, message: 'Give a reason: it goes to the audit log' }];
+/** The rules of a reason field, which every change to a member or admin asks for. */
+export function reasonRule(t: Translate) {
+    return [{ required: true, whitespace: true, message: t('common.reasonRequired') }];
+}
 
 /**
  * An idempotency key: 32 hex characters. crypto.randomUUID needs a secure

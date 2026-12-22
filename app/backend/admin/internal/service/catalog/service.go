@@ -14,6 +14,7 @@ import (
 	"slotdemo/admin/internal/service/admins"
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/upstream"
+	"slotdemo/pkg/apierr"
 	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/pbx"
 
@@ -249,7 +250,7 @@ func mayBeLostCreate(g *Game, in GameInput, now time.Time) bool {
 // record it: the entry is written now, marked recorded_late, and the game
 // returned. Otherwise the code is taken.
 func (s *Service) lostCreate(ctx context.Context, by Actor, g *Game, in GameInput, reason string) (*Game, error) {
-	taken := errorx.Errorf(errorx.ErrorCodeConflict, "a game with this code exists")
+	taken := errorx.Errorf(apierr.CodeGameExists, "a game with this code exists")
 	if !mayBeLostCreate(g, in, time.Now()) {
 		return nil, taken
 	}

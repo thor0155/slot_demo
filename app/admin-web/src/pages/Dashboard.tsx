@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useServices } from '../context';
 import { credits, errorText } from '../format';
+import { locale, useI18n, type MessageKey, type Translate } from '../i18n';
 import { LiveClient, liveURL, type LiveStatus } from '../live/client';
 import type { Dashboard as Figures, Round } from '../live/protocol';
 
@@ -27,20 +28,21 @@ export function addRounds(list: Round[], add: Round[], max: number): Round[] {
     return out;
 }
 
-const statusTag: Record<LiveStatus, { color: string; text: string }> = {
-    connecting: { color: 'processing', text: 'Connecting' },
-    live: { color: 'success', text: 'Live' },
-    reconnecting: { color: 'warning', text: 'Reconnecting' },
-    ended: { color: 'error', text: 'Disconnected' },
+const statusTag: Record<LiveStatus, { color: string; text: MessageKey }> = {
+    connecting: { color: 'processing', text: 'dashboard.connecting' },
+    live: { color: 'success', text: 'dashboard.live' },
+    reconnecting: { color: 'warning', text: 'dashboard.reconnecting' },
+    ended: { color: 'error', text: 'dashboard.ended' },
 };
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString('en-GB');
+// 24-hour clock in both languages
+const time = (ms: number) => new Date(ms).toLocaleTimeString(locale(), { hour12: false });
 const percent = (v: number) => `${(v * 100).toFixed(2)}%`;
 
 /** The feed's columns; compact puts the game under the member, for the narrow big wins card. */
-function roundColumns(compact = false) {
+function roundColumns(t: Translate, compact = false) {
     const member = {
-        title: 'Member',
+        title: t('common.member'),
         key: 'member',
         ellipsis: true,
         render: (_: unknown, r: Round) => {
@@ -58,12 +60,12 @@ function roundColumns(compact = false) {
         },
     };
     return [
-        { title: 'Time', dataIndex: 'closed_at', width: compact ? 84 : 92, render: (v: number) => <span className="nowrap">{time(v)}</span> },
+        { title: t('common.time'), dataIndex: 'closed_at', width: compact ? 84 : 92, render: (v: number) => <span className="nowrap">{time(v)}</span> },
         member,
-        ...(compact ? [] : [{ title: 'Game', dataIndex: 'game_code', ellipsis: true }]),
-        { title: 'Bet', dataIndex: 'bet', width: compact ? 76 : 96, align: 'right' as const, render: (v: number) => credits(v) },
+        ...(compact ? [] : [{ title: t('dashboard.game'), dataIndex: 'game_code', ellipsis: true }]),
+        { title: t('dashboard.bet'), dataIndex: 'bet', width: compact ? 76 : 96, align: 'right' as const, render: (v: number) => credits(v) },
         {
-            title: 'Win',
+            title: t('dashboard.win'),
             dataIndex: 'win',
             width: compact ? 92 : 104,
             align: 'right' as const,
@@ -74,7 +76,7 @@ function roundColumns(compact = false) {
             dataIndex: 'multiple',
             width: compact ? 68 : 76,
             align: 'right' as const,
-            render: (v: number, r: Round) => (r.bet > 0 ? (r.big ? <Tag color="gold">{v}×</Tag> : `${v}×`) : <Typography.Text type="secondary">free</Typography.Text>),
+            render: (v: number, r: Round) => (r.bet > 0 ? (r.big ? <Tag color="gold">{v}×</Tag> : `${v}×`) : <Typography.Text type="secondary">{t('dashboard.free')}</Typography.Text>),
         },
     ];
 }
@@ -86,6 +88,7 @@ function roundColumns(compact = false) {
  */
 export default function Dashboard() {
     const { api, session, socket } = useServices();
+    const { t } = useI18n();
     const [figures, setFigures] = useState<Figures | null>(null);
     const [rounds, setRounds] = useState<Round[]>([]);
     const [bigWins, setBigWins] = useState<Round[]>([]);
@@ -116,15 +119,15 @@ export default function Dashboard() {
         };
     }, [api, session, socket]);
 
-    const t = figures?.today;
+    const today = figures?.today;
     const stats = [
-        { key: 'online', title: 'Online players', value: figures ? (figures.online < 0 ? '—' : figures.online) : '—' },
-        { key: 'bet', title: 'Bets today', value: t ? credits(t.bet) : '—' },
-        { key: 'win', title: 'Wins today', value: t ? credits(t.win) : '—' },
-        { key: 'ggr', title: 'GGR today', value: t ? credits(t.ggr) : '—' },
-        { key: 'rtp', title: 'RTP today', value: t ? percent(t.rtp) : '—' },
-        { key: 'rounds', title: 'Rounds today', value: t ? t.rounds.toLocaleString('en-US') : '—' },
-        { key: 'players', title: 'Active players', value: t ? t.players.toLocaleString('en-US') : '—' },
+        { key: 'online', title: t('nav.online'), value: figures ? (figures.online < 0 ? '—' : figures.online) : '—' },
+        { key: 'bet', title: t('dashboard.betsToday'), value: today ? credits(today.bet) : '—' },
+        { key: 'win', title: t('dashboard.winsToday'), value: today ? credits(today.win) : '—' },
+        { key: 'ggr', title: t('dashboard.ggrToday'), value: today ? credits(today.ggr) : '—' },
+        { key: 'rtp', title: t('dashboard.rtpToday'), value: today ? percent(today.rtp) : '—' },
+        { key: 'rounds', title: t('dashboard.roundsToday'), value: today ? today.rounds.toLocaleString(locale()) : '—' },
+        { key: 'players', title: t('dashboard.activePlayers'), value: today ? today.players.toLocaleString(locale()) : '—' },
     ];
     const tag = statusTag[status];
 
@@ -132,16 +135,16 @@ export default function Dashboard() {
         <Flex vertical gap={16}>
             <Flex align="center" justify="space-between" wrap gap={8}>
                 <Typography.Title level={3} style={{ margin: 0 }}>
-                    Dashboard
+                    {t('nav.dashboard')}
                 </Typography.Title>
                 <Flex align="center" gap={8}>
-                    {t && <Typography.Text type="secondary">Today is {t.date} (report timezone)</Typography.Text>}
+                    {today && <Typography.Text type="secondary">{t('dashboard.today', { date: today.date })}</Typography.Text>}
                     <Tag color={tag.color} data-testid="dashboard-status">
-                        {tag.text}
+                        {t(tag.text)}
                     </Tag>
                 </Flex>
             </Flex>
-            {error != null && <Typography.Text type="danger">{errorText(error)}</Typography.Text>}
+            {error != null && <Typography.Text type="danger">{errorText(t, error)}</Typography.Text>}
             <Row gutter={[16, 16]}>
                 {stats.map((s) => (
                     <Col key={s.key} flex="1 1 160px">
@@ -151,15 +154,15 @@ export default function Dashboard() {
                     </Col>
                 ))}
             </Row>
-            <Card title="Last 60 minutes" size="small">
+            <Card title={t('dashboard.last60')} size="small">
                 <Suspense fallback={<div style={{ height: 300 }} />}>{figures && <TrendChart minutes={figures.minutes} />}</Suspense>
             </Card>
             <Row gutter={[16, 16]}>
                 <Col xs={24} xl={14}>
-                    <Card title="Latest rounds" size="small">
+                    <Card title={t('dashboard.latest')} size="small">
                         <Table<Round>
                             rowKey={(r) => `${r.game_code}:${r.round_id}`}
-                            columns={roundColumns()}
+                            columns={roundColumns(t)}
                             dataSource={rounds}
                             size="small"
                             pagination={false}
@@ -172,14 +175,14 @@ export default function Dashboard() {
                     <Card
                         title={
                             <span>
-                                <TrophyOutlined style={{ color: '#faad14' }} /> Big wins
+                                <TrophyOutlined style={{ color: '#faad14' }} /> {t('dashboard.bigWins')}
                             </span>
                         }
                         size="small"
                     >
                         <Table<Round>
                             rowKey={(r) => `${r.game_code}:${r.round_id}`}
-                            columns={roundColumns(true)}
+                            columns={roundColumns(t, true)}
                             dataSource={bigWins}
                             size="small"
                             pagination={false}

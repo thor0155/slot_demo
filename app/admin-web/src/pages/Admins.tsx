@@ -4,10 +4,12 @@ import { App, Badge, Button, Card, Flex, Form, Input, Modal, Select, Space, Tabl
 import { useState } from 'react';
 import type { Admin, AdminChange, NewAdmin, Role } from '../api/admin';
 import { useServices, useSession } from '../context';
+import { reasonRule } from '../dialogs';
 import { dateTime, errorText, roleColor, roleLabel } from '../format';
+import { useI18n, type Translate } from '../i18n';
 
 const roles: Role[] = ['super_admin', 'finance', 'operator', 'viewer'];
-const roleOptions = roles.map((r) => ({ value: r, label: roleLabel[r] }));
+const roleOptions = (t: Translate) => roles.map((r) => ({ value: r, label: t(roleLabel[r]) }));
 
 /** A password that meets the policy, for the super admin to hand over. */
 function generatePassword(): string {
@@ -26,6 +28,7 @@ type Dialog =
 /** Admin accounts (super admins): create, change role or status, reset 2FA. */
 export default function Admins() {
     const { api } = useServices();
+    const { t } = useI18n();
     const me = useSession((s) => s.admin)!;
     const queries = useQueryClient();
     const { message } = App.useApp();
@@ -42,51 +45,51 @@ export default function Admins() {
 
     const columns = [
         {
-            title: 'Admin',
+            title: t('admins.admin'),
             key: 'admin',
             render: (_: unknown, a: Admin) => (
                 <Flex vertical>
                     <Typography.Text strong>
-                        {a.name} {a.id === me.id && <Tag>You</Tag>}
+                        {a.name} {a.id === me.id && <Tag>{t('admins.you')}</Tag>}
                     </Typography.Text>
                     <Typography.Text type="secondary">{a.email}</Typography.Text>
                 </Flex>
             ),
         },
-        { title: 'Role', dataIndex: 'role', render: (r: Role) => <Tag color={roleColor[r]}>{roleLabel[r]}</Tag> },
+        { title: t('admins.role'), dataIndex: 'role', render: (r: Role) => <Tag color={roleColor[r]}>{t(roleLabel[r])}</Tag> },
         {
-            title: 'Status',
+            title: t('common.status'),
             dataIndex: 'status',
-            render: (s: string) => <Badge className="nowrap" status={s === 'active' ? 'success' : 'default'} text={s === 'active' ? 'Active' : 'Disabled'} />,
+            render: (s: string) => <Badge className="nowrap" status={s === 'active' ? 'success' : 'default'} text={s === 'active' ? t('admins.active') : t('admins.disabled')} />,
         },
         {
-            title: '2FA',
+            title: t('common.twoFA'),
             dataIndex: 'totp_enabled',
-            render: (on: boolean) => (on ? <Tag color="green">On</Tag> : <Tag color="gold">Not set up</Tag>),
+            render: (on: boolean) => (on ? <Tag color="green">{t('common.on')}</Tag> : <Tag color="gold">{t('admins.notSetUp')}</Tag>),
         },
-        { title: 'Last sign-in', dataIndex: 'last_login_at', render: (v: string | null) => <span className="nowrap">{dateTime(v)}</span> },
-        { title: 'Created', dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
+        { title: t('common.lastSignIn'), dataIndex: 'last_login_at', render: (v: string | null) => <span className="nowrap">{dateTime(v)}</span> },
+        { title: t('common.created'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
         {
-            title: 'Actions',
+            title: t('common.actions'),
             key: 'actions',
             render: (_: unknown, a: Admin) => {
                 const self = a.id === me.id;
                 return (
                     <Space size={4}>
-                        <Tooltip title="Edit">
-                            <Button type="text" icon={<EditOutlined />} onClick={() => setDialog({ kind: 'edit', admin: a })} aria-label={`Edit ${a.email}`} />
+                        <Tooltip title={t('common.edit')}>
+                            <Button type="text" icon={<EditOutlined />} onClick={() => setDialog({ kind: 'edit', admin: a })} aria-label={t('admins.editTitle', { email: a.email })} />
                         </Tooltip>
-                        <Tooltip title={self ? 'Not your own' : 'Reset 2FA'}>
-                            <Button type="text" icon={<SafetyOutlined />} disabled={self} onClick={() => setDialog({ kind: 'reset', admin: a })} aria-label={`Reset 2FA of ${a.email}`} />
+                        <Tooltip title={self ? t('admins.notOwn') : t('member.resetTotp')}>
+                            <Button type="text" icon={<SafetyOutlined />} disabled={self} onClick={() => setDialog({ kind: 'reset', admin: a })} aria-label={t('totp.title', { email: a.email })} />
                         </Tooltip>
-                        <Tooltip title={self ? 'Not your own' : a.status === 'active' ? 'Disable' : 'Enable'}>
+                        <Tooltip title={self ? t('admins.notOwn') : a.status === 'active' ? t('admins.disable') : t('admins.enable')}>
                             <Button
                                 type="text"
                                 danger={a.status === 'active'}
                                 icon={a.status === 'active' ? <StopOutlined /> : <CheckOutlined />}
                                 disabled={self}
                                 onClick={() => setDialog({ kind: 'status', admin: a })}
-                                aria-label={`${a.status === 'active' ? 'Disable' : 'Enable'} ${a.email}`}
+                                aria-label={t(a.status === 'active' ? 'admins.disableTitle' : 'admins.enableTitle', { email: a.email })}
                             />
                         </Tooltip>
                     </Space>
@@ -97,12 +100,12 @@ export default function Admins() {
 
     return (
         <Card
-            title="Admins"
+            title={t('nav.admins')}
             extra={
                 <Space>
-                    <Button icon={<ReloadOutlined />} onClick={() => void list.refetch()} aria-label="Reload" />
+                    <Button icon={<ReloadOutlined />} onClick={() => void list.refetch()} aria-label={t('common.reload')} />
                     <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ kind: 'create' })}>
-                        New admin
+                        {t('admins.new')}
                     </Button>
                 </Space>
             }
@@ -134,53 +137,52 @@ interface DialogProps {
     onDone: (text: string) => void;
 }
 
-const reasonRule = [{ required: true, whitespace: true, message: 'Give a reason: it goes to the audit log' }];
-
 function CreateDialog({ onClose, onDone }: DialogProps) {
     const { api } = useServices();
+    const { t } = useI18n();
     const [form] = Form.useForm<NewAdmin>();
     const create = useMutation({ mutationFn: (v: NewAdmin) => api.createAdmin(v) });
     return (
         <Modal
             open
-            title="New admin"
-            okText="Create"
+            title={t('admins.new')}
+            okText={t('common.create')}
             onOk={() => form.submit()}
             onCancel={onClose}
             confirmLoading={create.isPending}
             destroyOnHidden
         >
             <Typography.Paragraph type="secondary">
-                Hand the password over safely. The admin sets up two-factor authentication on the first sign-in.
+                {t('admins.createHint')}
             </Typography.Paragraph>
-            {create.error && <Typography.Text type="danger">{errorText(create.error)}</Typography.Text>}
+            {create.error && <Typography.Text type="danger">{errorText(t, create.error)}</Typography.Text>}
             <Form
                 form={form}
                 layout="vertical"
                 initialValues={{ role: 'viewer', password: generatePassword() }}
-                onFinish={(v) => create.mutate(v, { onSuccess: (a) => onDone(`${a.email} created`) })}
+                onFinish={(v) => create.mutate(v, { onSuccess: (a) => onDone(t('admins.created', { email: a.email })) })}
                 requiredMark={false}
             >
-                <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}>
+                <Form.Item name="email" label={t('common.email')} rules={[{ required: true, type: 'email' }]}>
                     <Input autoFocus />
                 </Form.Item>
-                <Form.Item name="name" label="Name" rules={[{ required: true, min: 2, max: 32 }]}>
+                <Form.Item name="name" label={t('common.name')} rules={[{ required: true, min: 2, max: 32 }]}>
                     <Input />
                 </Form.Item>
-                <Form.Item name="role" label="Role">
-                    <Select options={roleOptions} />
+                <Form.Item name="role" label={t('admins.role')}>
+                    <Select options={roleOptions(t)} />
                 </Form.Item>
-                <Form.Item name="password" label="Initial password" rules={[{ required: true, min: 8, max: 128 }]}>
+                <Form.Item name="password" label={t('admins.initialPassword')} rules={[{ required: true, min: 8, max: 128 }]}>
                     <Input
                         suffix={
                             <Button size="small" type="link" onClick={() => form.setFieldValue('password', generatePassword())}>
-                                Generate
+                                {t('admins.generate')}
                             </Button>
                         }
                     />
                 </Form.Item>
-                <Form.Item name="reason" label="Reason">
-                    <Input placeholder="Optional" />
+                <Form.Item name="reason" label={t('common.reason')}>
+                    <Input placeholder={t('common.optional')} />
                 </Form.Item>
             </Form>
         </Modal>
@@ -189,11 +191,12 @@ function CreateDialog({ onClose, onDone }: DialogProps) {
 
 function EditDialog({ admin, self, onClose, onDone }: DialogProps & { admin: Admin; self: boolean }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const [form] = Form.useForm<AdminChange>();
     const update = useMutation({ mutationFn: (v: AdminChange) => api.updateAdmin(admin.id, v) });
     return (
-        <Modal open title={`Edit ${admin.email}`} okText="Save" onOk={() => form.submit()} onCancel={onClose} confirmLoading={update.isPending}>
-            {update.error && <Typography.Text type="danger">{errorText(update.error)}</Typography.Text>}
+        <Modal open title={t('admins.editTitle', { email: admin.email })} okText={t('common.save')} onOk={() => form.submit()} onCancel={onClose} confirmLoading={update.isPending}>
+            {update.error && <Typography.Text type="danger">{errorText(t, update.error)}</Typography.Text>}
             <Form
                 form={form}
                 layout="vertical"
@@ -202,17 +205,17 @@ function EditDialog({ admin, self, onClose, onDone }: DialogProps & { admin: Adm
                     const change: AdminChange = { reason: v.reason };
                     if (v.name !== admin.name) change.name = v.name;
                     if (v.role !== admin.role) change.role = v.role;
-                    update.mutate(change, { onSuccess: () => onDone('Saved') });
+                    update.mutate(change, { onSuccess: () => onDone(t('common.saved')) });
                 }}
                 requiredMark={false}
             >
-                <Form.Item name="name" label="Name" rules={[{ required: true, min: 2, max: 32 }]}>
+                <Form.Item name="name" label={t('common.name')} rules={[{ required: true, min: 2, max: 32 }]}>
                     <Input />
                 </Form.Item>
-                <Form.Item name="role" label="Role" extra={self ? 'You cannot change your own role.' : 'A new role ends their current sessions.'}>
-                    <Select options={roleOptions} disabled={self} />
+                <Form.Item name="role" label={t('admins.role')} extra={self ? t('admins.ownRole') : t('admins.roleHint')}>
+                    <Select options={roleOptions(t)} disabled={self} />
                 </Form.Item>
-                <Form.Item name="reason" label="Reason" rules={reasonRule}>
+                <Form.Item name="reason" label={t('common.reason')} rules={reasonRule(t)}>
                     <Input />
                 </Form.Item>
             </Form>
@@ -222,25 +225,26 @@ function EditDialog({ admin, self, onClose, onDone }: DialogProps & { admin: Adm
 
 function StatusDialog({ admin, onClose, onDone }: DialogProps & { admin: Admin }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const disable = admin.status === 'active';
     const [form] = Form.useForm<{ reason: string }>();
     const update = useMutation({ mutationFn: (reason: string) => api.updateAdmin(admin.id, { status: disable ? 'disabled' : 'active', reason }) });
     return (
         <Modal
             open
-            title={`${disable ? 'Disable' : 'Enable'} ${admin.email}?`}
-            okText={disable ? 'Disable' : 'Enable'}
+            title={t(disable ? 'admins.disableTitle' : 'admins.enableTitle', { email: admin.email })}
+            okText={disable ? t('admins.disable') : t('admins.enable')}
             okButtonProps={{ danger: disable }}
             onOk={() => form.submit()}
             onCancel={onClose}
             confirmLoading={update.isPending}
         >
             <Typography.Paragraph type="secondary">
-                {disable ? 'They are signed out at once and cannot sign in until enabled again.' : 'They can sign in again.'}
+                {disable ? t('admins.disableHint') : t('admins.enableHint')}
             </Typography.Paragraph>
-            {update.error && <Typography.Text type="danger">{errorText(update.error)}</Typography.Text>}
-            <Form form={form} layout="vertical" onFinish={(v) => update.mutate(v.reason, { onSuccess: () => onDone(disable ? 'Disabled' : 'Enabled') })} requiredMark={false}>
-                <Form.Item name="reason" label="Reason" rules={reasonRule}>
+            {update.error && <Typography.Text type="danger">{errorText(t, update.error)}</Typography.Text>}
+            <Form form={form} layout="vertical" onFinish={(v) => update.mutate(v.reason, { onSuccess: () => onDone(disable ? t('admins.disabledMsg') : t('admins.enabledMsg')) })} requiredMark={false}>
+                <Form.Item name="reason" label={t('common.reason')} rules={reasonRule(t)}>
                     <Input autoFocus />
                 </Form.Item>
             </Form>
@@ -250,24 +254,25 @@ function StatusDialog({ admin, onClose, onDone }: DialogProps & { admin: Admin }
 
 function ResetDialog({ admin, onClose, onDone }: DialogProps & { admin: Admin }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const [form] = Form.useForm<{ reason: string }>();
     const reset = useMutation({ mutationFn: (reason: string) => api.resetTotp(admin.id, reason) });
     return (
         <Modal
             open
-            title={`Reset 2FA of ${admin.email}?`}
-            okText="Reset 2FA"
+            title={t('admins.resetTitle', { email: admin.email })}
+            okText={t('member.resetTotp')}
             okButtonProps={{ danger: true }}
             onOk={() => form.submit()}
             onCancel={onClose}
             confirmLoading={reset.isPending}
         >
             <Typography.Paragraph type="secondary">
-                For a lost phone. They are signed out and set up a new authenticator on their next sign-in.
+                {t('admins.resetHint')}
             </Typography.Paragraph>
-            {reset.error && <Typography.Text type="danger">{errorText(reset.error)}</Typography.Text>}
-            <Form form={form} layout="vertical" onFinish={(v) => reset.mutate(v.reason, { onSuccess: () => onDone('2FA reset') })} requiredMark={false}>
-                <Form.Item name="reason" label="Reason" rules={reasonRule}>
+            {reset.error && <Typography.Text type="danger">{errorText(t, reset.error)}</Typography.Text>}
+            <Form form={form} layout="vertical" onFinish={(v) => reset.mutate(v.reason, { onSuccess: () => onDone(t('admins.resetDone')) })} requiredMark={false}>
+                <Form.Item name="reason" label={t('common.reason')} rules={reasonRule(t)}>
                     <Input autoFocus />
                 </Form.Item>
             </Form>

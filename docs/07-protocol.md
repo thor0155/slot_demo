@@ -25,6 +25,7 @@ Failure (HTTP status 4xx/5xx):
 ```
 
 - `code` is a stable error code (generic codes in go-framework's `errorx`, slot platform codes in `pkg/apierr`). Clients branch on `code`, never on `message`.
+- `message` is English, for developers and logs. What a person reads is the client's own text for the `code`, in the language they chose (platform-web, admin-web and the game client switch between English and Traditional Chinese, and test that every code below has a text in both), so the server never needs to know the reader's language. A code a client does not know shows a generic text naming it.
 - Every response carries an `X-Request-Id` header for matching server logs.
 
 ### Conventions
@@ -45,10 +46,17 @@ Failure (HTTP status 4xx/5xx):
 | `InvalidRequest` | 400 | Bad parameters |
 | `Unauthorized` | 401 | Not logged in or invalid token |
 | `TokenExpired` | 401 | Access token expired (client should refresh) |
+| `InvalidToken` | 401 | A token that is malformed, revoked or of the wrong kind |
+| `InvalidCredentials` | 401 | Wrong email or password, or a locked account (see `AccountLocked`) |
 | `MfaRequired` | 401 | Second step required |
 | `StepUpRequired` | 403 | A sensitive admin action needs a fresh TOTP code ([step-up](04-admin-service.md#step-up)) |
 | `InvalidOTP` | 400 | Wrong code |
+| `InvalidPassword` | 400 | The current password is wrong (changing it, a step that asks for it) |
+| `WeakPassword` | 400 | A new password that is not 8–128 characters with letters and digits |
+| `EmailNotVerified` | 403 | The email is not verified yet |
 | `Forbidden` | 403 | Insufficient permission |
+| `NotFound` | 404 | No such resource |
+| `Conflict` | 409 | The state does not allow it, or the same request is already in progress |
 | `AccountLocked` | 423 | Reserved. Login does **not** return it: a locked account answers `InvalidCredentials` (401) like an unknown email, so lockouts cannot reveal registered emails |
 | `AccountBanned` | 403 | Account banned |
 | `InsufficientBalance` | 409 | Not enough balance |
@@ -58,6 +66,26 @@ Failure (HTTP status 4xx/5xx):
 | `WalletUnavailable` | 503 | game could not reach platform's wallet; the spin is cancelled (or finished) in the background, try again |
 | `TooManyRequests` | 429 | Rate limited, or too many wrong TOTP codes (wait up to 15 minutes) |
 | `Maintenance` | 503 | Under maintenance |
+| `DepositLimitExceeded` | 409 | A top-up over the player's deposit limit ([03](03-payment.md)) |
+| `ProviderUnavailable` | 503 | The payment provider did not answer; try again |
+| `Failure` | 500 | Any other error: the server's fault, logged with the request id |
+
+### Admin refusals
+
+The admin API refuses some actions for a reason the admin can act on. Each such reason has its own code, with the status of the generic code it refines (`Conflict` or `Forbidden`), so admin-web shows the reason in the admin's language. An admin refusal not listed here keeps the generic code.
+
+| code | HTTP | Meaning |
+|---|---|---|
+| `EmailTaken` | 409 | Another admin already uses the email |
+| `LastSuperAdmin` | 409 | The last active super admin cannot be demoted or disabled |
+| `SelfChange` | 403 | An admin changing their own role or status, or resetting their own TOTP |
+| `GameExists` | 409 | A new game with the code of an existing one |
+| `MemberNotVerified` | 409 | An adjustment for a member whose email is not verified |
+| `BonusOnly` | 403 | A correction by a role that may only give bonuses |
+| `AdjustLimitExceeded` | 403 | An adjustment over the admin's limit (`ADMIN_ADJUST_LIMIT`) |
+| `OwnRequest` | 403 | An admin approving the adjustment request they made |
+| `ApprovalInProgress` | 409 | A request another admin is approving now; try again in a minute |
+| `RequestClosed` | 409 | A request already approved, rejected or expired |
 
 ## Internal gRPC APIs
 

@@ -138,7 +138,7 @@ func TestCatalogGames(t *testing.T) {
 	resp = call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Other", "status": "active",
 		"create": true}, operator)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "GameExists", resp.Error.Code)
 	delete(in, "create")
 	g := findGame(t, operator, code)
 	require.NotNil(t, g, "game after put: %+v", g)
@@ -220,7 +220,7 @@ func TestCatalogAddRetryRecordsALostEntry(t *testing.T) {
 	resp := call(t, "PUT", path, map[string]any{"provider": p.Code, "name": "Other", "status": "hidden", "sort": 3,
 		"launch_url": "http://localhost:5173/", "create": true}, operator)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "GameExists", resp.Error.Code)
 	add := map[string]any{"create": true, "reason": "retry"}
 	for k, v := range in {
 		add[k] = v
@@ -236,7 +236,7 @@ func TestCatalogAddRetryRecordsALostEntry(t *testing.T) {
 	// recorded once: another add is a conflict now
 	resp = call(t, "PUT", path, add, operator)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "GameExists", resp.Error.Code)
 }
 
 // A delete whose entry was lost (platform removed the game, the audit

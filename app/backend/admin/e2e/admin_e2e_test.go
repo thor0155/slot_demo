@@ -108,7 +108,7 @@ func TestRoleAndStatusChanges(t *testing.T) {
 
 	resp := sensitive(t, "PUT", "/admins/"+sup.ID, map[string]any{"role": "viewer"}, sup)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "SelfChange", resp.Error.Code)
 	resp = sensitive(t, "PUT", "/admins/"+a.ID, map[string]any{"role": "emperor"}, sup)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
@@ -163,7 +163,7 @@ func TestResetTOTP(t *testing.T) {
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
 	resp = sensitive(t, "POST", "/admins/"+sup.ID+"/totp/reset", map[string]any{"reason": "self"}, sup)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "SelfChange", resp.Error.Code)
 	r := sensitive(t, "POST", "/admins/"+a.ID+"/totp/reset", map[string]any{"reason": "lost phone"}, sup)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	require.Equal(t, false, r.Map(t)["totp_enabled"], "reset: %s", r.Raw)
@@ -242,7 +242,7 @@ func TestCreateValidation(t *testing.T) {
 	resp = sensitive(t, "POST", "/admins", map[string]any{"email": a.Email, "name": "Again", "role": "viewer",
 		"password": "Passw0rd123"}, sup)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "EmailTaken", resp.Error.Code)
 
 	r := call(t, "GET", "/admins?size=100", nil, sup)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MemberDetail, PaymentPeriod, Permission, ReconItem, ReconRun, RevenuePeriod } from '../../src/api/admin';
 import AppRoutes from '../../src/App';
 import { totals } from '../../src/pages/Revenue';
+import { messages } from '../../src/i18n';
 import { admin, fail, ok, renderWith, session, type Handler } from './helpers';
 
 vi.mock('../../src/pages/ReportChart', () => ({ default: ({ periods }: { periods: string[] }) => <div data-testid="chart">{periods.join(',')}</div> }));
@@ -133,7 +134,7 @@ describe('CSV export', () => {
     it('shows a refusal', async () => {
         open('/revenue', (c) => (c.url.includes('format=csv') ? fail(403, 'Forbidden') : c.url.includes('/reports/revenue') ? ok(days) : ok([])));
         await clickExport();
-        expect(await screen.findByText('Forbidden')).toBeTruthy();
+        expect(await screen.findByText(messages.en['err.Forbidden'])).toBeTruthy();
     });
 });
 

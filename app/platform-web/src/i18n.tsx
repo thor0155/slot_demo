@@ -202,6 +202,16 @@ const en = {
     'err.Unauthorized': 'Please sign in again.',
     'err.NetworkError': 'Cannot reach the server. Check your connection.',
     'err.BadResponse': 'The server sent an unexpected answer.',
+    'err.TokenExpired': 'Your session has expired. Please sign in again.',
+    'err.InvalidToken': 'Your session is no longer valid. Please sign in again.',
+    'err.MfaRequired': 'Enter the code from your authenticator app.',
+    'err.Forbidden': 'You are not allowed to do this.',
+    'err.Failure': 'Something went wrong on our side. Please try again.',
+    'err.InsufficientBalance': 'Not enough balance.',
+    'err.WalletUnavailable': 'The wallet is unavailable. Please try again.',
+    'err.SpinCancelled': 'The spin was cancelled and your bet refunded.',
+    'err.ConnectionClosed': 'Connection closed.',
+    'err.Timeout': 'The server did not answer in time. Please try again.',
     'err.unknown': 'Something went wrong ({code}).',
 };
 
@@ -404,6 +414,16 @@ const zh: Record<MessageKey, string> = {
     'err.Unauthorized': '請重新登入。',
     'err.NetworkError': '無法連線到伺服器，請檢查網路。',
     'err.BadResponse': '伺服器回應異常。',
+    'err.TokenExpired': '登入已逾時，請重新登入。',
+    'err.InvalidToken': '登入憑證已失效，請重新登入。',
+    'err.MfaRequired': '請輸入驗證器 App 上的驗證碼。',
+    'err.Forbidden': '你沒有執行這項操作的權限。',
+    'err.Failure': '伺服器發生錯誤，請稍後再試。',
+    'err.InsufficientBalance': '餘額不足。',
+    'err.WalletUnavailable': '錢包暫時無法使用，請稍後再試。',
+    'err.SpinCancelled': '此次轉動已取消，下注已退回。',
+    'err.ConnectionClosed': '連線已中斷。',
+    'err.Timeout': '伺服器沒有及時回應，請稍後再試。',
     'err.unknown': '發生錯誤（{code}）。',
 };
 

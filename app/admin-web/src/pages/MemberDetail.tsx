@@ -7,6 +7,7 @@ import { isRequest, type AdjustKind, type LoginRecord, type MemberDetail as Deta
 import { useCan, useServices, useSession } from '../context';
 import { lockWhile, newKey, reasonRule } from '../dialogs';
 import { credits, dateTime, errorText, signedCredits } from '../format';
+import { locale, useI18n, type MessageKey } from '../i18n';
 import KickDialog from './KickDialog';
 import TotpResetDialog from './TotpResetDialog';
 import { MemberStatusBadge } from './Members';
@@ -16,6 +17,7 @@ import { LedgerTable, PaymentsTable, RoundsTable } from './records';
 export default function MemberDetail() {
     const { id = '' } = useParams();
     const { api } = useServices();
+    const { t } = useI18n();
     const navigate = useNavigate();
     const canBan = useCan('members.status');
     const canCorrect = useCan('wallet.adjust');
@@ -28,11 +30,11 @@ export default function MemberDetail() {
 
     const back = (
         <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/members')}>
-            Members
+            {t('nav.members')}
         </Button>
     );
     if (member.error) {
-        return <Result status="warning" title="Cannot open this member" subTitle={errorText(member.error)} extra={back} />;
+        return <Result status="warning" title={t('member.cannotOpen')} subTitle={errorText(t, member.error)} extra={back} />;
     }
     const m = member.data;
     const banned = m?.status === 'banned';
@@ -43,65 +45,65 @@ export default function MemberDetail() {
                 <Space>
                     {back}
                     <Typography.Title level={4} style={{ margin: 0 }}>
-                        {m ? m.nickname || m.email : 'Member'}
+                        {m ? m.nickname || m.email : t('common.member')}
                     </Typography.Title>
                     {m && <MemberStatusBadge status={m.status} />}
                 </Space>
                 <Space>
-                    <Button icon={<ReloadOutlined />} onClick={() => void member.refetch()} aria-label="Reload" />
+                    <Button icon={<ReloadOutlined />} onClick={() => void member.refetch()} aria-label={t('common.reload')} />
                     {canKick && m && m.status === 'active' && (
                         <Button icon={<DisconnectOutlined />} onClick={() => setDialog('kick')}>
-                            Kick
+                            {t('kick.ok')}
                         </Button>
                     )}
                     {canBan && m && m.status !== 'pending' && (
                         <Button danger={!banned} icon={banned ? <CheckOutlined /> : <StopOutlined />} onClick={() => setDialog('status')}>
-                            {banned ? 'Unban' : 'Ban'}
+                            {banned ? t('member.unban') : t('member.ban')}
                         </Button>
                     )}
                 </Space>
             </Flex>
             <Row gutter={[16, 16]}>
                 <Col xs={24} xl={16}>
-                    <Card title="Profile" loading={member.isLoading}>
+                    <Card title={t('member.profile')} loading={member.isLoading}>
                         {m && (
                             <Descriptions column={{ xs: 1, md: 2 }} size="small">
-                                <Descriptions.Item label="Id">#{m.id}</Descriptions.Item>
-                                <Descriptions.Item label="Email">{m.email}</Descriptions.Item>
-                                <Descriptions.Item label="Nickname">{m.nickname || '—'}</Descriptions.Item>
-                                <Descriptions.Item label="2FA">
-                                    {m.totp_enabled ? <Tag color="green">On</Tag> : <Tag>Off</Tag>}
+                                <Descriptions.Item label={t('common.id')}>#{m.id}</Descriptions.Item>
+                                <Descriptions.Item label={t('common.email')}>{m.email}</Descriptions.Item>
+                                <Descriptions.Item label={t('common.nickname')}>{m.nickname || '—'}</Descriptions.Item>
+                                <Descriptions.Item label={t('common.twoFA')}>
+                                    {m.totp_enabled ? <Tag color="green">{t('common.on')}</Tag> : <Tag>{t('common.off')}</Tag>}
                                     {m.totp_enabled && canResetTotp && (
                                         <Button type="link" size="small" danger onClick={() => setDialog('totp')}>
-                                            Reset 2FA
+                                            {t('member.resetTotp')}
                                         </Button>
                                     )}
                                 </Descriptions.Item>
-                                <Descriptions.Item label="Joined">{dateTime(m.created_at)}</Descriptions.Item>
-                                <Descriptions.Item label="Last sign-in">{dateTime(m.last_login_at)}</Descriptions.Item>
-                                <Descriptions.Item label="Last IP">{m.last_login_ip || '—'}</Descriptions.Item>
-                                <Descriptions.Item label="Failed sign-ins">
+                                <Descriptions.Item label={t('common.joined')}>{dateTime(m.created_at)}</Descriptions.Item>
+                                <Descriptions.Item label={t('common.lastSignIn')}>{dateTime(m.last_login_at)}</Descriptions.Item>
+                                <Descriptions.Item label={t('member.lastIp')}>{m.last_login_ip || '—'}</Descriptions.Item>
+                                <Descriptions.Item label={t('member.failedLogins')}>
                                     {m.failed_login_count}
-                                    {m.locked_until && new Date(m.locked_until) > new Date() && <Tag color="red" style={{ marginLeft: 8 }}>Locked until {dateTime(m.locked_until)}</Tag>}
+                                    {m.locked_until && new Date(m.locked_until) > new Date() && <Tag color="red" style={{ marginLeft: 8 }}>{t('member.lockedUntil', { time: dateTime(m.locked_until) })}</Tag>}
                                 </Descriptions.Item>
                             </Descriptions>
                         )}
                     </Card>
                 </Col>
                 <Col xs={24} xl={8}>
-                    <Card title="Wallet" loading={member.isLoading} style={{ height: '100%' }}>
+                    <Card title={t('member.wallet')} loading={member.isLoading} style={{ height: '100%' }}>
                         {m?.wallet ? (
                             <Flex vertical gap={12}>
-                                <Statistic title="Balance (credits)" value={credits(m.wallet.balance)} prefix={<WalletOutlined />} data-testid="balance" />
-                                <Typography.Text type="secondary">Updated {dateTime(m.wallet.updated_at)}</Typography.Text>
+                                <Statistic title={t('member.balance')} value={credits(m.wallet.balance)} prefix={<WalletOutlined />} data-testid="balance" />
+                                <Typography.Text type="secondary">{t('member.updated', { time: dateTime(m.wallet.updated_at) })}</Typography.Text>
                                 {canAdjust && (
                                     <Button type="primary" onClick={() => setDialog('adjust')}>
-                                        {canCorrect ? 'Adjust balance' : 'Give a bonus'}
+                                        {canCorrect ? t('member.adjust') : t('member.giveBonus')}
                                     </Button>
                                 )}
                             </Flex>
                         ) : (
-                            <Typography.Text type="secondary">No wallet until the member verifies the email.</Typography.Text>
+                            <Typography.Text type="secondary">{t('member.noWallet')}</Typography.Text>
                         )}
                     </Card>
                 </Col>
@@ -110,10 +112,10 @@ export default function MemberDetail() {
                 <Tabs
                     destroyOnHidden
                     items={[
-                        { key: 'logins', label: 'Sign-ins', children: <Logins logins={m?.recent_logins ?? []} loading={member.isLoading} /> },
-                        { key: 'ledger', label: 'Ledger', children: <LedgerTable userId={id} /> },
-                        { key: 'bets', label: 'Bets', children: <RoundsTable userId={id} /> },
-                        { key: 'payments', label: 'Top-ups', children: <PaymentsTable userId={id} /> },
+                        { key: 'logins', label: t('member.logins'), children: <Logins logins={m?.recent_logins ?? []} loading={member.isLoading} /> },
+                        { key: 'ledger', label: t('nav.ledger'), children: <LedgerTable userId={id} /> },
+                        { key: 'bets', label: t('nav.bets'), children: <RoundsTable userId={id} /> },
+                        { key: 'payments', label: t('member.topUps'), children: <PaymentsTable userId={id} /> },
                     ]}
                 />
             </Card>
@@ -131,16 +133,27 @@ export default function MemberDetail() {
 // step).
 const loginColor: Record<string, string> = { success: 'green', recovery_code: 'orange', totp_reset: 'orange' };
 
+// the results auth records (entity.LoginResult*); another shows as it is
+const loginResult: Record<string, MessageKey> = {
+    success: 'login.result.success',
+    recovery_code: 'login.result.recovery_code',
+    totp_reset: 'login.result.totp_reset',
+    bad_password: 'login.result.bad_password',
+    mfa_failed: 'login.result.mfa_failed',
+    locked: 'login.result.locked',
+};
+
 function Logins({ logins, loading }: { logins: LoginRecord[]; loading: boolean }) {
+    const { t } = useI18n();
     const columns = [
-        { title: 'Time', dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
-        { title: 'Result', dataIndex: 'result', render: (r: string) => <Tag color={loginColor[r] ?? 'red'}>{r}</Tag> },
+        { title: t('common.time'), dataIndex: 'created_at', render: (v: string) => <span className="nowrap">{dateTime(v)}</span> },
+        { title: t('member.result'), dataIndex: 'result', render: (r: string) => <Tag color={loginColor[r] ?? 'red'}>{loginResult[r] ? t(loginResult[r]) : r}</Tag> },
         { title: 'IP', dataIndex: 'ip' },
-        { title: 'Device', dataIndex: 'user_agent', ellipsis: true },
+        { title: t('member.device'), dataIndex: 'user_agent', ellipsis: true },
     ];
     return (
         <>
-            <Typography.Paragraph type="secondary">The latest 20 sign-in attempts.</Typography.Paragraph>
+            <Typography.Paragraph type="secondary">{t('member.loginsHint')}</Typography.Paragraph>
             <Table<LoginRecord> rowKey={(l) => l.created_at + l.ip} size="middle" columns={columns} dataSource={logins} loading={loading} pagination={false} scroll={{ x: 700 }} />
         </>
     );
@@ -157,6 +170,7 @@ function useRefresh(id: string) {
 
 function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const { message } = App.useApp();
     const refresh = useRefresh(member.id);
     const ban = member.status !== 'banned';
@@ -165,7 +179,7 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
     const change = useMutation({
         mutationFn: (reason: string) => api.setMemberStatus(member.id, ban ? 'banned' : 'active', reason),
         onSuccess: () => {
-            message.success(`${member.email} ${ban ? 'banned' : 'unbanned'}`);
+            message.success(t(ban ? 'member.banned' : 'member.unbanned', { email: member.email }));
             refresh();
         },
     });
@@ -173,16 +187,16 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
     return (
         <Modal
             open
-            title={`${ban ? 'Ban' : 'Unban'} ${member.email}`}
-            okText={ban ? 'Ban' : 'Unban'}
+            title={t(ban ? 'member.banTitle' : 'member.unbanTitle', { email: member.email })}
+            okText={ban ? t('member.ban') : t('member.unban')}
             okButtonProps={{ danger: ban }}
             onOk={() => form.submit()}
             {...lockWhile(change.isPending, onClose)}
         >
             <Typography.Paragraph type="secondary">
-                {ban ? 'The member is signed out everywhere and their game sessions end at once; they cannot sign in until unbanned.' : 'The member can sign in again.'}
+                {ban ? t('member.banHint') : t('member.unbanHint')}
             </Typography.Paragraph>
-            {change.error && <Alert type="error" showIcon title={errorText(change.error)} style={{ marginBottom: 12 }} />}
+            {change.error && <Alert type="error" showIcon title={errorText(t, change.error)} style={{ marginBottom: 12 }} />}
             <Form
                 form={form}
                 layout="vertical"
@@ -191,7 +205,7 @@ function StatusDialog({ member, onClose }: { member: Detail; onClose: () => void
                     change.mutate(v.reason.trim(), { onSuccess: onClose })
                 }
             >
-                <Form.Item name="reason" label="Reason" rules={reasonRule}>
+                <Form.Item name="reason" label={t('common.reason')} rules={reasonRule(t)}>
                     <Input.TextArea rows={2} maxLength={255} autoFocus />
                 </Form.Item>
             </Form>
@@ -221,6 +235,7 @@ interface AdjustReview {
  */
 function AdjustDialog({ member, corrections, onClose }: { member: Detail; corrections: boolean; onClose: () => void }) {
     const { api } = useServices();
+    const { t } = useI18n();
     const { message } = App.useApp();
     const refresh = useRefresh(member.id);
     const queries = useQueryClient();
@@ -236,11 +251,11 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
         mutationFn: (r: AdjustReview) => api.adjustWallet(member.id, { kind: r.kind, amount: r.cents, reason: r.reason, idempotency_key: key }),
         onSuccess: (e) => {
             if (isRequest(e)) {
-                message.info(`Sent for approval: ${signedCredits(e.amount)} credits wait for another admin`);
+                message.info(t('adjust.sent', { amount: signedCredits(e.amount) }));
                 void queries.invalidateQueries({ queryKey: ['approvals'] });
                 return;
             }
-            message.success(`${signedCredits(e.amount)} credits: balance ${credits(e.balance_after)}`);
+            message.success(t('adjust.done', { amount: signedCredits(e.amount), balance: credits(e.balance_after) }));
             refresh();
         },
     });
@@ -252,41 +267,41 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
     return (
         <Modal
             open
-            title={corrections ? `Adjust the balance of ${member.email}` : `Give ${member.email} a bonus`}
-            okText={review ? (waits ? 'Send for approval' : 'Confirm adjustment') : 'Review'}
+            title={corrections ? t('adjust.title', { email: member.email }) : t('adjust.bonusTitle', { email: member.email })}
+            okText={review ? (waits ? t('adjust.sendForApproval') : t('adjust.confirm')) : t('adjust.review')}
             okButtonProps={{ danger: !!review && review.cents < 0 }}
-            cancelText={review ? 'Back' : 'Cancel'}
+            cancelText={review ? t('common.back') : t('common.cancel')}
             onOk={() => (review ? confirm() : form.submit())}
             {...lockWhile(adjust.isPending, () => (review ? setReview(null) : onClose()))}
         >
-            {adjust.error && <Alert type="error" showIcon title={errorText(adjust.error)} style={{ marginBottom: 12 }} />}
+            {adjust.error && <Alert type="error" showIcon title={errorText(t, adjust.error)} style={{ marginBottom: 12 }} />}
             {review ? (
                 <Flex vertical gap={12} data-testid="adjust-review">
                     <Descriptions column={1} size="small" bordered>
-                        <Descriptions.Item label="Member">
+                        <Descriptions.Item label={t('common.member')}>
                             {member.email} (#{member.id})
                         </Descriptions.Item>
-                        <Descriptions.Item label="Kind">{review.kind === 'bonus' ? 'Bonus' : 'Correction'}</Descriptions.Item>
-                        <Descriptions.Item label="Change">
+                        <Descriptions.Item label={t('common.kind')}>{review.kind === 'bonus' ? t('common.bonus') : t('common.correction')}</Descriptions.Item>
+                        <Descriptions.Item label={t('adjust.change')}>
                             <Typography.Text strong type={review.cents > 0 ? 'success' : 'danger'}>
-                                {signedCredits(review.cents)} credits
+                                {t('common.creditsN', { n: signedCredits(review.cents) })}
                             </Typography.Text>
                         </Descriptions.Item>
-                        <Descriptions.Item label="Balance">
+                        <Descriptions.Item label={t('adjust.balance')}>
                             {credits(balance)} → <Typography.Text strong>{credits(balance + review.cents)}</Typography.Text>
                         </Descriptions.Item>
-                        <Descriptions.Item label="Reason">{review.reason}</Descriptions.Item>
+                        <Descriptions.Item label={t('common.reason')}>{review.reason}</Descriptions.Item>
                     </Descriptions>
                     {waits ? (
                         <Alert
                             type="warning"
                             showIcon
                             data-testid="adjust-approval"
-                            title={`Over ${threshold!.toLocaleString('en-US')} credits: another admin approves it before the money moves.`}
-                            description="The request waits on the Approvals page; it goes to the audit log under your name."
+                            title={t('adjust.overThreshold', { n: threshold!.toLocaleString(locale()) })}
+                            description={t('adjust.overThresholdHint')}
                         />
                     ) : (
-                        <Typography.Text type="secondary">The adjustment goes to the ledger and the audit log under your name.</Typography.Text>
+                        <Typography.Text type="secondary">{t('adjust.ledgerHint')}</Typography.Text>
                     )}
                 </Flex>
             ) : (
@@ -305,29 +320,29 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
                     }}
                 >
                     {corrections ? (
-                        <Form.Item name="kind" label="Kind" extra="A bonus is a gift to the player and counts against NGR; a correction fixes a mistake.">
+                        <Form.Item name="kind" label={t('common.kind')} extra={t('adjust.kindHint')}>
                             <Radio.Group
                                 optionType="button"
                                 buttonStyle="solid"
                                 options={[
-                                    { value: 'bonus', label: 'Bonus' },
-                                    { value: 'correction', label: 'Correction' },
+                                    { value: 'bonus', label: t('common.bonus') },
+                                    { value: 'correction', label: t('common.correction') },
                                 ]}
                             />
                         </Form.Item>
                     ) : (
-                        <Typography.Paragraph type="secondary">A bonus is a gift to the player and counts against NGR.</Typography.Paragraph>
+                        <Typography.Paragraph type="secondary">{t('adjust.bonusHint')}</Typography.Paragraph>
                     )}
                     <Form.Item noStyle dependencies={['kind']}>
                         {({ getFieldValue }) =>
                             getFieldValue('kind') === 'correction' && (
-                                <Form.Item name="direction" label="Direction">
+                                <Form.Item name="direction" label={t('adjust.direction')}>
                                     <Radio.Group
                                         optionType="button"
                                         buttonStyle="solid"
                                         options={[
-                                            { value: 'credit', label: 'Credit (add)' },
-                                            { value: 'debit', label: 'Debit (deduct)' },
+                                            { value: 'credit', label: t('adjust.credit') },
+                                            { value: 'debit', label: t('adjust.debit') },
                                         ]}
                                     />
                                 </Form.Item>
@@ -336,24 +351,24 @@ function AdjustDialog({ member, corrections, onClose }: { member: Detail; correc
                     </Form.Item>
                     <Form.Item
                         name="amount"
-                        label="Credits"
+                        label={t('common.credits')}
                         dependencies={['kind', 'direction']}
-                        extra={limit === null ? undefined : `Up to ${limit.toLocaleString('en-US')} credits per adjustment.`}
+                        extra={limit === null ? undefined : t('adjust.limit', { n: limit.toLocaleString(locale()) })}
                         rules={[
-                            { required: true, message: 'Enter an amount' },
-                            { type: 'number', min: 0.01, message: 'At least 0.01' },
-                            ...(limit === null ? [] : [{ type: 'number' as const, max: limit, message: `At most ${limit.toLocaleString('en-US')} credits` }]),
+                            { required: true, message: t('adjust.amountRequired') },
+                            { type: 'number', min: 0.01, message: t('adjust.amountMin') },
+                            ...(limit === null ? [] : [{ type: 'number' as const, max: limit, message: t('adjust.amountMax', { n: limit.toLocaleString(locale()) }) }]),
                             ({ getFieldValue }) => ({
                                 validator: (_, v: number) =>
                                     getFieldValue('kind') === 'correction' && getFieldValue('direction') === 'debit' && v * 100 > balance
-                                        ? Promise.reject(new Error(`The balance is ${credits(balance)}`))
+                                        ? Promise.reject(new Error(t('adjust.balanceIs', { n: credits(balance) })))
                                         : Promise.resolve(),
                             }),
                         ]}
                     >
                         <InputNumber precision={2} min={0} style={{ width: '100%' }} autoFocus />
                     </Form.Item>
-                    <Form.Item name="reason" label="Reason" rules={reasonRule}>
+                    <Form.Item name="reason" label={t('common.reason')} rules={reasonRule(t)}>
                         <Input.TextArea rows={2} maxLength={255} />
                     </Form.Item>
                 </Form>

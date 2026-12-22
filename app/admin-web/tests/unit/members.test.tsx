@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MemberDetail, Permission } from '../../src/api/admin';
 import AppRoutes from '../../src/App';
+import { messages } from '../../src/i18n';
 import { admin, fail, ok, renderWith, session, type Handler } from './helpers';
 
 afterEach(cleanup);
@@ -60,10 +61,10 @@ describe('Member detail', () => {
         expect((await screen.findByTestId('balance')).textContent).toContain('1,000.00');
         expect(screen.getByText('10.0.0.9', { selector: 'td' })).toBeTruthy();
         // a recovery-code sign-in is not shown as a failure
-        expect(screen.getByText('success').className).toContain('green');
-        expect(screen.getByText('recovery_code').className).toContain('orange');
-        expect(screen.getByText('totp_reset').className).toContain('orange');
-        expect(screen.getByText('mfa_failed').className).toContain('red');
+        expect(screen.getByText('Signed in').className).toContain('green');
+        expect(screen.getByText('Recovery code').className).toContain('orange');
+        expect(screen.getByText('2FA reset came due').className).toContain('orange');
+        expect(screen.getByText('Wrong 2FA code').className).toContain('red');
         // a viewer sees no ban or adjust
         expect(screen.queryByRole('button', { name: /Ban/ })).toBeNull();
         expect(screen.queryByRole('button', { name: 'Adjust balance' })).toBeNull();
@@ -111,7 +112,7 @@ describe('Member detail', () => {
         const dialog = await fillAdjust('20', true);
         expect((await within(dialog).findByTestId('adjust-review')).textContent).toContain('−20.00 credits');
         fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm adjustment' }));
-        expect(await within(dialog).findByText('Failure')).toBeTruthy();
+        expect(await within(dialog).findByText(messages.en['err.Failure'])).toBeTruthy();
         // the outcome is unknown: the retry carries the same key
         fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm adjustment' }));
         await waitFor(() => expect(v.calls.filter((c) => c.method === 'POST')).toHaveLength(2));
@@ -323,7 +324,7 @@ describe('Kick', () => {
         fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: ' Abuse ' } });
         fireEvent.click(within(dialog).getByRole('button', { name: 'Kick' }));
         await waitFor(() => expect(v.calls.find((c) => c.method === 'POST')?.body).toEqual({ reason: 'Abuse' }));
-        expect(await screen.findByText('player@example.test disconnected (2 sessions)')).toBeTruthy();
+        expect(await screen.findByText('player@example.test disconnected, sessions ended: 2')).toBeTruthy();
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 

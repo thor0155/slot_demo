@@ -67,10 +67,10 @@ func TestFinanceRoles(t *testing.T) {
 	key := "e2e-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	resp := adjust(t, fin, p.ID, 1*credit, key+"-c")
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "BonusOnly", resp.Error.Code)
 	resp = bonus(t, fin, p.ID, 100000*credit+1, key+"-big")
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "AdjustLimitExceeded", resp.Error.Code)
 	r = bonus(t, fin, p.ID, 10*credit, key+"-b")
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var e ledgerEntry

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import type { Admin, Session } from '../../src/api/admin';
 import { createServices, ServicesProvider } from '../../src/context';
+import { I18nProvider } from '../../src/i18n';
 import type { SocketFactory, SocketLike } from '../../src/live/client';
 import { decodeFrame, encodeFrame } from '../../src/live/protocol';
 import { SessionManager, type LockFn } from '../../src/session';
@@ -116,13 +117,15 @@ export function renderWith(ui: ReactNode, handler: Handler, path = '/', socket: 
     const f = fakeFetch(handler);
     const services = createServices(f.fn, new SessionManager(noLock, null), socket);
     const view = render(
-        <AntApp>
-            <ServicesProvider services={services}>
-                <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-                    <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
-                </QueryClientProvider>
-            </ServicesProvider>
-        </AntApp>,
+        <I18nProvider lang="en">
+            <AntApp>
+                <ServicesProvider services={services}>
+                    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                        <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+                    </QueryClientProvider>
+                </ServicesProvider>
+            </AntApp>
+        </I18nProvider>,
     );
     return { ...view, ...services, calls: f.calls };
 }

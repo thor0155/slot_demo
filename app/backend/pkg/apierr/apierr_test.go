@@ -28,6 +28,17 @@ func TestStatuses(t *testing.T) {
 		CodeMaintenance:          http.StatusServiceUnavailable,
 		CodeDepositLimitExceeded: http.StatusConflict,
 		CodeProviderUnavailable:  http.StatusServiceUnavailable,
+		CodeStepUpRequired:       http.StatusForbidden,
+		CodeEmailTaken:           http.StatusConflict,
+		CodeLastSuperAdmin:       http.StatusConflict,
+		CodeSelfChange:           http.StatusForbidden,
+		CodeGameExists:           http.StatusConflict,
+		CodeMemberNotVerified:    http.StatusConflict,
+		CodeBonusOnly:            http.StatusForbidden,
+		CodeAdjustLimitExceeded:  http.StatusForbidden,
+		CodeOwnRequest:           http.StatusForbidden,
+		CodeApprovalInProgress:   http.StatusConflict,
+		CodeRequestClosed:        http.StatusConflict,
 	} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		got, gotCode := httpx.StatusOf(c, errorx.Errorf(code, "test"))

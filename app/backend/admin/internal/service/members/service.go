@@ -20,6 +20,7 @@ import (
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/rbac"
 	"slotdemo/admin/internal/service/upstream"
+	"slotdemo/pkg/apierr"
 	authv1 "slotdemo/pkg/pb/slotdemo/auth/v1"
 	commonv1 "slotdemo/pkg/pb/slotdemo/common/v1"
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
@@ -385,7 +386,7 @@ func (s *Service) CheckAdjust(ctx context.Context, by Actor, id uint64, in Adjus
 	switch in.Kind {
 	case AdjustCorrection:
 		if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjust) {
-			return nil, in, errorx.Errorf(errorx.ErrorCodeForbidden, "your role may give bonuses only")
+			return nil, in, errorx.Errorf(apierr.CodeBonusOnly, "your role may give bonuses only")
 		}
 	case AdjustBonus:
 		if in.Amount < 0 {
@@ -396,7 +397,7 @@ func (s *Service) CheckAdjust(ctx context.Context, by Actor, id uint64, in Adjus
 	}
 	limit := s.cfg.AdjustLimit * CreditCents
 	if !rbac.Allowed(by.Admin.Role, rbac.PermWalletAdjustUnlimited) && (in.Amount > limit || in.Amount < -limit) {
-		return nil, in, errorx.Errorf(errorx.ErrorCodeForbidden, fmt.Sprintf("an adjustment is limited to %d credits", s.cfg.AdjustLimit))
+		return nil, in, errorx.Errorf(apierr.CodeAdjustLimitExceeded, fmt.Sprintf("an adjustment is limited to %d credits", s.cfg.AdjustLimit))
 	}
 	reason, err := needReason(in.Reason)
 	if err != nil {
@@ -408,7 +409,7 @@ func (s *Service) CheckAdjust(ctx context.Context, by Actor, id uint64, in Adjus
 		return nil, in, err
 	}
 	if m.Status == StatusPending {
-		return nil, in, errorx.Errorf(errorx.ErrorCodeConflict, "the member is not verified yet")
+		return nil, in, errorx.Errorf(apierr.CodeMemberNotVerified, "the member is not verified yet")
 	}
 	return m, in, nil
 }

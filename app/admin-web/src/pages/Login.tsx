@@ -5,6 +5,8 @@ import { useState } from 'react';
 import type { LoginStep } from '../api/admin';
 import { useServices } from '../context';
 import { errorText } from '../format';
+import { useI18n } from '../i18n';
+import LangSwitch from './LangSwitch';
 
 /**
  * Sign-in: email and password, then always a TOTP code. A first login (or one
@@ -13,17 +15,19 @@ import { errorText } from '../format';
  */
 export default function Login() {
     const { api, session } = useServices();
+    const { t } = useI18n();
     const [step, setStep] = useState<LoginStep | null>(null);
-    const [error, setError] = useState('');
+    // the error, not its text: a switch of language rewrites it
+    const [error, setError] = useState<unknown>(null);
     const [busy, setBusy] = useState(false);
 
     async function run(fn: () => Promise<void>) {
         setBusy(true);
-        setError('');
+        setError(null);
         try {
             await fn();
         } catch (err) {
-            setError(errorText(err));
+            setError(err);
         } finally {
             setBusy(false);
         }
@@ -37,37 +41,37 @@ export default function Login() {
         });
     const restart = () => {
         setStep(null);
-        setError('');
+        setError(null);
     };
 
     return (
         <Flex className="login-page" align="center" justify="center">
-            <Card className="login-card" variant="borderless">
+            <Card className="login-card" variant="borderless" extra={<LangSwitch />}>
                 <Flex vertical align="center" gap={4} style={{ marginBottom: 24 }}>
                     <div className="brand-mark">S</div>
                     <Typography.Title level={3} style={{ margin: 0 }}>
-                        Slot Demo Admin
+                        {t('app.name')}
                     </Typography.Title>
-                    <Typography.Text type="secondary">Back office sign-in</Typography.Text>
+                    <Typography.Text type="secondary">{t('login.subtitle')}</Typography.Text>
                 </Flex>
                 <Steps
                     size="small"
                     current={step ? 1 : 0}
-                    items={[{ title: 'Password' }, { title: step?.enroll_required ? 'Set up 2FA' : 'Verify' }]}
+                    items={[{ title: t('login.stepPassword') }, { title: step?.enroll_required ? t('login.stepEnroll') : t('login.stepVerify') }]}
                     style={{ marginBottom: 24 }}
                 />
-                {error && <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} data-testid="login-error" />}
+                {error != null && <Alert type="error" title={errorText(t, error)} showIcon style={{ marginBottom: 16 }} data-testid="login-error" />}
 
                 {!step && (
                     <Form layout="vertical" onFinish={password} requiredMark={false} size="large">
-                        <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter your email' }]}>
+                        <Form.Item name="email" label={t('common.email')} rules={[{ required: true, type: 'email', message: t('login.emailRequired') }]}>
                             <Input prefix={<MailOutlined />} autoComplete="username" autoFocus />
                         </Form.Item>
-                        <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password' }]}>
+                        <Form.Item name="password" label={t('login.password')} rules={[{ required: true, message: t('login.passwordRequired') }]}>
                             <Input.Password prefix={<LockOutlined />} autoComplete="current-password" />
                         </Form.Item>
                         <Button type="primary" htmlType="submit" block loading={busy}>
-                            Continue
+                            {t('login.continue')}
                         </Button>
                     </Form>
                 )}
@@ -77,14 +81,13 @@ export default function Login() {
                         {step.enroll_required && (
                             <Flex vertical align="center" gap={12} style={{ marginBottom: 16 }}>
                                 <Typography.Paragraph type="secondary" style={{ margin: 0, textAlign: 'center' }}>
-                                    Two-factor authentication is required. Scan this code with an authenticator app (Google
-                                    Authenticator, 1Password, Authy…), then enter the 6-digit code it shows.
+                                    {t('login.enrollHint')}
                                 </Typography.Paragraph>
                                 <div className="qr" data-testid="totp-qr">
                                     <QRCodeSVG value={step.otpauth_uri!} size={168} />
                                 </div>
                                 <Typography.Text type="secondary">
-                                    Or enter the key by hand:{' '}
+                                    {t('login.enrollKey')}{' '}
                                     <Typography.Text code copyable data-testid="totp-secret">
                                         {step.secret}
                                     </Typography.Text>
@@ -92,20 +95,20 @@ export default function Login() {
                             </Flex>
                         )}
                         {step.mfa_required && (
-                            <Typography.Paragraph type="secondary">Enter the 6-digit code from your authenticator app.</Typography.Paragraph>
+                            <Typography.Paragraph type="secondary">{t('login.mfaHint')}</Typography.Paragraph>
                         )}
                         <Form.Item
                             name="code"
-                            label="Authentication code"
-                            rules={[{ required: true, pattern: /^\d{6}$/, message: 'Enter the 6 digits' }]}
+                            label={t('common.code')}
+                            rules={[{ required: true, pattern: /^\d{6}$/, message: t('common.code6') }]}
                         >
                             <Input prefix={<SafetyOutlined />} inputMode="numeric" maxLength={6} autoComplete="one-time-code" autoFocus />
                         </Form.Item>
                         <Button type="primary" htmlType="submit" block loading={busy}>
-                            {step.enroll_required ? 'Turn on 2FA and sign in' : 'Sign in'}
+                            {step.enroll_required ? t('login.enrollSubmit') : t('login.submit')}
                         </Button>
                         <Button type="link" block onClick={restart} style={{ marginTop: 8 }}>
-                            Use another account
+                            {t('login.another')}
                         </Button>
                     </Form>
                 )}

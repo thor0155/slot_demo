@@ -164,8 +164,8 @@ pending   ──超過 ADMIN_APPROVAL_TTL──▶ expired
 ```
 
 - **申請：** 同一個呼叫 `POST /members/:id/wallet/adjust`，檢查也相同（權限、調整上限、原因、已驗證的會員）並需 step-up。超過門檻時回 `202` 與申請內容（狀態 `pending`），而不是帳變，錢不會動。申請保留冪等鍵：重試會回同一筆申請，拿這個鍵送另一筆調整則回 `409`。
-- **核准：** `POST /approvals/:id/approve` **（step-up）**，必須是申請人以外的管理員（否則 `403`），而且自己也能做這筆調整：權限與調整上限會以核准者的身分再檢查一次（finance 只能核准贈點）。只有核准會動錢，並使用申請的冪等鍵，所以不論核准送出幾次，錢包只變動一次。申請會先被認領（`approving`）：同一時間只有一位核准者持有它，另一位會收到 `409`。platform 拒絕時（例如 `InsufficientBalance`：餘額在動錢時才檢查），錢沒有動，申請回到 pending。結果不明時（逾時、連線中斷），錢可能已經動了，所以申請維持 `approving`：不能駁回、不會過期；保留期過後（一分鐘，若 `ADMIN_UPSTREAM_TIMEOUT` 的三倍更長則取之），任何能核准它的管理員都可以再次核准，冪等鍵保證錢只動一次。已核准的申請被重試時，回傳申請本身。
-- **駁回：** `POST /approvals/:id/reject {reason}`（必填原因），由能核准它的管理員執行。申請人也可用同樣方式撤回自己的申請。只有 pending 的申請能駁回（否則 `409`）。
+- **核准：** `POST /approvals/:id/approve` **（step-up）**，必須是申請人以外的管理員（否則 `403 OwnRequest`），而且自己也能做這筆調整：權限與調整上限會以核准者的身分再檢查一次（finance 只能核准贈點）。只有核准會動錢，並使用申請的冪等鍵，所以不論核准送出幾次，錢包只變動一次。申請會先被認領（`approving`）：同一時間只有一位核准者持有它，另一位會收到 `409 ApprovalInProgress`。platform 拒絕時（例如 `InsufficientBalance`：餘額在動錢時才檢查），錢沒有動，申請回到 pending。結果不明時（逾時、連線中斷），錢可能已經動了，所以申請維持 `approving`：不能駁回、不會過期；保留期過後（一分鐘，若 `ADMIN_UPSTREAM_TIMEOUT` 的三倍更長則取之），任何能核准它的管理員都可以再次核准，冪等鍵保證錢只動一次。已核准的申請被重試時，回傳申請本身。
+- **駁回：** `POST /approvals/:id/reject {reason}`（必填原因），由能核准它的管理員執行。申請人也可用同樣方式撤回自己的申請。只有 pending 的申請能駁回（有人正在核准時回 `409 ApprovalInProgress`，已結案則回 `409 RequestClosed`）。其他有專用 code 的拒絕原因列在 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#後台拒絕的原因)。
 - **過期：** 超過 `ADMIN_APPROVAL_TTL`（24 小時）仍為 pending 的申請即過期：不能再核准，並列為 `expired`。不會刪除任何資料；狀態在讀取時計算。
 - **列表：** `GET /approvals?status=pending|approved|rejected|expired|all`（預設 pending，包含 `approving`），給能調整錢包的角色（`wallet.adjust` 或 `wallet.bonus`）。`/me` 帶有 `approval_threshold`，管理後台在送出前就會說明這筆調整需要等候核准。
 
@@ -184,7 +184,7 @@ Kubernetes 上的後台網站只接受白名單裡的網段，即使密碼與 TO
 
 - **線上玩家：** game 列出連在任一節點上的玩家（realtime presence）；admin 依會員由新到舊排序、取出該頁，再到 auth 查會員資料（`ListUsers` 帶 `ids`）。`page.total` 是全部線上玩家數。
 - **踢線：** 需填原因（`members.kick`）。game 對會員的連線送出踢線通知（原因 `admin`）並關閉；回應會說關了幾條連線（會員不在線上時為 0，仍會記錄）。和封鎖不同，踢線只斷線：會員可以馬上再開遊戲。
-- **遊戲目錄：** 列出、新增或整筆取代遊戲（新增時送 `create: true`，code 已被使用就回 `Conflict`，不會在不知情下被取代；`provider`、`name`、`status` 為 active、maintenance 或 hidden、`sort`、`launch_url`；遊戲不能換供應商）、移除遊戲，以及上傳圖示（正方形 PNG、JPEG 或 WebP，邊長 256 到 1024 像素，最多 1 MiB；由 platform 檢查）。供應商選項來自 `/providers`。platform 公開提供圖示；admin 在 `/api/admin/v1/games/:code/icon` 提供同一張圖示（同樣公開，因為 `<img>` 無法帶 token），並把 `icon_url` 改寫成這個路徑，所以管理後台不需要連到 platform 的路由。ETag 會原樣轉送，瀏覽器只需重新驗證，不必再下載。
+- **遊戲目錄：** 列出、新增或整筆取代遊戲（新增時送 `create: true`，code 已被使用就回 `409 GameExists`，不會在不知情下被取代；`provider`、`name`、`status` 為 active、maintenance 或 hidden、`sort`、`launch_url`；遊戲不能換供應商）、移除遊戲，以及上傳圖示（正方形 PNG、JPEG 或 WebP，邊長 256 到 1024 像素，最多 1 MiB；由 platform 檢查）。供應商選項來自 `/providers`。platform 公開提供圖示；admin 在 `/api/admin/v1/games/:code/icon` 提供同一張圖示（同樣公開，因為 `<img>` 無法帶 token），並把 `icon_url` 改寫成這個路徑，所以管理後台不需要連到 platform 的路由。ETag 會原樣轉送，瀏覽器只需重新驗證，不必再下載。
 - **公告：** 大廳顯示的文字，各有 `sort` 與選填的開始、結束時間（RFC 3339；不填代表立即開始、永不結束）。新增時需帶 `idempotency_key`（8–64 字元，每則新公告一把；管理後台每個對話框產生一把）：用同一把重試會拿到第一次建立的公告，同一把搭配不同內容則為 `Conflict`。platform 會把管理員記為操作者（`admin:<id>`）。
 
 目錄變更的原因為選填。稽核動作：`member.kick`（後值 `{sessions}`，目標 `member`）；`game.put`（遊戲欄位的前後值，新遊戲的前值為 null）、`game.icon`（後值 `{icon_url, bytes}`）與 `game.delete`（前值），目標 `game`；`announcement.create`、`announcement.update`（前後值）與 `announcement.delete`（前值；如上所述在重試時補寫者，後值為 `{recorded_late: true}`），目標 `announcement`。補寫的 `game.delete` 後值相同。

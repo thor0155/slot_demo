@@ -25,6 +25,7 @@ import (
 	"slotdemo/admin/internal/service/audit"
 	"slotdemo/admin/internal/service/members"
 	"slotdemo/admin/internal/service/upstream"
+	"slotdemo/pkg/apierr"
 
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
@@ -191,14 +192,14 @@ func (s *Service) find(ctx context.Context, id uint64) (*entity.AdjustRequest, e
 // Approve moves the money of a waiting request, as the approver: another
 // admin than whoever asked, who could make the adjustment (CheckAdjust).
 // An approved request is answered as it is (a retry); a rejected or expired
-// one is a Conflict.
+// one is RequestClosed, one another admin holds ApprovalInProgress.
 func (s *Service) Approve(ctx context.Context, by members.Actor, id uint64) (*Request, error) {
 	r, err := s.find(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if r.RequestedBy == by.Admin.ID {
-		return nil, errorx.Errorf(errorx.ErrorCodeForbidden, "a request is approved by another admin")
+		return nil, errorx.Errorf(apierr.CodeOwnRequest, "a request is approved by another admin")
 	}
 	if r.Status == entity.RequestApproved {
 		return s.view(r), nil
@@ -243,7 +244,7 @@ func (s *Service) Approve(ctx context.Context, by members.Actor, id uint64) (*Re
 }
 
 // settled answers an approval that found request id held or closed: an
-// approved request as it is, any other a Conflict.
+// approved request as it is, any other refused by closed.
 func (s *Service) settled(ctx context.Context, id uint64) (*Request, error) {
 	r, err := s.find(ctx, id)
 	if err != nil {
@@ -252,11 +253,19 @@ func (s *Service) settled(ctx context.Context, id uint64) (*Request, error) {
 	switch v := s.view(r); v.Status {
 	case entity.RequestApproved:
 		return v, nil
-	case entity.RequestApproving:
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the request is being approved: try again in a minute")
 	default:
-		return nil, errorx.Errorf(errorx.ErrorCodeConflict, "the request is "+v.Status)
+		return nil, closed(v.Status)
 	}
+}
+
+// closed refuses a change to a request in status. One being approved, or
+// pending again after an approval platform refused, may be tried again; an
+// approved, rejected or expired one is closed.
+func closed(status string) error {
+	if status == entity.RequestApproving || status == entity.RequestPending {
+		return errorx.Errorf(apierr.CodeApprovalInProgress, "the request is being approved: try again in a minute")
+	}
+	return errorx.Errorf(apierr.CodeRequestClosed, "the request is "+status)
 }
 
 // answer is request id as it is now.
@@ -270,7 +279,7 @@ func (s *Service) answer(ctx context.Context, id uint64) (*Request, error) {
 
 // Reject closes a pending request without moving money, with a reason:
 // whoever asked (withdrawing it) or an admin who could approve it. One
-// being approved, or already closed, is a Conflict.
+// being approved is ApprovalInProgress, one already closed RequestClosed.
 func (s *Service) Reject(ctx context.Context, by members.Actor, id uint64, reason string) (*Request, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -296,7 +305,7 @@ func (s *Service) Reject(ctx context.Context, by members.Actor, id uint64, reaso
 			if err != nil {
 				return err
 			}
-			return errorx.Errorf(errorx.ErrorCodeConflict, "the request is "+s.view(cur).Status)
+			return closed(s.view(cur).Status)
 		}
 		return s.audit.Record(tx, audit.Entry{AdminID: by.Admin.ID, Action: audit.ActionAdjustReject,
 			TargetType: audit.TargetMember, TargetID: strconv.FormatUint(r.MemberID, 10),
