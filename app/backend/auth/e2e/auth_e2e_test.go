@@ -359,8 +359,10 @@ func TestMailsInTheAccountsLanguage(t *testing.T) {
 	require.Equal(t, "zh-TW", me.Map(t)["lang"], "me: %s", me.Raw)
 
 	// an unsupported language is refused; a supported one is kept
-	bad := e2ekit.Call(t, "PATCH", e2ekit.AuthURL+"/api/auth/v1/me", map[string]any{"lang": "fr"}, e2ekit.Bearer(access))
-	require.Equal(t, 400, bad.Status, "%s", bad.Raw)
+	for _, body := range []map[string]any{{"lang": "fr"}, {"nickname": "Tester", "lang": ""}} {
+		bad := e2ekit.Call(t, "PATCH", e2ekit.AuthURL+"/api/auth/v1/me", body, e2ekit.Bearer(access))
+		require.Equal(t, 400, bad.Status, "%v: %s", body, bad.Raw)
+	}
 	upd := e2ekit.Call(t, "PATCH", e2ekit.AuthURL+"/api/auth/v1/me", map[string]any{"lang": "en"}, e2ekit.Bearer(access))
 	require.Equal(t, 200, upd.Status, "%s", upd.Raw)
 	require.Equal(t, "en", upd.Map(t)["lang"], "%s", upd.Raw)

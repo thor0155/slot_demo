@@ -25,17 +25,17 @@
 ```
 
 - `code` 為穩定的錯誤碼（通用錯誤碼定義在 go-framework 的 `errorx`，平台業務錯誤碼在 `pkg/apierr`），客戶端依 `code` 判斷，不依 `message`。
-- `message` 是英文，給開發者與日誌看。使用者看到的是客戶端依 `code` 顯示的文字，語言由使用者選擇（platform-web、admin-web 與遊戲客戶端都能切換英文與繁體中文，見[文字與翻譯](#文字與翻譯)），所以伺服器不需要知道讀者的語言。客戶端不認得的錯誤碼，會顯示一段帶有該錯誤碼的通用文字。
+- `message` 是英文，給開發者與日誌看。使用者看到的是客戶端依 `code` 顯示的文字，語言由使用者選擇（platform-web、admin-web 與遊戲客戶端都能切換英文與繁體中文，見[文字與翻譯](#文字與翻譯)），所以 API 的回應不會因讀者語言而不同（只有 auth 的信件會，見下文）。客戶端不認得的錯誤碼，會顯示一段帶有該錯誤碼的通用文字。
 - 每個回應都有 `X-Request-Id` 標頭，方便對照伺服器日誌。
 
 ### 文字與翻譯
 
-使用者看到的文字由客戶端提供，有英文與繁體中文：
+使用者看到的文字有英文與繁體中文：包括客戶端自己的文字，以及 auth 寄出的信件：
 
-| 客戶端 | 文字 | 函式庫 |
+| 位置 | 文字 | 函式庫 |
 |---|---|---|
 | platform-web、admin-web | `src/locales/en.json`、`src/locales/zh-TW.json` | i18next 與 react-i18next。第一次的語言由瀏覽器語言偵測決定；選擇存在 `localStorage` |
-| 遊戲客戶端 | `locales/en.json`、`locales/zh-TW.json`，由 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`（Cocos 建置無法在腳本中 import JSON） | 自己的 `t()` |
+| 遊戲客戶端 | `locales/en.json`、`locales/zh-TW.json`，由 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`（Cocos 建置無法在腳本中 import JSON） | auth 的信件 | `internal/service/mails/locales/en.json`、`zh-TW.json`，使用玩家帳號的語言（`users.lang`，見 [01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#email)） | go-i18n |
 
 - 每段文字一個扁平的 key（`nav.members`），以英文為來源。佔位符寫成 `{{name}}`。Web 前端中隨數量變化的文字，依 i18next 的慣例，每種複數形式各有一個 key：英文有 `security.codesLeft_one` 與 `_other`，中文只有 `_other`。頁面以基底 key 加上 `count` 取用：`t('security.codesLeft', { count })`。遊戲客戶端沒有複數文字。
 - 錯誤的文字放在 `err.<code>`；客戶端沒有文字的錯誤碼會顯示 `err.unknown`，並帶出該錯誤碼。

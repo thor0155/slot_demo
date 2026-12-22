@@ -311,7 +311,11 @@ func (s *Service) UpdateMe(ctx context.Context, userID uint64, nickname, lang *s
 		fields["nickname"] = n
 	}
 	if lang != nil {
-		fields["lang"] = mails.Lang(*lang)
+		// the request checks it too, but not an empty one sent with a nickname
+		if *lang != mails.English && *lang != mails.TraditionalChinese {
+			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "lang must be en or zh-TW")
+		}
+		fields["lang"] = *lang
 	}
 	if len(fields) > 0 {
 		if err := s.users.Update(s.db(ctx), userID, fields); err != nil {
