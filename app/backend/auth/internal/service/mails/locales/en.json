@@ -1,0 +1,25 @@
+{
+  "verify.subject": "SlotDemo: Verification code",
+  "verify.body": "Your verification code: {{.Code}}\nIt expires in {{.Minutes}} minutes.\n",
+  "reset.subject": "SlotDemo: Password reset",
+  "reset.body": "Your password reset code: {{.Code}}\nIt expires in {{.Minutes}} minutes. Ignore this mail if you did not ask for it.\n",
+  "registered.subject": "SlotDemo: Account already exists",
+  "registered.body": "Someone tried to register with this email, but the account already exists. Use \"forgot password\" if you cannot log in.\n",
+  "recoveryUsed.subject": "SlotDemo: A recovery code was used",
+  "recoveryUsed.totpOff": "A recovery code was just used to turn off TOTP on your account; the other codes no longer work. If it was not you, change your password and turn TOTP back on now.\n",
+  "recoveryUsed.signIn": "A TOTP recovery code was just used to sign in to your account. If it was not you, change your password and issue new recovery codes now.\n",
+  "recoveryUsed.signInLeft": {
+    "one": "A TOTP recovery code was just used to sign in to your account. {{.Count}} recovery code is left. If it was not you, change your password and issue new recovery codes now.\n",
+    "other": "A TOTP recovery code was just used to sign in to your account. {{.Count}} recovery codes are left. If it was not you, change your password and issue new recovery codes now.\n"
+  },
+  "totpReplaced.subject": "SlotDemo: Your authenticator was replaced",
+  "totpReplaced.body": "After a sign-in with a recovery code, your account was set up with a new TOTP authenticator; the old one and the old recovery codes no longer work. If it was not you, change your password and contact support now.\n",
+  "totpReset.subject": "SlotDemo: Two-step verification was turned off",
+  "totpReset.body": "At your request, and after checking who you are, support turned two-step verification off on your account. Every device was signed out and the recovery codes no longer work. Sign in and turn it on again in the security settings. If you did not ask for this, change your password and contact support now.\n",
+  "totpResetRequested.subject": "SlotDemo: Request to turn off two-step verification",
+  "totpResetRequested.body": "Someone asked on the sign-in page (IP {{.IP}}) to turn off two-step verification on your account. Unless it is cancelled, it takes effect at the first password sign-in after {{.Due}}; then the recovery codes stop working and every device is signed out.\nIf it was not you: sign in with your authenticator, cancel the request in the security settings, and change your password.\n",
+  "totpResetCancelled.subject": "SlotDemo: Two-step verification reset cancelled",
+  "totpResetCancelled.body": "The request to turn off two-step verification was cancelled; two-step verification stays on.\n",
+  "totpResetDone.subject": "SlotDemo: Two-step verification was turned off",
+  "totpResetDone.body": "As asked on the sign-in page, and after the wait, two-step verification was turned off on your account. The recovery codes no longer work and every other device was signed out. Turn it on again in the security settings. If you did not ask for this, change your password and turn two-step verification back on now.\n"
+}

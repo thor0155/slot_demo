@@ -25,17 +25,18 @@ Failure (HTTP status 4xx/5xx):
 ```
 
 - `code` is a stable error code (generic codes in go-framework's `errorx`, slot platform codes in `pkg/apierr`). Clients branch on `code`, never on `message`.
-- `message` is English, for developers and logs. What a person reads is the client's own text for the `code`, in the language they chose (platform-web, admin-web and the game client switch between English and Traditional Chinese; see [Texts and translations](#texts-and-translations)), so the server never needs to know the reader's language. A code a client does not know shows a generic text naming it.
+- `message` is English, for developers and logs. What a person reads is the client's own text for the `code`, in the language they chose (platform-web, admin-web and the game client switch between English and Traditional Chinese; see [Texts and translations](#texts-and-translations)), so no API answer depends on the reader's language (only auth's mails do, see below). A code a client does not know shows a generic text naming it.
 - Every response carries an `X-Request-Id` header for matching server logs.
 
 ### Texts and translations
 
-The texts a person reads are the clients', in English and 繁體中文:
+The texts a person reads are in English and 繁體中文: the clients' own, and the mails auth sends:
 
-| Client | Texts | Library |
+| Where | Texts | Library |
 |---|---|---|
 | platform-web, admin-web | `src/locales/en.json`, `src/locales/zh-TW.json` | i18next and react-i18next. The browser language detector picks the first language; the choice is kept in `localStorage` |
 | game client | `locales/en.json`, `locales/zh-TW.json`, compiled to `assets/scripts/core/messages.ts` by `npm run messages` (the Cocos build cannot import JSON into a script) | its own `t()` |
+| auth's mails | `internal/service/mails/locales/en.json`, `zh-TW.json`, in the language of the player's account (`users.lang`, see [01-auth-service.md](01-auth-service.md#email)) | go-i18n |
 
 - One flat key per text (`nav.members`), English the source. Placeholders are written `{{name}}`. In the web apps a text that changes with a number has a key per plural form of its language, as i18next expects: `security.codesLeft_one` and `_other` in English, only `_other` in Chinese. A page asks for it by its base key with `count`: `t('security.codesLeft', { count })`. The game client has no plural texts.
 - An error's text is under `err.<code>`; `err.unknown` names a code the client has no text for.

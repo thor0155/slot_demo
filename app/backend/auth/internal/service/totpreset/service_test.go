@@ -103,18 +103,18 @@ func (m *fakeMailer) record(kind string) {
 	m.sent = append(m.sent, kind)
 }
 
-func (m *fakeMailer) SendTOTPResetRequested(_ context.Context, _ string, due time.Time, _ string) error {
+func (m *fakeMailer) SendTOTPResetRequested(_ context.Context, _, _ string, due time.Time, _ string) error {
 	m.due = due
 	m.record("requested")
 	return nil
 }
 
-func (m *fakeMailer) SendTOTPResetCancelled(context.Context, string) error {
+func (m *fakeMailer) SendTOTPResetCancelled(context.Context, string, string) error {
 	m.record("cancelled")
 	return nil
 }
 
-func (m *fakeMailer) SendTOTPResetDone(context.Context, string) error {
+func (m *fakeMailer) SendTOTPResetDone(context.Context, string, string) error {
 	m.record("done")
 	return nil
 }

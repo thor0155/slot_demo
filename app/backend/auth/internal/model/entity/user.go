@@ -15,6 +15,7 @@ type User struct {
 	Email            string
 	PasswordHash     string
 	Nickname         string
+	Lang             string // the language of the player's mails: en or zh-TW
 	Status           string
 	TotpSecretEnc    []byte
 	TotpEnabled      bool

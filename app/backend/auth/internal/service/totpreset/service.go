@@ -92,7 +92,7 @@ func (s *Service) Request(ctx context.Context, userID uint64, meta model.ClientM
 		return nil, err
 	}
 	if created {
-		if err := s.mailer.SendTOTPResetRequested(context.WithoutCancel(ctx), u.Email, r.DueAt, r.IP); err != nil {
+		if err := s.mailer.SendTOTPResetRequested(context.WithoutCancel(ctx), u.Email, u.Lang, r.DueAt, r.IP); err != nil {
 			s.logger.Warn("mail totp reset requested", zap.Uint64("user_id", userID), zap.Error(err))
 		}
 	}
@@ -125,7 +125,7 @@ func (s *Service) Cancel(ctx context.Context, u *entity.User) error {
 // NotifyCancelled mails the player that the request was cancelled (also
 // by a password change). A mail that fails is logged, not returned.
 func (s *Service) NotifyCancelled(ctx context.Context, u *entity.User) {
-	if err := s.mailer.SendTOTPResetCancelled(context.WithoutCancel(ctx), u.Email); err != nil {
+	if err := s.mailer.SendTOTPResetCancelled(context.WithoutCancel(ctx), u.Email, u.Lang); err != nil {
 		s.logger.Warn("mail totp reset cancelled", zap.Uint64("user_id", u.ID), zap.Error(err))
 	}
 }
@@ -180,7 +180,7 @@ func (s *Service) CompleteDue(ctx context.Context, u *entity.User, meta model.Cl
 	// the sign-out first, the mail last (see members.ResetTOTP)
 	detached := context.WithoutCancel(ctx)
 	defer func() {
-		if err := s.mailer.SendTOTPResetDone(detached, u.Email); err != nil {
+		if err := s.mailer.SendTOTPResetDone(detached, u.Email, u.Lang); err != nil {
 			s.logger.Warn("mail totp reset done", zap.Uint64("user_id", u.ID), zap.Error(err))
 		}
 	}()

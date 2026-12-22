@@ -340,3 +340,43 @@ func TestInternalMemberAPIAndBan(t *testing.T) {
 	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 }
+
+// A player's mails are in the language of their account: the one they
+// registered in (the request's, else Accept-Language), then the one they
+// chose while signed in.
+func TestMailsInTheAccountsLanguage(t *testing.T) {
+	email, pw := e2ekit.UniqueEmail("lang"), "Passw0rd!"
+	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register",
+		map[string]any{"email": email, "password": pw, "nickname": "Tester"}, map[string]string{"Accept-Language": "zh-TW,zh;q=0.9"})
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
+	code := e2ekit.CodeRe.FindString(e2ekit.WaitMail(t, email, "驗證碼"))
+	require.NotEmpty(t, code)
+	r := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register/verify", map[string]any{"email": email, "password": pw, "code": code}, nil)
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	access := r.Map(t)["access_token"].(string)
+
+	me := e2ekit.Call(t, "GET", e2ekit.AuthURL+"/api/auth/v1/me", nil, e2ekit.Bearer(access))
+	require.Equal(t, "zh-TW", me.Map(t)["lang"], "me: %s", me.Raw)
+
+	// an unsupported language is refused; a supported one is kept
+	for _, body := range []map[string]any{{"lang": "fr"}, {"nickname": "Tester", "lang": ""}} {
+		bad := e2ekit.Call(t, "PATCH", e2ekit.AuthURL+"/api/auth/v1/me", body, e2ekit.Bearer(access))
+		require.Equal(t, 400, bad.Status, "%v: %s", body, bad.Raw)
+	}
+	upd := e2ekit.Call(t, "PATCH", e2ekit.AuthURL+"/api/auth/v1/me", map[string]any{"lang": "en"}, e2ekit.Bearer(access))
+	require.Equal(t, 200, upd.Status, "%s", upd.Raw)
+	require.Equal(t, "en", upd.Map(t)["lang"], "%s", upd.Raw)
+	require.Equal(t, "Tester", upd.Map(t)["nickname"], "the nickname stays: %s", upd.Raw)
+
+	// the next mail follows the account, not the request
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/password/forgot", map[string]any{"email": email}, map[string]string{"Accept-Language": "zh-TW"})
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
+	require.Contains(t, e2ekit.WaitMail(t, email, "Password reset"), "Your password reset code")
+
+	// a registration that names its language wins over the header
+	other := e2ekit.UniqueEmail("lang2")
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register",
+		map[string]any{"email": other, "password": pw, "nickname": "Tester", "lang": "zh-TW"}, map[string]string{"Accept-Language": "en"})
+	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
+	require.Contains(t, e2ekit.WaitMail(t, other, "驗證碼"), "你的驗證碼")
+}

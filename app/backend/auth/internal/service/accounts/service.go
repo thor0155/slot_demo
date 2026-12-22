@@ -60,10 +60,13 @@ func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().Wi
 
 // ------------------------------------------------------------------ registration
 
-// Register creates or refreshes a pending account and mails a code. The
-// response is the same whether or not the email is already registered, so
-// the endpoint cannot be used to discover accounts.
-func (s *Service) Register(ctx context.Context, email, password, nickname string) error {
+// Register creates or refreshes a pending account and mails a code, in
+// lang, the language the player registers in and their mails are written
+// in. The response is the same whether or not the email is already
+// registered, so the endpoint cannot be used to discover accounts; the
+// notice to an existing account is in that account's language.
+func (s *Service) Register(ctx context.Context, email, password, nickname, lang string) error {
+	lang = mails.Lang(lang)
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return err
@@ -84,7 +87,7 @@ func (s *Service) Register(ctx context.Context, email, password, nickname string
 		return err
 	}
 	if u == nil {
-		u = &entity.User{Email: email, PasswordHash: hash, Nickname: nickname, Status: entity.UserStatusPending, TokenVersion: 1}
+		u = &entity.User{Email: email, PasswordHash: hash, Nickname: nickname, Lang: lang, Status: entity.UserStatusPending, TokenVersion: 1}
 		if err := s.users.Create(s.db(ctx), u); err != nil {
 			if !isDuplicate(err) {
 				return err
@@ -95,21 +98,23 @@ func (s *Service) Register(ctx context.Context, email, password, nickname string
 			}
 		}
 	} else if u.Status == entity.UserStatusPending {
-		if err := s.users.Update(s.db(ctx), u.ID, map[string]any{"password_hash": hash, "nickname": nickname}); err != nil {
+		if err := s.users.Update(s.db(ctx), u.ID, map[string]any{"password_hash": hash, "nickname": nickname, "lang": lang}); err != nil {
 			return err
 		}
+		u.Lang = lang
 	}
 
 	if u.Status != entity.UserStatusPending {
 		if ok, err := s.codes.TakeCooldown(ctx, codes.PurposeNotice, email); err != nil || !ok {
 			return err
 		}
-		return s.mailer.SendAlreadyRegistered(ctx, email)
+		return s.mailer.SendAlreadyRegistered(ctx, email, u.Lang)
 	}
-	return s.sendCode(ctx, codes.PurposeRegister, email)
+	return s.sendCode(ctx, codes.PurposeRegister, u)
 }
 
-func (s *Service) sendCode(ctx context.Context, p codes.Purpose, email string) error {
+func (s *Service) sendCode(ctx context.Context, p codes.Purpose, u *entity.User) error {
+	email := u.Email
 	ok, err := s.codes.TakeCooldown(ctx, p, email)
 	if err != nil || !ok {
 		return err // in cooldown: the previous code is still valid
@@ -119,9 +124,9 @@ func (s *Service) sendCode(ctx context.Context, p codes.Purpose, email string) e
 		return err
 	}
 	if p == codes.PurposeReset {
-		return s.mailer.SendResetCode(ctx, email, code, s.cfg.VerifyCodeTTL)
+		return s.mailer.SendResetCode(ctx, email, u.Lang, code, s.cfg.VerifyCodeTTL)
 	}
-	return s.mailer.SendVerifyCode(ctx, email, code, s.cfg.VerifyCodeTTL)
+	return s.mailer.SendVerifyCode(ctx, email, u.Lang, code, s.cfg.VerifyCodeTTL)
 }
 
 // ResendVerification mails a new code to a pending account; silent otherwise.
@@ -134,7 +139,7 @@ func (s *Service) ResendVerification(ctx context.Context, email string) error {
 	if err != nil || u == nil || u.Status != entity.UserStatusPending {
 		return err
 	}
-	return s.sendCode(ctx, codes.PurposeRegister, email)
+	return s.sendCode(ctx, codes.PurposeRegister, u)
 }
 
 // VerifyEmail activates a pending account and logs the player in.
@@ -197,7 +202,7 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	if err != nil || u == nil || u.Status != entity.UserStatusActive {
 		return err
 	}
-	return s.sendCode(ctx, codes.PurposeReset, email)
+	return s.sendCode(ctx, codes.PurposeReset, u)
 }
 
 // ResetPassword sets a new password and revokes every session of the account.
@@ -294,13 +299,28 @@ func (s *Service) CancelTOTPReset(ctx context.Context, userID uint64) (*model.Us
 	return s.Me(ctx, userID)
 }
 
-func (s *Service) UpdateNickname(ctx context.Context, userID uint64, nickname string) (*model.UserView, error) {
-	nickname, err := NormalizeNickname(nickname)
-	if err != nil {
-		return nil, err
+// UpdateMe changes what the player sent: their nickname, the language of
+// their mails, or both.
+func (s *Service) UpdateMe(ctx context.Context, userID uint64, nickname, lang *string) (*model.UserView, error) {
+	fields := map[string]any{}
+	if nickname != nil {
+		n, err := NormalizeNickname(*nickname)
+		if err != nil {
+			return nil, err
+		}
+		fields["nickname"] = n
 	}
-	if err := s.users.Update(s.db(ctx), userID, map[string]any{"nickname": nickname}); err != nil {
-		return nil, err
+	if lang != nil {
+		// the request checks it too, but not an empty one sent with a nickname
+		if *lang != mails.English && *lang != mails.TraditionalChinese {
+			return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "lang must be en or zh-TW")
+		}
+		fields["lang"] = *lang
+	}
+	if len(fields) > 0 {
+		if err := s.users.Update(s.db(ctx), userID, fields); err != nil {
+			return nil, err
+		}
 	}
 	return s.Me(ctx, userID)
 }

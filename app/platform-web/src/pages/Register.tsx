@@ -9,7 +9,7 @@ import VerifyEmail from './VerifyEmail';
 
 /** Registration, then the emailed code. */
 export default function Register() {
-    const { t } = useI18n();
+    const { t, lang } = useI18n();
     const { api } = useApp();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -17,7 +17,7 @@ export default function Register() {
     const [verifying, setVerifying] = useState(false);
 
     async function register() {
-        await api.auth.register(email.trim(), password, nickname.trim());
+        await api.auth.register(email.trim(), password, nickname.trim(), lang);
         setVerifying(true);
     }
 

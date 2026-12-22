@@ -38,8 +38,9 @@ export interface TotpSetup {
 export class AuthApi {
     constructor(private readonly http: HttpClient) {}
 
-    register(email: string, password: string, nickname: string): Promise<void> {
-        return this.http.post('/register', { email, password, nickname }, false);
+    /** lang is the language the player's mails are written in. */
+    register(email: string, password: string, nickname: string, lang: string): Promise<void> {
+        return this.http.post('/register', { email, password, nickname, lang }, false);
     }
 
     verify(email: string, password: string, code: string): Promise<TokenPair> {
@@ -85,6 +86,11 @@ export class AuthApi {
 
     updateNickname(nickname: string): Promise<UserInfo> {
         return this.http.patch('/me', { nickname });
+    }
+
+    /** Writes the player's mails in lang from now on. */
+    updateLang(lang: string): Promise<UserInfo> {
+        return this.http.patch('/me', { lang });
     }
 
     /** Signs out every other session; answers a new token pair for this one. */

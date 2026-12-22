@@ -15,7 +15,7 @@ Owns the whole lifecycle of a player's identity: registration → email verifica
 | Recovery codes | 10 single-use codes issued with TOTP, for a lost authenticator ([below](#recovery-codes)) |
 | Tokens | Access token (15 minutes) + refresh token (7 days, rotated) |
 | Forgot password | Reset the password with an email code; all tokens are revoked afterwards |
-| Profile | View/change nickname, change password |
+| Profile | View/change nickname and the language of the mails, change password |
 | Account status | `pending` / `active` / `banned` (set by admin through the internal gRPC API) |
 
 ## API
@@ -24,7 +24,7 @@ Public (prefix `/api/auth/v1`):
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/register` | Register and send a verification code |
+| POST | `/register` | Register and send a verification code. `lang` (`en` or `zh-TW`), else the `Accept-Language` header, is the language of the account's mails |
 | POST | `/register/verify` | Verify the email with the code **and the password**; returns tokens on success |
 | POST | `/register/resend` | Resend the code (60-second cooldown) |
 | POST | `/login` | Log in. Returns `{mfa_required: false, tokens}`, or for TOTP users `{mfa_required: true, mfa_token}` (short-lived), with `totp_reset_due_at` while a request to turn TOTP off is pending; once that is due, `{tokens, totp_reset: true}` |
@@ -35,7 +35,7 @@ Public (prefix `/api/auth/v1`):
 | POST | `/password/forgot` | Send a password reset code |
 | POST | `/password/reset` | Reset the password with the code (204) |
 | GET | `/me` | Profile (login required); `totp_reset_due_at` while a request to turn TOTP off is pending |
-| PATCH | `/me` | Change nickname |
+| PATCH | `/me` | Change `nickname`, `lang` (the language of the mails), or both |
 | POST | `/me/password` | Change password (requires the old password); signs out every session and returns a new token pair |
 | POST | `/me/totp/setup` | Generate a TOTP secret and an `otpauth://` URI. While TOTP is on, only with the `reenroll_token` of a recovery-code sign-in |
 | POST | `/me/totp/enable` | Enable TOTP after confirming one code (with a `reenroll_token`: replace the authenticator); returns the profile with `recovery_codes`, shown this once |
@@ -265,7 +265,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 
 | Table | Main columns |
 |---|---|
-| `users` | id, email (unique), password_hash, nickname, status, totp_secret_enc, totp_enabled, token_version, failed_login_count, locked_until, last_login_at, last_login_ip, created_at |
+| `users` | id, email (unique), password_hash, nickname, lang, status, totp_secret_enc, totp_enabled, token_version, failed_login_count, locked_until, last_login_at, last_login_ip, created_at |
 | `refresh_tokens` | id, user_id, family_id, token_hash (unique), expires_at, revoked_at, replaced_by, user_agent, ip, created_at |
 | `totp_recovery_codes` | id, user_id, code_hash (SHA-256; unique with user_id), used_at, created_at |
 | `totp_resets` | idempotency_key (primary key), user_id, created_at: support TOTP resets, for a retry |
@@ -309,9 +309,11 @@ Read from files: `jwtPrivateKeyFile` / `jwtPublicKeyFile` (Ed25519 PEM), `totpKe
 ## Tests
 
 - Unit tests in go-framework: `security` (Argon2id, TOTP with the RFC 6238 vectors, AES-GCM), `authx` (expiry, token version, audience, foreign keys, `alg=none`), `httpx`.
-- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window, refused to another session), the request to turn TOTP off by email (pending, cancelled by a session or a password change), password change/reset and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token; `internal/service/totpreset` (a MySQL container, a clock it sets) covers the wait, taking effect, cancelling, and two sign-ins at the moment it comes due; `internal/service/sessions` (MySQL and Redis containers) covers the sign-in that takes it: tokens that verify, the `totp_reset` log, and nothing with a wrong password or a banned account.
+- End-to-end: `task auth:e2e` against a running stack; reads verification mails through the Mailpit API. Covers registration, enumeration-safe responses, lockout, refresh rotation and reuse detection, verification requiring the current password, TOTP (including replay and the failure limit), recovery codes (login, single use, new set, disabling TOTP, the shared failure limit, replacing the authenticator in the re-enroll window, refused to another session), the request to turn TOTP off by email (pending, cancelled by a session or a password change), password change/reset, mails in the account's language (registered in, then switched while signed in) and the internal ban flow over gRPC (`AUTH_GRPC_ADDR`, 127.0.0.1:9081). The gRPC server's unit tests (`internal/handler`, a MySQL container) cover the messages, the field rules, the error codes and the internal token; `internal/service/totpreset` (a MySQL container, a clock it sets) covers the wait, taking effect, cancelling, and two sign-ins at the moment it comes due; `internal/service/sessions` (MySQL and Redis containers) covers the sign-in that takes it: tokens that verify, the `totp_reset` log, and nothing with a wrong password or a banned account.
 
 ## Email
 
 - In development, mail goes to **Mailpit** (view it at `http://127.0.0.1:8025`).
 - Switching to a real mail service only needs SMTP settings; no code changes.
+- Mails are in the language of the player's account, `users.lang` (`en` or `zh-TW`): the one they registered in (`lang` in the request, else `Accept-Language`; any `zh*` is 繁體中文, anything else English), then the one they choose while signed in (platform-web's language switch sends `PATCH /me`). A mail to an account is never in the language of the request that caused it: a notice to an existing account, or a reset code asked for by anyone, is in the account's own language.
+- The texts are in `internal/service/mails/locales/en.json` and `zh-TW.json`, read by go-i18n: Go templates for the values (`{{.Code}}`) and CLDR plural forms where a text counts (`{"one": …, "other": …}`). A unit test checks both files have the same messages and placeholders.

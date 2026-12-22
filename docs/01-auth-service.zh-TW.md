@@ -15,7 +15,7 @@
 | 救援碼 | 啟用 TOTP 時發出 10 組只能用一次的救援碼，供遺失驗證器時使用（[見下文](#救援碼)） |
 | Token | Access Token（15 分鐘）+ Refresh Token（7 天，輪替） |
 | 忘記密碼 | Email 驗證碼重設密碼，重設後撤銷所有 Token |
-| 個人資料 | 查詢/修改暱稱、修改密碼 |
+| 個人資料 | 查詢/修改暱稱與信件語言、修改密碼 |
 | 帳號狀態 | `pending` / `active` / `banned`（由 admin 透過內部 gRPC API 設定） |
 
 ## API
@@ -24,7 +24,7 @@
 
 | Method | Path | 說明 |
 |---|---|---|
-| POST | `/register` | 註冊並寄送驗證碼 |
+| POST | `/register` | 註冊並寄送驗證碼。`lang`（`en` 或 `zh-TW`）決定帳號的信件語言，沒帶時依 `Accept-Language` 標頭 |
 | POST | `/register/verify` | 以驗證碼**與密碼**驗證 Email，成功即回傳 Token |
 | POST | `/register/resend` | 重寄驗證碼（60 秒冷卻） |
 | POST | `/login` | 登入。回傳 `{mfa_required: false, tokens}`；啟用 TOTP 者回傳 `{mfa_required: true, mfa_token}`（短效），有關閉 TOTP 的申請時另帶 `totp_reset_due_at`；申請到期後回傳 `{tokens, totp_reset: true}` |
@@ -35,7 +35,7 @@
 | POST | `/password/forgot` | 寄送重設密碼驗證碼 |
 | POST | `/password/reset` | 以驗證碼重設密碼（204） |
 | GET | `/me` | 個人資料（需登入）；有關閉 TOTP 的申請時帶 `totp_reset_due_at` |
-| PATCH | `/me` | 修改暱稱 |
+| PATCH | `/me` | 修改 `nickname`、`lang`（信件語言），或兩者 |
 | POST | `/me/password` | 修改密碼（需舊密碼）；登出所有裝置並回傳新的 Token |
 | POST | `/me/totp/setup` | 產生 TOTP secret 與 `otpauth://` URI。TOTP 已啟用時，需帶救援碼登入時取得的 `reenroll_token` |
 | POST | `/me/totp/enable` | 輸入一次 TOTP 碼確認後啟用（帶 `reenroll_token` 時則是更換驗證器）；回傳個人資料與 `recovery_codes`，只顯示這一次 |
@@ -265,7 +265,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 
 | 資料表 | 主要欄位 |
 |---|---|
-| `users` | id、email（unique）、password_hash、nickname、status、totp_secret_enc、totp_enabled、token_version、failed_login_count、locked_until、last_login_at、last_login_ip、created_at |
+| `users` | id、email（unique）、password_hash、nickname、lang、status、totp_secret_enc、totp_enabled、token_version、failed_login_count、locked_until、last_login_at、last_login_ip、created_at |
 | `refresh_tokens` | id、user_id、family_id、token_hash（unique）、expires_at、revoked_at、replaced_by、user_agent、ip、created_at |
 | `totp_recovery_codes` | id、user_id、code_hash（SHA-256；與 user_id 組成 unique）、used_at、created_at |
 | `totp_resets` | idempotency_key（主鍵）、user_id、created_at：客服重設 TOTP 的紀錄，供重試使用 |
@@ -309,9 +309,11 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## 測試
 
 - go-framework 的單元測試：`security`（Argon2id、TOTP 含 RFC 6238 測試向量、AES-GCM）、`authx`（過期、token version、audience、外部金鑰、`alg=none`）、`httpx`。
-- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、以 Email 申請關閉 TOTP（申請中、由 session 或變更密碼取消）、修改/重設密碼，以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token；`internal/service/totpreset`（使用 MySQL 容器與可調整的時鐘）涵蓋等待、生效、取消，以及到期那一刻同時兩次登入；`internal/service/sessions`（使用 MySQL 與 Redis 容器）涵蓋讓申請生效的那次登入：Token 能通過驗證、登入紀錄為 `totp_reset`，以及密碼錯誤或帳號被封鎖時不會生效。
+- 端對端：`task auth:e2e`，對執行中的 stack 測試，透過 Mailpit API 讀取驗證信。涵蓋註冊、防帳號列舉、登入鎖定、Refresh Token 輪替與重用偵測、驗證時須比對目前密碼、TOTP（含重放與錯誤次數上限）、救援碼（登入、只能用一次、重新產生、停用 TOTP、共用錯誤次數上限、在時間窗口內更換驗證器、其他 session 無法使用）、以 Email 申請關閉 TOTP（申請中、由 session 或變更密碼取消）、修改/重設密碼、依帳號語言寄信（註冊時的語言，以及登入後切換的語言），以及透過 gRPC 的內部封鎖流程（`AUTH_GRPC_ADDR`，127.0.0.1:9081）。gRPC server 的單元測試（`internal/handler`，使用 MySQL 容器）涵蓋訊息轉換、欄位規則、錯誤碼與內部 token；`internal/service/totpreset`（使用 MySQL 容器與可調整的時鐘）涵蓋等待、生效、取消，以及到期那一刻同時兩次登入；`internal/service/sessions`（使用 MySQL 與 Redis 容器）涵蓋讓申請生效的那次登入：Token 能通過驗證、登入紀錄為 `totp_reset`，以及密碼錯誤或帳號被封鎖時不會生效。
 
 ## Email
 
 - 開發環境以 **Mailpit** 收信（`http://127.0.0.1:8025` 檢視）。
 - 透過 SMTP 設定切換至真實寄信服務，程式碼不需修改。
+- 信件使用玩家帳號的語言 `users.lang`（`en` 或 `zh-TW`）：一開始是註冊時的語言（請求中的 `lang`，沒有時依 `Accept-Language`；任何 `zh*` 都視為繁體中文，其他為英文），之後是玩家登入時選擇的語言（platform-web 的語言切換會送出 `PATCH /me`）。寄給帳號的信不會依觸發它的請求語言：寄給已存在帳號的通知，或任何人申請的重設密碼驗證碼，都使用該帳號自己的語言。
+- 文字放在 `internal/service/mails/locales/en.json` 與 `zh-TW.json`，由 go-i18n 讀取：數值使用 Go template（`{{.Code}}`），需要計數的文字使用 CLDR 複數形式（`{"one": …, "other": …}`）。單元測試會檢查兩個檔案的訊息與佔位符相同。
