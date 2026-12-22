@@ -114,7 +114,7 @@ flowchart TB
 
 - Each service's **public API carries its own prefix**: `/api/auth/v1/*`, `/api/game/v1/*`, `/api/payment/v1/*`, `/api/platform/v1/*`, `/api/admin/v1/*`. The gateway forwards by prefix only and **does not rewrite paths**.
 - **Internal APIs** are gRPC on port 9090, never HTTP: the gateway has no route to them, and the services check the internal token ([07](07-protocol.md#internal-grpc-apis)).
-- Health checks: `/healthz`, `/readyz`, `/livez`.
+- Health checks: `/healthz`, `/readyz`, `/livez`; Prometheus metrics at `/metrics`, not routed by the gateway.
 
 ## Directory layout
 

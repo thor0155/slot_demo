@@ -114,7 +114,7 @@ flowchart TB
 
 - 各服務的**公開 API 自帶前綴**：`/api/auth/v1/*`、`/api/game/v1/*`、`/api/payment/v1/*`、`/api/platform/v1/*`、`/api/admin/v1/*`。Gateway 只依前綴轉送，**不做路徑改寫**。
 - **內部 API** 一律是 port 9090 上的 gRPC，沒有 HTTP 版本：Gateway 沒有路由到它，服務也會驗證內部 token（[07](07-protocol.zh-TW.md#內部-grpc-api)）。
-- 健康檢查：`/healthz`、`/readyz`、`/livez`。
+- 健康檢查：`/healthz`、`/readyz`、`/livez`；Prometheus 指標在 `/metrics`，gateway 不轉送。
 
 ## 目錄結構
 
