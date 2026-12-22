@@ -55,7 +55,8 @@ app/admin-web/src/
 │                 Announcements, Admins, AuditLogs, Account
 ├── dialogs.ts    what change dialogs share: locked while the change is on its way, the reason rule
 ├── theme.ts      the Ant Design theme
-├── i18n.tsx      English and 繁體中文 texts, error messages by code, the language provider
+├── i18n.tsx      i18next set-up, error messages by code, the language hook
+├── locales/      en.json and zh-TW.json: every text of the pages
 ├── format.ts     dates, credits, role labels
 └── main.tsx, App.tsx (routes, pages by permission)
 ```
@@ -64,7 +65,7 @@ Later phases add shared components as they need them.
 
 ## Language
 
-The pages are in English or 繁體中文. The language comes from the browser (`zh*` → 繁體中文, otherwise English) and can be switched with the button in the header or on the sign-in card; the choice is kept in `localStorage` (`slotdemo.admin.lang`). Dates, numbers and Ant Design's own texts (pagination, date pickers) follow it. Server errors are shown from their stable `code` in the chosen language, never from the server's English `message` ([07-protocol.md](07-protocol.md)); a code the page does not know shows a generic text naming it. A unit test checks that both languages have every key, the same placeholders, and a text for every error code.
+The pages are in English or 繁體中文. The language comes from the browser (`zh*` → 繁體中文, otherwise English) and can be switched with the button in the header or on the sign-in card; the choice is kept in `localStorage` (`slotdemo.admin.lang`). Dates, numbers and Ant Design's own texts (pagination, date pickers) follow it. Server errors are shown from their stable `code` in the chosen language, never from the server's English `message` ([07-protocol.md](07-protocol.md)); a code the page does not know shows a generic text naming it. The texts are in `src/locales/en.json` and `src/locales/zh-TW.json`, on i18next; a new text goes in both ([07-protocol.md](07-protocol.md#texts-and-translations)). A unit test checks that both languages have every key and the same placeholders, and a text for every code the backend's catalog lists for admin-web.
 
 ## Live dashboard
 

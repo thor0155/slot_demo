@@ -105,7 +105,7 @@ The slot shows the balance from `Welcome`, from each `SpinResult` and from game'
 | Expired or revoked token on the socket | The socket stops, pending spins fail and the session ends |
 | Idempotency | Each spin gets a `req_id` (24 hex characters); a spin still unanswered at a disconnect is resent with the same `req_id` after the reconnect |
 
-The language comes from the launch (`lang`), otherwise from the browser (`zh*` → 繁體中文, otherwise English), and can be switched in the top bar; the choice is kept in `localStorage`. Error messages come from the stable error `code`, never from the server's `message`.
+The language comes from the launch (`lang`), otherwise from the browser (`zh*` → 繁體中文, otherwise English), and can be switched in the top bar; the choice is kept in `localStorage`. Error messages come from the stable error `code`, never from the server's `message`. The texts are in `locales/en.json` and `locales/zh-TW.json`; after editing them, `npm run messages` compiles them to `assets/scripts/core/messages.ts`, and a test fails while the two differ ([07-protocol.md](07-protocol.md#texts-and-translations)).
 
 ## Build and deployment
 

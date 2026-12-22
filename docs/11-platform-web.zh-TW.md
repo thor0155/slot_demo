@@ -43,6 +43,8 @@ flowchart LR
 
 **Token。** access token 只存在記憶體中。refresh token 與使用者資料存在 `localStorage`，因此重新整理頁面或開新分頁仍保持登入：頁面載入後的第一個請求會先 refresh。refresh token 會輪替，用同一個 token 再 refresh 一次會被視為重複使用，並撤銷整個 family。因此同時發出的請求共用同一次 refresh；跨分頁則以 Web Lock 讓 refresh 依序進行，每次都先從 storage 讀取最新的 token。各分頁透過 `storage` 事件同步：在一個分頁登出，所有分頁都會登出。收到 `TokenExpired` 的請求會 refresh 一次後重試。伺服器拒絕的 refresh（4xx）會結束登入狀態；網路錯誤則保留。
 
+**語言。** 英文或繁體中文：一開始依瀏覽器語言（`zh*` → 繁體中文），之後依頁首的選擇，存在 `localStorage`（`slotdemo.platform.lang`）。文字放在 `src/locales/en.json` 與 `src/locales/zh-TW.json`，使用 i18next；錯誤依 `code` 顯示（[07-protocol.zh-TW.md](07-protocol.zh-TW.md#文字與翻譯)）。
+
 **執行期設定。** nginx 映像在容器啟動時，依 `AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL` 產生 `config.js`（`window.__APP_CONFIG__`），同一個映像可用於各個環境。值為空時沿用 localhost 上的 docker-compose 預設。compose 中以 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL` 設定。遊戲的位址不在其中：那是 platform 遊戲目錄中該遊戲的 `launch_url`。nginx 會把不存在的路徑都導向 `index.html`（前端路由），且不快取 `config.js`。
 
 ```bash
