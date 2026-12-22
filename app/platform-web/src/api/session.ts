@@ -13,6 +13,8 @@ export interface UserInfo {
     id: string;
     email: string;
     nickname: string;
+    /** The language of the player's mails: en or zh-TW. */
+    lang?: string;
     status: string;
     totp_enabled: boolean;
     /** Unused recovery codes, while two-step verification is on. */

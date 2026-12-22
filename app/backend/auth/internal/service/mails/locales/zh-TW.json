@@ -1,0 +1,24 @@
+{
+  "verify.subject": "SlotDemo：驗證碼",
+  "verify.body": "你的驗證碼：{{.Code}}\n{{.Minutes}} 分鐘內有效。\n",
+  "reset.subject": "SlotDemo：重設密碼",
+  "reset.body": "你的重設密碼驗證碼：{{.Code}}\n{{.Minutes}} 分鐘內有效。如果不是你提出的申請，請忽略這封信。\n",
+  "registered.subject": "SlotDemo：帳號已存在",
+  "registered.body": "有人用這個 Email 註冊，但這個帳號已經存在。如果無法登入，請使用「忘記密碼」。\n",
+  "recoveryUsed.subject": "SlotDemo：救援碼已被使用",
+  "recoveryUsed.totpOff": "剛剛有人使用救援碼關閉了你帳號的兩步驟驗證（TOTP），其他救援碼已失效。如果不是你本人，請立即變更密碼並重新開啟兩步驟驗證。\n",
+  "recoveryUsed.signIn": "剛剛有人使用 TOTP 救援碼登入你的帳號。如果不是你本人，請立即變更密碼並重新產生救援碼。\n",
+  "recoveryUsed.signInLeft": {
+    "other": "剛剛有人使用 TOTP 救援碼登入你的帳號，還剩 {{.Count}} 組救援碼。如果不是你本人，請立即變更密碼並重新產生救援碼。\n"
+  },
+  "totpReplaced.subject": "SlotDemo：你的驗證器已更換",
+  "totpReplaced.body": "以救援碼登入後，你的帳號已設定新的 TOTP 驗證器；舊的驗證器與舊的救援碼都已失效。如果不是你本人，請立即變更密碼並聯絡客服。\n",
+  "totpReset.subject": "SlotDemo：兩步驟驗證已關閉",
+  "totpReset.body": "依你的申請，客服在確認身分後已關閉你帳號的兩步驟驗證。所有裝置都已登出，救援碼也已失效。請登入後到安全設定重新開啟。如果不是你提出的申請，請立即變更密碼並聯絡客服。\n",
+  "totpResetRequested.subject": "SlotDemo：關閉兩步驟驗證的申請",
+  "totpResetRequested.body": "有人在登入頁面（IP {{.IP}}）申請關閉你帳號的兩步驟驗證。除非取消，申請會在 {{.Due}} 之後第一次以密碼登入時生效；屆時救援碼會失效，所有裝置都會登出。\n如果不是你本人：請用驗證器登入，到安全設定取消這項申請，並變更密碼。\n",
+  "totpResetCancelled.subject": "SlotDemo：已取消重設兩步驟驗證",
+  "totpResetCancelled.body": "關閉兩步驟驗證的申請已取消，兩步驟驗證維持開啟。\n",
+  "totpResetDone.subject": "SlotDemo：兩步驟驗證已關閉",
+  "totpResetDone.body": "依你在登入頁面的申請，等待期過後，你帳號的兩步驟驗證已關閉。救援碼已失效，其他裝置都已登出。請到安全設定重新開啟。如果不是你提出的申請，請立即變更密碼並重新開啟兩步驟驗證。\n"
+}

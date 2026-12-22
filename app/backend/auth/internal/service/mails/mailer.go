@@ -1,4 +1,6 @@
-// Package mails sends the auth service's emails over SMTP (Mailpit in development).
+// Package mails sends the auth service's emails over SMTP (Mailpit in
+// development), in the language of the player's account: the texts are in
+// locales/<lang>.json (docs/01-auth-service.md#email).
 package mails
 
 import (
@@ -21,93 +23,110 @@ import (
 
 var ProvideSet = wire.NewSet(NewMailer, wire.Bind(new(Sender), new(*SMTPMailer)))
 
+// Sender mails a player in lang, the language of their account (Lang
+// makes any tag a supported one).
 type Sender interface {
-	SendVerifyCode(ctx context.Context, to, code string, ttl time.Duration) error
-	SendResetCode(ctx context.Context, to, code string, ttl time.Duration) error
-	SendAlreadyRegistered(ctx context.Context, to string) error
+	SendVerifyCode(ctx context.Context, to, lang, code string, ttl time.Duration) error
+	SendResetCode(ctx context.Context, to, lang, code string, ttl time.Duration) error
+	SendAlreadyRegistered(ctx context.Context, to, lang string) error
 	// SendRecoveryCodeUsed tells the player a recovery code was used: to
 	// sign in, with left codes left (negative when unknown), or, with
 	// totpOff, to turn TOTP off.
-	SendRecoveryCodeUsed(ctx context.Context, to string, left int, totpOff bool) error
+	SendRecoveryCodeUsed(ctx context.Context, to, lang string, left int, totpOff bool) error
 	// SendTOTPReplaced tells the player the authenticator was replaced
 	// after a recovery-code sign-in.
-	SendTOTPReplaced(ctx context.Context, to string) error
+	SendTOTPReplaced(ctx context.Context, to, lang string) error
 	// SendTOTPReset tells the player support turned two-step verification off.
-	SendTOTPReset(ctx context.Context, to string) error
+	SendTOTPReset(ctx context.Context, to, lang string) error
 	// SendTOTPResetRequested tells the player a TOTP reset was asked for
 	// from the sign-in page, from ip, taking effect at due.
-	SendTOTPResetRequested(ctx context.Context, to string, due time.Time, ip string) error
+	SendTOTPResetRequested(ctx context.Context, to, lang string, due time.Time, ip string) error
 	// SendTOTPResetCancelled tells the player the request was cancelled.
-	SendTOTPResetCancelled(ctx context.Context, to string) error
+	SendTOTPResetCancelled(ctx context.Context, to, lang string) error
 	// SendTOTPResetDone tells the player the request took effect.
-	SendTOTPResetDone(ctx context.Context, to string) error
+	SendTOTPResetDone(ctx context.Context, to, lang string) error
 }
 
 type SMTPMailer struct {
 	cfg    config.SMTPConfig
+	texts  *texts
 	logger *zap.Logger
 }
 
-func NewMailer(cfg *config.Config, logger *zap.Logger) *SMTPMailer {
-	return &SMTPMailer{cfg: cfg.SMTP, logger: logger.Named("mailer")}
-}
-
-func (m *SMTPMailer) SendVerifyCode(ctx context.Context, to, code string, ttl time.Duration) error {
-	return m.send(ctx, to, "SlotDemo: Verification code",
-		fmt.Sprintf("Your verification code: %s\nIt expires in %d minutes.\n", code, int(ttl.Minutes())))
-}
-
-func (m *SMTPMailer) SendResetCode(ctx context.Context, to, code string, ttl time.Duration) error {
-	return m.send(ctx, to, "SlotDemo: Password reset",
-		fmt.Sprintf("Your password reset code: %s\nIt expires in %d minutes. Ignore this mail if you did not ask for it.\n",
-			code, int(ttl.Minutes())))
-}
-
-func (m *SMTPMailer) SendAlreadyRegistered(ctx context.Context, to string) error {
-	return m.send(ctx, to, "SlotDemo: Account already exists",
-		"Someone tried to register with this email, but the account already exists. Use \"forgot password\" if you cannot log in.\n")
-}
-
-func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to string, left int, totpOff bool) error {
-	const subject = "SlotDemo: A recovery code was used"
-	if totpOff {
-		return m.send(ctx, to, subject,
-			"A recovery code was just used to turn off TOTP on your account; the other codes no longer work. If it was not you, change your password and turn TOTP back on now.\n")
+func NewMailer(cfg *config.Config, logger *zap.Logger) (*SMTPMailer, error) {
+	t, err := newTexts()
+	if err != nil {
+		return nil, errors.Wrap(err, "load mail texts")
 	}
-	en := ""
-	if left >= 0 {
-		en = fmt.Sprintf(" %d recovery codes are left.", left)
+	return &SMTPMailer{cfg: cfg.SMTP, texts: t, logger: logger.Named("mailer")}, nil
+}
+
+func (m *SMTPMailer) SendVerifyCode(ctx context.Context, to, lang, code string, ttl time.Duration) error {
+	return m.mail(ctx, to, lang, "verify", "verify.body", codeData(code, ttl), nil)
+}
+
+func (m *SMTPMailer) SendResetCode(ctx context.Context, to, lang, code string, ttl time.Duration) error {
+	return m.mail(ctx, to, lang, "reset", "reset.body", codeData(code, ttl), nil)
+}
+
+func (m *SMTPMailer) SendAlreadyRegistered(ctx context.Context, to, lang string) error {
+	return m.mail(ctx, to, lang, "registered", "registered.body", nil, nil)
+}
+
+func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to, lang string, left int, totpOff bool) error {
+	switch {
+	case totpOff:
+		return m.mail(ctx, to, lang, "recoveryUsed", "recoveryUsed.totpOff", nil, nil)
+	case left >= 0:
+		return m.mail(ctx, to, lang, "recoveryUsed", "recoveryUsed.signInLeft", nil, left)
+	default:
+		return m.mail(ctx, to, lang, "recoveryUsed", "recoveryUsed.signIn", nil, nil)
 	}
-	return m.send(ctx, to, subject,
-		"A TOTP recovery code was just used to sign in to your account."+en+" If it was not you, change your password and issue new recovery codes now.\n")
 }
 
-func (m *SMTPMailer) SendTOTPReplaced(ctx context.Context, to string) error {
-	return m.send(ctx, to, "SlotDemo: Your authenticator was replaced",
-		"After a sign-in with a recovery code, your account was set up with a new TOTP authenticator; the old one and the old recovery codes no longer work. If it was not you, change your password and contact support now.\n")
+func (m *SMTPMailer) SendTOTPReplaced(ctx context.Context, to, lang string) error {
+	return m.mail(ctx, to, lang, "totpReplaced", "totpReplaced.body", nil, nil)
 }
 
-func (m *SMTPMailer) SendTOTPReset(ctx context.Context, to string) error {
-	return m.send(ctx, to, "SlotDemo: Two-step verification was turned off",
-		"At your request, and after checking who you are, support turned two-step verification off on your account. Every device was signed out and the recovery codes no longer work. Sign in and turn it on again in the security settings. If you did not ask for this, change your password and contact support now.\n")
+func (m *SMTPMailer) SendTOTPReset(ctx context.Context, to, lang string) error {
+	return m.mail(ctx, to, lang, "totpReset", "totpReset.body", nil, nil)
 }
 
-func (m *SMTPMailer) SendTOTPResetRequested(ctx context.Context, to string, due time.Time, ip string) error {
-	when := due.UTC().Format("2006-01-02 15:04 UTC")
-	return m.send(ctx, to, "SlotDemo: Request to turn off two-step verification",
-		fmt.Sprintf("Someone asked on the sign-in page (IP %s) to turn off two-step verification on your account. Unless it is cancelled, it takes effect at the first password sign-in after %s; then the recovery codes stop working and every device is signed out.\n"+
-			"If it was not you: sign in with your authenticator, cancel the request in the security settings, and change your password.\n",
-			ip, when))
+func (m *SMTPMailer) SendTOTPResetRequested(ctx context.Context, to, lang string, due time.Time, ip string) error {
+	data := map[string]any{"IP": ip, "Due": due.UTC().Format("2006-01-02 15:04 UTC")}
+	return m.mail(ctx, to, lang, "totpResetRequested", "totpResetRequested.body", data, nil)
 }
 
-func (m *SMTPMailer) SendTOTPResetCancelled(ctx context.Context, to string) error {
-	return m.send(ctx, to, "SlotDemo: Two-step verification reset cancelled",
-		"The request to turn off two-step verification was cancelled; two-step verification stays on.\n")
+func (m *SMTPMailer) SendTOTPResetCancelled(ctx context.Context, to, lang string) error {
+	return m.mail(ctx, to, lang, "totpResetCancelled", "totpResetCancelled.body", nil, nil)
 }
 
-func (m *SMTPMailer) SendTOTPResetDone(ctx context.Context, to string) error {
-	return m.send(ctx, to, "SlotDemo: Two-step verification was turned off",
-		"As asked on the sign-in page, and after the wait, two-step verification was turned off on your account. The recovery codes no longer work and every other device was signed out. Turn it on again in the security settings. If you did not ask for this, change your password and turn two-step verification back on now.\n")
+func (m *SMTPMailer) SendTOTPResetDone(ctx context.Context, to, lang string) error {
+	return m.mail(ctx, to, lang, "totpResetDone", "totpResetDone.body", nil, nil)
+}
+
+func codeData(code string, ttl time.Duration) map[string]any {
+	return map[string]any{"Code": code, "Minutes": int(ttl.Minutes())}
+}
+
+// mail sends the mail whose subject is <kind>.subject and whose body is
+// message body, in lang.
+func (m *SMTPMailer) mail(ctx context.Context, to, lang, kind, body string, data map[string]any, count any) error {
+	subject, text, err := m.compose(lang, kind, body, data, count)
+	if err != nil {
+		return err
+	}
+	return m.send(ctx, to, subject, text)
+}
+
+func (m *SMTPMailer) compose(lang, kind, body string, data map[string]any, count any) (subject, text string, err error) {
+	if subject, err = m.texts.text(lang, kind+".subject", nil, nil); err != nil {
+		return "", "", errors.Wrapf(err, "mail subject %s in %s", kind, lang)
+	}
+	if text, err = m.texts.text(lang, body, data, count); err != nil {
+		return "", "", errors.Wrapf(err, "mail %s in %s", body, lang)
+	}
+	return subject, text, nil
 }
 
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {

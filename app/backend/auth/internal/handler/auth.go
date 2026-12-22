@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"slotdemo/auth/internal/service/accounts"
+	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/sessions"
 
 	"github.com/gin-gonic/gin"
@@ -40,6 +41,9 @@ type registerReq struct {
 	Email    string `json:"email" binding:"required,max=254"`
 	Password string `json:"password" binding:"required,max=128"`
 	Nickname string `json:"nickname" binding:"required,max=64"`
+	// Lang is the language of the player's mails; the Accept-Language
+	// header's when empty.
+	Lang string `json:"lang" binding:"omitempty,oneof=en zh-TW"`
 }
 
 func (ctrl *authController) register(c *gin.Context) error {
@@ -47,7 +51,10 @@ func (ctrl *authController) register(c *gin.Context) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	if err := ctrl.accounts.Register(c.Request.Context(), req.Email, req.Password, req.Nickname); err != nil {
+	if req.Lang == "" {
+		req.Lang = mails.FromAcceptLanguage(c.GetHeader("Accept-Language"))
+	}
+	if err := ctrl.accounts.Register(c.Request.Context(), req.Email, req.Password, req.Nickname, req.Lang); err != nil {
 		return err
 	}
 	httpx.Status(c, http.StatusAccepted, accepted)

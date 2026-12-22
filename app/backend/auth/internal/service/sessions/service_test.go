@@ -91,10 +91,10 @@ func (v *versions) SetVersion(_ context.Context, sub string, n uint32) error {
 // quietMailer sends nothing: the mails are the totpreset tests' business.
 type quietMailer struct{ mails.Sender }
 
-func (quietMailer) SendTOTPResetRequested(context.Context, string, time.Time, string) error {
+func (quietMailer) SendTOTPResetRequested(context.Context, string, string, time.Time, string) error {
 	return nil
 }
-func (quietMailer) SendTOTPResetDone(context.Context, string) error { return nil }
+func (quietMailer) SendTOTPResetDone(context.Context, string, string) error { return nil }
 
 type fixture struct {
 	g        *gorm.DB

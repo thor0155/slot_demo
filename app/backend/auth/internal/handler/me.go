@@ -60,8 +60,11 @@ func (ctrl *meController) cancelTOTPReset(c *gin.Context) error {
 	return nil
 }
 
+// updateMeReq changes what it carries: the nickname, the language of the
+// player's mails, or both.
 type updateMeReq struct {
-	Nickname string `json:"nickname" binding:"required,max=64"`
+	Nickname *string `json:"nickname" binding:"required_without=Lang,omitempty,max=64"`
+	Lang     *string `json:"lang" binding:"required_without=Nickname,omitempty,oneof=en zh-TW"`
 }
 
 func (ctrl *meController) update(c *gin.Context) error {
@@ -73,7 +76,7 @@ func (ctrl *meController) update(c *gin.Context) error {
 	if err := httpx.Bind(c, &req); err != nil {
 		return err
 	}
-	v, err := ctrl.accounts.UpdateNickname(c.Request.Context(), uid, req.Nickname)
+	v, err := ctrl.accounts.UpdateMe(c.Request.Context(), uid, req.Nickname, req.Lang)
 	if err != nil {
 		return err
 	}

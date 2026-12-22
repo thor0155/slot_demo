@@ -17,6 +17,7 @@ type UserView struct {
 	ID          uint64 `json:"id,string"`
 	Email       string `json:"email"`
 	Nickname    string `json:"nickname"`
+	Lang        string `json:"lang"` // the language of the player's mails
 	Status      string `json:"status"`
 	TotpEnabled bool   `json:"totp_enabled"`
 	// RecoveryCodesLeft is the number of unused recovery codes, in the
@@ -34,6 +35,7 @@ func NewUserView(u *entity.User) *UserView {
 		ID:          u.ID,
 		Email:       u.Email,
 		Nickname:    u.Nickname,
+		Lang:        u.Lang,
 		Status:      u.Status,
 		TotpEnabled: u.TotpEnabled,
 		LastLoginAt: u.LastLoginAt,

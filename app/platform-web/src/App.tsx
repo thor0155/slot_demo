@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useApp, useUser } from './context';
 import { credits, dateTime } from './format';
-import { useI18n } from './i18n';
+import { useI18n, type Lang } from './i18n';
 import Forgot from './pages/Forgot';
 import Lobby from './pages/Lobby';
 import Login from './pages/Login';
@@ -69,15 +69,26 @@ function ToLogin() {
     return <Navigate to="/login" replace state={ended ? { expired: true } : undefined} />;
 }
 
-function LangSwitch({ dark }: { dark?: boolean }) {
+/**
+ * Switches the language. A signed-in player's choice is also their account's,
+ * so their mails follow it (docs/01-auth-service.md#email); a failure to save
+ * it there leaves the mails as they were and is not worth an error.
+ */
+export function LangSwitch({ dark }: { dark?: boolean }) {
     const { t, lang, setLang } = useI18n();
+    const { api } = useApp();
+    const user = useUser();
+    const choose = (l: Lang) => {
+        setLang(l);
+        if (user) api.auth.updateLang(l).catch(() => {});
+    };
     return (
         <Button
             type="text"
             icon={<GlobalOutlined aria-hidden />}
             className={dark ? 'on-dark' : undefined}
             aria-label={t('lang.switch')}
-            onClick={() => setLang(lang === 'en' ? 'zh-TW' : 'en')}
+            onClick={() => choose(lang === 'en' ? 'zh-TW' : 'en')}
         >
             {t('lang.switch')}
         </Button>

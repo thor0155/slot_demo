@@ -156,7 +156,7 @@ func (s *Service) CloseReenroll(ctx context.Context, userID uint64) {
 // NotifyReplaced mails the player that the authenticator was replaced in
 // the re-enroll window. A mail that fails is logged, not returned.
 func (s *Service) NotifyReplaced(ctx context.Context, u *entity.User) {
-	if err := s.mailer.SendTOTPReplaced(ctx, u.Email); err != nil {
+	if err := s.mailer.SendTOTPReplaced(ctx, u.Email, u.Lang); err != nil {
 		s.logger.Warn("mail totp replaced", zap.Uint64("user_id", u.ID), zap.Error(err))
 	}
 }
@@ -164,7 +164,7 @@ func (s *Service) NotifyReplaced(ctx context.Context, u *entity.User) {
 // NotifyReset mails the player that support turned TOTP off. A mail that
 // fails is logged, not returned.
 func (s *Service) NotifyReset(ctx context.Context, u *entity.User) {
-	if err := s.mailer.SendTOTPReset(ctx, u.Email); err != nil {
+	if err := s.mailer.SendTOTPReset(ctx, u.Email, u.Lang); err != nil {
 		s.logger.Warn("mail totp reset", zap.Uint64("user_id", u.ID), zap.Error(err))
 	}
 }
@@ -226,7 +226,7 @@ func (s *Service) Notify(ctx context.Context, u *entity.User, totpOff bool) {
 			left = n
 		}
 	}
-	if err := s.mailer.SendRecoveryCodeUsed(ctx, u.Email, left, totpOff); err != nil {
+	if err := s.mailer.SendRecoveryCodeUsed(ctx, u.Email, u.Lang, left, totpOff); err != nil {
 		s.logger.Warn("mail recovery code used", zap.Uint64("user_id", u.ID), zap.Error(err))
 	}
 }
