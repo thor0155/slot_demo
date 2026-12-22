@@ -125,7 +125,7 @@ func TestPendingMemberHasNoWallet(t *testing.T) {
 	resp = sensitive(t, "POST", "/members/"+list[0].ID+"/wallet/adjust", map[string]any{
 		"kind": "correction", "amount": 100, "reason": "e2e", "idempotency_key": "pending-" + list[0].ID}, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "MemberNotVerified", resp.Error.Code)
 	resp = sensitive(t, "PUT", "/members/"+list[0].ID+"/status",
 		map[string]any{"status": "banned", "reason": "e2e"}, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
@@ -261,10 +261,10 @@ func TestWalletAdjust(t *testing.T) {
 	}
 	resp = adjust(t, operator, p.ID, 100000*credit+1, key+"-over")
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "AdjustLimitExceeded", resp.Error.Code)
 	resp = adjust(t, operator, p.ID, -100000*credit-1, key+"-overd")
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "AdjustLimitExceeded", resp.Error.Code)
 	// a super admin is not limited, but asks too
 	resp = adjust(t, super, p.ID, 150000*credit, key+"-big")
 	require.Equal(t, 202, resp.Status, "%s", resp.Raw)

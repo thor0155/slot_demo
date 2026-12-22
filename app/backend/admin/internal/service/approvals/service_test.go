@@ -340,3 +340,17 @@ func TestReject(t *testing.T) {
 	_, err = f.svc.Reject(ctx, approver, 999999, "none")
 	assert.ErrorIs(t, err, errorx.NotFoundError)
 }
+
+// A request pending again after a refused approval may still be approved,
+// so only a closed one is RequestClosed.
+func TestClosed(t *testing.T) {
+	for status, want := range map[string]errorx.ErrorCode{
+		entity.RequestApproving: apierr.CodeApprovalInProgress,
+		entity.RequestPending:   apierr.CodeApprovalInProgress,
+		entity.RequestApproved:  apierr.CodeRequestClosed,
+		entity.RequestRejected:  apierr.CodeRequestClosed,
+		entity.RequestExpired:   apierr.CodeRequestClosed,
+	} {
+		assert.Equal(t, want, code(closed(status)), status)
+	}
+}

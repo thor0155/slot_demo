@@ -82,7 +82,7 @@ func TestAdjustApproval(t *testing.T) {
 	require.Equal(t, "OwnRequest", resp.Error.Code)
 	resp = sensitive(t, "POST", approve, nil, fin)
 	require.Equal(t, 403, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Forbidden", resp.Error.Code)
+	require.Equal(t, "BonusOnly", resp.Error.Code)
 	// approving moves money: a fresh TOTP code, as adjusting needs
 	other.StepUp = ""
 	resp = call(t, "POST", approve, nil, other)
@@ -113,7 +113,7 @@ func TestAdjustApproval(t *testing.T) {
 	require.EqualValues(t, 1, auditCount(t, "wallet.adjust", p.ID))
 	resp = call(t, "POST", "/approvals/"+q.ID+"/reject", map[string]any{"reason": "late"}, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "RequestClosed", resp.Error.Code)
 	require.False(t, pendingIDs(t, other)[q.ID], "approved: not pending")
 
 	// rejected with a reason, by another admin or by whoever asked
@@ -127,7 +127,7 @@ func TestAdjustApproval(t *testing.T) {
 	require.Equal(t, "no campaign", r.Map(t)["decision_reason"], "%s", r.Raw)
 	resp = sensitive(t, "POST", "/approvals/"+q.ID+"/approve", nil, super)
 	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
-	require.Equal(t, "Conflict", resp.Error.Code)
+	require.Equal(t, "RequestClosed", resp.Error.Code)
 	q = asked(t, adjust(t, operator, p.ID, -15000*credit, key+"-w"))
 	r = call(t, "POST", "/approvals/"+q.ID+"/reject", map[string]any{"reason": "typo"}, operator)
 	require.Equal(t, 200, r.Status, "%s", r.Raw)

@@ -192,7 +192,7 @@ func (s *Service) find(ctx context.Context, id uint64) (*entity.AdjustRequest, e
 // Approve moves the money of a waiting request, as the approver: another
 // admin than whoever asked, who could make the adjustment (CheckAdjust).
 // An approved request is answered as it is (a retry); a rejected or expired
-// one is a Conflict.
+// one is RequestClosed, one another admin holds ApprovalInProgress.
 func (s *Service) Approve(ctx context.Context, by members.Actor, id uint64) (*Request, error) {
 	r, err := s.find(ctx, id)
 	if err != nil {
@@ -244,7 +244,7 @@ func (s *Service) Approve(ctx context.Context, by members.Actor, id uint64) (*Re
 }
 
 // settled answers an approval that found request id held or closed: an
-// approved request as it is, any other a Conflict.
+// approved request as it is, any other refused by closed.
 func (s *Service) settled(ctx context.Context, id uint64) (*Request, error) {
 	r, err := s.find(ctx, id)
 	if err != nil {
@@ -258,10 +258,11 @@ func (s *Service) settled(ctx context.Context, id uint64) (*Request, error) {
 	}
 }
 
-// closed refuses a change to a request in status: one being approved may
-// be tried again in a minute, any other is closed.
+// closed refuses a change to a request in status. One being approved, or
+// pending again after an approval platform refused, may be tried again; an
+// approved, rejected or expired one is closed.
 func closed(status string) error {
-	if status == entity.RequestApproving {
+	if status == entity.RequestApproving || status == entity.RequestPending {
 		return errorx.Errorf(apierr.CodeApprovalInProgress, "the request is being approved: try again in a minute")
 	}
 	return errorx.Errorf(apierr.CodeRequestClosed, "the request is "+status)
@@ -278,7 +279,7 @@ func (s *Service) answer(ctx context.Context, id uint64) (*Request, error) {
 
 // Reject closes a pending request without moving money, with a reason:
 // whoever asked (withdrawing it) or an admin who could approve it. One
-// being approved, or already closed, is a Conflict.
+// being approved is ApprovalInProgress, one already closed RequestClosed.
 func (s *Service) Reject(ctx context.Context, by members.Actor, id uint64, reason string) (*Request, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
