@@ -2,6 +2,9 @@ apiVersion: v1
 kind: Service
 metadata:
   name: game
+  labels:
+    # deploy/monitoring's ServiceMonitor picks the services by it
+    app.kubernetes.io/name: game
 spec:
   selector:
     app.kubernetes.io/name: game

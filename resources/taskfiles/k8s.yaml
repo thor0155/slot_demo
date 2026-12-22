@@ -1,8 +1,10 @@
 # Kubernetes, on a local cluster (Docker Desktop's kind). Everything of the
 # project lives in the slot-demo namespace; the few cluster-scoped objects
-# carry the slot-demo prefix. cert-manager and Envoy Gateway are shared
-# cluster add-ons: installed when missing, never removed by k8s:delete.
+# carry the slot-demo prefix. cert-manager, Envoy Gateway and the monitoring
+# stack (kube-prometheus-stack) are shared cluster add-ons, never removed by
+# k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
+#   task k8s:grafana  Grafana on http://localhost:3000 (and its password)
 #   task k8s:upgrade  after a release: k8s:apply, restarting the services on
 #                     the new latest images
 # The sites are https://{platform,play,admin}.$K8S_DOMAIN, a domain of your
@@ -11,7 +13,8 @@
 # prints the line). The certificate comes from Let's Encrypt staging unless
 # ISSUER=production.
 #   task k8s:delete       removes the project; task k8s:delete:all also the
-#                         shared add-ons (cert-manager, Envoy Gateway)
+#                         shared add-ons (cert-manager, Envoy Gateway, the
+#                         monitoring stack)
 version: "3"
 
 vars:
@@ -34,6 +37,9 @@ vars:
   NACK_CHART_VERSION: 0.36.0
   CERT_MANAGER_VERSION: v1.21.1
   ENVOY_GATEWAY_VERSION: v1.8.3
+  PROMETHEUS_CHARTS: https://prometheus-community.github.io/helm-charts
+  KUBE_PROMETHEUS_STACK_VERSION: 96.9.2
+  MONITORING_NS: monitoring
 
 # Helm with --repo still reads the local repo index cache; a repository added
 # for something else whose index is gone fails every install. These charts
@@ -44,12 +50,13 @@ env:
 
 tasks:
   apply:
-    desc: "Deploy everything in order: bootstrap, data, migration, apps"
+    desc: "Deploy everything in order: bootstrap, data, migration, apps, monitoring"
     cmds:
       - task: apply:bootstrap
       - task: apply:data
       - task: apply:migration
       - task: apply:apps
+      - task: apply:monitoring
 
   upgrade:
     desc: "After a release: k8s:apply, restarting the services and sites so they pull the new latest images (a Deployment whose manifest did not change keeps its pods otherwise)"
@@ -59,6 +66,7 @@ tasks:
       - task: apply:migration
       - task: apply:apps
         vars: { RESTART: "true" }
+      - task: apply:monitoring
 
   domain:
     desc: Check that .env names the sites' domain (K8S_DOMAIN) and its Cloudflare zone (K8S_DNS_ZONE)
@@ -196,15 +204,44 @@ tasks:
         helm install eg oci://docker.io/envoyproxy/gateway-helm
         --version {{.ENVOY_GATEWAY_VERSION}} -n envoy-gateway-system --create-namespace --wait
 
+  # ------------------------------------------------------------- monitoring
+  apply:monitoring:
+    desc: "The monitoring stack, then what it watches of slot-demo: the services' scrape targets and the Grafana dashboards"
+    cmds:
+      - task: monitoring:install
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/monitoring/overlays/{{.OVERLAY}} | kubectl apply -f -"
+
+  monitoring:install:
+    desc: "Install or upgrade kube-prometheus-stack (Prometheus, Alertmanager, Grafana; a shared cluster add-on) in the monitoring namespace"
+    cmds:
+      - >-
+        helm upgrade --install monitoring kube-prometheus-stack --repo {{.PROMETHEUS_CHARTS}}
+        --version {{.KUBE_PROMETHEUS_STACK_VERSION}} -n {{.MONITORING_NS}} --create-namespace
+        -f resources/helm/kube-prometheus-stack.yaml --wait --timeout 10m
+
+  grafana:
+    desc: "Grafana on http://localhost:3000 until Ctrl+C: prints the admin user's password, then forwards the port"
+    cmds:
+      - cmd: >-
+          echo "Grafana: http://localhost:3000  user admin  password
+          $(kubectl get secret -n {{.MONITORING_NS}} monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+        silent: true
+      - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-grafana 3000:80
+
+  prometheus:
+    desc: "Prometheus on http://localhost:9090 until Ctrl+C (its targets: /targets)"
+    cmds:
+      - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-kube-prometheus-prometheus 9090:9090
+
   # ------------------------------------------------------------- inspect
   status:
     desc: What runs in slot-demo
     cmds:
-      - kubectl get all,pvc,certificate,stream,gateway,httproute,securitypolicy -n {{.NS}}
+      - kubectl get all,pvc,certificate,stream,gateway,httproute,securitypolicy,servicemonitor -n {{.NS}}
 
   # ------------------------------------------------------------- remove
   delete:
-    desc: "Remove everything of the project: the slot-demo namespace with its data, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway and the Cloudflare token, shared with other projects)"
+    desc: "Remove everything of the project: the slot-demo namespace with its data, scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, the monitoring stack and the Cloudflare token, shared with other projects)"
     cmds:
       # the Gateway first, so Envoy Gateway removes its Envoy
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
@@ -227,10 +264,13 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager and Envoy Gateway with their namespaces and CRDs (the Gateway API's too) and the Cloudflare token. Other projects that use them break until they are installed again"
-    prompt: "This also removes cert-manager, Envoy Gateway and the Gateway API CRDs, which other projects on this cluster may use. Continue?"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager, Envoy Gateway and monitoring stack with their namespaces and CRDs (the Gateway API's too) and the Cloudflare token. Other projects that use them break until they are installed again"
+    prompt: "This also removes cert-manager, Envoy Gateway, the monitoring stack and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
+      - cmd: helm uninstall monitoring -n {{.MONITORING_NS}} --wait
+        ignore_error: true
+      - kubectl delete ns {{.MONITORING_NS}} --ignore-not-found --wait=true
       - cmd: helm uninstall eg -n envoy-gateway-system --wait
         ignore_error: true
       - kubectl delete ns envoy-gateway-system --ignore-not-found --wait=true
@@ -241,5 +281,5 @@ tasks:
       # helm uninstall keeps CRDs (and the objects of every project in them)
       - >-
         kubectl get crd -o name
-        | grep -E '\.(gateway\.envoyproxy\.io|gateway\.networking\.k8s\.io|gateway\.networking\.x-k8s\.io|cert-manager\.io)$'
+        | grep -E '\.(gateway\.envoyproxy\.io|gateway\.networking\.k8s\.io|gateway\.networking\.x-k8s\.io|cert-manager\.io|monitoring\.coreos\.com)$'
         | xargs -r kubectl delete --ignore-not-found

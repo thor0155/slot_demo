@@ -39,7 +39,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 7 | Internal service APIs over gRPC (buf, protovalidate; the provider wallet API stays HTTP; [docs/07-protocol.md](docs/07-protocol.md#internal-grpc-apis)) | ✅ |
 | 8 | TOTP recovery codes for players: sign in and turn TOTP off when the authenticator is lost ([docs/01-auth-service.md](docs/01-auth-service.md)) | ✅ |
 | 9 | Admin hardening: step-up TOTP for sensitive actions, two-person approval of large adjustments, admin site restricted by network; player TOTP reset by an admin or by email after a 72-hour wait ([docs/04-admin-service.md](docs/04-admin-service.md)) | ✅ |
-| 10 | Observability with Grafana: metrics and dashboards of every service and its internal RPCs, alerts, central logs, traces | 📋 |
+| 10 | Observability with Grafana: metrics and dashboards of every service and its internal RPCs, alerts, central logs, traces | 🚧 |
 
 ✅ done · 🚧 in progress · 📋 planned
 
@@ -91,12 +91,13 @@ A MySQL volume created before a service's database existed: `task docker:mysql:i
 On Docker Desktop's Kubernetes (kind), with the release images from Docker Hub:
 
 ```bash
-task k8s:apply                # certificate (Let's Encrypt staging; ISSUER=production for a trusted one), data stores, migrations, services and Gateway (needs DNS_API_TOKEN once)
+task k8s:apply                # certificate (Let's Encrypt staging; ISSUER=production for a trusted one), data stores, migrations, services and Gateway, monitoring (needs DNS_API_TOKEN once)
 task k8s:upgrade              # after a release: the same, with the services restarted on the new images
 task k8s:status
+task k8s:grafana              # Grafana on http://localhost:3000: the services' and internal RPCs' dashboards
 ```
 
-First set your own domain in `.env`: `K8S_DOMAIN` (the sites go under it), `K8S_DNS_ZONE` (the Cloudflare zone it is in) and `DNS_API_TOKEN` (see `.env.example`). Point `platform.<K8S_DOMAIN>`, `play.<K8S_DOMAIN>` and `admin.<K8S_DOMAIN>` at `127.0.0.1` in the hosts file (`task k8s:hosts` prints the line), then open https://platform.<K8S_DOMAIN> (back office: https://admin.<K8S_DOMAIN>). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager and Envoy Gateway. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
+First set your own domain in `.env`: `K8S_DOMAIN` (the sites go under it), `K8S_DNS_ZONE` (the Cloudflare zone it is in) and `DNS_API_TOKEN` (see `.env.example`). Point `platform.<K8S_DOMAIN>`, `play.<K8S_DOMAIN>` and `admin.<K8S_DOMAIN>` at `127.0.0.1` in the hosts file (`task k8s:hosts` prints the line), then open https://platform.<K8S_DOMAIN> (back office: https://admin.<K8S_DOMAIN>). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager, Envoy Gateway and monitoring stack. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
 
 ### Tests
 

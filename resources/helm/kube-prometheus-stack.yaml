@@ -1,0 +1,45 @@
+# Values of kube-prometheus-stack (task k8s:monitoring:install): Prometheus,
+# Alertmanager and Grafana, with the Prometheus Operator, kube-state-metrics
+# and node-exporter, in the monitoring namespace. A shared cluster add-on:
+# Prometheus scrapes every namespace's ServiceMonitors and PodMonitors, and
+# Grafana loads the dashboards of every namespace's ConfigMaps labelled
+# grafana_dashboard=1 (deploy/monitoring has slot-demo's).
+
+# A local cluster runs its control plane in containers that publish no
+# metrics to other pods: scraping them would only fail and raise alerts.
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheus:
+  prometheusSpec:
+    # every ServiceMonitor, PodMonitor and rule of the cluster, not only those
+    # labelled with this release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    scrapeInterval: 30s
+    # in the pod (emptyDir): a restart starts the history again, which a
+    # local cluster can live with; a real one gives storageSpec a volume
+    retention: 3d
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+grafana:
+  # the admin password is random, kept in the secret monitoring-grafana
+  # (task k8s:grafana prints it); no route reaches Grafana, task k8s:grafana
+  # forwards it to localhost
+  defaultDashboardsTimezone: browser
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
