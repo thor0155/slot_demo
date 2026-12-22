@@ -1,0 +1,4 @@
+namespace: slot-demo
+
+resources:
+  - ../../base

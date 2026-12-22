@@ -181,7 +181,7 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 
 ## Kubernetes
 
-A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_training`. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers, the GatewayClass) carry the `slot-demo` name or prefix, so another project on the same cluster is never touched. cert-manager and Envoy Gateway are shared cluster add-ons: installed when missing, never removed with the project.
+A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_training`. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers, the GatewayClass) carry the `slot-demo` name or prefix, so another project on the same cluster is never touched. cert-manager, Envoy Gateway and the monitoring stack are shared cluster add-ons, never removed with the project.
 
 ```
 deploy/
@@ -189,8 +189,9 @@ deploy/
 │                *.<K8S_DOMAIN>; the local overlay adds the secrets
 ├── data/        MySQL (StatefulSet), Redis, Mailpit, NACK Stream resources
 ├── migration/   a migration Job per service, on the release images
-└── apps/        the services, the sites, the Gateway and its routes, the onboarding Job
-resources/helm/  values of the NATS and NACK charts
+├── apps/        the services, the sites, the Gateway and its routes, the onboarding Job
+└── monitoring/  what Prometheus scrapes of slot-demo, and the Grafana dashboards
+resources/helm/  values of the NATS, NACK and kube-prometheus-stack charts
 ```
 
 | Layer | What runs | Notes |
@@ -213,20 +214,22 @@ DNS_API_TOKEN=...                   # a Cloudflare token with Zone:DNS:Edit on t
 The tasks stop with a message when either is missing or the domain is not in the zone. `task k8s:hosts` prints the hosts file line for the domain.
 
 ```bash
-task k8s:apply                      # bootstrap, data, migration, apps, waiting at each step
+task k8s:apply                      # bootstrap, data, migration, apps, monitoring, waiting at each step
 task k8s:apply ISSUER=production    # the same, with a certificate browsers trust
 task k8s:upgrade                    # after a release: the same, restarting the services and sites on the new images
 task k8s:hosts                      # the hosts file line for K8S_DOMAIN
-task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes
+task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes, scrape targets
+task k8s:grafana                    # Grafana on http://localhost:3000, with its admin password
+task k8s:prometheus                 # Prometheus on http://localhost:9090
 task k8s:delete                     # the project: the namespace with its data, the ClusterIssuers, the GatewayClass, NACK's CRDs
-task k8s:delete:all                 # also cert-manager, Envoy Gateway, their CRDs and the Cloudflare token (asks first)
+task k8s:delete:all                 # also cert-manager, Envoy Gateway, the monitoring stack, their CRDs and the Cloudflare token (asks first)
 ```
 
 **The certificate's issuer.** Let's Encrypt **staging** by default: it has no tight rate limits, but browsers do not trust it. Each site shows a warning to click through, and the game, which the platform site opens in an iframe from the play host, stays blank until https://play.<K8S_DOMAIN> has been opened once and its warning accepted (an iframe cannot click through; the game's WebSocket needs the same). Importing Let's Encrypt's staging root certificates into the system's trust store removes the warnings. `ISSUER=production` takes a trusted certificate instead, needed where nothing else will do, such as HTTP/3: Chrome uses QUIC only with publicly trusted certificates, not with an imported root. Production issues 5 certificates for the same names a week, and a new one comes after every `k8s:delete`. Changing the issuer on a running cluster makes cert-manager issue the certificate again; the Gateway picks it up without a restart.
 
-**Deleting.** `k8s:delete` removes the project and keeps what other projects on the cluster may share: cert-manager, Envoy Gateway and the Cloudflare token. `k8s:delete:all` removes those as well, with their namespaces and CRDs (the Gateway API's included, which other gateways may use), and asks first; the next `k8s:apply` installs them again and needs `DNS_API_TOKEN`. Deleting the namespace deletes its PersistentVolumeClaims, and the local-path volumes behind them, so the data goes too.
+**Deleting.** `k8s:delete` removes the project and keeps what other projects on the cluster may share: cert-manager, Envoy Gateway, the monitoring stack and the Cloudflare token. `k8s:delete:all` removes those as well, with their namespaces and CRDs (the Gateway API's included, which other gateways may use), and asks first; the next `k8s:apply` installs them again and needs `DNS_API_TOKEN`. Deleting the namespace deletes its PersistentVolumeClaims, and the local-path volumes behind them, so the data goes too.
 
-**Updating and rolling back.** `k8s:apply` is safe to run again: `kubectl apply` changes only what differs, the add-ons install only when missing, and the migration and onboarding Jobs run again (both are idempotent). The local overlays use the images' `latest` tag, the newest release; Kubernetes pulls a `latest` image every time it starts a container. After a release, `task k8s:apply` runs the new migrations, since their Job is created again, but a Deployment whose manifest did not change keeps its pods, and onboarding would then run against the old platform. `task k8s:upgrade` is `k8s:apply` with the services and sites restarted (`kubectl rollout restart`, not the data stores) once the new manifests are applied, so the new pods start with the new images and the new configuration, each stopping the old pod once it is ready. In both tasks the onboarding Job is created only after the services are ready, so it never reaches an old or starting platform. To pin a release instead, for instance to roll back, set `newTag` under `images:` in the migration and apps overlays to its version (`v0.6.1`) and apply; changing the tag rolls the Deployments by itself. `kubectl rollout undo -n slot-demo deployment/<name>` is faster in an emergency, but the next apply brings the overlay's version back. Migrations do not roll back: they only add, so the previous release still runs on the newer schema.
+**Updating and rolling back.** `k8s:apply` is safe to run again: `kubectl apply` changes only what differs, cert-manager and Envoy Gateway install only when missing, NATS, NACK and the monitoring stack are upgraded to the chart version and values in the repository (a change to `resources/helm/` takes effect on the next apply), and the migration and onboarding Jobs run again (both are idempotent). The local overlays use the images' `latest` tag, the newest release; Kubernetes pulls a `latest` image every time it starts a container. After a release, `task k8s:apply` runs the new migrations, since their Job is created again, but a Deployment whose manifest did not change keeps its pods, and onboarding would then run against the old platform. `task k8s:upgrade` is `k8s:apply` with the services and sites restarted (`kubectl rollout restart`, not the data stores) once the new manifests are applied, so the new pods start with the new images and the new configuration, each stopping the old pod once it is ready. In both tasks the onboarding Job is created only after the services are ready, so it never reaches an old or starting platform. To pin a release instead, for instance to roll back, set `newTag` under `images:` in the migration and apps overlays to its version (`v0.6.1`) and apply; changing the tag rolls the Deployments by itself. `kubectl rollout undo -n slot-demo deployment/<name>` is faster in an emergency, but the next apply brings the overlay's version back. Migrations do not roll back: they only add, so the previous release still runs on the newer schema.
 
 The sites need the host names to point at `127.0.0.1` (Docker Desktop serves the Gateway's LoadBalancer on localhost); add to the hosts file (`C:\Windows\System32\drivers\etc\hosts` on Windows, `/etc/hosts` elsewhere):
 
@@ -247,6 +250,26 @@ Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs
 | `admin.<K8S_DOMAIN>` | `/` | admin-web, whose nginx proxies `/api/admin/` and `/ws` to admin (as in compose: the refresh cookie stays same-origin) |
 
 The internal APIs are gRPC on port 9090, which gets no route at all. Services call each other through ClusterIP Services, and NetworkPolicies (`deploy/apps/base/network-policies.yaml`, `deploy/data/base/network-policies.yaml`) let only their callers reach the gRPC ports and the data stores ([09-security.md](09-security.md)). The sites call the APIs on their own host, so CORS stays off.
+
+### Monitoring
+
+[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) runs in the `monitoring` namespace: Prometheus, Alertmanager and Grafana, with the Prometheus Operator, kube-state-metrics (pods, restarts) and node-exporter (the node). `task k8s:apply:monitoring`, the last step of `k8s:apply`, installs or upgrades it with `resources/helm/kube-prometheus-stack.yaml`, then applies `deploy/monitoring`. It is a shared add-on: Prometheus reads every namespace's ServiceMonitors and rules, and Grafana every namespace's dashboards.
+
+- **Scraping.** The ServiceMonitor `backend` makes Prometheus read `/metrics` on the HTTP port of auth, game, admin, payment and platform every 30 seconds, each pod behind the Service (the metrics are in [Observability](#observability)). The `job` label is the service. The HTTP ports are open to every pod, so no NetworkPolicy changes. The sites have no metrics.
+- **Storage.** Prometheus keeps 3 days in its pod: a restart of the pod starts the history again. A cluster that must keep it gives `prometheus.prometheusSpec.storageSpec` a volume.
+- **The control plane.** The local cluster's etcd, scheduler, controller manager and kube-proxy are not scraped: they publish no metrics to pods, and the failed scrapes would only raise alerts.
+- **Grafana.** No route reaches it. `task k8s:grafana` forwards it to http://localhost:3000 and prints the password of the user `admin`, a random one the chart keeps in the secret `monitoring-grafana`. The chart's dashboards (Kubernetes, nodes, Prometheus) come with it.
+
+The project's dashboards are JSON files in `deploy/monitoring/base/dashboards/`, loaded from ConfigMaps labelled `grafana_dashboard=1`:
+
+| Dashboard | Shows |
+|---|---|
+| Slot demo / Services | Every service: HTTP requests, 5xx ratio, p95 latency, gRPC calls served and their error ratio. For the services picked: requests, status codes, 5xx and latency by route, requests in progress, response sizes; gRPC calls, codes, latency and errors by method; CPU, memory, goroutines, heap, GC pauses, container restarts |
+| Slot demo / Internal RPCs | The internal gRPC APIs on both sides: calls by caller and API, unknown outcomes and refusals by method, p95 latency as the caller waited and as the server took, and a table of every method over the time range |
+
+Both split gRPC failures as `grpcx` does ([07](07-protocol.md#internal-grpc-apis)). **Refusals** are the codes of `grpcx.Refused`: `InvalidArgument`, `OutOfRange`, `Unauthenticated`, `PermissionDenied`, `NotFound`, `AlreadyExists`, `FailedPrecondition`, `Aborted`, `ResourceExhausted` and `Unimplemented`. The call was not applied, and a few are normal. **Errors** are every other code but `OK`, such as `Unknown`, `Internal`, `Unavailable`, `DeadlineExceeded` and `Canceled`. The outcome is unknown: the call may have been applied, so the caller retries it idempotently or compensates. An HTTP error is a 5xx; a 4xx is the caller's mistake.
+
+A dashboard edited in Grafana is lost when its ConfigMap is applied again. To keep a change, export its JSON (Share → Export) into `dashboards/` and apply.
 
 ## CI (GitHub Actions)
 

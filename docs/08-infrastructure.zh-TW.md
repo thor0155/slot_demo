@@ -181,7 +181,7 @@ app/backend/
 
 ## Kubernetes
 
-本機叢集（Docker Desktop 的 kind），沿用 `k8s_training` 的 Kustomize 結構。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer、GatewayClass）都以 `slot-demo` 命名或加上前綴，不會動到同一叢集上的其他專案。cert-manager 與 Envoy Gateway 是共用的叢集元件：缺少時才安裝，移除專案時不會一併移除。
+本機叢集（Docker Desktop 的 kind），沿用 `k8s_training` 的 Kustomize 結構。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer、GatewayClass）都以 `slot-demo` 命名或加上前綴，不會動到同一叢集上的其他專案。cert-manager、Envoy Gateway 與監控 stack 是共用的叢集元件，移除專案時不會一併移除。
 
 ```
 deploy/
@@ -189,8 +189,9 @@ deploy/
 │                *.<K8S_DOMAIN>；local overlay 加上 secrets
 ├── data/        MySQL（StatefulSet）、Redis、Mailpit、NACK Stream 資源
 ├── migration/   各服務的 migration Job，使用發布的映像
-└── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
-resources/helm/  NATS 與 NACK chart 的 values
+├── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
+└── monitoring/  Prometheus 要抓取的 slot-demo 目標，以及 Grafana dashboard
+resources/helm/  NATS、NACK 與 kube-prometheus-stack chart 的 values
 ```
 
 | 層 | 執行的內容 | 說明 |
@@ -213,20 +214,22 @@ DNS_API_TOKEN=...                   # 對該 zone 有 Zone:DNS:Edit 權限的 Cl
 任一個沒設定、或網域不在該 zone 底下時，task 會帶著說明停止。`task k8s:hosts` 會印出該網域要加到 hosts 檔的那一行。
 
 ```bash
-task k8s:apply                      # 依序 bootstrap、data、migration、apps，每一步都等待完成
+task k8s:apply                      # 依序 bootstrap、data、migration、apps、monitoring，每一步都等待完成
 task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
 task k8s:upgrade                    # 發版後：同上，並讓服務與網站換用新映像
 task k8s:hosts                      # K8S_DOMAIN 要加到 hosts 檔的那一行
-task k8s:status                     # pod、volume、憑證、streams、Gateway 與路由
+task k8s:status                     # pod、volume、憑證、streams、Gateway、路由與抓取目標
+task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼
+task k8s:prometheus                 # Prometheus 開在 http://localhost:9090
 task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
-task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、它們的 CRD 與 Cloudflare token（會先確認）
+task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、它們的 CRD 與 Cloudflare token（會先確認）
 ```
 
 **憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.<K8S_DOMAIN> 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
 
-**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
+**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway、監控 stack 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
 
-**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，元件只在缺少時安裝，migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
+**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，cert-manager 與 Envoy Gateway 只在缺少時安裝，NATS、NACK 與監控 stack 會升級到 repository 中指定的 chart 版本與 values（修改 `resources/helm/` 後，下次 apply 就會生效），migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 
@@ -247,6 +250,26 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | `admin.<K8S_DOMAIN>` | `/` | admin-web，它的 nginx 把 `/api/admin/` 與 `/ws` 轉給 admin（與 compose 相同：refresh cookie 維持同源） |
 
 內部 API 是 port 9090 上的 gRPC，不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，NetworkPolicy（`deploy/apps/base/network-policies.yaml`、`deploy/data/base/network-policies.yaml`）只讓呼叫端連到 gRPC port 與資料儲存（[09-security.zh-TW.md](09-security.zh-TW.md)）。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
+
+### 監控
+
+[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。
+
+- **抓取。** ServiceMonitor `backend` 讓 Prometheus 每 30 秒讀取 auth、game、admin、payment、platform 在 HTTP port 上的 `/metrics`，Service 背後的每個 pod 都會讀（指標內容見[可觀測性](#可觀測性)）。`job` label 就是服務名稱。HTTP port 對所有 pod 開放，所以 NetworkPolicy 不需要修改。網站沒有指標。
+- **儲存。** Prometheus 在自己的 pod 裡保留 3 天的資料：pod 重啟後歷史資料就重新開始。需要保留的叢集，請替 `prometheus.prometheusSpec.storageSpec` 加上 volume。
+- **控制平面。** 本機叢集的 etcd、scheduler、controller manager 與 kube-proxy 不抓取：它們不對 pod 提供指標，抓取失敗只會觸發告警。
+- **Grafana。** 沒有任何路由通往 Grafana。`task k8s:grafana` 把它轉到 http://localhost:3000，並印出使用者 `admin` 的密碼；這是 chart 隨機產生的密碼，存在 secret `monitoring-grafana`。chart 內建的 dashboard（Kubernetes、節點、Prometheus）也一併提供。
+
+專案的 dashboard 是 `deploy/monitoring/base/dashboards/` 裡的 JSON 檔，從帶有 `grafana_dashboard=1` label 的 ConfigMap 載入：
+
+| Dashboard | 內容 |
+|---|---|
+| Slot demo / Services | 所有服務：HTTP 請求數、5xx 比例、p95 延遲、收到的 gRPC 呼叫數與錯誤比例。選定的服務：依路由的請求數、狀態碼、5xx 與延遲，處理中的請求數、回應大小；依 method 的 gRPC 呼叫數、狀態碼、延遲與錯誤；CPU、記憶體、goroutine、heap、GC 暫停時間、容器重啟次數 |
+| Slot demo / Internal RPCs | 從兩端看內部 gRPC API：依呼叫方與 API 的呼叫數；依 method 的結果未知與拒絕；呼叫方等待的 p95 延遲與 server 處理的 p95 延遲；以及時間範圍內每個 method 的總表 |
+
+兩個 dashboard 都依 `grpcx` 的分類區分 gRPC 失敗（[07](07-protocol.zh-TW.md#內部-grpc-api)）。**拒絕**是 `grpcx.Refused` 的狀態碼：`InvalidArgument`、`OutOfRange`、`Unauthenticated`、`PermissionDenied`、`NotFound`、`AlreadyExists`、`FailedPrecondition`、`Aborted`、`ResourceExhausted` 與 `Unimplemented`。呼叫沒有被執行，少量出現是正常的。**錯誤**是 `OK` 以外的其他所有狀態碼，例如 `Unknown`、`Internal`、`Unavailable`、`DeadlineExceeded` 與 `Canceled`。結果未知：呼叫可能已經執行，所以呼叫方要以冪等的方式重試，或做補償。HTTP 的錯誤是 5xx；4xx 是呼叫方的錯。
+
+在 Grafana 上修改的 dashboard，下次套用 ConfigMap 時就會被覆蓋。要保留修改，請匯出 JSON（Share → Export）存到 `dashboards/` 再套用。
 
 ## CI（GitHub Actions）
 
