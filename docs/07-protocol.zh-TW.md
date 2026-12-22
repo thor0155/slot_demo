@@ -37,9 +37,9 @@
 | platform-web、admin-web | `src/locales/en.json`、`src/locales/zh-TW.json` | i18next 與 react-i18next。第一次的語言由瀏覽器語言偵測決定；選擇存在 `localStorage` |
 | 遊戲客戶端 | `locales/en.json`、`locales/zh-TW.json`，由 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`（Cocos 建置無法在腳本中 import JSON） | 自己的 `t()` |
 
-- 每段文字一個扁平的 key（`nav.members`），以英文為來源。佔位符寫成 `{{name}}`。Web 前端中隨數量變化的文字可使用 i18next 的複數 key（`key_one`、`key_other`，搭配 `count`）。
+- 每段文字一個扁平的 key（`nav.members`），以英文為來源。佔位符寫成 `{{name}}`。Web 前端中隨數量變化的文字，依 i18next 的慣例，每種複數形式各有一個 key：英文有 `security.codesLeft_one` 與 `_other`，中文只有 `_other`。頁面以基底 key 加上 `count` 取用：`t('security.codesLeft', { count })`。遊戲客戶端沒有複數文字。
 - 錯誤的文字放在 `err.<code>`；客戶端沒有文字的錯誤碼會顯示 `err.unknown`，並帶出該錯誤碼。
-- 單元測試會檢查兩種語言的 key 與佔位符相同，以及遊戲客戶端的 `messages.ts` 與 locale 檔一致。
+- 單元測試會檢查兩種語言的文字與佔位符相同、複數文字剛好具備該語言複數規則（`Intl.PluralRules`）所需的形式，以及遊戲客戶端的 `messages.ts` 與 locale 檔一致。
 
 **每個客戶端必須翻譯的錯誤碼。** `pkg/apierr/catalog.go` 列出服務會回應的每個錯誤碼（包含 errorx 的通用錯誤碼）與會顯示它的客戶端。`go generate ./apierr` 會把它寫成 `pkg/apierr/codes.json`。每個客戶端的單元測試都會讀這個檔案，只要有該客戶端該顯示的錯誤碼在任一語言沒有文字，測試就會失敗；這個檔案變動時，CI 會執行對應客戶端的測試。若有 `Code*` 常數沒列在目錄中，或 `codes.json` 不是最新的，Go 測試會失敗。所以新增一個錯誤碼需要：
 

@@ -1,9 +1,10 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../src/api/errors';
-import { errorText, messages, translator, type Lang, type MessageKey } from '../../src/i18n';
+import { errorText, messages, translator, type Lang } from '../../src/i18n';
 import Login from '../../src/pages/Login';
 import { serverCodes } from './codes';
+import { localeProblems } from './locales';
 import { fail, renderWith } from './helpers';
 
 const langs: Lang[] = ['en', 'zh-TW'];
@@ -21,19 +22,11 @@ const built = [
     ]),
 ];
 
-const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-
 afterEach(() => localStorage.clear());
 
 describe('i18n', () => {
-    it('has the same keys in both languages', () => {
-        expect(Object.keys(messages['zh-TW']).sort()).toEqual(Object.keys(messages.en).sort());
-    });
-
-    it('has the same placeholders in both languages', () => {
-        for (const k of Object.keys(messages.en) as MessageKey[]) {
-            expect(placeholders(messages['zh-TW'][k]), k).toEqual(placeholders(messages.en[k]));
-        }
+    it('has the same texts, plural forms and placeholders in both languages', () => {
+        expect(localeProblems()).toEqual([]);
     });
 
     it('has every key the pages build', () => {

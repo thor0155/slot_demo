@@ -13,10 +13,17 @@ import { ApiError, ClientCode } from './api/errors';
 import en from './locales/en.json';
 import zh from './locales/zh-TW.json';
 
-export type MessageKey = keyof typeof en;
+// A text that changes with a number has one key per plural form of its
+// language ("x_one", "x_other"; Chinese has only "x_other") and is asked
+// for by its base key with count: t('x', { count }).
+type PluralForm = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
+type Base<K> = K extends `${infer B}_${PluralForm}` ? B : K;
+
+export type MessageKey = Base<keyof typeof en>;
 export type Lang = 'en' | 'zh-TW';
 export const langs: Lang[] = ['en', 'zh-TW'];
-export const messages = { en, 'zh-TW': zh } as Record<Lang, Record<MessageKey, string>>;
+/** Each language's texts by their keys, plural forms included. */
+export const messages: Record<Lang, Record<string, string>> = { en, 'zh-TW': zh };
 
 const STORAGE_KEY = 'slotdemo.admin.lang';
 

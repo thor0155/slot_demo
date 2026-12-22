@@ -1,19 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../src/api/errors';
-import { errorText, messages, translator } from '../../src/i18n';
+import { errorText, translator } from '../../src/i18n';
 import { serverCodes } from './codes';
+import { localeProblems } from './locales';
 
 describe('i18n', () => {
-    it('has the same keys and placeholders in every language', () => {
-        const en = messages.en;
-        for (const [lang, dict] of Object.entries(messages)) {
-            expect(Object.keys(dict).sort(), lang).toEqual(Object.keys(en).sort());
-            for (const k of Object.keys(en) as (keyof typeof en)[]) {
-                const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
-                expect(vars(dict[k]), `${lang} ${k}`).toEqual(vars(en[k]));
-                expect(dict[k], `${lang} ${k}`).not.toBe('');
-            }
-        }
+    it('has the same texts, plural forms and placeholders in every language', () => {
+        expect(localeProblems()).toEqual([]);
+    });
+
+    it('picks the plural form of the language', () => {
+        expect(translator('en')('security.codesLeft', { count: 1 })).toBe('1 recovery code left');
+        expect(translator('en')('security.codesLeft', { count: 9 })).toBe('9 recovery codes left');
+        expect(translator('zh-TW')('security.codesLeft', { count: 1 })).toBe('剩餘救援碼：1 組');
     });
 
     it('fills placeholders', () => {

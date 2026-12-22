@@ -85,7 +85,7 @@ describe('Security', () => {
         await confirmSaved();
         await waitFor(() => expect(screen.queryByTestId('recovery-confirm')).toBeNull());
         expect(screen.queryByTestId('recovery-codes')).toBeNull();
-        expect(screen.getByTestId('codes-left').textContent).toBe('Recovery codes left: 10');
+        expect(screen.getByTestId('codes-left').textContent).toBe('10 recovery codes left');
     });
 
     it('says so when the codes cannot be copied', async () => {
@@ -112,7 +112,7 @@ describe('Security', () => {
 
     it('warns when few codes are left', async () => {
         setup({ ...on, recovery_codes_left: 2 }, () => ({ status: 500 }));
-        expect((await screen.findByTestId('codes-left')).textContent).toBe('Recovery codes left: 2');
+        expect((await screen.findByTestId('codes-left')).textContent).toBe('2 recovery codes left');
         expect(screen.getByText('Few recovery codes are left. Make a new set.')).toBeTruthy();
     });
 

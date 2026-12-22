@@ -37,9 +37,9 @@ The texts a person reads are the clients', in English and 繁體中文:
 | platform-web, admin-web | `src/locales/en.json`, `src/locales/zh-TW.json` | i18next and react-i18next. The browser language detector picks the first language; the choice is kept in `localStorage` |
 | game client | `locales/en.json`, `locales/zh-TW.json`, compiled to `assets/scripts/core/messages.ts` by `npm run messages` (the Cocos build cannot import JSON into a script) | its own `t()` |
 
-- One flat key per text (`nav.members`), English the source. Placeholders are written `{{name}}`. In the web apps a text that changes with a number can use i18next's plural keys (`key_one`, `key_other`, given `count`).
+- One flat key per text (`nav.members`), English the source. Placeholders are written `{{name}}`. In the web apps a text that changes with a number has a key per plural form of its language, as i18next expects: `security.codesLeft_one` and `_other` in English, only `_other` in Chinese. A page asks for it by its base key with `count`: `t('security.codesLeft', { count })`. The game client has no plural texts.
 - An error's text is under `err.<code>`; `err.unknown` names a code the client has no text for.
-- Unit tests check that both languages have the same keys and placeholders, and that the game client's `messages.ts` is its locale files.
+- Unit tests check that both languages have the same texts and placeholders, that a plural text has exactly the forms its language's plural rules use (`Intl.PluralRules`), and that the game client's `messages.ts` is its locale files.
 
 **The codes each client must translate.** `pkg/apierr/catalog.go` lists every code a service answers with (errorx's generic codes included) and the clients that show it. `go generate ./apierr` writes it to `pkg/apierr/codes.json`. Each client's unit test reads that file and fails when a code meant for it has no text in a language; CI runs a client's tests when the file changes. A Go test fails when a `Code*` constant is missing from the catalog or `codes.json` is stale. So a new code takes:
 

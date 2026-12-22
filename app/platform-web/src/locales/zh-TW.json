@@ -102,7 +102,7 @@
   "security.confirm": "確認",
   "security.confirmWrong": "這不是第 {{n}} 組。請檢查你保存的那份，或重新顯示救援碼。",
   "security.showAgain": "重新顯示救援碼",
-  "security.codesLeft": "剩餘救援碼：{{n}} 組",
+  "security.codesLeft_other": "剩餘救援碼：{{count}} 組",
   "security.codesLow": "救援碼所剩不多，請重新產生一組。",
   "security.newCodes": "重新產生救援碼",
   "security.reenroll": "您剛以救援碼登入。在 {{until}} 之前，可以直接設定新的驗證器 App 取代遺失的那一個，不需要舊驗證器的驗證碼。",

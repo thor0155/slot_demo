@@ -65,7 +65,7 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await expect(page.getByRole('alert')).toContainText('Check your saved copy');
     await page.getByRole('button', { name: 'Show the codes again' }).click();
     await confirmSaved(page, codes);
-    await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 10');
+    await expect(page.getByTestId('codes-left')).toHaveText('10 recovery codes left');
 
     // sign in with a code instead of the app
     await page.getByRole('button', { name: 'Sign out' }).click();
@@ -76,7 +76,7 @@ test('a player signs in and turns two-step verification off with recovery codes'
 
     // straight to the security page: the lost authenticator can be replaced
     await expect(page).toHaveURL(/\/member\/security$/);
-    await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 9');
+    await expect(page.getByTestId('codes-left')).toHaveText('9 recovery codes left');
     await page.getByTestId('reenroll').getByRole('button', { name: 'Set up a new authenticator' }).click();
     const newKey = (await page.getByTestId('totp-key').textContent())!.replace(/\s/g, '');
     expect(newKey).not.toBe(key);
@@ -86,7 +86,7 @@ test('a player signs in and turns two-step verification off with recovery codes'
     const replaced = await shown.getByRole('listitem').allTextContents();
     expect(replaced).not.toContain(codes[1]);
     await confirmSaved(page, replaced);
-    await expect(page.getByTestId('codes-left')).toHaveText('Recovery codes left: 10');
+    await expect(page.getByTestId('codes-left')).toHaveText('10 recovery codes left');
     await expect(page.getByTestId('reenroll')).toHaveCount(0);
 
     // a new set needs a code from the new app and voids the set before
