@@ -35,7 +35,8 @@
 | 位置 | 文字 | 函式庫 |
 |---|---|---|
 | platform-web、admin-web | `src/locales/en.json`、`src/locales/zh-TW.json` | i18next 與 react-i18next。第一次的語言由瀏覽器語言偵測決定；選擇存在 `localStorage` |
-| 遊戲客戶端 | `locales/en.json`、`locales/zh-TW.json`，由 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`（Cocos 建置無法在腳本中 import JSON） | auth 的信件 | `internal/service/mails/locales/en.json`、`zh-TW.json`，使用玩家帳號的語言（`users.lang`，見 [01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#email)） | go-i18n |
+| 遊戲客戶端 | `locales/en.json`、`locales/zh-TW.json`，由 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`（Cocos 建置無法在腳本中 import JSON） | 自己的 `t()` |
+| auth 的信件 | `internal/service/mails/locales/en.json`、`zh-TW.json`，使用玩家帳號的語言（`users.lang`，見 [01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#email)） | go-i18n |
 
 - 每段文字一個扁平的 key（`nav.members`），以英文為來源。佔位符寫成 `{{name}}`。Web 前端中隨數量變化的文字，依 i18next 的慣例，每種複數形式各有一個 key：英文有 `security.codesLeft_one` 與 `_other`，中文只有 `_other`。頁面以基底 key 加上 `count` 取用：`t('security.codesLeft', { count })`。遊戲客戶端沒有複數文字。
 - 錯誤的文字放在 `err.<code>`；客戶端沒有文字的錯誤碼會顯示 `err.unknown`，並帶出該錯誤碼。
