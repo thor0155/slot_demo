@@ -138,7 +138,7 @@ func newFixture(t *testing.T) *fixture {
 	rec := &fakeRecovery{}
 	m := members.NewService(mysql, userd.NewUserDao(), loginlogd.NewLoginLogDao(), tok, rec, resetd.NewTotpResetDao(), resetd.NewTotpResetRequestDao())
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{}, handler.ProvideGrpcServices(handler.NewUsersServer(m)),
-		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
+		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), nil, zaptest.NewLogger(t)) // nil: no metrics
 	require.NoError(t, err)
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Server().Serve(lis) }()

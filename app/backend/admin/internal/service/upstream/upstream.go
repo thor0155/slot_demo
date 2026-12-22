@@ -25,6 +25,7 @@ import (
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/httpx"
+	"github.com/thor0155/go-framework/metrics"
 	"github.com/thor0155/go-framework/obj"
 	"github.com/thor0155/go-framework/security"
 )
@@ -62,14 +63,15 @@ type Services struct {
 	conns []*grpcx.ClientConn
 }
 
-func New(cfg *config.Config) (*Services, error) {
+// New connects to every service; m counts and times the calls.
+func New(cfg *config.Config, m *metrics.Registry) (*Services, error) {
 	token, err := security.ReadSecretFile(cfg.InternalTokenFile)
 	if err != nil {
 		return nil, err
 	}
 	var conns []*grpcx.ClientConn
 	dial := func(name, addr string) (*grpcx.ClientConn, error) {
-		cc, err := Dial(name, addr, cfg.UpstreamTimeout, token)
+		cc, err := Dial(name, addr, cfg.UpstreamTimeout, token, grpcx.WithMetrics(m))
 		if err != nil {
 			for _, c := range conns {
 				_ = c.Close(context.Background())

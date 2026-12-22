@@ -101,7 +101,7 @@ func newFixture(t *testing.T) *fixture {
 			handler.NewReportsServer(reports.NewService(cfg, mysql, reportd.NewReportDao(), zap.NewNop())),
 			handler.NewReconServer(recon.NewService(cfg, mysql, recond.NewReconDao(), provider{}, deposits{}, zap.NewNop())),
 		),
-		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
+		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), nil, zaptest.NewLogger(t)) // nil: no metrics
 	require.NoError(t, err)
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Server().Serve(lis) }()

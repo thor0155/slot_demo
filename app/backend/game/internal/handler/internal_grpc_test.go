@@ -128,7 +128,7 @@ func newFixture(t *testing.T) *fixture {
 			handler.NewPlayersServer(notify.NewNotifier(pc, zap.NewNop())),
 			handler.NewSettingsServer(settings.NewService(cfg, mysql, settingd.NewSettingDao())),
 		),
-		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), zaptest.NewLogger(t))
+		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), nil, zaptest.NewLogger(t)) // nil: no metrics
 	require.NoError(t, err)
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Server().Serve(lis) }()

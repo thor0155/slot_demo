@@ -177,6 +177,7 @@ app/backend/
 
 - 結構化日誌：zap，JSON 格式，含 `request_id`、`user_id`。
 - 健康檢查：`/healthz`（存活）、`/readyz`（依賴就緒）、`/livez`。
+- 指標：每個服務在自己的 HTTP port 以 `/metrics` 提供 Prometheus 指標（go-framework 的 `metrics`）。內容包括：依路由與狀態碼統計每個 HTTP 請求的次數與耗時；依 method 與狀態碼統計服務收到的每個 gRPC 呼叫，以及 admin 與 payment 呼叫其他服務的 gRPC 呼叫；另有 Go runtime 與 process 的指標。probe 與抓取指標的請求不計入。Gateway 只轉送 `/api/...` 路徑，所以 `/metrics` 只能在叢集內存取。
 
 ## Kubernetes
 

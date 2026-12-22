@@ -177,6 +177,7 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 
 - Structured logs: zap, JSON, with `request_id` and `user_id`.
 - Health checks: `/healthz` (alive), `/readyz` (dependencies ready), `/livez`.
+- Metrics: each service serves Prometheus metrics at `/metrics` on its HTTP port (go-framework's `metrics`). They count and time every HTTP request by route and status, every gRPC call it serves, and admin's and payment's gRPC calls to the other services, by method and code, plus the Go runtime and the process. Probes and scrapes are not counted. The Gateway routes only `/api/...` paths, so `/metrics` is reachable inside the cluster only.
 
 ## Kubernetes
 
