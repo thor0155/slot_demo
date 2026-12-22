@@ -12,13 +12,17 @@ tests:
   # a 5xx on a route that moves no money, is neither.
   - interval: 1m
     input_series:
-      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", code="200"}'
+      - series: 'process_start_time_seconds{namespace="slot-demo", job="platform", pod="platform-1"}'
+        values: "0x30" # the pod started with the test
+      - series: 'up{namespace="slot-demo", job="platform", pod="platform-1"}'
+        values: "1x30"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-1", method="POST", route="/api/platform/v1/provider/rounds/debit", code="200"}'
         values: "0+90x30"
-      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/debit", code="500"}'
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-1", method="POST", route="/api/platform/v1/provider/rounds/debit", code="500"}'
         values: "_ _ 1 1 1 1 1 1 1 1 1+10x20" # appears with its first error
-      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="POST", route="/api/platform/v1/provider/rounds/credit", code="409"}'
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-1", method="POST", route="/api/platform/v1/provider/rounds/credit", code="409"}'
         values: "0+50x30"
-      - series: 'http_requests_total{namespace="slot-demo", job="platform", method="GET", route="/api/platform/v1/lobby", code="500"}'
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-1", method="GET", route="/api/platform/v1/lobby", code="500"}'
         values: "0+1x30"
     alert_rule_test:
       - eval_time: 5m
@@ -42,6 +46,60 @@ tests:
             exp_annotations:
               summary: "platform: 10% of POST /api/platform/v1/provider/rounds/debit fail"
               description: "More than 5% of the requests that move credits have failed with a server error for 5 minutes: players cannot play or top up, or adjustments wait."
+
+  # Whether a counter that appears is a new error. Three pods that started a
+  # day before the test, under a Prometheus with no history before t=0:
+  #   platform-old: its 5xx counter stood at 3 long before; Prometheus,
+  #     newly restarted, first sees it at 3. Nothing fires: the errors are
+  #     not in the window.
+  #   platform-gap: scraped, then unreachable for 6 minutes, then scraped
+  #     again with the same old counter. Nothing fires either.
+  #   platform-first: scraped for 15 minutes without errors, then its first
+  #     one: a new series at 1, which fires.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{namespace="slot-demo", job="platform", pod="platform-old"}'
+        values: "-86400x30"
+      - series: 'up{namespace="slot-demo", job="platform", pod="platform-old"}'
+        values: "1x30"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-old", method="POST", route="/api/platform/v1/provider/rounds/debit", code="500"}'
+        values: "3x30"
+      - series: 'process_start_time_seconds{namespace="slot-demo", job="platform", pod="platform-gap"}'
+        values: "-86400x5 _x6 -86400x20"
+      - series: 'up{namespace="slot-demo", job="platform", pod="platform-gap"}'
+        values: "1x5 0x6 1x20"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-gap", method="POST", route="/api/platform/v1/provider/rounds/credit", code="500"}'
+        values: "2x5 _x6 2x20"
+      - series: 'process_start_time_seconds{namespace="slot-demo", job="platform", pod="platform-first"}'
+        values: "-86400x30"
+      - series: 'up{namespace="slot-demo", job="platform", pod="platform-first"}'
+        values: "1x30"
+      - series: 'http_requests_total{namespace="slot-demo", job="platform", pod="platform-first", method="POST", route="/api/platform/v1/provider/rounds/settle", code="500"}'
+        values: "_x15 1x15"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SlotDemoMoneyPathErrors
+        exp_alerts: []
+      - eval_time: 14m # platform-gap is back, its counter unchanged; no error yet on platform-first
+        alertname: SlotDemoMoneyPathErrors
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: SlotDemoMoneyPathErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/settle }
+            exp_annotations:
+              summary: "platform: server errors on POST /api/platform/v1/provider/rounds/settle"
+              description: "1 requests that move credits failed with a server error in the last 10 minutes. The callers retry them with the same idempotency key; look at the service's logs for the cause."
+      # 10 minutes back is the end of platform-gap's gap, past the 5 minutes
+      # Prometheus looks back for a sample: its counter has no history there,
+      # and still fires nothing, since its pod was not scraped then
+      - eval_time: 21m
+        alertname: SlotDemoMoneyPathErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: slot-demo, job: platform, method: POST, route: /api/platform/v1/provider/rounds/settle }
+            exp_annotations:
+              summary: "platform: server errors on POST /api/platform/v1/provider/rounds/settle"
+              description: "1 requests that move credits failed with a server error in the last 10 minutes. The callers retry them with the same idempotency key; look at the service's logs for the cause."
 
   # The slowest debits: over a second for 10 minutes is a warning, over 2.5
   # seconds for 5 minutes is critical. Each minute, 100 debits: 98 in 50 ms,
@@ -88,9 +146,13 @@ tests:
   # unknown); FailedPrecondition is a refusal and fires nothing.
   - interval: 1m
     input_series:
-      - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="OK"}'
+      - series: 'process_start_time_seconds{namespace="slot-demo", job="payment", pod="payment-1"}'
+        values: "0x30"
+      - series: 'up{namespace="slot-demo", job="payment", pod="payment-1"}'
+        values: "1x30"
+      - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", pod="payment-1", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="OK"}'
         values: "0+10x30"
-      - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="Unavailable"}'
+      - series: 'grpc_client_handled_total{namespace="slot-demo", job="payment", pod="payment-1", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="Deposit", grpc_code="Unavailable"}'
         values: "_ _ _ _ _ 1+5x25" # appears with its first error
       - series: 'grpc_client_handled_total{namespace="slot-demo", job="admin", grpc_type="unary", grpc_service="slotdemo.platform.v1.WalletService", grpc_method="AdjustWallet", grpc_code="FailedPrecondition"}'
         values: "0+5x30"

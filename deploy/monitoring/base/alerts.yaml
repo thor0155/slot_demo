@@ -37,11 +37,19 @@ spec:
         # ------------------------------------------------------ HTTP
         - alert: SlotDemoMoneyPathErrors
           # A counter appears with its first error already counted (1), which
-          # increase() cannot see: a series new in the window counts too.
+          # increase() cannot see: a series new in the window counts too, when
+          # it is surely new: Prometheus scraped its pod 10 minutes ago without
+          # it, or the pod's process started since. Not a series Prometheus
+          # merely had no history of (after its own restart, or a gap in the
+          # scrapes): that one holds errors from before the window.
           expr: |
             sum by (namespace, job, method, route) (increase(http_requests_total{namespace="slot-demo", route=~"/api/platform/v1/provider/rounds/(debit|credit|rollback|settle)|/api/payment/v1/orders|/api/payment/v1/mock/notify|/api/admin/v1/members/:id/wallet/adjust|/api/admin/v1/approvals/:id/approve", method="POST", code=~"5.."}[10m])) > 0
               or
-            sum by (namespace, job, method, route) (http_requests_total{namespace="slot-demo", route=~"/api/platform/v1/provider/rounds/(debit|credit|rollback|settle)|/api/payment/v1/orders|/api/payment/v1/mock/notify|/api/admin/v1/members/:id/wallet/adjust|/api/admin/v1/approvals/:id/approve", method="POST", code=~"5.."} unless http_requests_total{namespace="slot-demo", route=~"/api/platform/v1/provider/rounds/(debit|credit|rollback|settle)|/api/payment/v1/orders|/api/payment/v1/mock/notify|/api/admin/v1/members/:id/wallet/adjust|/api/admin/v1/approvals/:id/approve", method="POST", code=~"5.."} offset 10m) > 0
+            sum by (namespace, job, method, route) (
+              (http_requests_total{namespace="slot-demo", route=~"/api/platform/v1/provider/rounds/(debit|credit|rollback|settle)|/api/payment/v1/orders|/api/payment/v1/mock/notify|/api/admin/v1/members/:id/wallet/adjust|/api/admin/v1/approvals/:id/approve", method="POST", code=~"5.."} unless http_requests_total{namespace="slot-demo", route=~"/api/platform/v1/provider/rounds/(debit|credit|rollback|settle)|/api/payment/v1/orders|/api/payment/v1/mock/notify|/api/admin/v1/members/:id/wallet/adjust|/api/admin/v1/approvals/:id/approve", method="POST", code=~"5.."} offset 10m)
+                and on (namespace, pod)
+              ((time() - process_start_time_seconds{namespace="slot-demo"} < 600) or (up{namespace="slot-demo"} offset 10m == 1))
+            ) > 0
           labels:
             severity: warning
           annotations:
@@ -82,10 +90,15 @@ spec:
         # Seen by the caller (payment, admin), which also counts the calls
         # that never reached platform.
         - alert: SlotDemoWalletCallErrors
+          # a new series counts as SlotDemoMoneyPathErrors' does
           expr: |
             sum by (namespace, job, grpc_service, grpc_method, grpc_code) (increase(grpc_client_handled_total{namespace="slot-demo", grpc_service="slotdemo.platform.v1.WalletService", grpc_method=~"Deposit|AdjustWallet", grpc_code!~"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented"}[10m])) > 0
               or
-            sum by (namespace, job, grpc_service, grpc_method, grpc_code) (grpc_client_handled_total{namespace="slot-demo", grpc_service="slotdemo.platform.v1.WalletService", grpc_method=~"Deposit|AdjustWallet", grpc_code!~"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented"} unless grpc_client_handled_total{namespace="slot-demo", grpc_service="slotdemo.platform.v1.WalletService", grpc_method=~"Deposit|AdjustWallet", grpc_code!~"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented"} offset 10m) > 0
+            sum by (namespace, job, grpc_service, grpc_method, grpc_code) (
+              (grpc_client_handled_total{namespace="slot-demo", grpc_service="slotdemo.platform.v1.WalletService", grpc_method=~"Deposit|AdjustWallet", grpc_code!~"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented"} unless grpc_client_handled_total{namespace="slot-demo", grpc_service="slotdemo.platform.v1.WalletService", grpc_method=~"Deposit|AdjustWallet", grpc_code!~"OK|InvalidArgument|OutOfRange|Unauthenticated|PermissionDenied|NotFound|AlreadyExists|FailedPrecondition|Aborted|ResourceExhausted|Unimplemented"} offset 10m)
+                and on (namespace, pod)
+              ((time() - process_start_time_seconds{namespace="slot-demo"} < 600) or (up{namespace="slot-demo"} offset 10m == 1))
+            ) > 0
           labels:
             severity: warning
           annotations:
