@@ -25,8 +25,27 @@ Failure (HTTP status 4xx/5xx):
 ```
 
 - `code` is a stable error code (generic codes in go-framework's `errorx`, slot platform codes in `pkg/apierr`). Clients branch on `code`, never on `message`.
-- `message` is English, for developers and logs. What a person reads is the client's own text for the `code`, in the language they chose (platform-web, admin-web and the game client switch between English and Traditional Chinese, and test that every code below has a text in both), so the server never needs to know the reader's language. A code a client does not know shows a generic text naming it.
+- `message` is English, for developers and logs. What a person reads is the client's own text for the `code`, in the language they chose (platform-web, admin-web and the game client switch between English and Traditional Chinese; see [Texts and translations](#texts-and-translations)), so the server never needs to know the reader's language. A code a client does not know shows a generic text naming it.
 - Every response carries an `X-Request-Id` header for matching server logs.
+
+### Texts and translations
+
+The texts a person reads are the clients', in English and 繁體中文:
+
+| Client | Texts | Library |
+|---|---|---|
+| platform-web, admin-web | `src/locales/en.json`, `src/locales/zh-TW.json` | i18next and react-i18next. The browser language detector picks the first language; the choice is kept in `localStorage` |
+| game client | `locales/en.json`, `locales/zh-TW.json`, compiled to `assets/scripts/core/messages.ts` by `npm run messages` (the Cocos build cannot import JSON into a script) | its own `t()` |
+
+- One flat key per text (`nav.members`), English the source. Placeholders are written `{{name}}`. In the web apps a text that changes with a number can use i18next's plural keys (`key_one`, `key_other`, given `count`).
+- An error's text is under `err.<code>`; `err.unknown` names a code the client has no text for.
+- Unit tests check that both languages have the same keys and placeholders, and that the game client's `messages.ts` is its locale files.
+
+**The codes each client must translate.** `pkg/apierr/catalog.go` lists every code a service answers with (errorx's generic codes included) and the clients that show it. `go generate ./apierr` writes it to `pkg/apierr/codes.json`. Each client's unit test reads that file and fails when a code meant for it has no text in a language; CI runs a client's tests when the file changes. A Go test fails when a `Code*` constant is missing from the catalog or `codes.json` is stale. So a new code takes:
+
+1. the constant and its HTTP status in `apierr.go`;
+2. the clients that show it, in `catalog.go`, then `go generate ./apierr`;
+3. its text in both locale files of each of those clients (and a row in the tables below).
 
 ### Conventions
 

@@ -25,8 +25,27 @@
 ```
 
 - `code` 為穩定的錯誤碼（通用錯誤碼定義在 go-framework 的 `errorx`，平台業務錯誤碼在 `pkg/apierr`），客戶端依 `code` 判斷，不依 `message`。
-- `message` 是英文，給開發者與日誌看。使用者看到的是客戶端依 `code` 顯示的文字，語言由使用者選擇（platform-web、admin-web 與遊戲客戶端都能切換英文與繁體中文，並有測試確認下表每個錯誤碼兩種語言都有文字），所以伺服器不需要知道讀者的語言。客戶端不認得的錯誤碼，會顯示一段帶有該錯誤碼的通用文字。
+- `message` 是英文，給開發者與日誌看。使用者看到的是客戶端依 `code` 顯示的文字，語言由使用者選擇（platform-web、admin-web 與遊戲客戶端都能切換英文與繁體中文，見[文字與翻譯](#文字與翻譯)），所以伺服器不需要知道讀者的語言。客戶端不認得的錯誤碼，會顯示一段帶有該錯誤碼的通用文字。
 - 每個回應都有 `X-Request-Id` 標頭，方便對照伺服器日誌。
+
+### 文字與翻譯
+
+使用者看到的文字由客戶端提供，有英文與繁體中文：
+
+| 客戶端 | 文字 | 函式庫 |
+|---|---|---|
+| platform-web、admin-web | `src/locales/en.json`、`src/locales/zh-TW.json` | i18next 與 react-i18next。第一次的語言由瀏覽器語言偵測決定；選擇存在 `localStorage` |
+| 遊戲客戶端 | `locales/en.json`、`locales/zh-TW.json`，由 `npm run messages` 編譯成 `assets/scripts/core/messages.ts`（Cocos 建置無法在腳本中 import JSON） | 自己的 `t()` |
+
+- 每段文字一個扁平的 key（`nav.members`），以英文為來源。佔位符寫成 `{{name}}`。Web 前端中隨數量變化的文字可使用 i18next 的複數 key（`key_one`、`key_other`，搭配 `count`）。
+- 錯誤的文字放在 `err.<code>`；客戶端沒有文字的錯誤碼會顯示 `err.unknown`，並帶出該錯誤碼。
+- 單元測試會檢查兩種語言的 key 與佔位符相同，以及遊戲客戶端的 `messages.ts` 與 locale 檔一致。
+
+**每個客戶端必須翻譯的錯誤碼。** `pkg/apierr/catalog.go` 列出服務會回應的每個錯誤碼（包含 errorx 的通用錯誤碼）與會顯示它的客戶端。`go generate ./apierr` 會把它寫成 `pkg/apierr/codes.json`。每個客戶端的單元測試都會讀這個檔案，只要有該客戶端該顯示的錯誤碼在任一語言沒有文字，測試就會失敗；這個檔案變動時，CI 會執行對應客戶端的測試。若有 `Code*` 常數沒列在目錄中，或 `codes.json` 不是最新的，Go 測試會失敗。所以新增一個錯誤碼需要：
+
+1. 在 `apierr.go` 加入常數與它的 HTTP 狀態；
+2. 在 `catalog.go` 填上會顯示它的客戶端，再執行 `go generate ./apierr`；
+3. 在那些客戶端的兩個 locale 檔加上文字（並在下方的表格加一列）。
 
 ### 慣例
 

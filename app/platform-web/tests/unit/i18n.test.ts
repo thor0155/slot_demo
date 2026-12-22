@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../src/api/errors';
 import { errorText, messages, translator } from '../../src/i18n';
+import { serverCodes } from './codes';
 
 describe('i18n', () => {
     it('has the same keys and placeholders in every language', () => {
@@ -19,17 +20,11 @@ describe('i18n', () => {
         expect(translator('en')('register.verifyHint', { email: 'x@y.z' })).toContain('x@y.z');
     });
 
-    // Every code a service can answer a player with (docs/07-protocol.md#common-error-codes),
-    // and the client's own. The server's message is English for developers; the
-    // player reads the client's text for the code, in the chosen language.
-    const codes = [
-        'InvalidRequest', 'Unauthorized', 'TokenExpired', 'InvalidToken', 'MfaRequired', 'Forbidden',
-        'NotFound', 'Conflict', 'Failure', 'InvalidCredentials', 'InvalidOTP', 'InvalidPassword',
-        'WeakPassword', 'EmailNotVerified', 'AccountBanned', 'AccountLocked', 'TooManyRequests',
-        'Maintenance', 'InsufficientBalance', 'WalletUnavailable', 'SpinCancelled',
-        'DepositLimitExceeded', 'ProviderUnavailable',
-        'NetworkError', 'BadResponse', 'ConnectionClosed', 'Timeout',
-    ];
+    // Every code a service can answer a player with, from the backend's catalog
+    // (docs/07-protocol.md#common-error-codes), and the client's own. The
+    // server's message is English for developers; the player reads the
+    // client's text for the code, in the chosen language.
+    const codes = [...serverCodes('platform-web'), 'NetworkError', 'BadResponse', 'ConnectionClosed', 'Timeout'];
 
     it.each(['en', 'zh-TW'] as const)('has its own text for every error code in %s', (lang) => {
         const t = translator(lang);

@@ -3,49 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../src/api/errors';
 import { errorText, messages, translator, type Lang, type MessageKey } from '../../src/i18n';
 import Login from '../../src/pages/Login';
+import { serverCodes } from './codes';
 import { fail, renderWith } from './helpers';
 
 const langs: Lang[] = ['en', 'zh-TW'];
 
-// The codes the admin API answers with (docs/07-protocol.md), and the client's own.
-const codes = [
-    'InvalidRequest',
-    'Unauthorized',
-    'TokenExpired',
-    'InvalidToken',
-    'MfaRequired',
-    'StepUpRequired',
-    'Forbidden',
-    'NotFound',
-    'Conflict',
-    'Failure',
-    'InvalidCredentials',
-    'InvalidOTP',
-    'InvalidPassword',
-    'WeakPassword',
-    'AccountLocked',
-    'TooManyRequests',
-    'NetworkError',
-    'BadResponse',
-    'ConnectionClosed',
-    'Timeout',
-    // handed on from platform and payment by admin's upstream
-    'RoundClosed',
-    'TransactionRolledBack',
-    'InsufficientBalance',
-    'Maintenance',
-    // admin refusals with a reason the admin can act on
-    'EmailTaken',
-    'LastSuperAdmin',
-    'SelfChange',
-    'GameExists',
-    'MemberNotVerified',
-    'BonusOnly',
-    'AdjustLimitExceeded',
-    'OwnRequest',
-    'ApprovalInProgress',
-    'RequestClosed',
-];
+// The codes the admin API answers with, from the backend's catalog
+// (docs/07-protocol.md#common-error-codes), and the client's own.
+const codes = [...serverCodes('admin-web'), 'NetworkError', 'BadResponse', 'ConnectionClosed', 'Timeout'];
 
 // Keys the pages build at run time, so the compiler cannot check them.
 const built = [
@@ -61,6 +26,10 @@ const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1
 afterEach(() => localStorage.clear());
 
 describe('i18n', () => {
+    it('has the same keys in both languages', () => {
+        expect(Object.keys(messages['zh-TW']).sort()).toEqual(Object.keys(messages.en).sort());
+    });
+
     it('has the same placeholders in both languages', () => {
         for (const k of Object.keys(messages.en) as MessageKey[]) {
             expect(placeholders(messages['zh-TW'][k]), k).toEqual(placeholders(messages.en[k]));
