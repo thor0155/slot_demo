@@ -21,6 +21,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/wire"
 	"github.com/thor0155/go-framework/httpx"
+	"github.com/thor0155/go-framework/tracing"
 )
 
 var ProvideSet = wire.NewSet(New)
@@ -44,10 +45,16 @@ type Client struct {
 	api *httpx.Client
 }
 
-func New(cfg *config.Config, secret infra.ProviderSecret) *Client {
+// New calls platform's provider API, each call signed, and a client span
+// from tr (nil: untraced) that carries the spin's trace to platform.
+func New(cfg *config.Config, secret infra.ProviderSecret, tr tracing.HTTPClientBinder) *Client {
 	signed := &http.Client{Timeout: cfg.PlatformTimeout,
 		Transport: &providerapi.Transport{Provider: cfg.ProviderCode, Secret: string(secret)}}
-	return &Client{api: httpx.NewClient(cfg.PlatformURL+providerapi.PathPrefix, cfg.PlatformTimeout, httpx.WithHTTPClient(signed))}
+	opts := []httpx.ClientOption{httpx.WithHTTPClient(signed)}
+	if tr != nil {
+		opts = append(opts, httpx.WithTracing(tr))
+	}
+	return &Client{api: httpx.NewClient(cfg.PlatformURL+providerapi.PathPrefix, cfg.PlatformTimeout, opts...)}
 }
 
 func (r TxRef) body(extra map[string]any) map[string]any {

@@ -13,6 +13,7 @@ import (
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/mq"
 	"github.com/thor0155/go-framework/outbox"
+	"github.com/thor0155/go-framework/tracing"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -44,7 +45,9 @@ type Writer struct{ store *outbox.Store }
 
 // ProvideStore is the service's outbox table, shared by the Writer and the
 // Worker.
-func ProvideStore() *outbox.Store { return outbox.NewStore(outbox.DefaultTable) }
+func ProvideStore(tr tracing.Propagator) *outbox.Store {
+	return outbox.NewStore(outbox.DefaultTable, tr)
+}
 
 func NewWriter(store *outbox.Store) *Writer { return &Writer{store: store} }
 
@@ -60,7 +63,8 @@ func (w *Writer) Add(tx *gorm.DB, topic string, payload any) error {
 // stream; streams are infrastructure, see app/infra/nats). Message IDs are
 // prefixed "game", so the stream drops a message published twice. It is a
 // lifecycle server.
-func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, logger *zap.Logger) *outbox.Worker {
+func ProvideWorker(cfg *config.Config, store *outbox.Store, mysql db.MysqlDB, nats mq.NatsMQ, tr tracing.Provider,
+	logger *zap.Logger) *outbox.Worker {
 	return outbox.NewWorker(store, outbox.Config{Interval: cfg.OutboxInterval}, mysql.Session,
-		outbox.JetStreamHandler(nats, "game", 0), logger)
+		outbox.JetStreamHandler(nats, tr, "game", 0), logger)
 }

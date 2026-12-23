@@ -13,6 +13,7 @@ import (
 	"github.com/thor0155/go-framework/logger"
 	"github.com/thor0155/go-framework/migrator"
 	"github.com/thor0155/go-framework/obj"
+	"github.com/thor0155/go-framework/tracing"
 	"go.uber.org/zap"
 )
 
@@ -33,6 +34,7 @@ func GenLifecycle(logger *zap.Logger, configHelper config.ConfigHelper) (*obj.Li
 		provideRunners,
 		migration.GetGormMigrations,
 		db.ProvideSet,
+		tracing.DisabledSet, // a migration traces nothing
 		obj.LifecycleWithObjectsWireSet,
 		obj.ProvideEmptyLifecycleOptions,
 		provideObjects,

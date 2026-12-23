@@ -46,7 +46,7 @@ func (d testDB) Session() *gorm.DB { return d.g.Session(&gorm.Session{NewDB: tru
 func newService(t *testing.T) *Service {
 	mysql := testDB{g: mysqlEnv.DB(t)}
 	cfg := &config.Config{SignupBonus: 100}
-	store := events.ProvideStore()
+	store := events.ProvideStore(nil)
 	// The outbox worker runs alongside, as in the service: its locks on the
 	// outbox table take part in the deadlocks.
 	ctx, cancel := context.WithCancel(context.Background())

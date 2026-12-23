@@ -17,6 +17,7 @@ import (
 	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/metrics"
 	"github.com/thor0155/go-framework/obj"
+	"github.com/thor0155/go-framework/tracing"
 	"google.golang.org/grpc"
 )
 
@@ -42,9 +43,10 @@ type Client struct {
 
 // New connects to platform's gRPC server; each call is bounded by
 // CreditTimeout unless its context has a deadline. It does not connect until
-// the first call. m counts and times the calls.
-func New(cfg *config.Config, token infra.InternalToken, m *metrics.Registry) (*Client, error) {
-	return dial(cfg, token, grpcx.WithMetrics(m))
+// the first call. m counts and times the calls, and tr makes each a client
+// span that carries the trace to platform.
+func New(cfg *config.Config, token infra.InternalToken, m *metrics.Registry, tr tracing.GRPCClientBinder) (*Client, error) {
+	return dial(cfg, token, grpcx.WithMetrics(m), tr.GRPCDialOption())
 }
 
 // dial is New with more options (tests).

@@ -45,20 +45,22 @@ type roundClosedEvent struct {
 // Consumer counts the closed rounds and pushes each round counted to the
 // dashboards, and a big win also as BigWin. It is a lifecycle server.
 type Consumer struct {
-	nats   mq.NatsMQ
-	stats  *Stats
-	svc    *Service
-	rt     realtime.Messenger
-	logger *zap.Logger
+	nats    mq.NatsMQ
+	tracing tracing.Messaging
+	stats   *Stats
+	svc     *Service
+	rt      realtime.Messenger
+	logger  *zap.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-func NewConsumer(nats mq.NatsMQ, stats *Stats, svc *Service, rt realtime.Messenger, logger *zap.Logger) *Consumer {
+func NewConsumer(nats mq.NatsMQ, tr tracing.Messaging, stats *Stats, svc *Service, rt realtime.Messenger,
+	logger *zap.Logger) *Consumer {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Consumer{nats: nats, stats: stats, svc: svc, rt: rt, logger: logger.Named("dashboard-consumer"),
+	return &Consumer{nats: nats, tracing: tr, stats: stats, svc: svc, rt: rt, logger: logger.Named("dashboard-consumer"),
 		ctx: ctx, cancel: cancel, done: make(chan struct{})}
 }
 
@@ -111,9 +113,9 @@ func (c *Consumer) consumer() (jetstream.Consumer, error) {
 }
 
 // handle counts one event, in the trace of the spin that closed the round
-// (platform's outbox carries it; mq.StartConsume continues it).
+// (platform's outbox carries it; StartConsume continues it).
 func (c *Consumer) handle(msg jetstream.Msg) {
-	sctx, span := mq.StartConsume(c.ctx, msg)
+	sctx, span := c.tracing.StartConsume(c.ctx, mq.ConsumeMessage(msg))
 	defer span.End()
 	var ev roundClosedEvent
 	if err := json.Unmarshal(msg.Data(), &ev); err != nil || ev.GameCode == "" || ev.RoundID == "" {

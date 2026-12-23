@@ -243,8 +243,8 @@ func setup(t *testing.T) *fixture {
 	ps := &pushes{}
 	svc := &Service{
 		mysql: mdb, push: ps, redis: func() redis.UniversalClient { return rdb }, rounds: roundd.NewRoundDao(),
-		platform: platformclient.New(cfg, testSecret), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
-		events: events.NewWriter(events.ProvideStore()), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
+		platform: platformclient.New(cfg, testSecret, nil), settings: settings.NewService(cfg, mdb, settingd.NewSettingDao()),
+		events: events.NewWriter(events.ProvideStore(nil)), lockTTL: 10 * time.Second, rng: slot.CryptoRNG{}, logger: zap.NewNop(),
 	}
 	// age < 0 lets the worker pick rounds just written
 	rec := &Recovery{spins: svc, age: -time.Second, logger: zap.NewNop()}
