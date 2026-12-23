@@ -91,14 +91,12 @@ flowchart LR
 
 **儀表板怎麼自動載入。** `kustomization.yaml` 的 `configMapGenerator` 把每個 JSON 檔變成一個 ConfigMap（例如 `dashboard-services`），並加上 label `grafana_dashboard: "1"`。Grafana pod 裡有一個 sidecar 容器 `grafana-sc-dashboard`，它監看**所有 namespace** 帶有這個 label 的 ConfigMap，把內容寫成 `/tmp/dashboards/` 下的檔案，再通知 Grafana 重新載入。Grafana 以「provisioned dashboard」的形式載入它們，放在 General 資料夾。整個過程只要幾秒，不必重啟 Grafana。
 
-**打開來看。** 這些介面都沒有對外路由，用 port-forward 在本機開啟，各自佔用一個終端機，Ctrl+C 結束：
+**打開來看。** 監控都從 Grafana 進入：Prometheus 與 Alertmanager 是它的資料來源，沒有自己的網址。
 
 | 指令 | 網址 | 用途 |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | 儀表板、Explore（查指標、日誌與 trace）。指令會先印出 `admin` 的密碼 |
-| `task k8s:prometheus` | http://localhost:9090 | `/targets` 抓取狀態、`/rules` 規則、`/alerts` 告警、`/query` 試查詢 |
-| `task k8s:alertmanager` | http://localhost:9093 | 目前的告警、靜音（silence） |
-| `task k8s:mailpit` | http://localhost:8026 | 告警信與服務寄出的信 |
+| `task k8s:grafana` | https://grafana.<K8S_DOMAIN> | 儀表板；Explore 查指標（Prometheus：`up` 顯示抓取目標）、日誌與 trace；Alerting 看 Prometheus 的規則與告警，以及 Alertmanager 的告警與靜音（silence）。指令會印出網址與 `admin` 的密碼。經過 Gateway，套用 admin 網站的白名單：hosts 檔要有 `grafana.<K8S_DOMAIN>`（`task k8s:hosts`） |
+| `task k8s:mailpit` | http://localhost:8026 | 告警信與服務寄出的信。以 port-forward 開在本機，Ctrl+C 結束 |
 
 **確認部署結果。**
 
@@ -749,10 +747,10 @@ TraceQL 查詢在 `{}` 裡挑選 span；只要有一個 span 符合，那條 tra
 1. **在 Grafana 上做。** Dashboards → New → New dashboard，加面板、寫查詢，調整到滿意。用 Dashboard settings → Variables 加上：
    - `datasource`：類型 Data source，Type 選 Prometheus。每個面板的資料來源選 `${datasource}`。
    - 需要的下拉選單，例如 `service`：類型 Query，查詢 `label_values(http_requests_total{namespace="slot-demo"}, job)`，打開 Multi-value 與 Include All。
-2. **匯出 JSON。** 從 dashboard 右上角的 Export 選單匯出 JSON；不要選「給其他 Grafana 使用」（export externally）的選項，它會把資料來源換成 `${DS_…}` 輸入項。也可以用 API 取得（`task k8s:grafana` 開著時）：
+2. **匯出 JSON。** 從 dashboard 右上角的 Export 選單匯出 JSON；不要選「給其他 Grafana 使用」（export externally）的選項，它會把資料來源換成 `${DS_…}` 輸入項。也可以用 API 取得（`-k`：staging 憑證不受信任）：
 
    ```console
-   $ curl -s -u admin:<密碼> localhost:3000/api/dashboards/uid/<uid> | jq '.dashboard' > dashboard.json
+   $ curl -sk -u admin:<密碼> https://grafana.<K8S_DOMAIN>/api/dashboards/uid/<uid> | jq '.dashboard' > dashboard.json
    ```
 3. **整理 JSON。** 依照現有的兩個檔案：
    - `uid`：固定、看得懂的名稱，例如 `slot-demo-wallet`。Grafana 用它辨識 dashboard，連結也用它。

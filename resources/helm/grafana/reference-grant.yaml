@@ -1,0 +1,19 @@
+# slot-demo's Gateway reaches Grafana (task k8s:apply:monitoring applies it
+# in the monitoring namespace, next to the chart): a route may only send to a
+# Service of another namespace that this grant names. It lets slot-demo's
+# HTTPRoutes reach the Service monitoring-grafana, nothing else of the
+# namespace. The route is grafana.K8S_DOMAIN (deploy/apps/base/gateway), behind
+# the admin site's allowlist; k8s:delete removes the grant.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: slot-demo-grafana
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: slot-demo
+  to:
+    - group: ""
+      kind: Service
+      name: monitoring-grafana

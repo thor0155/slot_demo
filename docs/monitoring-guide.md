@@ -91,14 +91,12 @@ Once applied, the following appear with nothing more to do:
 
 **How the dashboards load.** The `configMapGenerator` of `kustomization.yaml` makes a ConfigMap of each JSON file (`dashboard-services`, for one) and labels it `grafana_dashboard: "1"`. The Grafana pod has a sidecar container, `grafana-sc-dashboard`, that watches the ConfigMaps with this label in **every namespace**, writes their contents as files under `/tmp/dashboards/` and tells Grafana to reload. Grafana loads them as provisioned dashboards, in the General folder. It takes a few seconds, with no restart of Grafana.
 
-**Opening them.** None of these has a route from outside. Each is forwarded to localhost and holds a terminal until Ctrl+C:
+**Opening them.** Grafana is the way in to the monitoring: Prometheus and Alertmanager are its data sources, with no address of their own.
 
 | Command | URL | For |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | The dashboards, and Explore for metrics, logs and traces. The command prints `admin`'s password first |
-| `task k8s:prometheus` | http://localhost:9090 | `/targets` scrape status, `/rules` the rules, `/alerts` the alerts, `/query` to try queries |
-| `task k8s:alertmanager` | http://localhost:9093 | The alerts it holds, silences |
-| `task k8s:mailpit` | http://localhost:8026 | The alert mails, and the services' mails |
+| `task k8s:grafana` | https://grafana.<K8S_DOMAIN> | The dashboards; Explore for metrics (Prometheus: `up` shows the scrape targets), logs and traces; Alerting for Prometheus's rules and alerts, and Alertmanager's alerts and silences. The command prints the address and `admin`'s password. Through the Gateway, behind the admin site's allowlist: the hosts file needs `grafana.<K8S_DOMAIN>` (`task k8s:hosts`) |
+| `task k8s:mailpit` | http://localhost:8026 | The alert mails, and the services' mails. Forwarded to localhost until Ctrl+C |
 
 **Checking the deployment.**
 
@@ -749,10 +747,10 @@ A TraceQL query picks spans between `{}`; a trace with a span that matches is fo
 1. **Build it in Grafana.** Dashboards → New → New dashboard; add panels, write the queries, until it looks right. Under Dashboard settings → Variables, add:
    - `datasource`: of type Data source, Type Prometheus. Set every panel's data source to `${datasource}`.
    - The drop-downs it needs, `service` say: of type Query, the query `label_values(http_requests_total{namespace="slot-demo"}, job)`, with Multi-value and Include All on.
-2. **Export its JSON.** Export the JSON from the Export menu at the dashboard's top right, without the option to share it with other Grafana instances (export externally), which turns the data sources into `${DS_…}` inputs. Or take it from the API (with `task k8s:grafana` running):
+2. **Export its JSON.** Export the JSON from the Export menu at the dashboard's top right, without the option to share it with other Grafana instances (export externally), which turns the data sources into `${DS_…}` inputs. Or take it from the API (`-k`: the staging certificate is not trusted):
 
    ```console
-   $ curl -s -u admin:<password> localhost:3000/api/dashboards/uid/<uid> | jq '.dashboard' > dashboard.json
+   $ curl -sk -u admin:<password> https://grafana.<K8S_DOMAIN>/api/dashboards/uid/<uid> | jq '.dashboard' > dashboard.json
    ```
 3. **Tidy the JSON**, as the two existing files are:
    - `uid`: a fixed, readable name such as `slot-demo-wallet`. Grafana knows the dashboard by it, and links use it.

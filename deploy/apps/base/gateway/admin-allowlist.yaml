@@ -1,6 +1,7 @@
-# The admin site answers only the networks listed here: anywhere else gets
-# 403 from the Gateway before the request reaches admin-web, so a stolen
-# password and TOTP code are not enough from outside them. The base fails
+# The admin site and Grafana answer only the networks listed here: anywhere
+# else gets 403 from the Gateway before the request reaches admin-web or
+# Grafana, so a stolen password (and TOTP code) is not enough from outside
+# them. One list for both: whoever runs the back office runs the monitoring. The base fails
 # closed: it allows loopback only, which no request through the Gateway comes
 # from, so every overlay must name its own networks (its offices and VPN, a
 # patch on /spec/authorization/rules/0/principal/clientCIDRs).
@@ -19,6 +20,9 @@ spec:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       name: admin
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: grafana
   authorization:
     defaultAction: Deny
     rules:

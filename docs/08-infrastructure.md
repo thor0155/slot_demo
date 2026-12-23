@@ -221,9 +221,7 @@ task k8s:apply ISSUER=production    # the same, with a certificate browsers trus
 task k8s:upgrade                    # after a release: the same, restarting the services and sites on the new images
 task k8s:hosts                      # the hosts file line for K8S_DOMAIN
 task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes, scrape targets
-task k8s:grafana                    # Grafana on http://localhost:3000, with its admin password: dashboards, metrics, logs, traces
-task k8s:prometheus                 # Prometheus on http://localhost:9090
-task k8s:alertmanager               # Alertmanager on http://localhost:9093
+task k8s:grafana                    # Grafana's address, https://grafana.<K8S_DOMAIN>, and its admin password: dashboards, metrics, logs, traces
 task k8s:mailpit                    # Mailpit on http://localhost:8026: the mails, the alerts' included
 task k8s:alerts:test                # the alerts' promtool tests, in Docker
 task k8s:alloy:check                # Alloy's config is valid and formatted, in Docker
@@ -240,7 +238,7 @@ task k8s:delete:all                 # also the data (the namespace), cert-manage
 The sites need the host names to point at `127.0.0.1` (Docker Desktop serves the Gateway's LoadBalancer on localhost); add to the hosts file (`C:\Windows\System32\drivers\etc\hosts` on Windows, `/etc/hosts` elsewhere):
 
 ```
-127.0.0.1 platform.<K8S_DOMAIN> play.<K8S_DOMAIN> admin.<K8S_DOMAIN>
+127.0.0.1 platform.<K8S_DOMAIN> play.<K8S_DOMAIN> admin.<K8S_DOMAIN> grafana.<K8S_DOMAIN>
 ```
 
 Then the platform site is https://platform.<K8S_DOMAIN> and the back office https://admin.<K8S_DOMAIN> (the development super admin, as in compose). Verification mails: `kubectl port-forward -n slot-demo svc/mailpit 8025` and http://localhost:8025.
@@ -264,7 +262,7 @@ The internal APIs are gRPC on port 9090, which gets no route at all. Services ca
 - **Scraping.** The ServiceMonitor `backend` makes Prometheus read `/metrics` on the HTTP port of auth, game, admin, payment and platform every 30 seconds, each pod behind the Service (the metrics are in [Observability](#observability)). The `job` label is the service. The HTTP ports are open to every pod, so no NetworkPolicy changes. The sites have no metrics.
 - **Storage.** Prometheus keeps 3 days in its pod: a restart of the pod starts the history again. A cluster that must keep it gives `prometheus.prometheusSpec.storageSpec` a volume.
 - **The control plane.** The local cluster's etcd, scheduler, controller manager and kube-proxy are not scraped: they publish no metrics to pods, and the failed scrapes would only raise alerts.
-- **Grafana.** No route reaches it. `task k8s:grafana` forwards it to http://localhost:3000 and prints the password of the user `admin`, a random one the chart keeps in the secret `monitoring-grafana`. The chart's dashboards (Kubernetes, nodes, Prometheus) come with it.
+- **Grafana.** https://grafana.<K8S_DOMAIN>, through slot-demo's Gateway, behind the admin site's allowlist; the user is `admin`, and `task k8s:grafana` prints its password, a random one the chart keeps in the secret `monitoring-grafana`. A route may only send to another namespace's Service that a ReferenceGrant there names: `resources/helm/grafana/reference-grant.yaml`, applied in `monitoring` by `k8s:apply:monitoring`, lets slot-demo's routes reach `monitoring-grafana` and nothing else (`k8s:delete` removes it). The route has no request timeout for Grafana Live's WebSocket (`/api/live/`) and 120 s for the rest, as slow queries pass Envoy's default 15 s. It replaces `kubectl port-forward`, which dropped requests when a dashboard sent many at once ("error creating forwarding stream ... Timeout occurred"). Prometheus and Alertmanager have no address of their own: Grafana has both as data sources, Explore queries Prometheus (`up` shows the scrape targets) and Alerting shows Prometheus's rules and alerts and Alertmanager's alerts and silences. The chart's dashboards (Kubernetes, nodes, Prometheus) come with it.
 
 The project's dashboards are JSON files in `deploy/monitoring/base/dashboards/`, loaded from ConfigMaps labelled `grafana_dashboard=1`:
 

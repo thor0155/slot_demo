@@ -61,8 +61,9 @@ alertmanager:
 
 grafana:
   # the admin password is random, kept in the secret monitoring-grafana
-  # (task k8s:grafana prints it); no route reaches Grafana, task k8s:grafana
-  # forwards it to localhost
+  # (task k8s:grafana prints it); slot-demo's Gateway reaches Grafana at
+  # grafana.K8S_DOMAIN, behind the admin site's allowlist
+  # (resources/helm/grafana/reference-grant.yaml)
   defaultDashboardsTimezone: browser
   # the pods' logs (task k8s:loki:install) and the services' traces (task
   # k8s:tempo:install), next to the stack's Prometheus; the uids are the ones

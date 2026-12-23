@@ -4,15 +4,16 @@
 # stack (kube-prometheus-stack, Loki, Alloy, Tempo) are shared cluster add-ons,
 # never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
-#   task k8s:grafana  Grafana on http://localhost:3000 (and its password):
-#                     the dashboards, the metrics, the logs and the traces
+#   task k8s:grafana  Grafana's address, https://grafana.$K8S_DOMAIN, and its
+#                     password: the dashboards, the metrics, the logs, the
+#                     traces, and Prometheus's and Alertmanager's alerts
 #   task k8s:mailpit  Mailpit on http://localhost:8026: the services' mails
 #                     and slot-demo's alerts
 #   task k8s:alerts:test  the alerts' promtool tests (Docker)
 #   task k8s:alloy:check  Alloy's config is valid and formatted (Docker)
 #   task k8s:upgrade  after a release: k8s:apply, restarting the services on
 #                     the new latest images
-# The sites are https://{platform,play,admin}.$K8S_DOMAIN, a domain of your
+# The sites are https://{platform,play,admin,grafana}.$K8S_DOMAIN, a domain of your
 # own set in .env with the Cloudflare zone it is in (K8S_DNS_ZONE, see
 # .env.example): point them at 127.0.0.1 in the hosts file (task k8s:hosts
 # prints the line). The certificate comes from Let's Encrypt staging unless
@@ -98,7 +99,7 @@ tasks:
     desc: Print the hosts file line that points the sites at the local cluster
     deps: [domain]
     cmds:
-      - cmd: echo "127.0.0.1 platform.{{.DOMAIN}} play.{{.DOMAIN}} admin.{{.DOMAIN}}"
+      - cmd: echo "127.0.0.1 platform.{{.DOMAIN}} play.{{.DOMAIN}} admin.{{.DOMAIN}} grafana.{{.DOMAIN}}"
         silent: true
 
   namespace:
@@ -227,6 +228,8 @@ tasks:
       - task: loki:install
       - task: alloy:install
       - task: tempo:install
+      # lets slot-demo's grafana route reach Grafana's Service
+      - kubectl apply -n {{.MONITORING_NS}} -f resources/helm/grafana/reference-grant.yaml
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/monitoring/overlays/{{.OVERLAY}} | kubectl apply -f -"
 
   monitoring:install:
@@ -274,23 +277,13 @@ tasks:
       - docker run --rm -v "{{.ROOT_DIR}}/resources/helm/alloy:/config" grafana/alloy:{{.ALLOY_VERSION}} fmt /config/config.alloy | diff config.alloy -
 
   grafana:
-    desc: "Grafana on http://localhost:3000 until Ctrl+C: prints the admin user's password, then forwards the port"
+    desc: "Grafana's address (https://grafana.$K8S_DOMAIN, through the Gateway) and the admin user's password"
+    deps: [domain]
     cmds:
       - cmd: >-
-          echo "Grafana: http://localhost:3000  user admin  password
+          echo "Grafana: https://grafana.{{.DOMAIN}}  user admin  password
           $(kubectl get secret -n {{.MONITORING_NS}} monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
         silent: true
-      - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-grafana 3000:80
-
-  prometheus:
-    desc: "Prometheus on http://localhost:9090 until Ctrl+C (its targets: /targets, the alerts: /alerts)"
-    cmds:
-      - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-kube-prometheus-prometheus 9090:9090
-
-  alertmanager:
-    desc: "Alertmanager on http://localhost:9093 until Ctrl+C: the alerts it holds, silences"
-    cmds:
-      - kubectl port-forward -n {{.MONITORING_NS}} svc/monitoring-kube-prometheus-alertmanager 9093:9093
 
   mailpit:
     desc: "Mailpit on http://localhost:8026 until Ctrl+C: the services' mails and slot-demo's alerts (compose's Mailpit keeps 8025)"
@@ -344,6 +337,9 @@ tasks:
           esac
         done
         kubectl delete "${kinds#,}" --all -n {{.NS}} --ignore-not-found --wait=true
+      # the grant that lets slot-demo's route reach Grafana, in the monitoring
+      # namespace (k8s:delete:all removes that namespace)
+      - kubectl delete referencegrant -n {{.MONITORING_NS}} slot-demo-grafana --ignore-not-found
       - kubectl delete clusterissuer slot-demo-letsencrypt-staging slot-demo-letsencrypt-production --ignore-not-found
       - kubectl delete gatewayclass slot-demo --ignore-not-found
       # NACK's CRDs (its chart's crds/, which helm uninstall keeps) are

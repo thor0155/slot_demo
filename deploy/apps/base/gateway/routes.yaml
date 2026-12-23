@@ -54,3 +54,27 @@ spec:
       backendRefs: [{ name: admin-web, port: 80 }]
       timeouts: { request: 0s }
     - backendRefs: [{ name: admin-web, port: 80 }]
+---
+# grafana: the monitoring stack's Grafana (a shared add-on in the monitoring
+# namespace, which lets this route reach its Service: the ReferenceGrant in
+# resources/helm/grafana), behind the admin site's allowlist, then Grafana's
+# own login. Through the Gateway rather than kubectl port-forward, whose
+# tunnel drops requests when a dashboard sends many at once.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+spec:
+  parentRefs:
+    - name: slot-demo
+      sectionName: https
+  hostnames: ["grafana.slot-demo.example.com"]
+  rules:
+    # Grafana Live, a WebSocket open as long as the page: no request timeout
+    - matches: [{ path: { type: PathPrefix, value: /api/live/ } }]
+      backendRefs: [{ name: monitoring-grafana, namespace: monitoring, port: 80 }]
+      timeouts: { request: 0s }
+    # a dashboard's slow queries (Loki over days) take longer than Envoy's
+    # default 15 s
+    - backendRefs: [{ name: monitoring-grafana, namespace: monitoring, port: 80 }]
+      timeouts: { request: 120s }
