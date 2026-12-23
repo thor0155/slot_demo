@@ -234,11 +234,17 @@ tasks:
 
   monitoring:install:
     desc: "Install or upgrade kube-prometheus-stack (Prometheus, Alertmanager, Grafana; a shared cluster add-on) in the monitoring namespace"
+    deps: [domain]
     cmds:
+      # Grafana's root_url is the address the Gateway serves it at: Grafana
+      # Live's WebSocket is refused when the browser's Origin is not it, and
+      # Grafana's links (shares, alert notifications) are made from it
       - >-
         helm upgrade --install monitoring kube-prometheus-stack --repo {{.PROMETHEUS_CHARTS}}
         --version {{.KUBE_PROMETHEUS_STACK_VERSION}} -n {{.MONITORING_NS}} --create-namespace
-        -f resources/helm/kube-prometheus-stack.yaml --wait --timeout 10m
+        -f resources/helm/kube-prometheus-stack.yaml
+        --set 'grafana.grafana\.ini.server.root_url=https://grafana.{{.DOMAIN}}'
+        --wait --timeout 10m
 
   loki:install:
     desc: "Install or upgrade Loki (every pod's logs, a shared cluster add-on) in the monitoring namespace"
