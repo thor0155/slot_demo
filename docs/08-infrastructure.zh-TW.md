@@ -227,13 +227,13 @@ task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各
 task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
 task k8s:prometheus                 # Prometheus 開在 http://localhost:9090
-task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
-task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、它們的 CRD 與 Cloudflare token（會先確認）
+task k8s:delete                     # 移除專案但保留資料：namespace 中 PersistentVolumeClaim 以外的物件、ClusterIssuer、GatewayClass、NACK 的 CRD
+task k8s:delete:all                 # 再加上資料（namespace）、cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、它們的 CRD 與 Cloudflare token（會先確認）
 ```
 
 **憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.<K8S_DOMAIN> 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
 
-**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway、監控 stack 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。刪除 namespace 會刪除其中的 PersistentVolumeClaim 與背後的 local-path volume，所以資料也一併刪除。
+**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway、監控 stack 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。`k8s:delete` 保留資料：它刪除 namespace 中 PersistentVolumeClaim 以外的所有物件（PVC 包括 MySQL 的，以及 NATS 的與其中的 stream），namespace 本身留著。StatefulSet 被刪除時會保留它的 PVC（`whenDeleted: Retain`），所以下一次 `k8s:apply` 會掛回同樣的 volume，玩家、錢包與帳本都還在；這時 MySQL 會略過初始化腳本，所以資料庫密碼必須仍是 `.secrets` 裡的那組。`k8s:delete:all` 會刪除 namespace，連同其中的 PVC 與背後的 local-path volume（storage class 刪除 PVC 時一併刪除 volume），所以資料也一併刪除。
 
 **更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，cert-manager 與 Envoy Gateway 只在缺少時安裝，NATS、NACK 與監控 stack 會升級到 repository 中指定的 chart 版本與 values（修改 `resources/helm/` 後，下次 apply 就會生效），migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 

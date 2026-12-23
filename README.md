@@ -98,7 +98,7 @@ task k8s:status
 task k8s:grafana              # Grafana on http://localhost:3000: the services', internal RPCs', logs and traces dashboards
 ```
 
-First set your own domain in `.env`: `K8S_DOMAIN` (the sites go under it), `K8S_DNS_ZONE` (the Cloudflare zone it is in) and `DNS_API_TOKEN` (see `.env.example`). Point `platform.<K8S_DOMAIN>`, `play.<K8S_DOMAIN>` and `admin.<K8S_DOMAIN>` at `127.0.0.1` in the hosts file (`task k8s:hosts` prints the line), then open https://platform.<K8S_DOMAIN> (back office: https://admin.<K8S_DOMAIN>). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager, Envoy Gateway and monitoring stack. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
+First set your own domain in `.env`: `K8S_DOMAIN` (the sites go under it), `K8S_DNS_ZONE` (the Cloudflare zone it is in) and `DNS_API_TOKEN` (see `.env.example`). Point `platform.<K8S_DOMAIN>`, `play.<K8S_DOMAIN>` and `admin.<K8S_DOMAIN>` at `127.0.0.1` in the hosts file (`task k8s:hosts` prints the line), then open https://platform.<K8S_DOMAIN> (back office: https://admin.<K8S_DOMAIN>). `task k8s:delete` removes the project but keeps its data (the MySQL and NATS volumes) for the next apply; `task k8s:delete:all` also deletes the data, and the shared cert-manager, Envoy Gateway and monitoring stack. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
 
 ### Tests
 
