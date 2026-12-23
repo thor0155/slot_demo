@@ -320,7 +320,8 @@ tasks:
       # the Gateway first, so Envoy Gateway removes its Envoy
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
         ignore_error: true
-      # streams next, while NACK still runs to remove them
+      # streams next, while NACK still runs to remove their resources (whose
+      # finalizer needs it); preventDelete keeps the streams on the server
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
         ignore_error: true
       - cmd: helm uninstall nack -n {{.NS}} --wait

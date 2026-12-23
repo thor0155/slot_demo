@@ -2,12 +2,18 @@
 # app/infra/nats/streams/*.json, which docker compose applies. Streams are
 # infrastructure; the services only publish and subscribe. Keep the two in
 # step when a stream changes.
+#
+# preventDelete: deleting the resource (task k8s:delete) leaves the stream
+# on the server, its messages and durable consumers with it, in the NATS
+# volume that k8s:delete keeps; the next apply's resource takes it over.
+# k8s:delete:all deletes the volume, and the streams with it.
 apiVersion: jetstream.nats.io/v1beta2
 kind: Stream
 metadata:
   name: game
 spec:
   name: GAME
+  preventDelete: true
   subjects: ["game.>"]
   retention: limits
   storage: file
@@ -23,6 +29,7 @@ metadata:
   name: platform
 spec:
   name: PLATFORM
+  preventDelete: true
   subjects: ["platform.>"]
   retention: limits
   storage: file
