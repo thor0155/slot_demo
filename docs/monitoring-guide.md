@@ -271,7 +271,7 @@ Say an alert is wanted when more than a fifth of the logins fail. The steps:
       - series: 'http_requests_total{namespace="slot-demo", job="auth", method="POST", route="/api/auth/v1/login", code="200"}'
         values: "0+5x20"
       - series: 'http_requests_total{namespace="slot-demo", job="auth", method="POST", route="/api/auth/v1/login", code="500"}'
-        values: "0x4 0+5x15"
+        values: "_x5 5+5x14"
     promql_expr_test:
       - expr: sum by (job) (rate(http_requests_total{code=~"5.."}[5m])) / sum by (job) (rate(http_requests_total[5m]))
         eval_time: 15m
@@ -279,10 +279,10 @@ Say an alert is wanted when more than a fifth of the logins fail. The steps:
           - labels: '{job="auth"}'
             value: 0.5
     alert_rule_test:
-      - eval_time: 11m
+      - eval_time: 10m
         alertname: ExampleLoginErrors
         exp_alerts: []
-      - eval_time: 12m
+      - eval_time: 11m
         alertname: ExampleLoginErrors
         exp_alerts:
           - exp_labels: { severity: warning, namespace: slot-demo, job: auth }
@@ -290,7 +290,7 @@ Say an alert is wanted when more than a fifth of the logins fail. The steps:
               summary: "auth: 50% of the logins fail"
 ```
 
-`0x4` is five zeros, t=0 to 4m; `0+5x15` starts at 0 at t=5m, so the first failure is at t=6m. The alert is pending from 7m and firing 5 minutes later, at 12m.
+The failures' counter is written as a real one is: missing for t=0 to 4m (`_x5`), then appearing at t=5m with its first 5 failures already counted (`5+5x14`), as the [pitfalls](#pitfalls) say. `rate()` cannot see those first 5, so the ratio holds from t=6m: the alert is pending from 6m and firing 5 minutes later, at 11m.
 
 **3. Run `task k8s:alerts:test`.**
 
@@ -302,7 +302,7 @@ Say an alert is wanted when more than a fifth of the logins fail. The steps:
 
 ```
   FAILED:
-    alertname: ExampleLoginErrors, time: 11m,
+    alertname: ExampleLoginErrors, time: 10m,
         exp:[
             0:
               Labels:{alertname="ExampleLoginErrors", job="auth", namespace="slot-demo", severity="warning"}
@@ -316,12 +316,12 @@ Say an alert is wanted when more than a fifth of the logins fail. The steps:
 ```yaml
     promql_expr_test:
       - expr: ALERTS
-        eval_time: 11m
+        eval_time: 10m
         exp_samples: []
 ```
 
 ```
-    expr: "ALERTS", time: 11m,
+    expr: "ALERTS", time: 10m,
         got: {__name__="ALERTS", alertname="ExampleLoginErrors", alertstate="pending", job="auth", namespace="slot-demo", severity="warning"} 1E+00
 ```
 

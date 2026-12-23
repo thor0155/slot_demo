@@ -271,7 +271,7 @@ tests:
       - series: 'http_requests_total{namespace="slot-demo", job="auth", method="POST", route="/api/auth/v1/login", code="200"}'
         values: "0+5x20"
       - series: 'http_requests_total{namespace="slot-demo", job="auth", method="POST", route="/api/auth/v1/login", code="500"}'
-        values: "0x4 0+5x15"
+        values: "_x5 5+5x14"
     promql_expr_test:
       - expr: sum by (job) (rate(http_requests_total{code=~"5.."}[5m])) / sum by (job) (rate(http_requests_total[5m]))
         eval_time: 15m
@@ -279,10 +279,10 @@ tests:
           - labels: '{job="auth"}'
             value: 0.5
     alert_rule_test:
-      - eval_time: 11m
+      - eval_time: 10m
         alertname: ExampleLoginErrors
         exp_alerts: []
-      - eval_time: 12m
+      - eval_time: 11m
         alertname: ExampleLoginErrors
         exp_alerts:
           - exp_labels: { severity: warning, namespace: slot-demo, job: auth }
@@ -290,7 +290,7 @@ tests:
               summary: "auth: 50% of the logins fail"
 ```
 
-`0x4` 是 t=0 到 4m 的 5 個 0，`0+5x15` 從 t=5m 的 0 開始，所以第一筆失敗在 t=6m。告警在 7m 進入 pending，5 分鐘後的 12m 變成 firing。
+失敗的 counter 照真實情況寫：t=0 到 4m 不存在（`_x5`），t=5m 才出現，出現時已經算進前 5 筆失敗（`5+5x14`），見[常見的陷阱](#常見的陷阱)。`rate()` 看不到這最初的 5 筆，所以比例從 t=6m 起成立：告警在 6m 進入 pending，5 分鐘後的 11m 變成 firing。
 
 **3. 執行 `task k8s:alerts:test`。**
 
@@ -302,7 +302,7 @@ tests:
 
 ```
   FAILED:
-    alertname: ExampleLoginErrors, time: 11m,
+    alertname: ExampleLoginErrors, time: 10m,
         exp:[
             0:
               Labels:{alertname="ExampleLoginErrors", job="auth", namespace="slot-demo", severity="warning"}
@@ -316,12 +316,12 @@ tests:
 ```yaml
     promql_expr_test:
       - expr: ALERTS
-        eval_time: 11m
+        eval_time: 10m
         exp_samples: []
 ```
 
 ```
-    expr: "ALERTS", time: 11m,
+    expr: "ALERTS", time: 10m,
         got: {__name__="ALERTS", alertname="ExampleLoginErrors", alertstate="pending", job="auth", namespace="slot-demo", severity="warning"} 1E+00
 ```
 
