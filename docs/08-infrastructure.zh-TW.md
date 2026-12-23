@@ -272,7 +272,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 兩個 dashboard 都依 `grpcx` 的分類區分 gRPC 失敗（[07](07-protocol.zh-TW.md#內部-grpc-api)）。**拒絕**是 `grpcx.Refused` 的狀態碼：`InvalidArgument`、`OutOfRange`、`Unauthenticated`、`PermissionDenied`、`NotFound`、`AlreadyExists`、`FailedPrecondition`、`Aborted`、`ResourceExhausted` 與 `Unimplemented`。呼叫沒有被執行，少量出現是正常的。**錯誤**是 `OK` 以外的其他所有狀態碼，例如 `Unknown`、`Internal`、`Unavailable`、`DeadlineExceeded` 與 `Canceled`。結果未知：呼叫可能已經執行，所以呼叫方要以冪等的方式重試，或做補償。HTTP 的錯誤是 5xx；4xx 是呼叫方的錯。
 
-在 Grafana 上修改的 dashboard，下次套用 ConfigMap 時就會被覆蓋。要保留修改，請匯出 JSON（Share → Export）存到 `dashboards/` 再套用。
+Grafana 不能儲存從 ConfigMap 載入的 dashboard：`dashboards/` 裡的 JSON 是唯一的來源。要修改時，在 Grafana 上改好，匯出 JSON 存到 `dashboards/` 再套用（步驟與查詢的寫法見[監控使用說明](monitoring-guide.zh-TW.md#新增或修改儀表板)）。
 
 ### 告警
 
@@ -293,7 +293,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 warning 對應的 critical 告警命名為 `<名稱>Critical`。stack 本身的 inhibition 只比對 namespace 與告警名稱，若共用名稱，某條路由的 critical 會壓住其他所有路由的 warning。`alertmanager-config.yaml` 只在同一路由（job、method、route）或同一呼叫（job、service、method）的 critical 觸發時壓住 warning。counter 第一次出現時就已經算進第一筆錯誤，`increase()` 看不到，所以 warning 也會把時間窗內新出現的 series 算進去，但只限確定是新的：10 分鐘前 Prometheus 抓過它的 pod 卻沒有這條 series，或 pod 的程序是之後才啟動的。至於 Prometheus 只是沒有歷史資料的 series（Prometheus 自己重啟後，資料存在 emptyDir；或抓取中斷過），裡面是更早的錯誤，不會觸發。`alertmanager-config.yaml` 是一個 AlertmanagerConfig：`namespace` label 為 `slot-demo` 的告警（包含 stack 內建、與這個 namespace 的 pod、Deployment、Job 有關的通用告警）走自己的路由；當 slot-demo 自己針對同一服務或 Job 的告警觸發時，會壓住通用的 `TargetDown`、`KubeJobFailed` 與 `KubeJobNotCompleted`。告警會寄到 Mailpit，與各服務的信件放在一起（`task k8s:mailpit`，http://localhost:8026），依告警與服務分組：critical 在觸發期間每小時重寄一次，warning 每 4 小時一次，結束時也會寄信通知。正式叢集的 overlay 會把收件對象換成團隊的信箱、聊天室或 pager。Mailpit 的 NetworkPolicy 允許 `monitoring` namespace 的 Alertmanager 連到它的 SMTP port。
 
-`deploy/monitoring/tests/alerts.test.yaml` 以 promtool 測試每個告警：輸入每分鐘一筆的時間序列，檢查指定時間點應該觸發或不該觸發的告警，以及告警的文字。`task k8s:alerts:test` 用 Docker 執行；`deploy/monitoring` 有變動時，CI 的 `alerts` job 也會執行。新增告警時要一併加上測試。
+`deploy/monitoring/tests/alerts.test.yaml` 以 promtool 測試每個告警：輸入每分鐘一筆的時間序列，檢查指定時間點應該觸發或不該觸發的告警，以及告警的文字。`task k8s:alerts:test` 用 Docker 執行；`deploy/monitoring` 有變動時，CI 的 `alerts` job 也會執行。新增告警時要一併加上測試：測試的寫法，以及怎麼在叢集上確認告警，見[監控使用說明](monitoring-guide.zh-TW.md#用-promtool-測試告警)。
 
 ## CI（GitHub Actions）
 
