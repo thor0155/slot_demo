@@ -7,12 +7,9 @@ import (
 	"slotdemo/payment/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewLimitDao)
 
 type LimitDao interface {
 	// Lock returns the player's limits row locked for the transaction,

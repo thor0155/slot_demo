@@ -17,12 +17,9 @@ import (
 	"slotdemo/pkg/providerapi"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // seenPrefix + ledger ID marks a callback taken; platform retries one for up
 // to a day, so the mark lasts as long.

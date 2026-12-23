@@ -8,12 +8,9 @@ import (
 	"slotdemo/payment/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewOrderDao)
 
 type OrderDao interface {
 	Create(db *gorm.DB, o *entity.PaymentOrder) error

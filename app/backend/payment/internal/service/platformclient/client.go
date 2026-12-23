@@ -13,18 +13,9 @@ import (
 	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/metrics"
-	"github.com/thor0155/go-framework/obj"
 	"google.golang.org/grpc"
-)
-
-var ProvideSet = wire.NewSet(
-	New,
-	ProvideObjects,
-	wire.Bind(new(Wallets), new(*Client)),
-	wire.Bind(new(Deposits), new(*Client)),
 )
 
 // Wallets credits paid orders to player wallets.
@@ -56,11 +47,6 @@ func dial(cfg *config.Config, token infra.InternalToken, opts ...grpc.DialOption
 	}
 	return &Client{conn: cc, wallets: platformv1.NewWalletServiceClient(cc), deposits: platformv1.NewReportServiceClient(cc)}, nil
 }
-
-type Objects obj.Objects
-
-// ProvideObjects lists the connection, so the lifecycle closes it.
-func ProvideObjects(c *Client) Objects { return Objects{c.conn} }
 
 // Close closes the connection (tests; the lifecycle closes it in the
 // service).

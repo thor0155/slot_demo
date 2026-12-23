@@ -22,13 +22,10 @@ import (
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // idPattern is what callers may use as round and transaction IDs. It has no
 // ":", which keeps the IDs settle stores for itself apart from them.

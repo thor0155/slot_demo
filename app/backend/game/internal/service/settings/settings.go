@@ -14,12 +14,9 @@ import (
 	"slotdemo/game/internal/dao/settingd"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 const (
 	keyBets        = "bets"

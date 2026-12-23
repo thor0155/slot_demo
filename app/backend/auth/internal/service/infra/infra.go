@@ -7,7 +7,6 @@ import (
 	"slotdemo/auth/internal/config"
 	"slotdemo/pkg/platform"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/httpx"
@@ -18,16 +17,6 @@ import (
 const RedisPrefix = "auth:"
 
 type InternalToken string
-
-var ProvideSet = wire.NewSet(
-	ProvideVersionStore,
-	wire.Bind(new(authx.TokenVersionStore), new(*authx.RedisVersionStore)),
-	ProvideIssuer,
-	ProvideVerifier,
-	ProvideSecretBox,
-	ProvideInternalToken,
-	ProvideRateLimiter,
-)
 
 func ProvideVersionStore(rdb db.RedisDB) *authx.RedisVersionStore {
 	return authx.NewRedisVersionStore(rdb.Client, RedisPrefix+"tv:")

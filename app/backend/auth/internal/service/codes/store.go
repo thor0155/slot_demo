@@ -13,7 +13,6 @@ import (
 	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/security"
@@ -26,8 +25,6 @@ const (
 	PurposeReset    Purpose = "reset"
 	PurposeNotice   Purpose = "notice" // cooldown only: "already registered" mails
 )
-
-var ProvideSet = wire.NewSet(NewStore)
 
 type Store struct {
 	client      func() redis.UniversalClient

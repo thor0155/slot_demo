@@ -8,13 +8,10 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/go-sql-driver/mysql"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewRoundDao)
 
 // ErrDuplicate is returned by AddTx when the transaction ID, or the debit a
 // rollback reverses, is already taken: by another player's call, since the

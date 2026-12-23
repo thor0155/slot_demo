@@ -28,12 +28,9 @@ import (
 	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/pbx"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
 	"go.uber.org/zap"
 )
-
-var ProvideSet = wire.NewSet(NewService, NewRecords)
 
 // Member statuses, as auth keeps them.
 const (

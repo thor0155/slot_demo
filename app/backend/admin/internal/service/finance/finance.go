@@ -21,11 +21,8 @@ import (
 	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 	"slotdemo/pkg/pbx"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
 	up    *upstream.Services

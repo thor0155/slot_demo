@@ -19,14 +19,11 @@ import (
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/tokens"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Recovery is what a reset needs of the recovery codes (recovery.Service,
 // bound in the service wire set).
