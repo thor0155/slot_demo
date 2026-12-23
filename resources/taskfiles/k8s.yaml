@@ -315,19 +315,35 @@ tasks:
 
   # ------------------------------------------------------------- remove
   delete:
-    desc: "Remove everything of the project: the slot-demo namespace with its data, scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire)"
+    desc: "Remove the project but its data: everything in the slot-demo namespace but the PersistentVolumeClaims (MySQL's and NATS's data, used again by the next k8s:apply), the scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire). k8s:delete:all removes the data too"
     cmds:
       # the Gateway first, so Envoy Gateway removes its Envoy
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
         ignore_error: true
-      # streams next, while NACK still runs to remove them
+      # streams next, while NACK still runs to remove their resources (whose
+      # finalizer needs it); preventDelete keeps the streams on the server
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
         ignore_error: true
       - cmd: helm uninstall nack -n {{.NS}} --wait
         ignore_error: true
       - cmd: helm uninstall nats -n {{.NS}} --wait
         ignore_error: true
-      - kubectl delete ns {{.NS}} --ignore-not-found --wait=true
+      # Everything else in the namespace but its PersistentVolumeClaims (and
+      # the namespace itself), so MySQL's and NATS's data wait for the next
+      # k8s:apply: their StatefulSets keep their claims when deleted
+      # (whenDeleted: Retain), and a new StatefulSet of the same name mounts
+      # them again. k8s:delete:all deletes the namespace, and the data with it.
+      # Shell only, no xargs or grep: on Windows Task runs its own core
+      # utilities, whose xargs has neither -I nor -r.
+      - |
+        kinds=""
+        for k in $(kubectl api-resources --namespaced --verbs=list,delete -o name); do
+          case "$k" in
+            persistentvolumeclaims|events|events.events.k8s.io) ;;
+            *) kinds="$kinds,$k" ;;
+          esac
+        done
+        kubectl delete "${kinds#,}" --all -n {{.NS}} --ignore-not-found --wait=true
       - kubectl delete clusterissuer slot-demo-letsencrypt-staging slot-demo-letsencrypt-production --ignore-not-found
       - kubectl delete gatewayclass slot-demo --ignore-not-found
       # NACK's CRDs (its chart's crds/, which helm uninstall keeps) are
@@ -338,10 +354,12 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager, Envoy Gateway, monitoring stack, Loki, Alloy and Tempo with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Other projects that use them break until they are installed again"
-    prompt: "This also removes cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, monitoring stack, Loki, Alloy and Tempo with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Other projects that use them break until they are installed again"
+    prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
+      # the namespace, with its PersistentVolumeClaims: the data goes
+      - kubectl delete ns {{.NS}} --ignore-not-found --wait=true
       # their cluster roles too, which removing the namespace would leave;
       # Loki's and Tempo's volumes go with the namespace
       - cmd: helm uninstall tempo -n {{.MONITORING_NS}} --wait
@@ -361,7 +379,12 @@ tasks:
       # with the namespace goes the Cloudflare token
       - kubectl delete ns cert-manager --ignore-not-found --wait=true
       # helm uninstall keeps CRDs (and the objects of every project in them)
-      - >-
-        kubectl get crd -o name
-        | grep -E '\.(gateway\.envoyproxy\.io|gateway\.networking\.k8s\.io|gateway\.networking\.x-k8s\.io|cert-manager\.io|monitoring\.coreos\.com)$'
-        | xargs -r kubectl delete --ignore-not-found
+      - |
+        crds=""
+        for c in $(kubectl get crd -o name); do
+          case "$c" in
+            *.gateway.envoyproxy.io|*.gateway.networking.k8s.io|*.gateway.networking.x-k8s.io|*.cert-manager.io|*.monitoring.coreos.com)
+              crds="$crds $c" ;;
+          esac
+        done
+        if [ -n "$crds" ]; then kubectl delete --ignore-not-found $crds; fi
