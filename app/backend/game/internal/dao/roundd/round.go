@@ -7,13 +7,10 @@ import (
 	"slotdemo/game/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewRoundDao)
 
 // RoundFilter selects rounds; zero fields match everything.
 type RoundFilter struct {

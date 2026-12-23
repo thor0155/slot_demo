@@ -10,12 +10,9 @@ import (
 	"slotdemo/game/internal/model"
 	"slotdemo/game/internal/model/entity"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
 	mysql db.MysqlDB

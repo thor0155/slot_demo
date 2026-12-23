@@ -8,11 +8,8 @@ import (
 	"slotdemo/admin/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewRequestDao)
 
 type RequestDao interface {
 	Create(tx *gorm.DB, r *entity.AdjustRequest) error

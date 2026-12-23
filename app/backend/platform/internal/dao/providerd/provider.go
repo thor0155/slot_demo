@@ -8,13 +8,10 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewProviderDao)
 
 type ProviderDao interface {
 	List(db *gorm.DB) ([]*entity.Provider, error)

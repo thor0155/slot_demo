@@ -25,7 +25,6 @@ import (
 	"slotdemo/platform/internal/service/catalog"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/db"
@@ -33,8 +32,6 @@ import (
 	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 const (
 	// keyPrefix + the SHA-256 of the token: a copy of Redis holds no usable token.

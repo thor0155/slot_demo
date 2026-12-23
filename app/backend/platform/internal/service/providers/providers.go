@@ -19,14 +19,11 @@ import (
 	"slotdemo/platform/internal/model/entity"
 	"slotdemo/platform/internal/service/infra"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Secret lengths: a generated secret has 43 characters (32 random bytes).
 const (

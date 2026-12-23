@@ -12,15 +12,12 @@ import (
 	"slotdemo/payment/internal/model/entity"
 	"slotdemo/pkg/reportday"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/ticker"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService, NewWorker)
 
 // Service rebuilds report days and reads the cash report.
 type Service struct {

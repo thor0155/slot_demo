@@ -25,14 +25,11 @@ import (
 	"slotdemo/payment/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/security"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewGateway)
 
 // Query answers: the order's trade, or none when the player never paid nor
 // failed it on the checkout page.

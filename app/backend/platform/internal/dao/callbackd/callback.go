@@ -8,12 +8,9 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewCallbackDao)
 
 type CallbackDao interface {
 	// Add writes callbacks; one already written for its provider and ledger

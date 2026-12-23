@@ -9,12 +9,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/go-sql-driver/mysql"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewReconDao)
 
 // ErrRunning is a run started while one for the same day and kind runs.
 var ErrRunning = errors.New("a run for this day and kind is running")

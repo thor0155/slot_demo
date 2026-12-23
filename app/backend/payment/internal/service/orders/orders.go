@@ -19,19 +19,10 @@ import (
 	"slotdemo/payment/internal/service/platformclient"
 	"slotdemo/pkg/apierr"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-)
-
-var ProvideSet = wire.NewSet(
-	NewMockProvider,
-	wire.Bind(new(Provider), new(*MockProvider)),
-	NewService,
-	NewCreditWorker,
-	NewExpiryWorker,
 )
 
 // creditBatch is how many paid orders one credit worker tick handles.

@@ -9,13 +9,10 @@ import (
 
 	"slotdemo/game/internal/protocol"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/realtime"
 	"github.com/vmihailenco/msgpack/v5"
 	"go.uber.org/zap"
 )
-
-var ProvideSet = wire.NewSet(NewNotifier)
 
 // PlayersGroup holds every connected player session (for the online list).
 const PlayersGroup = "players"

@@ -7,7 +7,6 @@ import (
 	"slotdemo/admin/internal/config"
 	"slotdemo/pkg/platform"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/httpx"
@@ -16,15 +15,6 @@ import (
 
 // RedisPrefix is the admin service's Redis key prefix.
 const RedisPrefix = "admin:"
-
-var ProvideSet = wire.NewSet(
-	ProvideVersionStore,
-	wire.Bind(new(authx.TokenVersionStore), new(*authx.RedisVersionStore)),
-	ProvideIssuer,
-	ProvideVerifier,
-	ProvideSecretBox,
-	ProvideRateLimiter,
-)
 
 func ProvideVersionStore(rdb db.RedisDB) *authx.RedisVersionStore {
 	return authx.NewRedisVersionStore(rdb.Client, RedisPrefix+"tv:")

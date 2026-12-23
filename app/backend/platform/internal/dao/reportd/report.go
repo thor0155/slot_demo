@@ -9,12 +9,9 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewReportDao)
 
 // PeriodPlay is the play of a period (or a game, or a player).
 type PeriodPlay struct {

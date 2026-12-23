@@ -7,12 +7,9 @@ import (
 	"slotdemo/game/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewSettingDao)
 
 type SettingDao interface {
 	All(db *gorm.DB) ([]*entity.Setting, error)

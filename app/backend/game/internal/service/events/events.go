@@ -9,15 +9,12 @@ import (
 	"slotdemo/game/internal/config"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/mq"
 	"github.com/thor0155/go-framework/outbox"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(ProvideStore, NewWriter, ProvideWorker)
 
 // Subjects. Wallet events are platform's (platform.wallet.changed).
 const (

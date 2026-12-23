@@ -14,13 +14,10 @@ import (
 	"slotdemo/admin/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Actions.
 const (

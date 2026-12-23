@@ -14,13 +14,10 @@ import (
 	"slotdemo/platform/internal/service/wallets"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
 	mysql     db.MysqlDB

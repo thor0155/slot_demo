@@ -8,13 +8,10 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/go-sql-driver/mysql"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewCatalogDao)
 
 type CatalogDao interface {
 	// ListGames lists games by sort, then code; hidden ones only if asked.
