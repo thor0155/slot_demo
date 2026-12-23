@@ -115,7 +115,7 @@ loki-0        1/1     Running   0          6m
 tempo-0       1/1     Running   0          5m
 ```
 
-Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs", "Slot demo / Logs" and "Slot demo / Traces". On Prometheus's `/targets`, every pod under `serviceMonitor/slot-demo/backend` is UP.
+Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs", "Slot demo / Logs" and "Slot demo / Traces". In Grafana's Explore, with the Prometheus data source, `up{namespace="slot-demo"}` is 1 for every pod of `serviceMonitor/slot-demo/backend`.
 
 > The services have `/metrics` from the images of 10.1 on. An older image's target is DOWN (404), `SlotDemoServiceDown` keeps firing, and the dashboards have no data. `task k8s:upgrade` after a release brings the new images.
 
@@ -161,7 +161,7 @@ inactive ──condition holds──▶ pending ──held for `for`──▶ fi
                                 └──fails before──▶ inactive (no mail)
 ```
 
-Only `firing` alerts are sent to Alertmanager. Prometheus's `/alerts` page shows each rule's state; so does the built-in series `ALERTS`, whose `alertstate` label is `pending` or `firing`.
+Only `firing` alerts are sent to Alertmanager. Grafana's Alerting → Alert rules shows each rule's state (the Prometheus data source's rules); so does the built-in series `ALERTS`, whose `alertstate` label is `pending` or `firing`.
 
 ### This project's conventions
 
@@ -361,9 +361,9 @@ Then delete it.
 
 promtool shows that the rules' logic is right; on the cluster, check that the rules are loaded and that the alerts reach their receiver.
 
-**1. The rules are loaded, without errors.** Prometheus's `/rules` page lists the groups `slot-demo.money`, `slot-demo.services` and `slot-demo.jobs`, each rule's State OK; an evaluation error shows in the Error column. `/alerts` shows whether each rule is inactive, pending or firing.
+**1. The rules are loaded, without errors.** Grafana's Alerting → Alert rules lists, under the Prometheus data source, the groups `slot-demo.money`, `slot-demo.services` and `slot-demo.jobs`. Each rule shows whether it is normal, pending or firing, and an evaluation error marks its health as error.
 
-**2. The query's value makes sense.** Take a rule's `expr` without its threshold (`> 0.05` and the like), run it on Prometheus's `/query` or in Grafana's Explore, and see how far the real numbers are from the threshold.
+**2. The query's value makes sense.** Take a rule's `expr` without its threshold (`> 0.05` and the like), run it in Grafana's Explore (the Prometheus data source), and see how far the real numbers are from the threshold.
 
 **3. The routing is right.** The Alertmanager container has `amtool`, which says where an alert with given labels goes:
 
@@ -396,7 +396,7 @@ SlotDemoGuideTest  2026-12-23 03:23:31 UTC  routing test  active
 
 About 30 seconds later (the route's group wait), Mailpit (`task k8s:mailpit`) has a mail with the subject `[FIRING:1] SlotDemoGuideTest guide (slot-demo warning)`, and a `[RESOLVED]` one once it ends.
 
-**5. To stop an alert for a while** (it is being dealt with, or the local cluster runs old images): New Silence on Alertmanager's page, or:
+**5. To stop an alert for a while** (it is being dealt with, or the local cluster runs old images): in Grafana's Alerting → Silences, choose the Alertmanager data source and add a silence, or:
 
 ```console
 $ $AM amtool silence add --alertmanager.url=http://localhost:9093 alertname=SlotDemoServiceDown --duration=2h --comment="old images"
@@ -424,7 +424,7 @@ Each service serves these metrics through go-framework's `metrics` package; Prom
 | `up` | gauge | | Made by Prometheus: 1 if the last scrape worked, 0 if not |
 | `kube_*` | various | | kube-state-metrics: pod restarts, Jobs' states, … |
 
-`route` is gin's route pattern (`/api/admin/v1/members/:id`), not the URL, so each ID does not add a series. Prometheus's `/query` completes metric names as you type (`http_`, say); `count by (__name__) ({namespace="slot-demo"})` lists every metric.
+`route` is gin's route pattern (`/api/admin/v1/members/:id`), not the URL, so each ID does not add a series. Grafana's Explore, with the Prometheus data source, completes metric names as you type (`http_`, say); `count by (__name__) ({namespace="slot-demo"})` lists every metric.
 
 ### The basics
 
@@ -797,13 +797,13 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 
 | Symptom | Check |
 |---|---|
-| The dashboards have no data | Are the pods under `serviceMonitor/slot-demo/backend` UP on Prometheus's `/targets`? DOWN with a 404 is an old image without `/metrics`: `task k8s:upgrade` after a release. Run `up{namespace="slot-demo"}` on `/query` to see the series |
+| The dashboards have no data | In Grafana's Explore (Prometheus), is `up{namespace="slot-demo"}` 1 for each pod? 0 is a pod Prometheus cannot scrape; an old image without `/metrics` is one: `task k8s:upgrade` after a release. No series at all: is the ServiceMonitor there (`kubectl get servicemonitor -n slot-demo`)? |
 | No target at all | Is there a `kubectl get servicemonitor -n slot-demo backend`? Does the Service have the `app.kubernetes.io/name` label and a port named `http`? |
 | One panel has no data, the others do | Paste its query in Explore and take conditions out one at a time to find the label that does not match. With a variable set to anything but All, `job=~"$service"` keeps those services only |
 | Grafana has no such dashboard | Is it in `kubectl get cm -n slot-demo -l grafana_dashboard=1`? Any error in `kubectl logs -n monitoring deploy/monitoring-grafana -c grafana-sc-dashboard`? Is the JSON valid (`jq . dashboard.json`)? |
 | A changed dashboard cannot be saved | As it should: see [Changing one](#changing-one) |
-| A rule is not on `/rules` | `kubectl get prometheusrule -n slot-demo`; look for slot-demo's errors in `kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator` |
-| An alert fires, but no mail comes | Is it on Alertmanager's page? (If not, check that `sum by` kept the rule's `namespace` label.) Is it silenced or inhibited (the page says so)? `amtool config routes test` for the route; does Mailpit's NetworkPolicy let Alertmanager in? |
+| A rule is not in Grafana's Alerting → Alert rules | `kubectl get prometheusrule -n slot-demo`; look for slot-demo's errors in `kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator` |
+| An alert fires, but no mail comes | Is it in Grafana's Alerting → Alert groups, with the Alertmanager data source? (If not, check that `sum by` kept the rule's `namespace` label.) Is it silenced or inhibited (the page says so)? `amtool config routes test` for the route; does Mailpit's NetworkPolicy let Alertmanager in? |
 | The critical alert comes, not the warning | As it should: a critical alert for the same route or call holds the warning back |
 | A pod's lines are not in Loki | Does every node run an Alloy (`kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy`)? Does `kubectl logs -n monitoring ds/alloy -c alloy` show `start tailing file` for the pod's files, or errors sending? Does Explore's time range cover the time? |
 | Alloy logs `entry too far behind` | Loki refuses a line over an hour older than the newest of its stream. When the file where Alloy keeps how far it has read is gone (the node's `/var/lib/alloy` cleared), it reads every file again from the start, and the old lines are refused; new lines arrive as before |
