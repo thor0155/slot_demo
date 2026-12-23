@@ -162,7 +162,7 @@ app/backend/
 - `go.work` 只在本機：`task backend:work` 從 `go.work.example` 建立。它把各模組串起來給 gopls 使用，並以 replace 把 go-framework 指向 slot_demo 旁邊的本地 checkout（`../go-framework`），修改框架不必發版就能立即生效。沒有本地 checkout 時，`task backend:work` 會自動移除該 replace，改用已發佈的版本。另一個 replace 固定使用較新的 `google.golang.org/genproto`：cockroachdb/errors 仍依賴舊的單一大模組，在 workspace 下會讓 grpc 與 protovalidate 的 import 出現 ambiguous import（各模組單獨建置時，例如 CI，不受影響）。在加入這個 replace 之前建立的 `go.work` 需要手動補上這行，或刪掉後重新建立。
 - Docker 建置與 `task backend:tidy` 都以 `GOWORK=off` 執行，因此一律使用 `go.mod` 中的 go-framework 版本。
 - 升級框架：先在 go-framework 打 tag 發版，再於 `pkg` 與各服務執行 `go get github.com/thor0155/go-framework@vX.Y.Z`（之後跑 `task backend:tidy`）。
-- Docker 建置的 context 是 `app/backend`，Dockerfile 只複製 `pkg/` 和該服務目錄。
+- Docker 建置的 context 是 `app/backend`。每個映像的建置都在一個共用階段編譯所有服務，BuildKit 為所有映像只建一次，之後各自連結自己的指令（[github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md) 的映像建置快取）。
 
 ## 設定與機密
 
