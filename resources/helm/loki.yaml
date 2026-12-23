@@ -1,3 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/grafana/loki/helm-loki-7.7.0/production/helm/loki/values.schema.json
+# (editors take any file named loki.yaml for Loki's own config, a schema this
+# file of Helm values does not follow: the chart's values schema instead, of
+# the LOKI_CHART_VERSION in resources/taskfiles/k8s.yaml)
 # Values of Loki (task k8s:loki:install): every pod's logs, sent by Alloy
 # (alloy.yaml), stored and searched from Grafana. A shared cluster add-on in
 # the monitoring namespace, next to kube-prometheus-stack.

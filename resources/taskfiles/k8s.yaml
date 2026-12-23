@@ -47,7 +47,7 @@ vars:
   # promtool of the Prometheus the stack runs, for k8s:alerts:test
   PROMETHEUS_VERSION: v3.17.0
   GRAFANA_CHARTS: https://grafana.github.io/helm-charts
-  LOKI_CHART_VERSION: 7.7.0
+  LOKI_CHART_VERSION: 7.7.0 # and the schema line atop resources/helm/loki.yaml
   ALLOY_CHART_VERSION: 1.17.0
   # alloy of the Alloy the chart runs, for k8s:alloy:check
   ALLOY_VERSION: v1.23.0
