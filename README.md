@@ -94,7 +94,7 @@ On Docker Desktop's Kubernetes (kind), with the release images from Docker Hub:
 task k8s:apply                # certificate (Let's Encrypt staging; ISSUER=production for a trusted one), data stores, migrations, services and Gateway, monitoring (needs DNS_API_TOKEN once)
 task k8s:upgrade              # after a release: the same, with the services restarted on the new images
 task k8s:status
-task k8s:grafana              # Grafana on http://localhost:3000: the services' and internal RPCs' dashboards
+task k8s:grafana              # Grafana on http://localhost:3000: the services', internal RPCs' and logs dashboards
 ```
 
 First set your own domain in `.env`: `K8S_DOMAIN` (the sites go under it), `K8S_DNS_ZONE` (the Cloudflare zone it is in) and `DNS_API_TOKEN` (see `.env.example`). Point `platform.<K8S_DOMAIN>`, `play.<K8S_DOMAIN>` and `admin.<K8S_DOMAIN>` at `127.0.0.1` in the hosts file (`task k8s:hosts` prints the line), then open https://platform.<K8S_DOMAIN> (back office: https://admin.<K8S_DOMAIN>). `task k8s:delete` removes the project; `task k8s:delete:all` also the shared cert-manager, Envoy Gateway and monitoring stack. See [docs/08-infrastructure.md](docs/08-infrastructure.md#kubernetes).
