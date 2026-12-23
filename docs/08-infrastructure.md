@@ -176,7 +176,7 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 ## Observability
 
 - Structured logs: zap, JSON on stderr, with `request_id`, `user_id` and, in a recorded trace, `trace_id`. On Kubernetes, Alloy collects every pod's lines into Loki, searched from Grafana ([Logs](#logs)).
-- Traces: each service sends OpenTelemetry spans over OTLP gRPC (go-framework's `tracing`) when `TRACING_ACTIVE` is set, as on Kubernetes, where Tempo keeps them ([Traces](#traces)). Off in docker compose, which has no Tempo: the services still pass the trace context on.
+- Traces: each service sends OpenTelemetry spans over OTLP gRPC (go-framework's `tracing`) when `TRACING_ACTIVE` is set, as on Kubernetes, where Tempo keeps them ([Traces](#traces)). Off by default, as in docker compose, which has no Tempo: off, go-framework installs no OpenTelemetry at all (the plain MySQL driver, no middleware at work), so tracing costs nothing where nothing collects it.
 - Health checks: `/healthz` (alive), `/readyz` (dependencies ready), `/livez`.
 - Metrics: each service serves Prometheus metrics at `/metrics` on its HTTP port (go-framework's `metrics`). They count and time every HTTP request by route and status, every gRPC call it serves, and admin's and payment's gRPC calls to the other services, by method and code, plus the Go runtime and the process. Probes and scrapes are not counted. The Gateway routes only `/api/...` paths, so `/metrics` is reachable inside the cluster only.
 

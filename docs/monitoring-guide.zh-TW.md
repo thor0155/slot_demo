@@ -739,7 +739,7 @@ TraceQL 查詢在 `{}` 裡挑選 span；只要有一個 span 符合，那條 tra
 
 - **指定服務與 span 名稱。** `{resource.service.name = "platform" && name = "…"}` 要讀的 block 比只寫 `{span.http.route = "…"}` 少得多。
 - **時間範圍盡量短。** Tempo 一個 block 一個 block 地搜尋：一小時很快，三天就慢。
-- **有缺口的 trace。** 少了某個服務的 span（沒有 tracing 的舊映像、`TRACING_ACTIVE` 未開），它的子 span 會直接掛在呼叫端底下，或 trace 停在那裡。
+- **提早中斷的 trace。** 沒開 tracing 的服務（舊映像、`TRACING_ACTIVE` 未開）不記錄 span，也不傳遞 trace context：trace 停在呼叫它的那一步，它再往下呼叫的會各自開始新的 trace。
 - **在儀表板用 Tempo。** 表格 panel 選資料來源 `${tempo}`、寫 TraceQL 就能列出 trace，和 Traces 儀表板一樣；`${service:regex}` 把多選變數轉成給 `=~` 用的正規表示式。
 
 ## 新增或修改儀表板

@@ -46,7 +46,7 @@ components:
       connectTimeout: ${MQ_NATS_CONNECT_TIMEOUT:2s}
       drainTimeout: ${MQ_NATS_DRAIN_TIMEOUT:5s}
 
-  # OpenTelemetry trace，送到 Tempo（OTLP gRPC）；未啟用時仍會傳遞收到的 trace context
+  # OpenTelemetry trace，送到 Tempo（OTLP gRPC）；預設關閉，關閉時完全不掛 OpenTelemetry（不記錄也不傳遞 trace context）
   tracing:
     active: ${TRACING_ACTIVE:false}
     serviceName: game

@@ -739,7 +739,7 @@ A TraceQL query picks spans between `{}`; a trace with a span that matches is fo
 
 - **Name the service and the span.** `{resource.service.name = "platform" && name = "…"}` reads far fewer blocks than `{span.http.route = "…"}` alone.
 - **Keep the time range short.** Tempo searches block by block: an hour is quick, three days slow.
-- **A trace with a gap.** A span of a service that is missing (an old image without tracing, `TRACING_ACTIVE` off) leaves its children hanging under the caller, or the trace stopping there.
+- **A trace that stops short.** A service that does not trace (an old image, `TRACING_ACTIVE` off) records no span and passes no trace context on: the trace ends at the call to it, and what it calls in turn starts traces of its own.
 - **Tempo in a dashboard.** A table panel with the data source `${tempo}` and a TraceQL query lists traces, as on the Traces dashboard; `${service:regex}` turns a multi-value variable into a regular expression for `=~`.
 
 ## Adding or changing a dashboard

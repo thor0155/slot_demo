@@ -176,7 +176,7 @@ app/backend/
 ## 可觀測性
 
 - 結構化日誌：zap，以 JSON 格式寫到 stderr，含 `request_id`、`user_id`，在已記錄的 trace 中另有 `trace_id`。在 Kubernetes 上，Alloy 把每個 pod 的日誌收進 Loki，在 Grafana 搜尋（[日誌](#日誌)）。
-- Trace：設定 `TRACING_ACTIVE` 時（例如在 Kubernetes 上），每個服務透過 OTLP gRPC 送出 OpenTelemetry span（go-framework 的 `tracing`），由 Tempo 保存（[Trace](#trace)）。docker compose 沒有 Tempo，所以預設關閉：服務仍會把 trace context 傳下去。
+- Trace：設定 `TRACING_ACTIVE` 時（例如在 Kubernetes 上），每個服務透過 OTLP gRPC 送出 OpenTelemetry span（go-framework 的 `tracing`），由 Tempo 保存（[Trace](#trace)）。預設關閉，docker compose 也是（它沒有 Tempo）：關閉時 go-framework 完全不掛 OpenTelemetry（MySQL 用原本的 driver，middleware 直接跳過），沒有收集端就不必付出成本。
 - 健康檢查：`/healthz`（存活）、`/readyz`（依賴就緒）、`/livez`。
 - 指標：每個服務在自己的 HTTP port 以 `/metrics` 提供 Prometheus 指標（go-framework 的 `metrics`）。內容包括：依路由與狀態碼統計每個 HTTP 請求的次數與耗時；依 method 與狀態碼統計服務收到的每個 gRPC 呼叫，以及 admin 與 payment 呼叫其他服務的 gRPC 呼叫；另有 Go runtime 與 process 的指標。probe 與抓取指標的請求不計入。Gateway 只轉送 `/api/...` 路徑，所以 `/metrics` 只能在叢集內存取。
 
