@@ -332,11 +332,17 @@ tasks:
       # k8s:apply: their StatefulSets keep their claims when deleted
       # (whenDeleted: Retain), and a new StatefulSet of the same name mounts
       # them again. k8s:delete:all deletes the namespace, and the data with it.
-      - >-
-        kubectl api-resources --namespaced --verbs=list,delete -o name
-        | grep -vE '^(persistentvolumeclaims|events|events\.events\.k8s\.io)$'
-        | paste -sd, -
-        | xargs -I{} kubectl delete {} --all -n {{.NS}} --ignore-not-found --wait=true
+      # Shell only, no xargs or grep: on Windows Task runs its own core
+      # utilities, whose xargs has neither -I nor -r.
+      - |
+        kinds=""
+        for k in $(kubectl api-resources --namespaced --verbs=list,delete -o name); do
+          case "$k" in
+            persistentvolumeclaims|events|events.events.k8s.io) ;;
+            *) kinds="$kinds,$k" ;;
+          esac
+        done
+        kubectl delete "${kinds#,}" --all -n {{.NS}} --ignore-not-found --wait=true
       - kubectl delete clusterissuer slot-demo-letsencrypt-staging slot-demo-letsencrypt-production --ignore-not-found
       - kubectl delete gatewayclass slot-demo --ignore-not-found
       # NACK's CRDs (its chart's crds/, which helm uninstall keeps) are
@@ -372,7 +378,12 @@ tasks:
       # with the namespace goes the Cloudflare token
       - kubectl delete ns cert-manager --ignore-not-found --wait=true
       # helm uninstall keeps CRDs (and the objects of every project in them)
-      - >-
-        kubectl get crd -o name
-        | grep -E '\.(gateway\.envoyproxy\.io|gateway\.networking\.k8s\.io|gateway\.networking\.x-k8s\.io|cert-manager\.io|monitoring\.coreos\.com)$'
-        | xargs -r kubectl delete --ignore-not-found
+      - |
+        crds=""
+        for c in $(kubectl get crd -o name); do
+          case "$c" in
+            *.gateway.envoyproxy.io|*.gateway.networking.k8s.io|*.gateway.networking.x-k8s.io|*.cert-manager.io|*.monitoring.coreos.com)
+              crds="$crds $c" ;;
+          esac
+        done
+        if [ -n "$crds" ]; then kubectl delete --ignore-not-found $crds; fi
