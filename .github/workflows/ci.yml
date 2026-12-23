@@ -357,16 +357,20 @@ jobs:
         with:
           version: 3.x
 
-      # Layer cache in the GitHub Actions cache: an image whose code did not
-      # change takes its module download and compiled packages from the cache
-      # and only links again (the build metadata changes on every build). The cache needs a
-      # BuildKit builder (setup-buildx) and the runtime token, which actions
-      # see but run steps do not (ghaction-github-runtime). A compose file
-      # added for this step gives every image its own cache scope, so they do
-      # not overwrite each other. Only pushes to main write the cache (about
-      # 4 GB, of the repository's 10 GB): pull requests read main's, as a
-      # branch can read its base branch's cache, and a copy per pull request
-      # would push main's out.
+      # Layer cache in the GitHub Actions cache. Every image shares the
+      # Dockerfile's module download and its compile stage, which builds all
+      # the services' commands at once; each image then only links (the
+      # build metadata changes on every build). With unchanged go.mod files
+      # the download comes from the cache, and with unchanged code the
+      # compiled packages too. The cache needs a BuildKit builder
+      # (setup-buildx) and the runtime token, which actions see but run steps
+      # do not (ghaction-github-runtime). A compose file added for this step
+      # gives every image the one scope "backend" to read; one image writes
+      # it, as the shared layers are the whole of it (the images' own link
+      # step takes seconds). Only pushes to main write the cache: pull
+      # requests read main's, as a branch can read its base branch's cache,
+      # and a copy per pull request would push main's out of the repository's
+      # 10 GB.
       - uses: docker/setup-buildx-action@v4
       - uses: crazy-max/ghaction-github-runtime@v4
       - name: Cache settings for the images
@@ -376,12 +380,14 @@ jobs:
           cd app
           {
             echo "services:"
+            writer=""
             for s in $(docker compose --profile backend config --format json | jq -r '.services | to_entries[] | select(.value.build) | .key'); do
               echo "  $s:"
               echo "    build:"
-              echo "      cache_from: [\"type=gha,scope=$s\"]"
-              if [ "$WRITE" = true ]; then
-                echo "      cache_to: [\"type=gha,scope=$s,mode=max\"]"
+              echo "      cache_from: [\"type=gha,scope=backend\"]"
+              if [ "$WRITE" = true ] && [ -z "$writer" ]; then
+                writer=$s
+                echo "      cache_to: [\"type=gha,scope=backend,mode=max\"]"
               fi
             done
           } > "$RUNNER_TEMP/compose.cache.yaml"

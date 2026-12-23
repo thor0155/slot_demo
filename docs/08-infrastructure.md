@@ -162,7 +162,7 @@ app/backend/
 - `go.work` is local: `task backend:work` creates it from `go.work.example`. It joins the modules for gopls and replaces go-framework with a checkout next to slot_demo (`../go-framework`), so changes to the framework take effect without a release. Without a checkout, `task backend:work` drops the replace and the released version is used. A second replace pins a later `google.golang.org/genproto`: cockroachdb/errors still requires the old monolithic one, which makes grpc and protovalidate imports ambiguous in a workspace (single modules, as CI builds them, are not affected). A `go.work` created before this replace needs it copied in, or deleted and created again.
 - Docker builds and `task backend:tidy` run with `GOWORK=off`, so they always use the go-framework version in `go.mod`.
 - Upgrading the framework: tag a release in go-framework, then `go get github.com/thor0155/go-framework@vX.Y.Z` in `pkg` and every service (`task backend:tidy` afterwards).
-- The Docker build context is `app/backend`; the Dockerfile copies only `pkg/` and the one service directory.
+- The Docker build context is `app/backend`. Every image's build compiles all the services in one shared stage, which BuildKit builds once for all the images, and then links its own command ([github-actions-guide.md](github-actions-guide.md), the image build cache).
 
 ## Configuration and secrets
 
