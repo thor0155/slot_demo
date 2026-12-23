@@ -1,10 +1,10 @@
-# Monitoring guide: testing the alert rules, and the dashboards
+# Monitoring guide: testing the alert rules, the dashboards, the logs
 
 English | [繁體中文](monitoring-guide.zh-TW.md)
 
-This guide is about using slot-demo's monitoring: what a deployment sets up, how a PrometheusRule's alerts are written and tested with promtool, how to check on the cluster that an alert really reaches its receiver, and how to write a dashboard's queries and add or change a dashboard. The design, and what each alert means, are in [08's Monitoring and Alerts](08-infrastructure.md#monitoring); this guide is the steps.
+This guide is about using slot-demo's monitoring: what a deployment sets up, how a PrometheusRule's alerts are written and tested with promtool, how to check on the cluster that an alert really reaches its receiver, how to write a dashboard's queries and add or change a dashboard, and how to search the logs with LogQL. The design, and what each alert means, are in [08's Monitoring, Alerts and Logs](08-infrastructure.md#monitoring); this guide is the steps.
 
-The commands and outputs here were run on the local cluster (kube-prometheus-stack 96.9.2, Prometheus and promtool v3.17.0, Alertmanager 0.35.1, Grafana 13.4.0).
+The commands and outputs here were run on the local cluster (kube-prometheus-stack 96.9.2, Prometheus and promtool v3.17.0, Alertmanager 0.35.1, Grafana 13.4.0, Loki 3.6.20, Alloy v1.23.0).
 
 ## Contents
 
@@ -14,6 +14,7 @@ The commands and outputs here were run on the local cluster (kube-prometheus-sta
 - [Testing the alerts with promtool](#testing-the-alerts-with-promtool)
 - [Checking the alerts on the cluster](#checking-the-alerts-on-the-cluster)
 - [Dashboard queries (PromQL)](#dashboard-queries-promql)
+- [Logs and LogQL](#logs-and-logql)
 - [Adding or changing a dashboard](#adding-or-changing-a-dashboard)
 - [Troubleshooting](#troubleshooting)
 
@@ -28,13 +29,16 @@ flowchart LR
         AC["AlertmanagerConfig<br/>slot-demo"]
         CM["ConfigMaps<br/>dashboard-*<br/>grafana_dashboard=1"]
         MP["Mailpit"]
+        LOG[("each pod's<br/>log files")]
     end
-    subgraph mon["namespace monitoring (kube-prometheus-stack)"]
+    subgraph mon["namespace monitoring (kube-prometheus-stack, Loki, Alloy)"]
         OP["Prometheus Operator"]
         P["Prometheus"]
         AM["Alertmanager"]
         SC["Grafana sidecar"]
         G["Grafana"]
+        AL["Alloy<br/>(one per node)"]
+        LK["Loki"]
     end
     OP -->|"reads, turns into config"| SM & PR & AC
     P -->|"scrapes every 30s"| SVC
@@ -43,9 +47,12 @@ flowchart LR
     SC -->|"watches"| CM
     SC -->|"writes files"| G
     G -->|"PromQL"| P
+    AL -->|"reads"| LOG
+    AL -->|"sends"| LK
+    G -->|"LogQL"| LK
 ```
 
-Arrows point from the caller to the called. The project's own settings are all in `deploy/monitoring`, as plain Kubernetes objects. The Prometheus Operator turns the ServiceMonitor, PrometheusRule and AlertmanagerConfig into Prometheus's and Alertmanager's config files, so their config is never edited directly.
+Arrows point from the caller to the called. The log files are on the node (`/var/log/pods`), not in a namespace; the drawing puts them in slot-demo as the output of its pods. The project's own settings are all in `deploy/monitoring`, as plain Kubernetes objects. The Prometheus Operator turns the ServiceMonitor, PrometheusRule and AlertmanagerConfig into Prometheus's and Alertmanager's config files, so their config is never edited directly.
 
 | File | What it holds |
 |---|---|
@@ -55,13 +62,15 @@ Arrows point from the caller to the called. The project's own settings are all i
 | `deploy/monitoring/base/dashboards/*.json` | The Grafana dashboards |
 | `deploy/monitoring/base/kustomization.yaml` | Puts the files above together; the dashboards become ConfigMaps here |
 | `deploy/monitoring/tests/alerts.test.yaml` | The promtool tests of the alert rules |
-| `resources/helm/kube-prometheus-stack.yaml` | The stack's own settings (retention, resources, which namespaces' rules are read) |
+| `resources/helm/kube-prometheus-stack.yaml` | The stack's own settings (retention, resources, which namespaces' rules are read, Grafana's Loki data source) |
+| `resources/helm/loki.yaml` | Loki's settings (one process, 72 hours, its volume) |
+| `resources/helm/alloy.yaml`, `resources/helm/alloy/config.alloy` | How Alloy runs, and how it reads the logs and which labels it adds |
 
 ## What a deployment sets up
 
 The last step of `task k8s:apply` (and of `task k8s:upgrade` after a release) is `task k8s:apply:monitoring`. It does two things:
 
-1. Installs or upgrades kube-prometheus-stack in the `monitoring` namespace with Helm (only an upgrade once it is there).
+1. Installs or upgrades kube-prometheus-stack, Loki and Alloy in the `monitoring` namespace with Helm (only an upgrade once they are there).
 2. Builds `deploy/monitoring/overlays/local` with kustomize and applies it with `kubectl apply`.
 
 Once applied, the following appear with nothing more to do:
@@ -72,6 +81,7 @@ Once applied, the following appear with nothing more to do:
 | The alert rules are evaluated | The Operator reads the PrometheusRule, writes it as a Prometheus rule file and has Prometheus reload. The stack's `ruleSelectorNilUsesHelmValues: false` makes it read every namespace's rules, not only those labelled with its Helm release |
 | Alerts are mailed to Mailpit | The Operator merges the AlertmanagerConfig into Alertmanager's config and adds a `namespace="slot-demo"` matcher to it, so only this namespace's alerts take this route |
 | Grafana has slot-demo's dashboards | See below |
+| Every pod's logs reach Loki | Alloy reads the pods' log files on each node and sends them to Loki; Grafana has the data source `Loki` |
 
 **How the dashboards load.** The `configMapGenerator` of `kustomization.yaml` makes a ConfigMap of each JSON file (`dashboard-services`, for one) and labels it `grafana_dashboard: "1"`. The Grafana pod has a sidecar container, `grafana-sc-dashboard`, that watches the ConfigMaps with this label in **every namespace**, writes their contents as files under `/tmp/dashboards/` and tells Grafana to reload. Grafana loads them as provisioned dashboards, in the General folder. It takes a few seconds, with no restart of Grafana.
 
@@ -79,7 +89,7 @@ Once applied, the following appear with nothing more to do:
 
 | Command | URL | For |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | The dashboards. The command prints `admin`'s password first |
+| `task k8s:grafana` | http://localhost:3000 | The dashboards, and Explore for metrics and logs. The command prints `admin`'s password first |
 | `task k8s:prometheus` | http://localhost:9090 | `/targets` scrape status, `/rules` the rules, `/alerts` the alerts, `/query` to try queries |
 | `task k8s:alertmanager` | http://localhost:9093 | The alerts it holds, silences |
 | `task k8s:mailpit` | http://localhost:8026 | The alert mails, and the services' mails |
@@ -91,10 +101,15 @@ $ kubectl get servicemonitor,prometheusrule,alertmanagerconfig -n slot-demo
 $ kubectl get cm -n slot-demo -l grafana_dashboard=1
 NAME                      DATA   AGE
 dashboard-internal-rpcs   1      18h
+dashboard-logs            1      5m
 dashboard-services        1      18h
+$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy)'
+NAME          READY   STATUS    RESTARTS   AGE
+alloy-hfs5k   2/2     Running   0          5m
+loki-0        1/1     Running   0          6m
 ```
 
-Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services" and "Slot demo / Internal RPCs". On Prometheus's `/targets`, every pod under `serviceMonitor/slot-demo/backend` is UP.
+Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs" and "Slot demo / Logs". On Prometheus's `/targets`, every pod under `serviceMonitor/slot-demo/backend` is UP.
 
 > The services have `/metrics` from the images of 10.1 on. An older image's target is DOWN (404), `SlotDemoServiceDown` keeps firing, and the dashboards have no data. `task k8s:upgrade` after a release brings the new images.
 
@@ -489,6 +504,120 @@ A panel's Legend takes templates such as `{{job}} {{route}}`, so the legend show
 
 (The `\|` in the table is Markdown's escape: copy it as `|`.) A trailing `> 0` drops the series at 0, drawing only those with errors.
 
+## Logs and LogQL
+
+### Where to look
+
+- **The Slot demo / Logs dashboard.** Pick the App and Level at the top, and type what to find in Search (a regular expression, any case). The top half is the lines by app and the errors and warnings; the bottom half is the lines themselves, newest first: open one for its labels and JSON fields. **Logs** at the top right of the Services dashboard brings you here with the same time range and service.
+- **Explore.** Explore in Grafana's menu, with the data source `Loki`, takes any LogQL. Builder mode puts a query together from pickers; Code mode is for writing it.
+
+### Labels and fields
+
+Every line has these labels, which Alloy adds:
+
+| Label | Example | Meaning |
+|---|---|---|
+| `namespace` | `slot-demo` | The pod's namespace. Alloy collects every namespace, so a query always starts with it |
+| `app` | `platform`, `mysql`, `admin-web` | The pod's `app.kubernetes.io/name`, else its `app` label. For slot-demo's services, the same as Prometheus's `job` |
+| `pod`, `container` | `platform-75bc476fdb-z6qgp`, `platform` | |
+| `stream` | `stderr`, `stdout` | The services' zap logs go to stderr |
+| `service_name` | `platform` | Loki's own, from `app` |
+
+Loki also finds each line's level, kept as `detected_level` (`error`, `warn`, `info`, `debug`, `fatal`, or `unknown` when it cannot tell). It is not a label but metadata on each line, filtered with `| detected_level="error"`.
+
+The services log zap's JSON. Each HTTP request is a line such as:
+
+```json
+{"level":"info","ts":1797998422.68,"caller":"zap@v1.1.7/zap.go:125","msg":"/api/platform/v1/announcements","status":404,"method":"GET","path":"/api/platform/v1/announcements","query":"","ip":"127.0.0.1","user-agent":"curl/8.6.0","latency":0.000000939,"time":"2026-12-23T04:00:22Z","request_id":"ad0613ed-fa67-439a-91c2-671c96ba14cb"}
+```
+
+Fields such as `status`, `method`, `path`, `latency` (seconds) and `request_id` are not labels: `| json` takes them out when a query runs.
+
+### The basics
+
+A LogQL query reads left to right: labels pick the streams, then each stage filters or parses.
+
+**1. Pick the streams (always).** The same `{}` as PromQL; the more precise, the faster:
+
+```logql
+{namespace="slot-demo", app="platform"}
+{namespace="slot-demo", app=~"auth|platform"}
+```
+
+**2. Filter by text.** `|=` contains, `!=` does not, `|~` matches a regular expression, `!~` does not. It is the fastest filter, so narrow with it first:
+
+```logql
+{namespace="slot-demo"} |= "ad0613ed-fa67-439a-91c2-671c96ba14cb"
+{namespace="slot-demo", app="payment"} |~ "(?i)timeout|deadline"
+{namespace="slot-demo", app="platform"} != "/readyz"
+```
+
+**3. Parse the JSON and filter by field.** `| json` makes each JSON field a label to filter on (a `-` in a name, as in `user-agent`, becomes `_`). Numbers compare:
+
+```logql
+{namespace="slot-demo", app="platform"} | json | status >= 400
+{namespace="slot-demo"} | json | level="error"
+{namespace="slot-demo"} | detected_level=~"error|fatal"
+```
+
+**4. Rewrite what is shown.** `line_format` builds a new line from the fields, easier to read than the whole JSON:
+
+```logql
+{namespace="slot-demo", app="platform"} | json | path=~"/api/platform/.*"
+  | line_format "{{.status}} {{.method}} {{.path}} {{.latency}}s"
+```
+
+```
+404 GET /api/platform/v1/announcements 0.000000939s
+```
+
+### Numbers from logs
+
+Wrapped in a function, a log query gives time series as PromQL does, to draw or to alert on:
+
+| Function | Meaning |
+|---|---|
+| `count_over_time({…}[5m])` | Lines per 5 minutes |
+| `rate({…}[5m])` | Lines per second |
+| `sum by (label) (…)` | Summed by labels, as in PromQL |
+| `quantile_over_time(0.99, {…} \| json \| unwrap latency [5m]) by (app)` | A quantile of a numeric field |
+
+```logql
+sum by (app) (count_over_time({namespace="slot-demo"} | detected_level=~"error|fatal" [1h]))
+sum by (status) (count_over_time({namespace="slot-demo", app="platform"} | json | __error__="" | status != "" [30m]))
+topk(3, sum by (app) (rate({namespace="slot-demo"}[5m])))
+```
+
+`| json` labels a line that is not JSON (a Go stack trace after a crash, say) with `__error__`. Showing lines, that does no harm; counting, a line with an error fails the whole query, so filter them out with `| __error__=""`.
+
+Prometheus already counts the requests, errors and latency, cheaper and more precisely than logs can. Counting from logs is for what Prometheus does not have, such as how often an error message appears.
+
+### Queries you will want
+
+| To see | Query |
+|---|---|
+| A service's lines | `{namespace="slot-demo", app="platform"}` |
+| slot-demo's errors | `{namespace="slot-demo"} \| detected_level=~"error\|fatal"` |
+| A request's lines in a service | `{namespace="slot-demo"} \|= "<request_id>"` |
+| Requests answered with a 5xx | `{namespace="slot-demo"} \| json \| status >= 500` |
+| Slow requests (over a second) | `{namespace="slot-demo"} \| json \| latency > 1` |
+| What a player did | `{namespace="slot-demo"} \|= "<user_id>"` |
+| A pod's lines before it restarted | `{namespace="slot-demo", pod="<pod name>"}`, with the time range before the restart |
+| The database's lines | `{namespace="slot-demo", app="mysql"}` |
+
+(The `\|` in the table is Markdown's escape: copy it as `|`.)
+
+**Following a request.** Every API answer carries an `X-Request-Id` header. With it, `|= "<request_id>"` finds the request's lines in the service, the errors it logged included. The id stays within one service; when the request calls another service, following it across them comes with 10.4's traces.
+
+**A pod that is gone.** `kubectl logs` reads pods that still exist (`--previous` for the container before the last restart); Loki keeps 72 hours of every pod, those deleted or replaced and the finished Jobs' included.
+
+### Tips
+
+- **Narrow with labels and text before `| json`.** Loki reads every line it picked to parse it, so `{namespace="slot-demo"} | json | status >= 500` is slow over a long range; with `app="platform"` or `|= "\"status\":5"` it is much faster.
+- **Keep the time range short.** Logs are far more than metrics: a week costs much more than an hour.
+- **Search in any case** with `|~ "(?i)…"`. The dashboard's Search does it already.
+- **Loki in a dashboard.** Panels take the data source from a variable (`${loki}` on the Logs dashboard), and count over `[$__auto]`, which Grafana chooses from the time range. Adding a dashboard goes as for Prometheus ([next section](#adding-or-changing-a-dashboard)).
+
 ## Adding or changing a dashboard
 
 ### Adding one
@@ -554,4 +683,7 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | A rule is not on `/rules` | `kubectl get prometheusrule -n slot-demo`; look for slot-demo's errors in `kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator` |
 | An alert fires, but no mail comes | Is it on Alertmanager's page? (If not, check that `sum by` kept the rule's `namespace` label.) Is it silenced or inhibited (the page says so)? `amtool config routes test` for the route; does Mailpit's NetworkPolicy let Alertmanager in? |
 | The critical alert comes, not the warning | As it should: a critical alert for the same route or call holds the warning back |
+| A pod's lines are not in Loki | Does every node run an Alloy (`kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy`)? Does `kubectl logs -n monitoring ds/alloy -c alloy` show `start tailing file` for the pod's files, or errors sending? Does Explore's time range cover the time? |
+| Alloy logs `entry too far behind` | Loki refuses a line over an hour older than the newest of its stream. When the file where Alloy keeps how far it has read is gone (the node's `/var/lib/alloy` cleared), it reads every file again from the start, and the old lines are refused; new lines arrive as before |
+| An Explore query fails over `__error__` | A counting query met a line that is not JSON: add `\| __error__=""` after `\| json` |
 | `task k8s:alerts:test` fails | See [Reading a failure](#reading-a-failure). If Git Bash rewrites Docker's paths, check that the task sets `MSYS_NO_PATHCONV=1` |

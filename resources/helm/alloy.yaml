@@ -1,0 +1,43 @@
+# Values of Grafana Alloy (task k8s:alloy:install): on every node, it reads
+# the log files of the node's pods and sends them to Loki (loki.yaml). A
+# shared cluster add-on in the monitoring namespace: it collects every
+# namespace's pods, not slot-demo's only.
+#
+# What it does with the logs is alloy/config.alloy, handed to the chart with
+# --set-file alloy.configMap.content.
+controller:
+  type: daemonset
+  volumes:
+    extra:
+      - name: data
+        hostPath:
+          path: /var/lib/alloy
+          type: DirectoryOrCreate
+
+alloy:
+  # the pods' log files on the node: /var/log/pods, read only
+  mounts:
+    varlog: true
+    extra:
+      - name: data
+        mountPath: /var/lib/alloy/data
+  # where it has read each file up to, on the node: a new Alloy pod (an
+  # upgrade, a restart) carries on from there rather than sending every
+  # file again
+  storagePath: /var/lib/alloy/data
+  # no usage reports to Grafana Labs
+  enableReporting: false
+  # sized from what it used on the local cluster: [117Mi]; grows with the
+  # pods of the node
+  resources:
+    requests: { cpu: 20m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+configReloader:
+  resources: # [13Mi]
+    requests: { cpu: 1m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
+# Prometheus scrapes Alloy's own metrics (lines read and sent, errors)
+serviceMonitor:
+  enabled: true

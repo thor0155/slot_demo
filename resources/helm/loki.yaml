@@ -1,0 +1,80 @@
+# Values of Loki (task k8s:loki:install): every pod's logs, sent by Alloy
+# (alloy.yaml), stored and searched from Grafana. A shared cluster add-on in
+# the monitoring namespace, next to kube-prometheus-stack.
+#
+# One process does it all (SingleBinary), keeping its index and chunks on its
+# own volume: enough for a local cluster's few hundred lines a minute. A real
+# one moves to SimpleScalable with object storage (S3, GCS) and more
+# replicas; the queries and Alloy stay the same.
+deploymentMode: SingleBinary
+
+loki:
+  # one tenant: no X-Scope-OrgID header to send, from Alloy or Grafana
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  # as long as Prometheus keeps its metrics (kube-prometheus-stack.yaml); the
+  # compactor deletes what is older
+  limits_config:
+    retention_period: 72h
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+
+singleBinary:
+  replicas: 1
+  # the logs outlive a restart of Loki, unlike Prometheus's metrics: a
+  # volume, sized for the three days
+  persistence:
+    size: 5Gi
+  # sized from what it used on the local cluster: [195Mi] reading every
+  # pod's files at its first start
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 768Mi }
+  extraEnv:
+    - name: GOMEMLIMIT
+      value: 640MiB
+
+# Grafana and Alloy reach Loki's own service: no nginx in front, no caches
+# (memcached wants gigabytes), no canary or Helm test pods
+gateway: { enabled: false }
+chunksCache: { enabled: false }
+resultsCache: { enabled: false }
+lokiCanary: { enabled: false }
+test: { enabled: false }
+# the sidecar loading alerting rules for Loki's ruler from ConfigMaps
+# ([71Mi]): the alerts are Prometheus's (deploy/monitoring)
+sidecar:
+  rules:
+    enabled: false
+
+# Prometheus scrapes Loki's own metrics (ingestion, queries)
+monitoring:
+  serviceMonitor:
+    enabled: true
+
+# none of the other modes' components
+backend: { replicas: 0 }
+read: { replicas: 0 }
+write: { replicas: 0 }
+ingester: { replicas: 0 }
+querier: { replicas: 0 }
+queryFrontend: { replicas: 0 }
+queryScheduler: { replicas: 0 }
+distributor: { replicas: 0 }
+compactor: { replicas: 0 }
+indexGateway: { replicas: 0 }
+bloomCompactor: { replicas: 0 }
+bloomGateway: { replicas: 0 }

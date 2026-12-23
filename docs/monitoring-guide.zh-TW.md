@@ -1,10 +1,10 @@
-# 監控使用說明：告警規則的測試與儀表板
+# 監控使用說明：告警規則的測試、儀表板與日誌
 
 [English](monitoring-guide.md) | 繁體中文
 
-這份文件說明怎麼使用 slot-demo 的監控：部署後會有什麼、PrometheusRule 告警規則怎麼寫、怎麼用 promtool 測試、怎麼在叢集上確認告警真的寄得出去，以及怎麼寫儀表板的查詢、怎麼新增或修改儀表板。設計與每個告警的意義在 [08 的監控與告警](08-infrastructure.zh-TW.md#監控)；這裡講的是操作步驟。
+這份文件說明怎麼使用 slot-demo 的監控：部署後會有什麼、PrometheusRule 告警規則怎麼寫、怎麼用 promtool 測試、怎麼在叢集上確認告警真的寄得出去，怎麼寫儀表板的查詢、怎麼新增或修改儀表板，以及怎麼用 LogQL 搜尋日誌。設計與每個告警的意義在 [08 的監控、告警與日誌](08-infrastructure.zh-TW.md#監控)；這裡講的是操作步驟。
 
-文中的指令與輸出都在本機叢集（kube-prometheus-stack 96.9.2、Prometheus／promtool v3.17.0、Alertmanager 0.35.1、Grafana 13.4.0）上實際執行過。
+文中的指令與輸出都在本機叢集（kube-prometheus-stack 96.9.2、Prometheus／promtool v3.17.0、Alertmanager 0.35.1、Grafana 13.4.0、Loki 3.6.20、Alloy v1.23.0）上實際執行過。
 
 ## 目錄
 
@@ -14,6 +14,7 @@
 - [用 promtool 測試告警](#用-promtool-測試告警)
 - [在叢集上確認告警](#在叢集上確認告警)
 - [儀表板的查詢（PromQL）](#儀表板的查詢promql)
+- [日誌與 LogQL](#日誌與-logql)
 - [新增或修改儀表板](#新增或修改儀表板)
 - [疑難排解](#疑難排解)
 
@@ -28,13 +29,16 @@ flowchart LR
         AC["AlertmanagerConfig<br/>slot-demo"]
         CM["ConfigMap<br/>dashboard-*<br/>grafana_dashboard=1"]
         MP["Mailpit"]
+        LOG[("每個 pod 的<br/>日誌檔")]
     end
-    subgraph mon["namespace monitoring（kube-prometheus-stack）"]
+    subgraph mon["namespace monitoring（kube-prometheus-stack、Loki、Alloy）"]
         OP["Prometheus Operator"]
         P["Prometheus"]
         AM["Alertmanager"]
         SC["Grafana sidecar"]
         G["Grafana"]
+        AL["Alloy<br/>（每個節點一個）"]
+        LK["Loki"]
     end
     OP -->|"讀取，轉成設定"| SM & PR & AC
     P -->|"每 30 秒抓取"| SVC
@@ -43,9 +47,12 @@ flowchart LR
     SC -->|"監看"| CM
     SC -->|"寫入檔案"| G
     G -->|"PromQL"| P
+    AL -->|"讀取"| LOG
+    AL -->|"送出"| LK
+    G -->|"LogQL"| LK
 ```
 
-箭頭從呼叫方指向被呼叫方。專案自己的設定都在 `deploy/monitoring`，是一般的 Kubernetes 物件；Prometheus Operator 把 ServiceMonitor、PrometheusRule、AlertmanagerConfig 轉成 Prometheus 與 Alertmanager 的設定檔，所以不需要直接改它們的設定。
+箭頭從呼叫方指向被呼叫方。日誌檔其實在節點上（`/var/log/pods`），不在 namespace 裡；圖上畫在 slot-demo 只是表示它們是 slot-demo 各 pod 的輸出。專案自己的設定都在 `deploy/monitoring`，是一般的 Kubernetes 物件；Prometheus Operator 把 ServiceMonitor、PrometheusRule、AlertmanagerConfig 轉成 Prometheus 與 Alertmanager 的設定檔，所以不需要直接改它們的設定。
 
 | 檔案 | 內容 |
 |---|---|
@@ -55,13 +62,15 @@ flowchart LR
 | `deploy/monitoring/base/dashboards/*.json` | Grafana 儀表板 |
 | `deploy/monitoring/base/kustomization.yaml` | 把上面的檔案組起來；儀表板在這裡變成 ConfigMap |
 | `deploy/monitoring/tests/alerts.test.yaml` | 告警規則的 promtool 測試 |
-| `resources/helm/kube-prometheus-stack.yaml` | stack 本身的設定（保留天數、資源、哪些 namespace 的規則會被讀取） |
+| `resources/helm/kube-prometheus-stack.yaml` | stack 本身的設定（保留天數、資源、哪些 namespace 的規則會被讀取、Grafana 的 Loki 資料來源） |
+| `resources/helm/loki.yaml` | Loki 的設定（單一程序、保留 72 小時、volume） |
+| `resources/helm/alloy.yaml`、`resources/helm/alloy/config.alloy` | Alloy 的部署方式，以及它怎麼讀日誌、加上哪些 label |
 
 ## 部署後就有的東西
 
 `task k8s:apply`（或發版後的 `task k8s:upgrade`）最後一步是 `task k8s:apply:monitoring`，它做兩件事：
 
-1. 用 Helm 安裝或升級 kube-prometheus-stack 到 `monitoring` namespace（已經裝好就只做升級）。
+1. 用 Helm 安裝或升級 kube-prometheus-stack、Loki、Alloy 到 `monitoring` namespace（已經裝好就只做升級）。
 2. 用 kustomize 組出 `deploy/monitoring/overlays/local`，再 `kubectl apply`。
 
 套用之後，不需要再做任何事，下面這些就會自動出現：
@@ -72,6 +81,7 @@ flowchart LR
 | 告警規則生效 | Operator 讀到 PrometheusRule，寫成 Prometheus 的規則檔並讓 Prometheus 重新載入。stack 的 `ruleSelectorNilUsesHelmValues: false` 讓它讀取所有 namespace 的規則，不只帶有 Helm release label 的 |
 | 告警寄到 Mailpit | Operator 把 AlertmanagerConfig 併入 Alertmanager 的設定，並自動加上 `namespace="slot-demo"` 的條件，所以只有這個 namespace 的告警走這條路由 |
 | Grafana 有 slot-demo 的儀表板 | 見下方 |
+| 每個 pod 的日誌進到 Loki | Alloy 在每個節點讀取 pod 的日誌檔送到 Loki；Grafana 有資料來源 `Loki` |
 
 **儀表板怎麼自動載入。** `kustomization.yaml` 的 `configMapGenerator` 把每個 JSON 檔變成一個 ConfigMap（例如 `dashboard-services`），並加上 label `grafana_dashboard: "1"`。Grafana pod 裡有一個 sidecar 容器 `grafana-sc-dashboard`，它監看**所有 namespace** 帶有這個 label 的 ConfigMap，把內容寫成 `/tmp/dashboards/` 下的檔案，再通知 Grafana 重新載入。Grafana 以「provisioned dashboard」的形式載入它們，放在 General 資料夾。整個過程只要幾秒，不必重啟 Grafana。
 
@@ -79,7 +89,7 @@ flowchart LR
 
 | 指令 | 網址 | 用途 |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | 儀表板。指令會先印出 `admin` 的密碼 |
+| `task k8s:grafana` | http://localhost:3000 | 儀表板、Explore（查指標與日誌）。指令會先印出 `admin` 的密碼 |
 | `task k8s:prometheus` | http://localhost:9090 | `/targets` 抓取狀態、`/rules` 規則、`/alerts` 告警、`/query` 試查詢 |
 | `task k8s:alertmanager` | http://localhost:9093 | 目前的告警、靜音（silence） |
 | `task k8s:mailpit` | http://localhost:8026 | 告警信與服務寄出的信 |
@@ -91,10 +101,15 @@ $ kubectl get servicemonitor,prometheusrule,alertmanagerconfig -n slot-demo
 $ kubectl get cm -n slot-demo -l grafana_dashboard=1
 NAME                      DATA   AGE
 dashboard-internal-rpcs   1      18h
+dashboard-logs            1      5m
 dashboard-services        1      18h
+$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy)'
+NAME          READY   STATUS    RESTARTS   AGE
+alloy-hfs5k   2/2     Running   0          5m
+loki-0        1/1     Running   0          6m
 ```
 
-在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」與「Slot demo / Internal RPCs」。在 Prometheus 的 `/targets`，`serviceMonitor/slot-demo/backend` 底下的每個 pod 都應該是 UP。
+在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」與「Slot demo / Logs」。在 Prometheus 的 `/targets`，`serviceMonitor/slot-demo/backend` 底下的每個 pod 都應該是 UP。
 
 > 服務的映像要是 10.1 以後的版本才有 `/metrics`。舊映像的 target 會是 DOWN（404），`SlotDemoServiceDown` 會一直觸發，儀表板也沒有資料。發版後執行 `task k8s:upgrade` 就會換成新映像。
 
@@ -489,6 +504,120 @@ sum by (job) (http_requests_started_total{namespace="slot-demo"}) - sum by (job)
 
 （表格裡的 `\|` 是 Markdown 的跳脫，複製時寫成 `|`。）查詢結尾的 `> 0` 會濾掉值為 0 的 series，只畫出真的有錯誤的那些。
 
+## 日誌與 LogQL
+
+### 在哪裡看
+
+- **Slot demo / Logs 儀表板。** 上方選 App、Level，在 Search 輸入要找的文字（正規表示式，不分大小寫）。上半部是依 app 的行數與錯誤、警告的數量，下半部是日誌本身，最新的在上面；點一行可以展開它的 label 與 JSON 欄位。在 Services 儀表板右上角按 **Logs**，會帶著相同的時間範圍與服務過來。
+- **Explore。** Grafana 左側選單的 Explore，資料來源選 `Loki`，可以寫任意的 LogQL。Builder 模式可以用選的組出查詢，Code 模式直接寫。
+
+### label 與欄位
+
+每一行日誌有這些 label（Alloy 加上的）：
+
+| label | 例子 | 說明 |
+|---|---|---|
+| `namespace` | `slot-demo` | pod 的 namespace。Alloy 收集所有 namespace，所以查詢一律從它開始 |
+| `app` | `platform`、`mysql`、`admin-web` | pod 的 `app.kubernetes.io/name`，沒有就用 `app` label。slot-demo 的服務和 Prometheus 的 `job` 相同 |
+| `pod`、`container` | `platform-75bc476fdb-z6qgp`、`platform` | |
+| `stream` | `stderr`、`stdout` | 服務的 zap 日誌寫在 stderr |
+| `service_name` | `platform` | Loki 自己從 `app` 推得 |
+
+另外，Loki 為每一行判斷等級，存在 `detected_level`（`error`、`warn`、`info`、`debug`、`fatal`，判斷不出來的是 `unknown`）。它不是 label，而是附在每一行上的 metadata，可以用 `| detected_level="error"` 篩選。
+
+服務的日誌是 zap 的 JSON。每個 HTTP 請求一行，例如：
+
+```json
+{"level":"info","ts":1797998422.68,"caller":"zap@v1.1.7/zap.go:125","msg":"/api/platform/v1/announcements","status":404,"method":"GET","path":"/api/platform/v1/announcements","query":"","ip":"127.0.0.1","user-agent":"curl/8.6.0","latency":0.000000939,"time":"2026-12-23T04:00:22Z","request_id":"ad0613ed-fa67-439a-91c2-671c96ba14cb"}
+```
+
+`status`、`method`、`path`、`latency`（秒）、`request_id` 這些欄位不是 label，要用 `| json` 在查詢時取出。
+
+### 基本寫法
+
+LogQL 的查詢由左到右：先用 label 選出 stream，再一段一段過濾、解析。
+
+**1. 選 stream（一定要有）。** 和 PromQL 一樣的 `{}`，條件越精確越快：
+
+```logql
+{namespace="slot-demo", app="platform"}
+{namespace="slot-demo", app=~"auth|platform"}
+```
+
+**2. 用文字過濾。** `|=` 包含、`!=` 不包含、`|~` 符合正規表示式、`!~` 不符合。這是最快的過濾方式，先用它縮小範圍：
+
+```logql
+{namespace="slot-demo"} |= "ad0613ed-fa67-439a-91c2-671c96ba14cb"
+{namespace="slot-demo", app="payment"} |~ "(?i)timeout|deadline"
+{namespace="slot-demo", app="platform"} != "/readyz"
+```
+
+**3. 解析 JSON，用欄位過濾。** `| json` 把 JSON 的每個欄位變成可以篩選的 label（`user-agent` 這類名稱裡的 `-` 會變成 `_`）。數字可以比大小：
+
+```logql
+{namespace="slot-demo", app="platform"} | json | status >= 400
+{namespace="slot-demo"} | json | level="error"
+{namespace="slot-demo"} | detected_level=~"error|fatal"
+```
+
+**4. 改寫顯示的內容。** `line_format` 用欄位組出新的一行，讀起來比整段 JSON 清楚：
+
+```logql
+{namespace="slot-demo", app="platform"} | json | path=~"/api/platform/.*"
+  | line_format "{{.status}} {{.method}} {{.path}} {{.latency}}s"
+```
+
+```
+404 GET /api/platform/v1/announcements 0.000000939s
+```
+
+### 從日誌算出數字
+
+把日誌查詢包進函式，就得到和 PromQL 一樣的時間序列，可以畫圖或寫告警：
+
+| 函式 | 意義 |
+|---|---|
+| `count_over_time({…}[5m])` | 每 5 分鐘有幾行 |
+| `rate({…}[5m])` | 每秒幾行 |
+| `sum by (label) (…)` | 依 label 加總，和 PromQL 相同 |
+| `quantile_over_time(0.99, {…} \| json \| unwrap latency [5m]) by (app)` | 用某個數字欄位算分位數 |
+
+```logql
+sum by (app) (count_over_time({namespace="slot-demo"} | detected_level=~"error|fatal" [1h]))
+sum by (status) (count_over_time({namespace="slot-demo", app="platform"} | json | __error__="" | status != "" [30m]))
+topk(3, sum by (app) (rate({namespace="slot-demo"}[5m])))
+```
+
+`| json` 遇到不是 JSON 的行（例如程式崩潰時的 Go stack trace）會加上 `__error__` label。只看日誌時沒有影響；但算數字時，有錯誤的行會讓整個查詢失敗，所以要加 `| __error__=""` 濾掉。
+
+指標（請求數、錯誤率、延遲）已經由 Prometheus 統計，比從日誌算更便宜也更準。從日誌算數字，適合 Prometheus 沒有的東西，例如某段錯誤訊息出現幾次。
+
+### 常用查詢
+
+| 想看 | 查詢 |
+|---|---|
+| 一個服務的所有日誌 | `{namespace="slot-demo", app="platform"}` |
+| slot-demo 的錯誤 | `{namespace="slot-demo"} \| detected_level=~"error\|fatal"` |
+| 一個請求在服務裡的所有日誌 | `{namespace="slot-demo"} \|= "<request_id>"` |
+| 回應 5xx 的請求 | `{namespace="slot-demo"} \| json \| status >= 500` |
+| 慢的請求（超過 1 秒） | `{namespace="slot-demo"} \| json \| latency > 1` |
+| 某個玩家的動作 | `{namespace="slot-demo"} \|= "<user_id>"` |
+| 某個 pod 重啟前的日誌 | `{namespace="slot-demo", pod="<pod 名稱>"}`，時間範圍選它重啟之前 |
+| 資料庫的日誌 | `{namespace="slot-demo", app="mysql"}` |
+
+（表格裡的 `\|` 是 Markdown 的跳脫，複製時寫成 `|`。）
+
+**追一個請求。** 前端與 API 的回應都帶有 `X-Request-Id` header。拿到它，用 `|= "<request_id>"` 就能找到這個請求在服務裡的所有日誌，包括它記下的錯誤。這個 id 只在同一個服務裡；請求接著呼叫其他服務時，跨服務的串聯要等 10.4 的 trace。
+
+**pod 已經不在了也查得到。** `kubectl logs` 只能看還存在的 pod（加 `--previous` 可以看上一次重啟前的）；Loki 保留 72 小時內所有 pod 的日誌，包括已經被刪掉、被取代的 pod，以及跑完的 Job。
+
+### 小技巧
+
+- **先用 label 和文字縮小範圍，再 `| json`。** Loki 要先把選到的每一行讀出來才能解析，`{namespace="slot-demo"} | json | status >= 500` 在長時間範圍會很慢；加上 `app="platform"` 或 `|= "\"status\":5"` 就快得多。
+- **時間範圍不要開太大。** 日誌的量遠大於指標，查一週和查一小時的成本差很多。
+- **不分大小寫的搜尋**用 `|~ "(?i)…"`。儀表板的 Search 已經這樣寫好。
+- **在儀表板裡用 Loki。** 面板的資料來源用變數（Logs 儀表板是 `${loki}`），計數的視窗用 `[$__auto]`，Grafana 會依時間範圍挑選。新增儀表板的步驟和 Prometheus 的一樣（[下一節](#新增或修改儀表板)）。
+
 ## 新增或修改儀表板
 
 ### 新增
@@ -554,4 +683,7 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | 告警規則沒有出現在 `/rules` | `kubectl get prometheusrule -n slot-demo`；`kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator` 找 slot-demo 的錯誤 |
 | 告警是 firing，卻沒收到信 | Alertmanager 網頁上有沒有它（沒有：檢查規則的 `namespace` label 是否被 `sum by` 合併掉了）；是否被 silence 或 inhibit（網頁上會標示）；`amtool config routes test` 確認路由；Mailpit 的 NetworkPolicy 是否允許 Alertmanager 連線 |
 | 只收到 critical，沒收到 warning | 正常：同一路由或同一呼叫的 critical 觸發時，warning 被壓住 |
+| Loki 裡沒有某個 pod 的日誌 | `kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy` 每個節點是否都有 Alloy 在跑；`kubectl logs -n monitoring ds/alloy -c alloy` 有沒有 `start tailing file` 這個 pod 的檔案、有沒有送出失敗的錯誤。Explore 的時間範圍是否涵蓋那段時間 |
+| Alloy 的日誌有 `entry too far behind` | Loki 拒收比同一個 stream 最新的一行早一小時以上的行。Alloy 記錄讀取位置的檔案不見時（例如節點的 `/var/lib/alloy` 被清掉），它會從頭重讀所有檔案，舊的行就會被拒收；新的行照常收得到 |
+| Explore 查詢失敗，說有 `__error__` | 算數字的查詢遇到不是 JSON 的行：在 `\| json` 後面加 `\| __error__=""` |
 | `task k8s:alerts:test` 失敗 | 見[讀懂失敗訊息](#讀懂失敗訊息)。Git Bash 下 Docker 的路徑被改寫時，確認 task 有設 `MSYS_NO_PATHCONV=1` |

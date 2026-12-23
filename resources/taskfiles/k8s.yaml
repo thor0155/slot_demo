@@ -1,13 +1,15 @@
 # Kubernetes, on a local cluster (Docker Desktop's kind). Everything of the
 # project lives in the slot-demo namespace; the few cluster-scoped objects
 # carry the slot-demo prefix. cert-manager, Envoy Gateway and the monitoring
-# stack (kube-prometheus-stack) are shared cluster add-ons, never removed by
-# k8s:delete.
+# stack (kube-prometheus-stack, Loki, Alloy) are shared cluster add-ons, never
+# removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
-#   task k8s:grafana  Grafana on http://localhost:3000 (and its password)
+#   task k8s:grafana  Grafana on http://localhost:3000 (and its password):
+#                     the dashboards, the metrics and the logs
 #   task k8s:mailpit  Mailpit on http://localhost:8026: the services' mails
 #                     and slot-demo's alerts
 #   task k8s:alerts:test  the alerts' promtool tests (Docker)
+#   task k8s:alloy:check  Alloy's config is valid and formatted (Docker)
 #   task k8s:upgrade  after a release: k8s:apply, restarting the services on
 #                     the new latest images
 # The sites are https://{platform,play,admin}.$K8S_DOMAIN, a domain of your
@@ -17,7 +19,7 @@
 # ISSUER=production.
 #   task k8s:delete       removes the project; task k8s:delete:all also the
 #                         shared add-ons (cert-manager, Envoy Gateway, the
-#                         monitoring stack)
+#                         monitoring stack and the logs)
 version: "3"
 
 vars:
@@ -44,6 +46,11 @@ vars:
   KUBE_PROMETHEUS_STACK_VERSION: 96.9.2
   # promtool of the Prometheus the stack runs, for k8s:alerts:test
   PROMETHEUS_VERSION: v3.17.0
+  GRAFANA_CHARTS: https://grafana.github.io/helm-charts
+  LOKI_CHART_VERSION: 7.7.0
+  ALLOY_CHART_VERSION: 1.17.0
+  # alloy of the Alloy the chart runs, for k8s:alloy:check
+  ALLOY_VERSION: v1.23.0
   MONITORING_NS: monitoring
 
 # Helm with --repo still reads the local repo index cache; a repository added
@@ -211,9 +218,11 @@ tasks:
 
   # ------------------------------------------------------------- monitoring
   apply:monitoring:
-    desc: "The monitoring stack, then what it watches of slot-demo: the services' scrape targets and the Grafana dashboards"
+    desc: "The monitoring stack and the logs (Loki, Alloy), then what they watch of slot-demo: the services' scrape targets, the alerts and the Grafana dashboards"
     cmds:
       - task: monitoring:install
+      - task: loki:install
+      - task: alloy:install
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/monitoring/overlays/{{.OVERLAY}} | kubectl apply -f -"
 
   monitoring:install:
@@ -223,6 +232,33 @@ tasks:
         helm upgrade --install monitoring kube-prometheus-stack --repo {{.PROMETHEUS_CHARTS}}
         --version {{.KUBE_PROMETHEUS_STACK_VERSION}} -n {{.MONITORING_NS}} --create-namespace
         -f resources/helm/kube-prometheus-stack.yaml --wait --timeout 10m
+
+  loki:install:
+    desc: "Install or upgrade Loki (every pod's logs, a shared cluster add-on) in the monitoring namespace"
+    cmds:
+      - >-
+        helm upgrade --install loki loki --repo {{.GRAFANA_CHARTS}}
+        --version {{.LOKI_CHART_VERSION}} -n {{.MONITORING_NS}} --create-namespace
+        -f resources/helm/loki.yaml --wait --timeout 10m
+
+  alloy:install:
+    desc: "Install or upgrade Grafana Alloy (on every node, sends the pods' logs to Loki; a shared cluster add-on) in the monitoring namespace"
+    cmds:
+      - >-
+        helm upgrade --install alloy alloy --repo {{.GRAFANA_CHARTS}}
+        --version {{.ALLOY_CHART_VERSION}} -n {{.MONITORING_NS}} --create-namespace
+        -f resources/helm/alloy.yaml --set-file alloy.configMap.content=resources/helm/alloy/config.alloy
+        --wait --timeout 5m
+
+  alloy:check:
+    desc: "Check Alloy's config (resources/helm/alloy/config.alloy) with alloy, in Docker: it is valid and formatted"
+    dir: "{{.ROOT_DIR}}/resources/helm/alloy"
+    env:
+      MSYS_NO_PATHCONV: "1" # Git Bash: hand docker the volume path as it is
+    cmds:
+      - docker run --rm -v "{{.ROOT_DIR}}/resources/helm/alloy:/config" grafana/alloy:{{.ALLOY_VERSION}} validate /config/config.alloy
+      # alloy fmt prints the file as it formats it: the same, or a diff to apply with alloy fmt -w
+      - docker run --rm -v "{{.ROOT_DIR}}/resources/helm/alloy:/config" grafana/alloy:{{.ALLOY_VERSION}} fmt /config/config.alloy | diff config.alloy -
 
   grafana:
     desc: "Grafana on http://localhost:3000 until Ctrl+C: prints the admin user's password, then forwards the port"
@@ -266,7 +302,7 @@ tasks:
 
   # ------------------------------------------------------------- remove
   delete:
-    desc: "Remove everything of the project: the slot-demo namespace with its data, scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, the monitoring stack and the Cloudflare token, shared with other projects)"
+    desc: "Remove everything of the project: the slot-demo namespace with its data, scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire)"
     cmds:
       # the Gateway first, so Envoy Gateway removes its Envoy
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
@@ -289,10 +325,16 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager, Envoy Gateway and monitoring stack with their namespaces and CRDs (the Gateway API's too) and the Cloudflare token. Other projects that use them break until they are installed again"
-    prompt: "This also removes cert-manager, Envoy Gateway, the monitoring stack and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager, Envoy Gateway, monitoring stack and Loki and Alloy with their namespaces and CRDs (the Gateway API's too), the logs kept and the Cloudflare token. Other projects that use them break until they are installed again"
+    prompt: "This also removes cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
+      # their cluster roles too, which removing the namespace would leave;
+      # Loki's volume goes with the namespace
+      - cmd: helm uninstall alloy -n {{.MONITORING_NS}} --wait
+        ignore_error: true
+      - cmd: helm uninstall loki -n {{.MONITORING_NS}} --wait
+        ignore_error: true
       - cmd: helm uninstall monitoring -n {{.MONITORING_NS}} --wait
         ignore_error: true
       - kubectl delete ns {{.MONITORING_NS}} --ignore-not-found --wait=true

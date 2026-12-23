@@ -14,6 +14,20 @@
     "to": "now"
   },
   "timezone": "browser",
+  "links": [
+    {
+      "type": "link",
+      "title": "Logs",
+      "tooltip": "The lines of the same time and service, from Loki",
+      "url": "/d/slot-demo-logs",
+      "icon": "doc",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": []
+    }
+  ],
   "templating": {
     "list": [
       {

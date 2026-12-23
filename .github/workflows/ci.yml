@@ -1,7 +1,8 @@
 # Checks the pull requests and pushes to main that change the application's
 # code (app/, docker compose included), what CI runs it with (the task
-# files, this workflow), or the alerts (deploy/monitoring); a change to docs
-# or the rest of deploy/ alone runs nothing.
+# files, this workflow), the alerts (deploy/monitoring) or Alloy's config
+# (resources/helm/alloy); a change to docs or the rest of deploy/ alone runs
+# nothing.
 #
 # Each job runs only for the code that changed (the changes job decides). A
 # change to this workflow runs everything, and so does a release (release.yml
@@ -31,6 +32,8 @@
 # - alerts: promtool tests deploy/monitoring's alerts against
 #   tests/alerts.test.yaml (as task k8s:alerts:test), when deploy/monitoring
 #   changed.
+# - alloy: Alloy's config, which collects the pods' logs, is valid and
+#   formatted (as task k8s:alloy:check), when resources/helm/alloy changed.
 name: CI
 
 on:
@@ -41,6 +44,7 @@ on:
       - "taskfile.yaml"
       - ".github/workflows/ci.yml"
       - "deploy/monitoring/**"
+      - "resources/helm/alloy/**"
   push:
     branches: [main]
     paths:
@@ -49,6 +53,7 @@ on:
       - "taskfile.yaml"
       - ".github/workflows/ci.yml"
       - "deploy/monitoring/**"
+      - "resources/helm/alloy/**"
   schedule:
     - cron: "0 3 * * *" # daily, 03:00 UTC: every Go module, see changes
   workflow_call:
@@ -78,6 +83,7 @@ env:
   WIRE_VERSION: v0.7.0
   BUF_VERSION: v1.76.0
   PROMETHEUS_VERSION: v3.17.0 # promtool; keep in step with resources/taskfiles/k8s.yaml
+  ALLOY_VERSION: v1.23.0 # keep in step with resources/taskfiles/k8s.yaml
 
 jobs:
   changes:
@@ -90,6 +96,7 @@ jobs:
       proto: ${{ steps.pick.outputs.proto }}
       e2e: ${{ steps.pick.outputs.e2e }}
       alerts: ${{ steps.pick.outputs.alerts }}
+      alloy: ${{ steps.pick.outputs.alloy }}
     steps:
       - uses: actions/checkout@v7
       # A pull request is compared with its base, a push to main with the
@@ -137,6 +144,8 @@ jobs:
               - "taskfile.yaml"
             alerts:
               - "deploy/monitoring/**"
+            alloy:
+              - "resources/helm/alloy/**"
       - name: Pick the jobs
         id: pick
         env:
@@ -146,9 +155,9 @@ jobs:
           go_all='["pkg","auth","admin","game","payment","platform"]'
           web_all='["platform-web","admin-web","game-client"]'
           if [ "$RELEASE" = true ] || jq -e 'index("all")' <<< "$CHANGES" > /dev/null; then
-            go=$go_all web=$web_all proto=true e2e=true alerts=true
+            go=$go_all web=$web_all proto=true e2e=true alerts=true alloy=true
           elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            go=$go_all web='[]' proto=false e2e=false alerts=false # new advisories, unchanged code
+            go=$go_all web='[]' proto=false e2e=false alerts=false alloy=false # new advisories, unchanged code
           else
             if jq -e 'index("go-pkg")' <<< "$CHANGES" > /dev/null; then
               go=$go_all
@@ -159,9 +168,10 @@ jobs:
             proto=$(jq 'index("proto") != null' <<< "$CHANGES")
             e2e=$(jq 'index("e2e") != null' <<< "$CHANGES")
             alerts=$(jq 'index("alerts") != null' <<< "$CHANGES")
+            alloy=$(jq 'index("alloy") != null' <<< "$CHANGES")
           fi
-          { echo "go=$go"; echo "web=$web"; echo "proto=$proto"; echo "e2e=$e2e"; echo "alerts=$alerts"; } >> "$GITHUB_OUTPUT"
-          echo "go: $go, web: $web, proto: $proto, e2e: $e2e, alerts: $alerts"
+          { echo "go=$go"; echo "web=$web"; echo "proto=$proto"; echo "e2e=$e2e"; echo "alerts=$alerts"; echo "alloy=$alloy"; } >> "$GITHUB_OUTPUT"
+          echo "go: $go, web: $web, proto: $proto, e2e: $e2e, alerts: $alerts, alloy: $alloy"
 
   go:
     name: go (${{ matrix.module }})
@@ -311,6 +321,22 @@ jobs:
         run: yq '.spec' base/alerts.yaml > tests/alerts.rules.yaml
       - name: promtool
         run: docker run --rm -v "$PWD/tests:/tests" -w /tests --entrypoint promtool prom/prometheus:${PROMETHEUS_VERSION} test rules alerts.test.yaml
+
+  alloy:
+    needs: changes
+    if: needs.changes.outputs.alloy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: resources/helm/alloy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Valid
+        run: docker run --rm -v "$PWD:/config" "grafana/alloy:${ALLOY_VERSION}" validate /config/config.alloy
+      # alloy fmt prints the file as it formats it: a diff fails the job
+      - name: Formatted
+        run: docker run --rm -v "$PWD:/config" "grafana/alloy:${ALLOY_VERSION}" fmt /config/config.alloy | diff config.alloy -
 
   e2e:
     needs: changes

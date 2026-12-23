@@ -175,7 +175,7 @@ app/backend/
 
 ## 可觀測性
 
-- 結構化日誌：zap，JSON 格式，含 `request_id`、`user_id`。
+- 結構化日誌：zap，以 JSON 格式寫到 stderr，含 `request_id`、`user_id`。在 Kubernetes 上，Alloy 把每個 pod 的日誌收進 Loki，在 Grafana 搜尋（[日誌](#日誌)）。
 - 健康檢查：`/healthz`（存活）、`/readyz`（依賴就緒）、`/livez`。
 - 指標：每個服務在自己的 HTTP port 以 `/metrics` 提供 Prometheus 指標（go-framework 的 `metrics`）。內容包括：依路由與狀態碼統計每個 HTTP 請求的次數與耗時；依 method 與狀態碼統計服務收到的每個 gRPC 呼叫，以及 admin 與 payment 呼叫其他服務的 gRPC 呼叫；另有 Go runtime 與 process 的指標。probe 與抓取指標的請求不計入。Gateway 只轉送 `/api/...` 路徑，所以 `/metrics` 只能在叢集內存取。
 
@@ -191,7 +191,7 @@ deploy/
 ├── migration/   各服務的 migration Job，使用發布的映像
 ├── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
 └── monitoring/  Prometheus 要抓取的 slot-demo 目標、告警與寄送對象、Grafana dashboard
-resources/helm/  NATS、NACK 與 kube-prometheus-stack chart 的 values
+resources/helm/  NATS、NACK、kube-prometheus-stack、Loki 與 Alloy chart 的 values；alloy/config.alloy 是 Alloy 處理日誌的設定
 ```
 
 | 層 | 執行的內容 | 說明 |
@@ -219,13 +219,14 @@ task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
 task k8s:upgrade                    # 發版後：同上，並讓服務與網站換用新映像
 task k8s:hosts                      # K8S_DOMAIN 要加到 hosts 檔的那一行
 task k8s:status                     # pod、volume、憑證、streams、Gateway、路由與抓取目標
-task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼
+task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼：dashboard、指標、日誌
 task k8s:alertmanager               # Alertmanager 開在 http://localhost:9093
 task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各服務的信，以及告警信
 task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
+task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
 task k8s:prometheus                 # Prometheus 開在 http://localhost:9090
 task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
-task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、它們的 CRD 與 Cloudflare token（會先確認）
+task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、它們的 CRD 與 Cloudflare token（會先確認）
 ```
 
 **憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.<K8S_DOMAIN> 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
@@ -256,7 +257,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 ### 監控
 
-[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。
+[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，接著是 Loki 與 Alloy（[日誌](#日誌)），再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。
 
 - **抓取。** ServiceMonitor `backend` 讓 Prometheus 每 30 秒讀取 auth、game、admin、payment、platform 在 HTTP port 上的 `/metrics`，Service 背後的每個 pod 都會讀（指標內容見[可觀測性](#可觀測性)）。`job` label 就是服務名稱。HTTP port 對所有 pod 開放，所以 NetworkPolicy 不需要修改。網站沒有指標。
 - **儲存。** Prometheus 在自己的 pod 裡保留 3 天的資料：pod 重啟後歷史資料就重新開始。需要保留的叢集，請替 `prometheus.prometheusSpec.storageSpec` 加上 volume。
@@ -269,6 +270,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 |---|---|
 | Slot demo / Services | 所有服務：HTTP 請求數、5xx 比例、p95 延遲、收到的 gRPC 呼叫數與錯誤比例。選定的服務：依路由的請求數、狀態碼、5xx 與延遲，處理中的請求數、回應大小；依 method 的 gRPC 呼叫數、狀態碼、延遲與錯誤；CPU、記憶體、goroutine、heap、GC 暫停時間、容器重啟次數 |
 | Slot demo / Internal RPCs | 從兩端看內部 gRPC API：依呼叫方與 API 的呼叫數；依 method 的結果未知與拒絕；呼叫方等待的 p95 延遲與 server 處理的 p95 延遲；以及時間範圍內每個 method 的總表 |
+| Slot demo / Logs | 來自 Loki 的 slot-demo 各 pod 日誌：依 app 的行數、依 app 的錯誤與警告，以及依 app、等級與搜尋字串篩選的日誌本身。Services dashboard 有連結通往這裡，帶著相同的時間範圍與服務 |
 
 兩個 dashboard 都依 `grpcx` 的分類區分 gRPC 失敗（[07](07-protocol.zh-TW.md#內部-grpc-api)）。**拒絕**是 `grpcx.Refused` 的狀態碼：`InvalidArgument`、`OutOfRange`、`Unauthenticated`、`PermissionDenied`、`NotFound`、`AlreadyExists`、`FailedPrecondition`、`Aborted`、`ResourceExhausted` 與 `Unimplemented`。呼叫沒有被執行，少量出現是正常的。**錯誤**是 `OK` 以外的其他所有狀態碼，例如 `Unknown`、`Internal`、`Unavailable`、`DeadlineExceeded` 與 `Canceled`。結果未知：呼叫可能已經執行，所以呼叫方要以冪等的方式重試，或做補償。HTTP 的錯誤是 5xx；4xx 是呼叫方的錯。
 
@@ -295,9 +297,21 @@ warning 對應的 critical 告警命名為 `<名稱>Critical`。stack 本身的 
 
 `deploy/monitoring/tests/alerts.test.yaml` 以 promtool 測試每個告警：輸入每分鐘一筆的時間序列，檢查指定時間點應該觸發或不該觸發的告警，以及告警的文字。`task k8s:alerts:test` 用 Docker 執行；`deploy/monitoring` 有變動時，CI 的 `alerts` job 也會執行。新增告警時要一併加上測試：測試的寫法，以及怎麼在叢集上確認告警，見[監控使用說明](monitoring-guide.zh-TW.md#用-promtool-測試告警)。
 
+### 日誌
+
+[Loki](https://grafana.com/oss/loki/) 儲存日誌，[Grafana Alloy](https://grafana.com/oss/alloy-opentelemetry-collector/) 負責收集，兩者都在 `monitoring` namespace，由 `task k8s:apply:monitoring` 用 `resources/helm/loki.yaml` 與 `resources/helm/alloy.yaml` 安裝。和 stack 一樣是共用元件：Alloy 收集所有 namespace 的 pod，不只 slot-demo。
+
+- **收集。** Alloy 在每個節點上跑一個（DaemonSet），讀取該節點上容器在 `/var/log/pods` 下的日誌檔，也就是 `kubectl logs` 讀的那些，所以服務照原本的方式寫日誌即可：JSON 寫到 stderr。處理方式在 `resources/helm/alloy/config.alloy`：每一行加上 `namespace`、`app`（pod 的 `app.kubernetes.io/name`，沒有就用 `app` label；slot-demo 的服務和 Prometheus 的 `job` 相同）、`pod`、`container` 與 `stream` 等 label，再送到 Loki。Alloy 把每個檔案讀到哪裡記在節點上（`/var/lib/alloy`），新的 Alloy pod 會從那裡接著讀，不會把所有檔案重送一次。
+- **label 與內容。** Loki 只為 label 建索引，所以 label 要少、值的種類也要少。一行日誌的內容（等級、`request_id`、`user_id`、請求的狀態碼與路徑）在查詢時用 `| json` 讀出。每一行的等級由 Loki 自己從 JSON 的 `level` 或文字判斷（`detected_level`）。
+- **儲存。** 一個 Loki 程序（SingleBinary）把索引與資料放在 5 GiB 的 volume，保留 72 小時，和 Prometheus 保留指標的時間相同；更舊的由 compactor 刪除。和 Prometheus 的歷史資料不同，Loki 重啟後日誌還在。正式叢集改用 SimpleScalable 模式搭配物件儲存（S3、GCS），Alloy 與查詢都不用改。
+- **在 Grafana 裡。** stack 的 values 加上資料來源 `Loki`（uid `loki`）。在 Explore 用 LogQL 搜尋；dashboard「Slot demo / Logs」顯示 slot-demo 的日誌。同一個請求在一個服務裡的日誌有相同的 `request_id`；要跨服務追蹤一個請求，要等 trace（10.4）。
+- **它們自己的指標。** ServiceMonitor 讓 Prometheus 抓取 Loki（收到的行數、查詢）與 Alloy（讀取與送出的行數、錯誤）的指標。
+
+`task k8s:alloy:check` 用 Alloy 的映像檢查 `config.alloy` 有效且格式正確（用 `alloy fmt -w` 格式化）；它有變動時，CI 的 `alloy` job 也會檢查。用 LogQL 搜尋日誌的方法見[監控使用說明](monitoring-guide.zh-TW.md#日誌與-logql)。
+
 ## CI（GitHub Actions）
 
-[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔、workflow 或 `deploy/monitoring` 告警的 pull request 與推送到 main（只改文件或 `deploy/` 的其他部分不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。另有每天一次的排程，對 main 檢查所有 Go 模組：程式碼沒變，govulncheck 的弱點資料庫也會更新。
+[`ci.yml`](../.github/workflows/ci.yml) 檢查修改到 `app/` 程式碼、task 檔、workflow、`deploy/monitoring` 告警或 `resources/helm/alloy` 中 Alloy 設定的 pull request 與推送到 main（只改文件或 `deploy/` 的其他部分不會執行）。執行時再由 `changes` job 挑出要檢查的部分：只跑程式碼有變更的 Go 模組、前端與端對端測試。改到 `pkg` 或共用的 `app/backend/.golangci.yml` 會檢查所有模組；改到 task 檔只跑 `e2e`（`go` 與 `web` 直接呼叫 go 與 npm），改到 `ci.yml` 與發布版本一樣全部檢查。另有每天一次的排程，對 main 檢查所有 Go 模組：程式碼沒變，govulncheck 的弱點資料庫也會更新。
 
 | Job | 內容 |
 |---|---|
@@ -306,6 +320,7 @@ warning 對應的 critical 告警命名為 `<名稱>Critical`。stack 本身的 
 | `web`（每個前端一個） | 平台網站與後台執行 build（含型別檢查）、單元測試，並以只含該 app 的 context 建置映像（與發版時相同）；遊戲客戶端只跑單元測試（它的型別檢查需要 Cocos 編輯器產生的 `temp/`）。只跑有變更的前端。 |
 | `e2e` | 以該 commit 建置映像、啟動 compose stack，執行每個服務的端對端測試；失敗時把各服務的 log 上傳為 `e2e-compose-logs` artifact。映像的 layer 存在 GitHub Actions 快取：程式碼沒變的映像只重新連結，因為建置資訊每次都會變。只在 backend、`app/infra`、compose 或 task 檔有變更時執行。Cocos build 需要 GUI，CI 沒有遊戲客戶端映像：由一個 nginx 在它的 port 上回應串接檢查。 |
 | `alerts` | 以 promtool 依 `tests/alerts.test.yaml` 測試 `deploy/monitoring` 的告警，與 `task k8s:alerts:test` 相同。只在 `deploy/monitoring` 有變動時執行。 |
+| `alloy` | 檢查 Alloy 的設定 `resources/helm/alloy/config.alloy` 有效且格式正確，與 `task k8s:alloy:check` 相同。只在 `resources/helm/alloy` 有變動時執行。 |
 
 本機執行 `task backend:lint` 與 `task backend:vuln`，使用與 CI 相同版本的 golangci-lint 與 govulncheck（golangci-lint v2：v1 讀不了這份設定）。
 
