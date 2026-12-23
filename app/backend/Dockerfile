@@ -44,8 +44,9 @@ ARG TOOLS=""
 WORKDIR /src/${SERVICE}
 RUN mkdir -p /out/tools && for t in ${TOOLS}; do go build -ldflags "-s -w" -o /out/tools/$t ./cmd/$t || exit 1; done
 # The build metadata comes last: every RUN after an ARG sees it, so a date or
-# commit that changes on each build would otherwise rebuild every layer above
-# from scratch, the wire install and the module download included.
+# commit that changes on each build would otherwise run the tools' build in
+# this stage on every build too, not only the final link. (An ARG is seen in
+# its own stage only, so deps and compile never see these.)
 ARG VER_MODULE="github.com/thor0155/go-framework/config"
 ARG ENV_NAME="production"
 ARG BUILD_VERSION="v0.0.0"
