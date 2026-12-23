@@ -27,7 +27,9 @@ mention it as a finding.
   committed. `auth/`, `game/`, `payment/`, `platform/` and `admin/` are separate
   modules, each with `cmd/server`, `cmd/migrate`, `configs/` and
   `internal/{handler,service,dao,model}`. Dependency injection with Google Wire
-  (`wire.go`; `wire_gen.go` is generated and git-ignored), MySQL via GORM,
+  (`wire.go`; `wire_gen.go` is generated and git-ignored): a package's wire
+  code (`ProvideSet`, `wire.Bind`, `Objects`, `ProvideObjects`) lives in its
+  own `wire.go`, never in the package's other files. MySQL via GORM,
   Redis, NATS. Errors use `github.com/cockroachdb/errors`, logging uses `zap`.
 - Service boundaries: each service owns its own MySQL database. No service may
   read or write another service's database; cross-service calls go through

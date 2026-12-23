@@ -9,12 +9,9 @@ import (
 	"slotdemo/payment/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewReportDao)
 
 // PeriodCash is the orders of a period (and of a pack, when asked by pack).
 type PeriodCash struct {

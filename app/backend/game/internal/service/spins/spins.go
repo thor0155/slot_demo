@@ -34,7 +34,6 @@ import (
 	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
@@ -43,8 +42,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService, NewRecovery)
 
 // Games lists the games this service runs, by code.
 var Games = map[string]*slot.Model{slot.CosmicCascade.Code: slot.CosmicCascade}

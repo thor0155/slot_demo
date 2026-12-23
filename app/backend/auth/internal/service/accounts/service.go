@@ -23,7 +23,6 @@ import (
 
 	"github.com/cockroachdb/errors"
 	mysqldriver "github.com/go-sql-driver/mysql"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
@@ -31,8 +30,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
 	cfg      *config.Config

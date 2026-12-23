@@ -19,12 +19,9 @@ import (
 	"slotdemo/pkg/providerapi"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/httpx"
 	"github.com/thor0155/go-framework/tracing"
 )
-
-var ProvideSet = wire.NewSet(New)
 
 // Answer is the answer to a debit, credit or rollback.
 type Answer struct {

@@ -23,13 +23,10 @@ import (
 	"slotdemo/admin/internal/service/mfa"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/security"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
 	window time.Duration

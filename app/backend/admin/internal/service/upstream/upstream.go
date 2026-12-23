@@ -21,17 +21,13 @@ import (
 	platformv1 "slotdemo/pkg/pb/slotdemo/platform/v1"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/grpcx"
 	"github.com/thor0155/go-framework/httpx"
 	"github.com/thor0155/go-framework/metrics"
-	"github.com/thor0155/go-framework/obj"
 	"github.com/thor0155/go-framework/security"
 	"github.com/thor0155/go-framework/tracing"
 )
-
-var ProvideSet = wire.NewSet(New, ProvideObjects)
 
 // Page is the paging of a list answer.
 type Page = httpx.Page
@@ -115,17 +111,6 @@ func New(cfg *config.Config, m *metrics.Registry, tr tracing.GRPCClientBinder) (
 		Platform:      NewClient("platform", cfg.PlatformURL, &http.Client{Timeout: cfg.UpstreamTimeout}),
 		conns:         conns,
 	}, nil
-}
-
-type Objects obj.Objects
-
-// ProvideObjects lists the gRPC connections, so the lifecycle closes them.
-func ProvideObjects(s *Services) Objects {
-	out := make(Objects, len(s.conns))
-	for i, c := range s.conns {
-		out[i] = c
-	}
-	return out
 }
 
 // NewClient reads baseURL's public HTTP API with h, sending no token.

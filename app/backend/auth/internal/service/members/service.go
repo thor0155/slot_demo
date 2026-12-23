@@ -12,13 +12,10 @@ import (
 	"slotdemo/auth/internal/model/entity"
 	"slotdemo/auth/internal/service/tokens"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Recovery is what a TOTP reset needs of the recovery codes (recovery.Service,
 // bound in the service wire set).

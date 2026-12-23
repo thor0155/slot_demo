@@ -7,13 +7,10 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/utils/gormtool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewWalletDao)
 
 // LedgerFilter selects ledger entries; zero fields match everything.
 type LedgerFilter struct {

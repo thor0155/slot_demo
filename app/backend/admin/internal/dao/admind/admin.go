@@ -4,12 +4,9 @@ import (
 	"slotdemo/admin/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var ProvideSet = wire.NewSet(NewAdminDao)
 
 type AdminDao interface {
 	Create(db *gorm.DB, a *entity.AdminUser) error

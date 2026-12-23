@@ -17,11 +17,8 @@ import (
 	"slotdemo/auth/internal/config"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"go.uber.org/zap"
 )
-
-var ProvideSet = wire.NewSet(NewMailer, wire.Bind(new(Sender), new(*SMTPMailer)))
 
 // Sender mails a player in lang, the language of their account (Lang
 // makes any tag a supported one).

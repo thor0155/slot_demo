@@ -27,13 +27,10 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService, NewWorker)
 
 type Service struct {
 	cfg       *config.Config

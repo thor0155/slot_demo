@@ -27,14 +27,11 @@ import (
 	"slotdemo/admin/internal/service/upstream"
 	"slotdemo/pkg/apierr"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Adjuster checks and makes adjustments (members.Service).
 type Adjuster interface {

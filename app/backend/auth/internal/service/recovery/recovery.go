@@ -31,15 +31,12 @@ import (
 	"slotdemo/pkg/apierr"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/security"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Count is the number of codes in a set.
 const Count = 10

@@ -12,7 +12,6 @@ import (
 	"slotdemo/platform/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/mq"
 	"github.com/thor0155/go-framework/outbox"
@@ -20,8 +19,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(ProvideStore, NewWriter, ProvideWorker)
 
 // Subjects.
 const (

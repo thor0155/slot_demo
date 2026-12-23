@@ -16,18 +16,9 @@ import (
 	gamev1 "slotdemo/pkg/pb/slotdemo/game/v1"
 	"slotdemo/pkg/pbx"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
-	"github.com/thor0155/go-framework/obj"
 	"go.uber.org/zap"
 )
-
-var ProvideSet = wire.NewSet(ProvideStats, NewService, NewGuard, NewConsumer, NewPusher, ProvideObjects)
-
-// Objects are the dashboard's background workers.
-type Objects obj.Objects
-
-func ProvideObjects(c *Consumer, p *Pusher) Objects { return Objects{c, p} }
 
 func ProvideStats(cfg *config.Config, rdb db.RedisDB) (*Stats, error) {
 	loc, err := time.LoadLocation(cfg.ReportTimezone)

@@ -6,11 +6,8 @@ import (
 	"slotdemo/admin/internal/model/entity"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewAuditDao)
 
 // Filter narrows the audit log; zero fields match everything.
 type Filter struct {

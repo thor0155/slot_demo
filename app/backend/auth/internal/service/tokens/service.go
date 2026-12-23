@@ -13,7 +13,6 @@ import (
 	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/authx"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
@@ -21,8 +20,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 type Service struct {
 	cfg      *config.Config

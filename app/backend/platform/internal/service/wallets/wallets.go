@@ -24,13 +24,10 @@ import (
 	"slotdemo/platform/internal/service/callbacks"
 	"slotdemo/platform/internal/service/events"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // refPattern is what callers may use as order IDs inside idempotency keys.
 var refPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)

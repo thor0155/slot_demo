@@ -13,12 +13,9 @@ import (
 	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/game/internal/service/spins"
 
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/httpx"
 )
-
-var ProvideSet = wire.NewSet(NewService)
 
 // Redeemer is the platform call a session starts with.
 type Redeemer interface {

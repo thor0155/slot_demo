@@ -20,14 +20,11 @@ import (
 	"slotdemo/pkg/reportday"
 
 	"github.com/cockroachdb/errors"
-	"github.com/google/wire"
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
-
-var ProvideSet = wire.NewSet(NewService, NewScheduler)
 
 // Issues a provider run finds.
 const (
