@@ -217,4 +217,4 @@ slot_demo/
    - **10.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs ✅
    - **10.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs, mailed to Mailpit ✅
    - **10.3** central logs: Alloy collects every pod's logs into Loki, searched from Grafana next to the metrics; a logs dashboard ✅
-   - **10.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
+   - **10.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana ✅

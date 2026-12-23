@@ -26,6 +26,18 @@
       "targetBlank": false,
       "asDropdown": false,
       "tags": []
+    },
+    {
+      "type": "link",
+      "title": "Traces",
+      "tooltip": "The traces of the same time and service, from Tempo",
+      "url": "/d/slot-demo-traces",
+      "icon": "bolt",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": []
     }
   ],
   "templating": {

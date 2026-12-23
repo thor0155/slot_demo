@@ -12,6 +12,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/thor0155/go-framework/mq"
 	"github.com/thor0155/go-framework/realtime"
+	"github.com/thor0155/go-framework/tracing"
 	"github.com/vmihailenco/msgpack/v5"
 	"go.uber.org/zap"
 )
@@ -109,18 +110,23 @@ func (c *Consumer) consumer() (jetstream.Consumer, error) {
 	return cons, errors.WithStack(err)
 }
 
+// handle counts one event, in the trace of the spin that closed the round
+// (platform's outbox carries it; mq.StartConsume continues it).
 func (c *Consumer) handle(msg jetstream.Msg) {
+	sctx, span := mq.StartConsume(c.ctx, msg)
+	defer span.End()
 	var ev roundClosedEvent
 	if err := json.Unmarshal(msg.Data(), &ev); err != nil || ev.GameCode == "" || ev.RoundID == "" {
-		c.logger.Error("bad round.closed event, dropped", zap.ByteString("data", msg.Data()), zap.Error(err))
+		c.logger.Error("bad round.closed event, dropped", append(tracing.LogFields(sctx),
+			zap.ByteString("data", msg.Data()), zap.Error(err))...)
 		_ = msg.Term()
 		return
 	}
 	// the nickname is a nicety: a slow auth must not hold up the counting
-	nctx, ncancel := context.WithTimeout(c.ctx, nicknameTimeout)
+	nctx, ncancel := context.WithTimeout(sctx, nicknameTimeout)
 	nick := c.svc.Nickname(nctx, ev.UserID)
 	ncancel()
-	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(sctx, 5*time.Second)
 	defer cancel()
 	r := &Round{GameCode: ev.GameCode, RoundID: ev.RoundID, UserID: ev.UserID, Nickname: nick,
 		Bet: ev.Bet, Win: ev.Win, Big: c.stats.Big(ev.Bet, ev.Win), ClosedAt: ev.ClosedAt.UnixMilli()}
@@ -129,7 +135,8 @@ func (c *Consumer) handle(msg jetstream.Msg) {
 	}
 	counted, err := c.stats.Record(ctx, r)
 	if err != nil {
-		c.logger.Warn("round not counted; redelivered later", zap.String("round_id", ev.RoundID), zap.Error(err))
+		c.logger.Warn("round not counted; redelivered later", append(tracing.LogFields(ctx),
+			zap.String("round_id", ev.RoundID), zap.Error(err))...)
 		_ = msg.NakWithDelay(retryWait)
 		return
 	}

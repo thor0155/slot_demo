@@ -33,6 +33,14 @@ components:
       writeTimeout: ${DB_MYSQL_WRITE_TIMEOUT:10s}
       debug: ${DB_MYSQL_DEBUG:}
 
+  # OpenTelemetry trace，送到 Tempo（OTLP gRPC）；未啟用時仍會傳遞收到的 trace context
+  tracing:
+    active: ${TRACING_ACTIVE:false}
+    serviceName: payment
+    endpoint: ${TRACING_ENDPOINT:} # host:port，例如 tempo.monitoring.svc:4317
+    insecure: ${TRACING_INSECURE:true} # 叢集內不走 TLS
+    sampleRatio: ${TRACING_SAMPLE_RATIO:1} # 新 trace 的記錄比例，0 到 1
+
 servers:
   http-server:
     host: ${HTTP_SERVER_HOST}

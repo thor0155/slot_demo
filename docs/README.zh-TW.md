@@ -28,6 +28,6 @@
 | [code-review-guidelines.md](code-review-guidelines.md) | Code review 規範（人與 Claude 共用，CI 從 base branch 讀取） |
 | [github-actions-guide.zh-TW.md](github-actions-guide.zh-TW.md) | GitHub Actions 與 Claude Code workflow 說明（[English](github-actions-guide.md)） |
 | [protobuf-go-guide.zh-TW.md](protobuf-go-guide.zh-TW.md) | Go 的 Protobuf 工具：protoc 與外掛、buf（指令、設定、依賴），以及本專案的配置（[English](protobuf-go-guide.md)） |
-| [monitoring-guide.zh-TW.md](monitoring-guide.zh-TW.md) | 監控使用說明：部署後有什麼、告警規則的寫法與 promtool 測試、在叢集上確認告警、儀表板的查詢（PromQL）、新增或修改儀表板、搜尋日誌（LogQL）（[English](monitoring-guide.md)） |
+| [monitoring-guide.zh-TW.md](monitoring-guide.zh-TW.md) | 監控使用說明：部署後有什麼、告警規則的寫法與 promtool 測試、在叢集上確認告警、儀表板的查詢（PromQL）、新增或修改儀表板、搜尋日誌（LogQL）、用 trace 追請求（TraceQL）（[English](monitoring-guide.md)） |
 
 > 本專案為**虛擬點數**的技術示範，不涉及真實金錢；金流僅實作 Mock 流程（見 [03-payment.zh-TW.md](03-payment.zh-TW.md)）。

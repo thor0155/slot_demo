@@ -20,6 +20,8 @@ configMapGenerator:
     files: [dashboards/internal-rpcs.json]
   - name: dashboard-logs
     files: [dashboards/logs.json]
+  - name: dashboard-traces
+    files: [dashboards/traces.json]
 
 generatorOptions:
   disableNameSuffixHash: true

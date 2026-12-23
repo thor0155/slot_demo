@@ -175,7 +175,8 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 
 ## Observability
 
-- Structured logs: zap, JSON on stderr, with `request_id` and `user_id`. On Kubernetes, Alloy collects every pod's lines into Loki, searched from Grafana ([Logs](#logs)).
+- Structured logs: zap, JSON on stderr, with `request_id`, `user_id` and, in a recorded trace, `trace_id`. On Kubernetes, Alloy collects every pod's lines into Loki, searched from Grafana ([Logs](#logs)).
+- Traces: each service sends OpenTelemetry spans over OTLP gRPC (go-framework's `tracing`) when `TRACING_ACTIVE` is set, as on Kubernetes, where Tempo keeps them ([Traces](#traces)). Off in docker compose, which has no Tempo: the services still pass the trace context on.
 - Health checks: `/healthz` (alive), `/readyz` (dependencies ready), `/livez`.
 - Metrics: each service serves Prometheus metrics at `/metrics` on its HTTP port (go-framework's `metrics`). They count and time every HTTP request by route and status, every gRPC call it serves, and admin's and payment's gRPC calls to the other services, by method and code, plus the Go runtime and the process. Probes and scrapes are not counted. The Gateway routes only `/api/...` paths, so `/metrics` is reachable inside the cluster only.
 
@@ -191,7 +192,8 @@ deploy/
 ├── migration/   a migration Job per service, on the release images
 ├── apps/        the services, the sites, the Gateway and its routes, the onboarding Job
 └── monitoring/  what Prometheus scrapes of slot-demo, the alerts and where they go, the Grafana dashboards
-resources/helm/  values of the NATS, NACK, kube-prometheus-stack, Loki and Alloy charts; alloy/config.alloy, what Alloy does with the logs
+resources/helm/  values of the NATS, NACK, kube-prometheus-stack, Loki, Alloy and Tempo charts; alloy/config.alloy, what Alloy does
+                 with the logs; tempo/network-policy.yaml, who reaches Tempo
 ```
 
 | Layer | What runs | Notes |
@@ -219,14 +221,14 @@ task k8s:apply ISSUER=production    # the same, with a certificate browsers trus
 task k8s:upgrade                    # after a release: the same, restarting the services and sites on the new images
 task k8s:hosts                      # the hosts file line for K8S_DOMAIN
 task k8s:status                     # pods, volumes, certificate, streams, Gateway and routes, scrape targets
-task k8s:grafana                    # Grafana on http://localhost:3000, with its admin password: dashboards, metrics, logs
+task k8s:grafana                    # Grafana on http://localhost:3000, with its admin password: dashboards, metrics, logs, traces
 task k8s:prometheus                 # Prometheus on http://localhost:9090
 task k8s:alertmanager               # Alertmanager on http://localhost:9093
 task k8s:mailpit                    # Mailpit on http://localhost:8026: the mails, the alerts' included
 task k8s:alerts:test                # the alerts' promtool tests, in Docker
 task k8s:alloy:check                # Alloy's config is valid and formatted, in Docker
 task k8s:delete                     # the project: the namespace with its data, the ClusterIssuers, the GatewayClass, NACK's CRDs
-task k8s:delete:all                 # also cert-manager, Envoy Gateway, the monitoring stack, Loki with the logs, Alloy, their CRDs and the Cloudflare token (asks first)
+task k8s:delete:all                 # also cert-manager, Envoy Gateway, the monitoring stack, Loki with the logs, Alloy, Tempo with the traces, their CRDs and the Cloudflare token (asks first)
 ```
 
 **The certificate's issuer.** Let's Encrypt **staging** by default: it has no tight rate limits, but browsers do not trust it. Each site shows a warning to click through, and the game, which the platform site opens in an iframe from the play host, stays blank until https://play.<K8S_DOMAIN> has been opened once and its warning accepted (an iframe cannot click through; the game's WebSocket needs the same). Importing Let's Encrypt's staging root certificates into the system's trust store removes the warnings. `ISSUER=production` takes a trusted certificate instead, needed where nothing else will do, such as HTTP/3: Chrome uses QUIC only with publicly trusted certificates, not with an imported root. Production issues 5 certificates for the same names a week, and a new one comes after every `k8s:delete`. Changing the issuer on a running cluster makes cert-manager issue the certificate again; the Gateway picks it up without a restart.
@@ -257,7 +259,7 @@ The internal APIs are gRPC on port 9090, which gets no route at all. Services ca
 
 ### Monitoring
 
-[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) runs in the `monitoring` namespace: Prometheus, Alertmanager and Grafana, with the Prometheus Operator, kube-state-metrics (pods, restarts) and node-exporter (the node). `task k8s:apply:monitoring`, the last step of `k8s:apply`, installs or upgrades it with `resources/helm/kube-prometheus-stack.yaml`, then Loki and Alloy ([Logs](#logs)), then applies `deploy/monitoring`. It is a shared add-on: Prometheus reads every namespace's ServiceMonitors and rules, and Grafana every namespace's dashboards.
+[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) runs in the `monitoring` namespace: Prometheus, Alertmanager and Grafana, with the Prometheus Operator, kube-state-metrics (pods, restarts) and node-exporter (the node). `task k8s:apply:monitoring`, the last step of `k8s:apply`, installs or upgrades it with `resources/helm/kube-prometheus-stack.yaml`, then Loki and Alloy ([Logs](#logs)) and Tempo ([Traces](#traces)), then applies `deploy/monitoring`. It is a shared add-on: Prometheus reads every namespace's ServiceMonitors and rules, and Grafana every namespace's dashboards.
 
 - **Scraping.** The ServiceMonitor `backend` makes Prometheus read `/metrics` on the HTTP port of auth, game, admin, payment and platform every 30 seconds, each pod behind the Service (the metrics are in [Observability](#observability)). The `job` label is the service. The HTTP ports are open to every pod, so no NetworkPolicy changes. The sites have no metrics.
 - **Storage.** Prometheus keeps 3 days in its pod: a restart of the pod starts the history again. A cluster that must keep it gives `prometheus.prometheusSpec.storageSpec` a volume.
@@ -271,6 +273,7 @@ The project's dashboards are JSON files in `deploy/monitoring/base/dashboards/`,
 | Slot demo / Services | Every service: HTTP requests, 5xx ratio, p95 latency, gRPC calls served and their error ratio. For the services picked: requests, status codes, 5xx and latency by route, requests in progress, response sizes; gRPC calls, codes, latency and errors by method; CPU, memory, goroutines, heap, GC pauses, container restarts |
 | Slot demo / Internal RPCs | The internal gRPC APIs on both sides: calls by caller and API, unknown outcomes and refusals by method, p95 latency as the caller waited and as the server took, and a table of every method over the time range |
 | Slot demo / Logs | Every slot-demo pod's lines, from Loki: lines by app, errors and warnings by app, and the lines themselves, filtered by app, level and a search. The Services dashboard links to it, for the same time and service |
+| Slot demo / Traces | The services' traces, from Tempo: the latest, the failed ones and the spins, filtered by service and a least duration; a trace id opens the trace. The Services and Logs dashboards link to it, and it to them |
 
 Both split gRPC failures as `grpcx` does ([07](07-protocol.md#internal-grpc-apis)). **Refusals** are the codes of `grpcx.Refused`: `InvalidArgument`, `OutOfRange`, `Unauthenticated`, `PermissionDenied`, `NotFound`, `AlreadyExists`, `FailedPrecondition`, `Aborted`, `ResourceExhausted` and `Unimplemented`. The call was not applied, and a few are normal. **Errors** are every other code but `OK`, such as `Unknown`, `Internal`, `Unavailable`, `DeadlineExceeded` and `Canceled`. The outcome is unknown: the call may have been applied, so the caller retries it idempotently or compensates. An HTTP error is a 5xx; a 4xx is the caller's mistake.
 
@@ -304,11 +307,26 @@ A warning's critical counterpart is named `<name>Critical`. The stack's own inhi
 - **Collecting.** Alloy runs on every node (a DaemonSet) and tails the log files of the node's containers under `/var/log/pods`, the ones `kubectl logs` reads, so the services log as they did: JSON on stderr. What it does with them is `resources/helm/alloy/config.alloy`: each line gets the labels `namespace`, `app` (the pod's `app.kubernetes.io/name`, else its `app` label; for slot-demo's services, the same as Prometheus's `job`), `pod`, `container` and `stream`, and goes to Loki. Alloy keeps how far it has read each file on the node (`/var/lib/alloy`), so a new Alloy pod carries on from there rather than sending every file again.
 - **Labels and content.** Loki indexes only the labels, so they are few and have few values. What a line says (its level, `request_id`, `user_id`, a request's status and path) is read when a query asks, with `| json`. Loki finds each line's level itself (`detected_level`) from the JSON's `level` or the text.
 - **Storage.** One Loki process (SingleBinary) keeps its index and chunks on a 5 GiB volume for 72 hours, as long as Prometheus keeps its metrics; its compactor deletes what is older. Unlike Prometheus's history, the logs outlive a restart of Loki. A real cluster moves to the SimpleScalable mode with object storage (S3, GCS); Alloy and the queries stay the same.
-- **In Grafana.** The stack's values add the data source `Loki` (uid `loki`). Explore searches it with LogQL, and the dashboard Slot demo / Logs shows slot-demo's lines. A request's lines in a service share its `request_id`; following one request across the services comes with traces (10.4).
+- **In Grafana.** The stack's values add the data source `Loki` (uid `loki`). Explore searches it with LogQL, and the dashboard Slot demo / Logs shows slot-demo's lines. A request's lines in a service share its `request_id`; a line logged in a recorded trace has its `trace_id`, which opens the trace ([Traces](#traces)).
 - **Its own metrics.** ServiceMonitors make Prometheus scrape Loki (lines received, queries) and Alloy (lines read and sent, errors).
 - **Who reaches it.** Loki asks no credentials and holds every namespace's logs, which `kubectl logs` shows only to whom RBAC allows. A NetworkPolicy (in `loki.yaml`) lets only Alloy, Grafana and Prometheus reach its port 3100: no other pod can read the logs or push made-up lines.
 
 `task k8s:alloy:check` checks with Alloy's image that `config.alloy` is valid and formatted (`alloy fmt -w` formats it), as CI's `alloy` job does when it changes. Searching the logs with LogQL is in the [monitoring guide](monitoring-guide.md#logs-and-logql).
+
+### Traces
+
+[Tempo](https://grafana.com/oss/tempo/) stores the traces, in the `monitoring` namespace, installed by `task k8s:apply:monitoring` with `resources/helm/tempo.yaml` (the chart is [grafana-community's](https://github.com/grafana-community/helm-charts): the grafana repository's tempo chart is deprecated). A trace is one request's path: a span for each step, in each service it reaches, with its duration and result, all sharing the trace's id.
+
+- **Sending.** Each service sends its spans over OTLP gRPC to `tempo.monitoring.svc:4317`, in batches, in the background: `TRACING_ACTIVE` and `TRACING_ENDPOINT` in `deploy/apps/base/kustomization.yaml`, `OTEL_RESOURCE_ATTRIBUTES` (the pod's name) in each Deployment. Tempo being down loses spans, never requests. The services' configs keep it off (`components.tracing`), as in docker compose.
+- **What makes spans.** go-framework's servers and clients ([its tracing README](https://github.com/thor0155/go-framework/blob/main/tracing/README.md)): every HTTP request, named after its route; every gRPC call, on both sides; game's calls to platform's provider API; each `SpinRequest` on game's WebSocket (`Router.Trace`; pings are not traced); every MySQL statement and transaction (the SQL with `?`, never the values) and Redis command (its name only). The trace goes from service to service in the `traceparent` header and the gRPC metadata.
+- **Across NATS.** platform's and game's outbox keeps a message's trace context in the row (the column `headers`, outbox schema version 2, migration `202612230000`), publishes the message in a span of that trace and sends the context in the NATS header. admin's dashboard consumer handles `platform.round.closed` in a span of the same trace. One spin is therefore one trace: game's WebSocket message, its debit and credit calls to platform, platform's statements, the publish, and admin counting the round.
+- **Sampling.** Every trace is recorded (`TRACING_SAMPLE_RATIO`, 1). Background work, such as the outbox workers polling their tables, starts no trace: it would bury the requests'.
+- **Storage.** One Tempo process keeps its blocks on a 5 GiB volume for 72 hours, as long as Loki keeps the logs; the traces outlive a restart of Tempo. A trace shows in searches about a minute after it ends, when Tempo deems it complete; opened by its id, it shows at once. A real cluster moves to tempo-distributed with object storage; the services and Grafana stay the same.
+- **In Grafana.** The stack's values add the data source `Tempo` (uid `tempo`). Explore searches it with TraceQL, and the dashboard Slot demo / Traces lists the latest, failed and spin traces. Each links to the other: in Loki, a line's `trace_id` opens its trace (a derived field); in a trace, a span opens its service's lines with the trace's id, a minute either side.
+- **Its own metrics.** A ServiceMonitor makes Prometheus scrape Tempo (spans received, queries).
+- **Who reaches it.** Tempo asks no credentials and holds every request's trace, with its routes, its SQL and the users' ids. `resources/helm/tempo/network-policy.yaml` lets only slot-demo's pods reach its OTLP port 4317, and Grafana and Prometheus its port 3200; the chart's other receivers (Jaeger, OTLP over HTTP) are reached by no one.
+
+Searching the traces with TraceQL is in the [monitoring guide](monitoring-guide.md#traces-and-traceql).
 
 ## CI (GitHub Actions)
 

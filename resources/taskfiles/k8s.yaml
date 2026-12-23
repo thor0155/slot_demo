@@ -1,11 +1,11 @@
 # Kubernetes, on a local cluster (Docker Desktop's kind). Everything of the
 # project lives in the slot-demo namespace; the few cluster-scoped objects
 # carry the slot-demo prefix. cert-manager, Envoy Gateway and the monitoring
-# stack (kube-prometheus-stack, Loki, Alloy) are shared cluster add-ons, never
-# removed by k8s:delete.
+# stack (kube-prometheus-stack, Loki, Alloy, Tempo) are shared cluster add-ons,
+# never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
 #   task k8s:grafana  Grafana on http://localhost:3000 (and its password):
-#                     the dashboards, the metrics and the logs
+#                     the dashboards, the metrics, the logs and the traces
 #   task k8s:mailpit  Mailpit on http://localhost:8026: the services' mails
 #                     and slot-demo's alerts
 #   task k8s:alerts:test  the alerts' promtool tests (Docker)
@@ -19,7 +19,7 @@
 # ISSUER=production.
 #   task k8s:delete       removes the project; task k8s:delete:all also the
 #                         shared add-ons (cert-manager, Envoy Gateway, the
-#                         monitoring stack and the logs)
+#                         monitoring stack, the logs and the traces)
 version: "3"
 
 vars:
@@ -51,6 +51,9 @@ vars:
   ALLOY_CHART_VERSION: 1.17.0
   # alloy of the Alloy the chart runs, for k8s:alloy:check
   ALLOY_VERSION: v1.23.0
+  # the grafana repo's tempo chart is deprecated: the community's took over
+  GRAFANA_COMMUNITY_CHARTS: https://grafana-community.github.io/helm-charts
+  TEMPO_CHART_VERSION: 3.2.2
   MONITORING_NS: monitoring
 
 # Helm with --repo still reads the local repo index cache; a repository added
@@ -218,11 +221,12 @@ tasks:
 
   # ------------------------------------------------------------- monitoring
   apply:monitoring:
-    desc: "The monitoring stack and the logs (Loki, Alloy), then what they watch of slot-demo: the services' scrape targets, the alerts and the Grafana dashboards"
+    desc: "The monitoring stack, the logs (Loki, Alloy) and the traces (Tempo), then what they watch of slot-demo: the services' scrape targets, the alerts and the Grafana dashboards"
     cmds:
       - task: monitoring:install
       - task: loki:install
       - task: alloy:install
+      - task: tempo:install
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/monitoring/overlays/{{.OVERLAY}} | kubectl apply -f -"
 
   monitoring:install:
@@ -249,6 +253,15 @@ tasks:
         --version {{.ALLOY_CHART_VERSION}} -n {{.MONITORING_NS}} --create-namespace
         -f resources/helm/alloy.yaml --set-file alloy.configMap.content=resources/helm/alloy/config.alloy
         --wait --timeout 5m
+
+  tempo:install:
+    desc: "Install or upgrade Grafana Tempo (the services' traces, a shared cluster add-on) in the monitoring namespace, with who may reach it"
+    cmds:
+      - >-
+        helm upgrade --install tempo tempo --repo {{.GRAFANA_COMMUNITY_CHARTS}}
+        --version {{.TEMPO_CHART_VERSION}} -n {{.MONITORING_NS}} --create-namespace
+        -f resources/helm/tempo.yaml --wait --timeout 5m
+      - kubectl apply -n {{.MONITORING_NS}} -f resources/helm/tempo/network-policy.yaml
 
   alloy:check:
     desc: "Check Alloy's config (resources/helm/alloy/config.alloy) with alloy, in Docker: it is valid and formatted"
@@ -325,12 +338,14 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager, Envoy Gateway, monitoring stack and Loki and Alloy with their namespaces and CRDs (the Gateway API's too), the logs kept and the Cloudflare token. Other projects that use them break until they are installed again"
-    prompt: "This also removes cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete), then the shared cert-manager, Envoy Gateway, monitoring stack, Loki, Alloy and Tempo with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Other projects that use them break until they are installed again"
+    prompt: "This also removes cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
       # their cluster roles too, which removing the namespace would leave;
-      # Loki's volume goes with the namespace
+      # Loki's and Tempo's volumes go with the namespace
+      - cmd: helm uninstall tempo -n {{.MONITORING_NS}} --wait
+        ignore_error: true
       - cmd: helm uninstall alloy -n {{.MONITORING_NS}} --wait
         ignore_error: true
       - cmd: helm uninstall loki -n {{.MONITORING_NS}} --wait

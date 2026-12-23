@@ -175,7 +175,8 @@ app/backend/
 
 ## 可觀測性
 
-- 結構化日誌：zap，以 JSON 格式寫到 stderr，含 `request_id`、`user_id`。在 Kubernetes 上，Alloy 把每個 pod 的日誌收進 Loki，在 Grafana 搜尋（[日誌](#日誌)）。
+- 結構化日誌：zap，以 JSON 格式寫到 stderr，含 `request_id`、`user_id`，在已記錄的 trace 中另有 `trace_id`。在 Kubernetes 上，Alloy 把每個 pod 的日誌收進 Loki，在 Grafana 搜尋（[日誌](#日誌)）。
+- Trace：設定 `TRACING_ACTIVE` 時（例如在 Kubernetes 上），每個服務透過 OTLP gRPC 送出 OpenTelemetry span（go-framework 的 `tracing`），由 Tempo 保存（[Trace](#trace)）。docker compose 沒有 Tempo，所以預設關閉：服務仍會把 trace context 傳下去。
 - 健康檢查：`/healthz`（存活）、`/readyz`（依賴就緒）、`/livez`。
 - 指標：每個服務在自己的 HTTP port 以 `/metrics` 提供 Prometheus 指標（go-framework 的 `metrics`）。內容包括：依路由與狀態碼統計每個 HTTP 請求的次數與耗時；依 method 與狀態碼統計服務收到的每個 gRPC 呼叫，以及 admin 與 payment 呼叫其他服務的 gRPC 呼叫；另有 Go runtime 與 process 的指標。probe 與抓取指標的請求不計入。Gateway 只轉送 `/api/...` 路徑，所以 `/metrics` 只能在叢集內存取。
 
@@ -191,7 +192,8 @@ deploy/
 ├── migration/   各服務的 migration Job，使用發布的映像
 ├── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
 └── monitoring/  Prometheus 要抓取的 slot-demo 目標、告警與寄送對象、Grafana dashboard
-resources/helm/  NATS、NACK、kube-prometheus-stack、Loki 與 Alloy chart 的 values；alloy/config.alloy 是 Alloy 處理日誌的設定
+resources/helm/  NATS、NACK、kube-prometheus-stack、Loki、Alloy 與 Tempo chart 的 values；alloy/config.alloy 是 Alloy 處理日誌的設定；
+                 tempo/network-policy.yaml 是誰能連到 Tempo
 ```
 
 | 層 | 執行的內容 | 說明 |
@@ -219,14 +221,14 @@ task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
 task k8s:upgrade                    # 發版後：同上，並讓服務與網站換用新映像
 task k8s:hosts                      # K8S_DOMAIN 要加到 hosts 檔的那一行
 task k8s:status                     # pod、volume、憑證、streams、Gateway、路由與抓取目標
-task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼：dashboard、指標、日誌
+task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼：dashboard、指標、日誌、trace
 task k8s:alertmanager               # Alertmanager 開在 http://localhost:9093
 task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各服務的信，以及告警信
 task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
 task k8s:prometheus                 # Prometheus 開在 http://localhost:9090
 task k8s:delete                     # 移除專案：namespace 與其資料、ClusterIssuer、GatewayClass、NACK 的 CRD
-task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、它們的 CRD 與 Cloudflare token（會先確認）
+task k8s:delete:all                 # 再加上 cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、它們的 CRD 與 Cloudflare token（會先確認）
 ```
 
 **憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.<K8S_DOMAIN> 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
@@ -257,7 +259,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 ### 監控
 
-[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，接著是 Loki 與 Alloy（[日誌](#日誌)），再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。
+[kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，接著是 Loki 與 Alloy（[日誌](#日誌)）以及 Tempo（[Trace](#trace)），再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。
 
 - **抓取。** ServiceMonitor `backend` 讓 Prometheus 每 30 秒讀取 auth、game、admin、payment、platform 在 HTTP port 上的 `/metrics`，Service 背後的每個 pod 都會讀（指標內容見[可觀測性](#可觀測性)）。`job` label 就是服務名稱。HTTP port 對所有 pod 開放，所以 NetworkPolicy 不需要修改。網站沒有指標。
 - **儲存。** Prometheus 在自己的 pod 裡保留 3 天的資料：pod 重啟後歷史資料就重新開始。需要保留的叢集，請替 `prometheus.prometheusSpec.storageSpec` 加上 volume。
@@ -271,6 +273,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | Slot demo / Services | 所有服務：HTTP 請求數、5xx 比例、p95 延遲、收到的 gRPC 呼叫數與錯誤比例。選定的服務：依路由的請求數、狀態碼、5xx 與延遲，處理中的請求數、回應大小；依 method 的 gRPC 呼叫數、狀態碼、延遲與錯誤；CPU、記憶體、goroutine、heap、GC 暫停時間、容器重啟次數 |
 | Slot demo / Internal RPCs | 從兩端看內部 gRPC API：依呼叫方與 API 的呼叫數；依 method 的結果未知與拒絕；呼叫方等待的 p95 延遲與 server 處理的 p95 延遲；以及時間範圍內每個 method 的總表 |
 | Slot demo / Logs | 來自 Loki 的 slot-demo 各 pod 日誌：依 app 的行數、依 app 的錯誤與警告，以及依 app、等級與搜尋字串篩選的日誌本身。Services dashboard 有連結通往這裡，帶著相同的時間範圍與服務 |
+| Slot demo / Traces | 來自 Tempo 的服務 trace：最新的、失敗的與 spin 的 trace，可依服務與最短耗時篩選；點 trace id 開啟該 trace。Services 與 Logs dashboard 有連結通往這裡，這裡也有連結回去 |
 
 兩個 dashboard 都依 `grpcx` 的分類區分 gRPC 失敗（[07](07-protocol.zh-TW.md#內部-grpc-api)）。**拒絕**是 `grpcx.Refused` 的狀態碼：`InvalidArgument`、`OutOfRange`、`Unauthenticated`、`PermissionDenied`、`NotFound`、`AlreadyExists`、`FailedPrecondition`、`Aborted`、`ResourceExhausted` 與 `Unimplemented`。呼叫沒有被執行，少量出現是正常的。**錯誤**是 `OK` 以外的其他所有狀態碼，例如 `Unknown`、`Internal`、`Unavailable`、`DeadlineExceeded` 與 `Canceled`。結果未知：呼叫可能已經執行，所以呼叫方要以冪等的方式重試，或做補償。HTTP 的錯誤是 5xx；4xx 是呼叫方的錯。
 
@@ -304,11 +307,26 @@ warning 對應的 critical 告警命名為 `<名稱>Critical`。stack 本身的 
 - **收集。** Alloy 在每個節點上跑一個（DaemonSet），讀取該節點上容器在 `/var/log/pods` 下的日誌檔，也就是 `kubectl logs` 讀的那些，所以服務照原本的方式寫日誌即可：JSON 寫到 stderr。處理方式在 `resources/helm/alloy/config.alloy`：每一行加上 `namespace`、`app`（pod 的 `app.kubernetes.io/name`，沒有就用 `app` label；slot-demo 的服務和 Prometheus 的 `job` 相同）、`pod`、`container` 與 `stream` 等 label，再送到 Loki。Alloy 把每個檔案讀到哪裡記在節點上（`/var/lib/alloy`），新的 Alloy pod 會從那裡接著讀，不會把所有檔案重送一次。
 - **label 與內容。** Loki 只為 label 建索引，所以 label 要少、值的種類也要少。一行日誌的內容（等級、`request_id`、`user_id`、請求的狀態碼與路徑）在查詢時用 `| json` 讀出。每一行的等級由 Loki 自己從 JSON 的 `level` 或文字判斷（`detected_level`）。
 - **儲存。** 一個 Loki 程序（SingleBinary）把索引與資料放在 5 GiB 的 volume，保留 72 小時，和 Prometheus 保留指標的時間相同；更舊的由 compactor 刪除。和 Prometheus 的歷史資料不同，Loki 重啟後日誌還在。正式叢集改用 SimpleScalable 模式搭配物件儲存（S3、GCS），Alloy 與查詢都不用改。
-- **在 Grafana 裡。** stack 的 values 加上資料來源 `Loki`（uid `loki`）。在 Explore 用 LogQL 搜尋；dashboard「Slot demo / Logs」顯示 slot-demo 的日誌。同一個請求在一個服務裡的日誌有相同的 `request_id`；要跨服務追蹤一個請求，要等 trace（10.4）。
+- **在 Grafana 裡。** stack 的 values 加上資料來源 `Loki`（uid `loki`）。在 Explore 用 LogQL 搜尋；dashboard「Slot demo / Logs」顯示 slot-demo 的日誌。同一個請求在一個服務裡的日誌有相同的 `request_id`；在已記錄的 trace 中寫下的日誌帶有 `trace_id`，可以開啟該 trace（[Trace](#trace)）。
 - **它們自己的指標。** ServiceMonitor 讓 Prometheus 抓取 Loki（收到的行數、查詢）與 Alloy（讀取與送出的行數、錯誤）的指標。
 - **誰能連到它。** Loki 不要求任何憑證，又存著所有 namespace 的日誌，而這些日誌用 `kubectl logs` 看時要有 RBAC 權限。NetworkPolicy（在 `loki.yaml`）只讓 Alloy、Grafana 與 Prometheus 連到它的 3100 port：其他 pod 都不能讀取日誌，也不能寫入偽造的日誌。
 
 `task k8s:alloy:check` 用 Alloy 的映像檢查 `config.alloy` 有效且格式正確（用 `alloy fmt -w` 格式化）；它有變動時，CI 的 `alloy` job 也會檢查。用 LogQL 搜尋日誌的方法見[監控使用說明](monitoring-guide.zh-TW.md#日誌與-logql)。
+
+### Trace
+
+[Tempo](https://grafana.com/oss/tempo/) 儲存 trace，在 `monitoring` namespace，由 `task k8s:apply:monitoring` 用 `resources/helm/tempo.yaml` 安裝（chart 來自 [grafana-community](https://github.com/grafana-community/helm-charts)：grafana repo 的 tempo chart 已停止維護）。一條 trace 是一個請求走過的路徑：它到過的每個服務、每一步各有一個 span，記錄耗時與結果，全部共用這條 trace 的 id。
+
+- **送出。** 每個服務在背景把 span 分批透過 OTLP gRPC 送到 `tempo.monitoring.svc:4317`：`TRACING_ACTIVE` 與 `TRACING_ENDPOINT` 在 `deploy/apps/base/kustomization.yaml`，`OTEL_RESOURCE_ATTRIBUTES`（pod 名稱）在各 Deployment。Tempo 掛掉只會遺失 span，不影響請求。服務自己的設定（`components.tracing`）預設關閉，docker compose 也一樣。
+- **哪些地方產生 span。** go-framework 的 server 與 client（[它的 tracing README](https://github.com/thor0155/go-framework/blob/main/tracing/README.zh-TW.md)）：每個 HTTP 請求，以路由命名；每次 gRPC 呼叫，兩端都有；game 呼叫 platform provider API；game WebSocket 上的每個 `SpinRequest`（`Router.Trace`；ping 不追蹤）；每條 MySQL SQL 與交易（記錄帶 `?` 的 SQL，絕不記錄值）與 Redis 指令（只記名稱）。trace 透過 `traceparent` header 與 gRPC metadata 在服務之間傳遞。
+- **跨 NATS。** platform 與 game 的 outbox 把訊息的 trace context 存在資料列裡（欄位 `headers`，outbox schema 第 2 版，migration `202612230000`），在同一條 trace 的 span 中發布訊息，並把 context 放進 NATS header。admin 的 dashboard consumer 在同一條 trace 的 span 中處理 `platform.round.closed`。所以一次 spin 就是一條 trace：game 的 WebSocket 訊息、它對 platform 的扣款與派彩呼叫、platform 的 SQL、發布，以及 admin 計入這一局。
+- **取樣。** 每條 trace 都記錄（`TRACING_SAMPLE_RATIO`，1）。背景工作（例如 outbox worker 輪詢資料表）不會開始新的 trace：否則會淹沒請求的 trace。
+- **儲存。** 一個 Tempo 程序把 block 放在 5 GiB 的 volume，保留 72 小時，和 Loki 保留日誌的時間相同；Tempo 重啟後 trace 還在。trace 結束約一分鐘、Tempo 判定它完整之後，才搜尋得到；用 id 開啟則立刻看得到。正式叢集改用 tempo-distributed 搭配物件儲存，服務與 Grafana 都不用改。
+- **在 Grafana 裡。** stack 的 values 加上資料來源 `Tempo`（uid `tempo`）。在 Explore 用 TraceQL 搜尋；dashboard「Slot demo / Traces」列出最新的、失敗的與 spin 的 trace。兩邊互相連結：在 Loki 中，一行日誌的 `trace_id` 可以開啟它的 trace（derived field）；在 trace 中，span 可以開啟它所屬服務帶有該 trace id 的日誌，前後各一分鐘。
+- **它自己的指標。** ServiceMonitor 讓 Prometheus 抓取 Tempo 的指標（收到的 span、查詢）。
+- **誰能連到它。** Tempo 不要求任何憑證，又存著每個請求的 trace，包含路由、SQL 與使用者 id。`resources/helm/tempo/network-policy.yaml` 只讓 slot-demo 的 pod 連到它的 OTLP port 4317，只讓 Grafana 與 Prometheus 連到 3200；chart 的其他接收端（Jaeger、OTLP over HTTP）沒有任何 pod 能連到。
+
+用 TraceQL 搜尋 trace 的方法見[監控使用說明](monitoring-guide.zh-TW.md#trace-與-traceql)。
 
 ## CI（GitHub Actions）
 
