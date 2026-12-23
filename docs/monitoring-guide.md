@@ -644,10 +644,10 @@ The trace view is a timeline: each row a span, indented under the span that star
 
 ```
 game      realtime SpinRequest                                    48ms
-game        sql.conn.begin_tx, sql.conn.exec, sql.tx.commit         2ms
+game        sql.conn.begin_tx, sql.stmt.exec, sql.tx.commit         2ms
 game        POST /api/platform/v1/provider/rounds/debit                     14ms
 platform      POST /api/platform/v1/provider/rounds/debit                   12ms
-platform        sql.conn.begin_tx, sql.conn.exec ×3, sql.tx.commit  8ms
+platform        sql.conn.begin_tx, sql.stmt.exec ×3, sql.tx.commit  8ms
 game        POST /api/platform/v1/provider/rounds/credit                    11ms
 platform      POST /api/platform/v1/provider/rounds/credit                   9ms
 platform  send platform.round.closed                                3ms   (a moment later, from the outbox)
@@ -668,7 +668,7 @@ admin         its Redis commands                                    1ms
 | A gRPC call | client, server | admin, payment (callers); auth, game, payment, platform (servers) | `slotdemo.platform.v1.WalletService/Deposit` |
 | A call to platform's provider API | client | game | `POST /api/platform/v1/provider/rounds/debit` (platform's side is its HTTP request) |
 | A spin on the WebSocket | server | game | `realtime SpinRequest` |
-| A MySQL statement, a transaction's begin, commit, rollback | client | every one | `sql.conn.exec`, `sql.conn.query`, `sql.conn.begin_tx`, `sql.tx.commit` … |
+| A MySQL statement, a transaction's begin, commit, rollback | client | every one | `sql.stmt.exec`, `sql.stmt.query`, `sql.conn.begin_tx`, `sql.tx.commit` … |
 | A Redis command | client | every one | `get`, `set`, `incrby` … |
 | Publishing an outbox message | producer | game, platform | `send platform.round.closed` |
 | Handling it | consumer | admin | `process platform.round.closed` |

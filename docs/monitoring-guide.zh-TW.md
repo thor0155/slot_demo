@@ -644,10 +644,10 @@ trace 畫面是一條時間軸：每列一個 span，縮排在開始它的 span 
 
 ```
 game      realtime SpinRequest                                    48ms
-game        sql.conn.begin_tx, sql.conn.exec, sql.tx.commit         2ms
+game        sql.conn.begin_tx, sql.stmt.exec, sql.tx.commit         2ms
 game        POST /api/platform/v1/provider/rounds/debit            14ms
 platform      POST /api/platform/v1/provider/rounds/debit          12ms
-platform        sql.conn.begin_tx, sql.conn.exec ×3, sql.tx.commit  8ms
+platform        sql.conn.begin_tx, sql.stmt.exec ×3, sql.tx.commit  8ms
 game        POST /api/platform/v1/provider/rounds/credit           11ms
 platform      POST /api/platform/v1/provider/rounds/credit          9ms
 platform  send platform.round.closed                                3ms   （稍後，由 outbox 發出）
@@ -668,7 +668,7 @@ admin         它的 Redis 指令                                       1ms
 | gRPC 呼叫 | client、server | admin、payment（呼叫端）；auth、game、payment、platform（服務端） | `slotdemo.platform.v1.WalletService/Deposit` |
 | 呼叫 platform 的 provider API | client | game | `POST /api/platform/v1/provider/rounds/debit`（platform 那端就是它的 HTTP 請求） |
 | WebSocket 上的 spin | server | game | `realtime SpinRequest` |
-| MySQL 語句，交易的 begin、commit、rollback | client | 全部 | `sql.conn.exec`、`sql.conn.query`、`sql.conn.begin_tx`、`sql.tx.commit` … |
+| MySQL 語句，交易的 begin、commit、rollback | client | 全部 | `sql.stmt.exec`、`sql.stmt.query`、`sql.conn.begin_tx`、`sql.tx.commit` … |
 | Redis 指令 | client | 全部 | `get`、`set`、`incrby` … |
 | 發布 outbox 訊息 | producer | game、platform | `send platform.round.closed` |
 | 處理該訊息 | consumer | admin | `process platform.round.closed` |
