@@ -217,7 +217,7 @@ slot_demo/
    - **10.1** metrics：go-framework 的 `grpcserver`、`grpcx` 與 HTTP server 依 method 統計呼叫數、錯誤與延遲（Prometheus 格式，每個服務提供 `/metrics`）；叢集安裝 kube-prometheus-stack（Prometheus、Grafana、Alertmanager）；Grafana 上建立各服務與內部 RPC 的 dashboard ✅
    - **10.2** 告警：Alertmanager 依錯誤率與延遲設定規則，先從金流路徑（扣款、派彩、儲值入帳、人工調整）以及上架、migration Job 開始，寄到 Mailpit ✅
    - **10.3** 集中 log：Alloy 把所有 pod 的 log 收進 Loki，在 Grafana 上與 metrics 一起查詢；日誌 dashboard ✅
-   - **10.4** tracing：OpenTelemetry 讓 trace id 跨 HTTP、gRPC 與 NATS 傳遞；Tempo 儲存 trace，從 Grafana 開啟
+   - **10.4** tracing：OpenTelemetry 讓 trace id 跨 HTTP、gRPC 與 NATS 傳遞；Tempo 儲存 trace，從 Grafana 開啟 ✅
 11. 給玩家的遊戲規則：依遊戲供應商常見的做法，讓玩家在開始玩之前與遊玩中都能了解玩法
    - **11.1** 遊戲端的遊戲規則：賠率表改成分頁的規則畫面（依目前押注的賠率表；怎麼算中獎；消除連鎖與倍數球；免費遊戲如何觸發與再觸發；各按鈕說明；RTP、最高獎金、「故障時所有派彩與遊戲無效」、遊戲版本），數字來自 `GET /games/:code`，與伺服器的數學模型一致
    - **11.2** 遊戲端的介紹與提示：第一次開啟遊戲時顯示兩三張特色介紹卡，可勾選「不再顯示」（記在 local storage）；功能第一次出現時（觸發免費遊戲、出現倍數球）顯示簡短提示

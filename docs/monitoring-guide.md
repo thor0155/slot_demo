@@ -1,10 +1,10 @@
-# Monitoring guide: testing the alert rules, the dashboards, the logs
+# Monitoring guide: testing the alert rules, the dashboards, the logs, the traces
 
 English | [繁體中文](monitoring-guide.zh-TW.md)
 
-This guide is about using slot-demo's monitoring: what a deployment sets up, how a PrometheusRule's alerts are written and tested with promtool, how to check on the cluster that an alert really reaches its receiver, how to write a dashboard's queries and add or change a dashboard, and how to search the logs with LogQL. The design, and what each alert means, are in [08's Monitoring, Alerts and Logs](08-infrastructure.md#monitoring); this guide is the steps.
+This guide is about using slot-demo's monitoring: what a deployment sets up, how a PrometheusRule's alerts are written and tested with promtool, how to check on the cluster that an alert really reaches its receiver, how to write a dashboard's queries and add or change a dashboard, how to search the logs with LogQL, and how to follow a request through the services with its trace (TraceQL). The design, and what each alert means, are in [08's Monitoring, Alerts, Logs and Traces](08-infrastructure.md#monitoring); this guide is the steps.
 
-The commands and outputs here were run on the local cluster (kube-prometheus-stack 96.9.2, Prometheus and promtool v3.17.0, Alertmanager 0.35.1, Grafana 13.4.0, Loki 3.6.20, Alloy v1.23.0).
+The commands and outputs here were run on the local cluster (kube-prometheus-stack 96.9.2, Prometheus and promtool v3.17.0, Alertmanager 0.35.1, Grafana 13.4.0, Loki 3.6.20, Alloy v1.23.0, Tempo 3.1.2).
 
 ## Contents
 
@@ -15,6 +15,7 @@ The commands and outputs here were run on the local cluster (kube-prometheus-sta
 - [Checking the alerts on the cluster](#checking-the-alerts-on-the-cluster)
 - [Dashboard queries (PromQL)](#dashboard-queries-promql)
 - [Logs and LogQL](#logs-and-logql)
+- [Traces and TraceQL](#traces-and-traceql)
 - [Adding or changing a dashboard](#adding-or-changing-a-dashboard)
 - [Troubleshooting](#troubleshooting)
 
@@ -31,7 +32,7 @@ flowchart LR
         MP["Mailpit"]
         LOG[("each pod's<br/>log files")]
     end
-    subgraph mon["namespace monitoring (kube-prometheus-stack, Loki, Alloy)"]
+    subgraph mon["namespace monitoring (kube-prometheus-stack, Loki, Alloy, Tempo)"]
         OP["Prometheus Operator"]
         P["Prometheus"]
         AM["Alertmanager"]
@@ -39,6 +40,7 @@ flowchart LR
         G["Grafana"]
         AL["Alloy<br/>(one per node)"]
         LK["Loki"]
+        TP["Tempo"]
     end
     OP -->|"reads, turns into config"| SM & PR & AC
     P -->|"scrapes every 30s"| SVC
@@ -50,6 +52,8 @@ flowchart LR
     AL -->|"reads"| LOG
     AL -->|"sends"| LK
     G -->|"LogQL"| LK
+    SVC -->|"spans (OTLP gRPC)"| TP
+    G -->|"TraceQL"| TP
 ```
 
 Arrows point from the caller to the called. The log files are on the node (`/var/log/pods`), not in a namespace; the drawing puts them in slot-demo as the output of its pods. The project's own settings are all in `deploy/monitoring`, as plain Kubernetes objects. The Prometheus Operator turns the ServiceMonitor, PrometheusRule and AlertmanagerConfig into Prometheus's and Alertmanager's config files, so their config is never edited directly.
@@ -62,15 +66,16 @@ Arrows point from the caller to the called. The log files are on the node (`/var
 | `deploy/monitoring/base/dashboards/*.json` | The Grafana dashboards |
 | `deploy/monitoring/base/kustomization.yaml` | Puts the files above together; the dashboards become ConfigMaps here |
 | `deploy/monitoring/tests/alerts.test.yaml` | The promtool tests of the alert rules |
-| `resources/helm/kube-prometheus-stack.yaml` | The stack's own settings (retention, resources, which namespaces' rules are read, Grafana's Loki data source) |
+| `resources/helm/kube-prometheus-stack.yaml` | The stack's own settings (retention, resources, which namespaces' rules are read, Grafana's Loki and Tempo data sources and their links) |
 | `resources/helm/loki.yaml` | Loki's settings (one process, 72 hours, its volume) |
 | `resources/helm/alloy.yaml`, `resources/helm/alloy/config.alloy` | How Alloy runs, and how it reads the logs and which labels it adds |
+| `resources/helm/tempo.yaml`, `resources/helm/tempo/network-policy.yaml` | Tempo's settings (one process, 72 hours, its volume), and who reaches it |
 
 ## What a deployment sets up
 
 The last step of `task k8s:apply` (and of `task k8s:upgrade` after a release) is `task k8s:apply:monitoring`. It does two things:
 
-1. Installs or upgrades kube-prometheus-stack, Loki and Alloy in the `monitoring` namespace with Helm (only an upgrade once they are there).
+1. Installs or upgrades kube-prometheus-stack, Loki, Alloy and Tempo in the `monitoring` namespace with Helm (only an upgrade once they are there).
 2. Builds `deploy/monitoring/overlays/local` with kustomize and applies it with `kubectl apply`.
 
 Once applied, the following appear with nothing more to do:
@@ -82,6 +87,7 @@ Once applied, the following appear with nothing more to do:
 | Alerts are mailed to Mailpit | The Operator merges the AlertmanagerConfig into Alertmanager's config and adds a `namespace="slot-demo"` matcher to it, so only this namespace's alerts take this route |
 | Grafana has slot-demo's dashboards | See below |
 | Every pod's logs reach Loki | Alloy reads the pods' log files on each node and sends them to Loki; Grafana has the data source `Loki` |
+| The services' traces reach Tempo | The services send their spans to Tempo (`TRACING_ACTIVE` in the apps' `backend-env`); Grafana has the data source `Tempo`, linked with `Loki` both ways |
 
 **How the dashboards load.** The `configMapGenerator` of `kustomization.yaml` makes a ConfigMap of each JSON file (`dashboard-services`, for one) and labels it `grafana_dashboard: "1"`. The Grafana pod has a sidecar container, `grafana-sc-dashboard`, that watches the ConfigMaps with this label in **every namespace**, writes their contents as files under `/tmp/dashboards/` and tells Grafana to reload. Grafana loads them as provisioned dashboards, in the General folder. It takes a few seconds, with no restart of Grafana.
 
@@ -89,7 +95,7 @@ Once applied, the following appear with nothing more to do:
 
 | Command | URL | For |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | The dashboards, and Explore for metrics and logs. The command prints `admin`'s password first |
+| `task k8s:grafana` | http://localhost:3000 | The dashboards, and Explore for metrics, logs and traces. The command prints `admin`'s password first |
 | `task k8s:prometheus` | http://localhost:9090 | `/targets` scrape status, `/rules` the rules, `/alerts` the alerts, `/query` to try queries |
 | `task k8s:alertmanager` | http://localhost:9093 | The alerts it holds, silences |
 | `task k8s:mailpit` | http://localhost:8026 | The alert mails, and the services' mails |
@@ -103,13 +109,15 @@ NAME                      DATA   AGE
 dashboard-internal-rpcs   1      18h
 dashboard-logs            1      5m
 dashboard-services        1      18h
-$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy)'
+dashboard-traces          1      5m
+$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy,tempo)'
 NAME          READY   STATUS    RESTARTS   AGE
 alloy-hfs5k   2/2     Running   0          5m
 loki-0        1/1     Running   0          6m
+tempo-0       1/1     Running   0          5m
 ```
 
-Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs" and "Slot demo / Logs". On Prometheus's `/targets`, every pod under `serviceMonitor/slot-demo/backend` is UP.
+Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs", "Slot demo / Logs" and "Slot demo / Traces". On Prometheus's `/targets`, every pod under `serviceMonitor/slot-demo/backend` is UP.
 
 > The services have `/metrics` from the images of 10.1 on. An older image's target is DOWN (404), `SlotDemoServiceDown` keeps firing, and the dashboards have no data. `task k8s:upgrade` after a release brings the new images.
 
@@ -607,7 +615,7 @@ Prometheus already counts the requests, errors and latency, cheaper and more pre
 
 (The `\|` in the table is Markdown's escape: copy it as `|`.)
 
-**Following a request.** Every API answer carries an `X-Request-Id` header. With it, `|= "<request_id>"` finds the request's lines in the service, the errors it logged included. The id stays within one service; when the request calls another service, following it across them comes with 10.4's traces.
+**Following a request.** Every API answer carries an `X-Request-Id` header. With it, `|= "<request_id>"` finds the request's lines in the service, the errors it logged included. The id stays within one service; the request's log line also has its `trace_id`, and **Open the trace** next to it follows the request through every service it called ([next section](#traces-and-traceql)).
 
 **A pod that is gone.** `kubectl logs` reads pods that still exist (`--previous` for the container before the last restart); Loki keeps 72 hours of every pod, those deleted or replaced and the finished Jobs' included.
 
@@ -617,6 +625,122 @@ Prometheus already counts the requests, errors and latency, cheaper and more pre
 - **Keep the time range short.** Logs are far more than metrics: a week costs much more than an hour.
 - **Search in any case** with `|~ "(?i)…"`. The dashboard's Search does it already.
 - **Loki in a dashboard.** Panels take the data source from a variable (`${loki}` on the Logs dashboard), and count over `[$__auto]`, which Grafana chooses from the time range. Adding a dashboard goes as for Prometheus ([next section](#adding-or-changing-a-dashboard)).
+
+## Traces and TraceQL
+
+A trace is one request's path through the services: a span for each step (the request, each call it made, each statement, each message it published and the handling of it), in every service it reached, all sharing the trace's id. Where the logs say what each service did, the trace shows the order, how long each step took and which one failed.
+
+### Where to look
+
+- **The Slot demo / Traces dashboard.** Pick the services and a least duration at the top. Latest traces, Failed traces and Spins list traces newest first: their root span (where the trace started), its service and the whole trace's duration. A trace id opens the trace. **Traces** at the top right of the Services and Logs dashboards brings you here with the same time range and service.
+- **Explore.** Explore with the data source `Tempo`: **Search** puts a query together from pickers (service, span name, duration, status), **TraceQL** is for writing it, and a trace id typed in **TraceQL** opens that trace.
+- **From a log line.** In Loki, a line with a `trace_id` has **Open the trace** under it.
+
+A trace shows in searches about a minute after it ends: Tempo waits until no new span has come for a while, to know the trace is complete. Opened by its id, it shows at once.
+
+### Reading a trace
+
+The trace view is a timeline: each row a span, indented under the span that started it, its bar as long as it took. A spin, for one:
+
+```
+game      realtime SpinRequest                                    48ms
+game        sql.conn.begin_tx, sql.stmt.exec, sql.tx.commit         2ms
+game        POST /api/platform/v1/provider/rounds/debit                     14ms
+platform      POST /api/platform/v1/provider/rounds/debit                   12ms
+platform        sql.conn.begin_tx, sql.stmt.exec ×3, sql.tx.commit  8ms
+game        POST /api/platform/v1/provider/rounds/credit                    11ms
+platform      POST /api/platform/v1/provider/rounds/credit                   9ms
+platform  send platform.round.closed                                3ms   (a moment later, from the outbox)
+admin       process platform.round.closed                           4ms
+admin         its Redis commands                                    1ms
+```
+
+- **A span's details.** Click a row: its attributes (`http.route`, `http.response.status_code`, `db.query.text` with `?` for the values, `rpc.method`, `messaging.destination.name` …), its resource (`service.name`, `k8s.pod.name`, `service.version`) and its events, such as the error a failed span recorded.
+- **A failed span** is marked red. A refusal (a 4xx, `NotFound`, an insufficient balance) is an answer, not a failure: the server's span is not red, though the caller's client span is, as OpenTelemetry marks any answer but OK on the client's side.
+- **Its logs.** The span's menu has **Logs for this span**: the lines its service logged with the trace's id, a minute either side, in Loki.
+- **The outbox's gap.** platform writes `round.closed` in the transaction of the credit, and its outbox worker publishes it within a second: `send platform.round.closed` starts a moment after the credit ended, still in the same trace.
+
+### What has spans
+
+| Span | Kind | Service | Name |
+|---|---|---|---|
+| An HTTP request | server | every one | its route: `GET /api/platform/v1/me` |
+| A gRPC call | client, server | admin, payment (callers); auth, game, payment, platform (servers) | `slotdemo.platform.v1.WalletService/Deposit` |
+| A call to platform's provider API | client | game | `POST /api/platform/v1/provider/rounds/debit` (platform's side is its HTTP request) |
+| A spin on the WebSocket | server | game | `realtime SpinRequest` |
+| A MySQL statement, a transaction's begin, commit, rollback | client | every one | `sql.stmt.exec`, `sql.stmt.query`, `sql.conn.begin_tx`, `sql.tx.commit` … |
+| A Redis command | client | every one | `get`, `set`, `incrby` … |
+| Publishing an outbox message | producer | game, platform | `send platform.round.closed` |
+| Handling it | consumer | admin | `process platform.round.closed` |
+
+Background work starts no trace: the outbox workers polling their tables, the reports and callbacks workers, presence heartbeats. Pings on the WebSocket are not traced either.
+
+### The basics
+
+A TraceQL query picks spans between `{}`; a trace with a span that matches is found.
+
+**1. By service and name.** `resource.` is the service's, `span.` the span's own attributes; `name`, `status`, `kind` and `duration` are the span's intrinsics:
+
+```traceql
+{resource.service.name = "platform"}
+{name = "realtime SpinRequest"}
+{resource.service.name = "game" && kind = server}
+```
+
+**2. By result and time.** `status` is `error`, `ok` or `unset`; `duration` compares with units:
+
+```traceql
+{status = error}
+{name = "realtime SpinRequest" && duration > 200ms}
+{span.http.response.status_code >= 500}
+```
+
+**3. By attribute.** Any attribute a span carries, with `=`, `!=`, `>`, `=~` (a regular expression):
+
+```traceql
+{span.http.route = "/api/platform/v1/provider/rounds/debit"}
+{span.db.system.name = "mysql" && duration > 50ms}
+{span.rpc.method = "Deposit"}
+{span.messaging.destination.name = "platform.round.closed"}
+```
+
+**4. Spans in relation.** `>>` is "has a descendant", `>` "has a child", `&&` between two `{}` "both in the trace":
+
+```traceql
+{resource.service.name = "game"} >> {resource.service.name = "platform" && status = error}
+{name = "realtime SpinRequest"} >> {span.db.system.name = "mysql" && duration > 20ms}
+{resource.service.name = "payment"} && {resource.service.name = "platform"}
+```
+
+**5. Over the spans of a trace.** After `|`, aggregates filter whole traces:
+
+```traceql
+{span.db.system.name = "mysql"} | count() > 20
+{resource.service.name = "platform"} | avg(duration) > 30ms
+```
+
+### Queries you will want
+
+| To see | Query |
+|---|---|
+| Failed traces | `{status = error}` |
+| A service's slow requests | `{resource.service.name = "platform" && kind = server && duration > 500ms}` |
+| Slow spins | `{name = "realtime SpinRequest" && duration > 200ms}` |
+| Spins whose platform call failed | `{name = "realtime SpinRequest"} >> {resource.service.name = "platform" && status = error}` |
+| Slow statements | `{span.db.system.name = "mysql" && duration > 50ms}` |
+| A route's traces | `{span.http.route = "/api/platform/v1/provider/rounds/debit"}` |
+| Top-ups (payment to platform) | `{span.rpc.method = "Deposit"}` |
+| The rounds admin counted | `{name = "process platform.round.closed"}` |
+| One trace | its id, in **TraceQL** |
+
+**From a player's complaint to the trace.** The answer's `X-Request-Id`, or the time and the player, finds the request's line in Loki (`|= "<request_id>"`, [Following a request](#queries-you-will-want-1)); **Open the trace** on it shows the whole path.
+
+### Tips
+
+- **Name the service and the span.** `{resource.service.name = "platform" && name = "…"}` reads far fewer blocks than `{span.http.route = "…"}` alone.
+- **Keep the time range short.** Tempo searches block by block: an hour is quick, three days slow.
+- **A trace that stops short.** A service that does not trace (an old image, `TRACING_ACTIVE` off) records no span and passes no trace context on: the trace ends at the call to it, and what it calls in turn starts traces of its own.
+- **Tempo in a dashboard.** A table panel with the data source `${tempo}` and a TraceQL query lists traces, as on the Traces dashboard; `${service:regex}` turns a multi-value variable into a regular expression for `=~`.
 
 ## Adding or changing a dashboard
 
@@ -686,4 +810,7 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | A pod's lines are not in Loki | Does every node run an Alloy (`kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy`)? Does `kubectl logs -n monitoring ds/alloy -c alloy` show `start tailing file` for the pod's files, or errors sending? Does Explore's time range cover the time? |
 | Alloy logs `entry too far behind` | Loki refuses a line over an hour older than the newest of its stream. When the file where Alloy keeps how far it has read is gone (the node's `/var/lib/alloy` cleared), it reads every file again from the start, and the old lines are refused; new lines arrive as before |
 | An Explore query fails over `__error__` | A counting query met a line that is not JSON: add `\| __error__=""` after `\| json` |
+| No traces at all | Is `TRACING_ACTIVE=true` in the pods' environment (`kubectl exec deploy/platform -n slot-demo -- env`, or the ConfigMap `backend-env`)? Does a service log `tracing started` at startup, or `opentelemetry` warnings about exporting? Is `tempo-0` running? Images before 10.4 send no spans |
+| A new trace is not in the search | Tempo lists a trace about a minute after it ends; opened by its id it shows at once. Widen the time range |
+| A trace stops at a service | The service sent no spans: an old image, or tracing off there. A consumer's trace ends at the publish when the message was written before the outbox had its `headers` column (migration `202612230000`) |
 | `task k8s:alerts:test` fails | See [Reading a failure](#reading-a-failure). If Git Bash rewrites Docker's paths, check that the task sets `MSYS_NO_PATHCONV=1` |

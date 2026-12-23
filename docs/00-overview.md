@@ -217,7 +217,7 @@ slot_demo/
    - **10.1** metrics: go-framework's `grpcserver`, `grpcx` and HTTP server count calls, errors and latency per method (Prometheus format, `/metrics` on each service); kube-prometheus-stack (Prometheus, Grafana, Alertmanager) in the cluster; Grafana dashboards of the services and their internal RPCs ✅
    - **10.2** alerts: Alertmanager rules on error rate and latency, first for the money paths (debits, credits, deposits, adjustments) and the onboarding and migration Jobs, mailed to Mailpit ✅
    - **10.3** central logs: Alloy collects every pod's logs into Loki, searched from Grafana next to the metrics; a logs dashboard ✅
-   - **10.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana
+   - **10.4** traces: OpenTelemetry carries a trace id through HTTP, gRPC and NATS; Tempo stores the traces, opened from Grafana ✅
 11. Game rules for players: a player learns how the game plays before and while playing, as slot providers usually do
    - **11.1** game rules in the game client: the paytable becomes a paged rules screen (the paytable at the current bet; how a win is formed; cascades and multiplier orbs; free spins, how they trigger and retrigger; the buttons; RTP, maximum win, "a malfunction voids all pays and plays", the game version), its numbers from `GET /games/:code` so they match the server's math
    - **11.2** game client intro and hints: two or three feature cards when the game first opens, with "don't show again" (kept in local storage); short banners when a feature first happens (free spins triggered, a multiplier landing)

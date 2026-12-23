@@ -26,6 +26,7 @@ import (
 	"github.com/thor0155/go-framework/httpx"
 	"github.com/thor0155/go-framework/metrics"
 	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/tracing"
 )
 
 // Page is the paging of a list answer.
@@ -59,15 +60,16 @@ type Services struct {
 	conns []*grpcx.ClientConn
 }
 
-// New connects to every service; m counts and times the calls.
-func New(cfg *config.Config, m *metrics.Registry) (*Services, error) {
+// New connects to every service; m counts and times the calls, and tr makes
+// each a client span that carries the trace to the service.
+func New(cfg *config.Config, m *metrics.Registry, tr tracing.GRPCClientBinder) (*Services, error) {
 	token, err := security.ReadSecretFile(cfg.InternalTokenFile)
 	if err != nil {
 		return nil, err
 	}
 	var conns []*grpcx.ClientConn
 	dial := func(name, addr string) (*grpcx.ClientConn, error) {
-		cc, err := Dial(name, addr, cfg.UpstreamTimeout, token, grpcx.WithMetrics(m))
+		cc, err := Dial(name, addr, cfg.UpstreamTimeout, token, grpcx.WithMetrics(m), tr.GRPCDialOption())
 		if err != nil {
 			for _, c := range conns {
 				_ = c.Close(context.Background())

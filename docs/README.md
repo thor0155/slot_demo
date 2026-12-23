@@ -28,7 +28,7 @@ Development process:
 | [code-review-guidelines.md](code-review-guidelines.md) | Code review guidelines, shared by people and Claude; CI reads them from the base branch |
 | [github-actions-guide.md](github-actions-guide.md) | GitHub Actions and the Claude Code workflows ([繁體中文](github-actions-guide.zh-TW.md)) |
 | [protobuf-go-guide.md](protobuf-go-guide.md) | Protobuf tools for Go: protoc and its plugins, buf (commands, configuration, dependencies), this project's setup ([繁體中文](protobuf-go-guide.zh-TW.md)) |
-| [monitoring-guide.md](monitoring-guide.md) | Using the monitoring: what a deployment sets up, writing and testing the alert rules with promtool, checking alerts on the cluster, dashboard queries (PromQL), adding or changing a dashboard, searching the logs (LogQL) ([繁體中文](monitoring-guide.zh-TW.md)) |
+| [monitoring-guide.md](monitoring-guide.md) | Using the monitoring: what a deployment sets up, writing and testing the alert rules with promtool, checking alerts on the cluster, dashboard queries (PromQL), adding or changing a dashboard, searching the logs (LogQL), following a request with its trace (TraceQL) ([繁體中文](monitoring-guide.zh-TW.md)) |
 
 > This project is a technical demo that uses **virtual credits** only. No real money is involved; payments implement a mock flow only (see [03-payment.md](03-payment.md)).
 

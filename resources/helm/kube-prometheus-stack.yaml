@@ -64,14 +64,43 @@ grafana:
   # (task k8s:grafana prints it); no route reaches Grafana, task k8s:grafana
   # forwards it to localhost
   defaultDashboardsTimezone: browser
-  # the pods' logs (task k8s:loki:install), next to the stack's Prometheus;
-  # the uid is the one the dashboards name
+  # the pods' logs (task k8s:loki:install) and the services' traces (task
+  # k8s:tempo:install), next to the stack's Prometheus; the uids are the ones
+  # the dashboards name. Each links to the other: a log line's trace_id opens
+  # its trace, a span opens the lines its service logged with the trace's id.
+  # Grafana reads $NAME in these files as an environment variable: $$ is a $.
   additionalDataSources:
     - name: Loki
       type: loki
       uid: loki
       url: http://loki.monitoring.svc:3100
       access: proxy
+      jsonData:
+        derivedFields:
+          - name: trace_id
+            matcherType: regex
+            matcherRegex: '"trace_id":"([0-9a-f]{32})"'
+            datasourceUid: tempo
+            url: "$${__value.raw}"
+            urlDisplayLabel: Open the trace
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      url: http://tempo.monitoring.svc:3200
+      access: proxy
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          # the service's lines with the trace's id, a minute either side
+          tags:
+            - { key: service.name, value: app }
+          filterByTraceID: true
+          spanStartTimeShift: -1m
+          spanEndTimeShift: 1m
+        lokiSearch:
+          datasourceUid: loki
+        nodeGraph:
+          enabled: true
   resources: # [381Mi]
     requests: { cpu: 50m, memory: 384Mi }
     limits: { memory: 768Mi }

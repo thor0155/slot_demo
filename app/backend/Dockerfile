@@ -4,38 +4,49 @@
 # TOOLS names more commands of the service (cmd/<tool>, no wire) to put in
 # the image as /usr/local/bin/<tool>: platform's migrate image carries
 # platformctl, say.
-FROM golang:1.27 AS builder
-
-ARG SERVICE
-ARG CMD=server
-ARG TOOLS=""
+#
+# The stages up to "compile" take no build argument, so they are the same
+# for every image: BuildKit builds them once when compose builds the images
+# together, and every image's dependencies (grpc, gorm, gin, OpenTelemetry...)
+# are compiled once, not once per image. Each image then only links.
+FROM golang:1.27 AS deps
 
 # Build each service as a standalone module: pkg is resolved via its replace
 # directive, go-framework is downloaded at the version in go.mod.
-ENV GOWORK=off GOTOOLCHAIN=local
+ENV GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux
 
 RUN go install github.com/google/wire/cmd/wire@v0.7.0
 
 WORKDIR /src
 COPY pkg/go.mod pkg/go.sum ./pkg/
-COPY ${SERVICE}/go.mod ${SERVICE}/go.sum ./${SERVICE}/
-RUN cd ${SERVICE} && go mod download
+COPY auth/go.mod auth/go.sum ./auth/
+COPY game/go.mod game/go.sum ./game/
+COPY admin/go.mod admin/go.sum ./admin/
+COPY payment/go.mod payment/go.sum ./payment/
+COPY platform/go.mod platform/go.sum ./platform/
+RUN for s in auth game admin payment platform; do (cd $s && go mod download) || exit 1; done
 
-COPY pkg/ ./pkg/
-COPY ${SERVICE}/ ./${SERVICE}/
+# Every service's commands, compiled without the build metadata: the
+# compiled packages stay in this layer's Go build cache, so with unchanged
+# code the layer comes from the cache, and the build below, whose -X values
+# change on every build, only links (-ldflags do not change the compiled
+# packages).
+FROM deps AS compile
+COPY . .
+RUN for s in auth game admin payment platform; do \
+      (cd $s && wire ./cmd/... && go build ./cmd/...) || exit 1; \
+    done
 
+FROM compile AS builder
+ARG SERVICE
+ARG CMD=server
+ARG TOOLS=""
 WORKDIR /src/${SERVICE}
-RUN wire ./cmd/${CMD}
-# Compile first, without the build metadata: the compiled packages stay in
-# this layer's Go build cache, so with unchanged code the layer comes from the
-# cache, and the build below, whose -X values change on every build, only
-# links (-ldflags do not change the compiled packages).
-ENV CGO_ENABLED=0 GOOS=linux
-RUN go build -o /dev/null ./cmd/${CMD}
 RUN mkdir -p /out/tools && for t in ${TOOLS}; do go build -ldflags "-s -w" -o /out/tools/$t ./cmd/$t || exit 1; done
 # The build metadata comes last: every RUN after an ARG sees it, so a date or
-# commit that changes on each build would otherwise rebuild every layer above
-# from scratch, the wire install and the module download included.
+# commit that changes on each build would otherwise run the tools' build in
+# this stage on every build too, not only the final link. (An ARG is seen in
+# its own stage only, so deps and compile never see these.)
 ARG VER_MODULE="github.com/thor0155/go-framework/config"
 ARG ENV_NAME="production"
 ARG BUILD_VERSION="v0.0.0"

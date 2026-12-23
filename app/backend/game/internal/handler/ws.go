@@ -42,6 +42,9 @@ func (h *wsHandler) Register(r *realtime.Router) {
 	r.OnConnected(h.hello)
 	r.OnStream(protocol.TypePing, h.ping)
 	r.OnStream(protocol.TypeSpinRequest, h.spin)
+	// a spin is a trace of its own: the debit and credit calls to platform,
+	// the statements and the round.closed event join it (pings are not traced)
+	r.Trace(protocol.TypeSpinRequest, "SpinRequest")
 }
 
 // otherGameError: a spin for a game the session was not launched for.

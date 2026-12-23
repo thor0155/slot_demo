@@ -1,0 +1,31 @@
+# Values of Tempo (task k8s:tempo:install): the services' traces, sent over
+# OTLP gRPC (go-framework's tracing, TRACING_ENDPOINT in
+# deploy/apps/base/kustomization.yaml), stored and searched from Grafana. A
+# shared cluster add-on in the monitoring namespace, next to Loki; the chart
+# is grafana-community's (the grafana repo's tempo chart is deprecated).
+#
+# One process does it all (the chart's single binary), keeping its blocks on
+# its own volume: enough for a local cluster. A real one moves to
+# tempo-distributed with object storage; the services and Grafana stay the same.
+tempo:
+  # as long as Loki keeps the logs the traces link to (loki.yaml)
+  retention: 72h
+  reportingEnabled: false
+  # the services send OTLP over gRPC (4317). The chart's other receivers
+  # (Jaeger, OTLP over HTTP) stay, as its templates read every one of them;
+  # tempo/network-policy.yaml lets no pod reach their ports.
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  extraEnv:
+    - name: GOMEMLIMIT
+      value: 400MiB
+
+# the traces outlive a restart of Tempo: a volume, sized for the three days
+persistence:
+  enabled: true
+  size: 5Gi
+
+# Prometheus scrapes Tempo's own metrics (spans received, queries)
+serviceMonitor:
+  enabled: true

@@ -1,10 +1,10 @@
-# 監控使用說明：告警規則的測試、儀表板與日誌
+# 監控使用說明：告警規則的測試、儀表板、日誌與 trace
 
 [English](monitoring-guide.md) | 繁體中文
 
-這份文件說明怎麼使用 slot-demo 的監控：部署後會有什麼、PrometheusRule 告警規則怎麼寫、怎麼用 promtool 測試、怎麼在叢集上確認告警真的寄得出去，怎麼寫儀表板的查詢、怎麼新增或修改儀表板，以及怎麼用 LogQL 搜尋日誌。設計與每個告警的意義在 [08 的監控、告警與日誌](08-infrastructure.zh-TW.md#監控)；這裡講的是操作步驟。
+這份文件說明怎麼使用 slot-demo 的監控：部署後會有什麼、PrometheusRule 告警規則怎麼寫、怎麼用 promtool 測試、怎麼在叢集上確認告警真的寄得出去，怎麼寫儀表板的查詢、怎麼新增或修改儀表板、怎麼用 LogQL 搜尋日誌，以及怎麼用 trace（TraceQL）追一個請求走過哪些服務。設計與每個告警的意義在 [08 的監控、告警、日誌與 Trace](08-infrastructure.zh-TW.md#監控)；這裡講的是操作步驟。
 
-文中的指令與輸出都在本機叢集（kube-prometheus-stack 96.9.2、Prometheus／promtool v3.17.0、Alertmanager 0.35.1、Grafana 13.4.0、Loki 3.6.20、Alloy v1.23.0）上實際執行過。
+文中的指令與輸出都在本機叢集（kube-prometheus-stack 96.9.2、Prometheus／promtool v3.17.0、Alertmanager 0.35.1、Grafana 13.4.0、Loki 3.6.20、Alloy v1.23.0、Tempo 3.1.2）上實際執行過。
 
 ## 目錄
 
@@ -15,6 +15,7 @@
 - [在叢集上確認告警](#在叢集上確認告警)
 - [儀表板的查詢（PromQL）](#儀表板的查詢promql)
 - [日誌與 LogQL](#日誌與-logql)
+- [Trace 與 TraceQL](#trace-與-traceql)
 - [新增或修改儀表板](#新增或修改儀表板)
 - [疑難排解](#疑難排解)
 
@@ -31,7 +32,7 @@ flowchart LR
         MP["Mailpit"]
         LOG[("每個 pod 的<br/>日誌檔")]
     end
-    subgraph mon["namespace monitoring（kube-prometheus-stack、Loki、Alloy）"]
+    subgraph mon["namespace monitoring（kube-prometheus-stack、Loki、Alloy、Tempo）"]
         OP["Prometheus Operator"]
         P["Prometheus"]
         AM["Alertmanager"]
@@ -39,6 +40,7 @@ flowchart LR
         G["Grafana"]
         AL["Alloy<br/>（每個節點一個）"]
         LK["Loki"]
+        TP["Tempo"]
     end
     OP -->|"讀取，轉成設定"| SM & PR & AC
     P -->|"每 30 秒抓取"| SVC
@@ -50,6 +52,8 @@ flowchart LR
     AL -->|"讀取"| LOG
     AL -->|"送出"| LK
     G -->|"LogQL"| LK
+    SVC -->|"span（OTLP gRPC）"| TP
+    G -->|"TraceQL"| TP
 ```
 
 箭頭從呼叫方指向被呼叫方。日誌檔其實在節點上（`/var/log/pods`），不在 namespace 裡；圖上畫在 slot-demo 只是表示它們是 slot-demo 各 pod 的輸出。專案自己的設定都在 `deploy/monitoring`，是一般的 Kubernetes 物件；Prometheus Operator 把 ServiceMonitor、PrometheusRule、AlertmanagerConfig 轉成 Prometheus 與 Alertmanager 的設定檔，所以不需要直接改它們的設定。
@@ -62,15 +66,16 @@ flowchart LR
 | `deploy/monitoring/base/dashboards/*.json` | Grafana 儀表板 |
 | `deploy/monitoring/base/kustomization.yaml` | 把上面的檔案組起來；儀表板在這裡變成 ConfigMap |
 | `deploy/monitoring/tests/alerts.test.yaml` | 告警規則的 promtool 測試 |
-| `resources/helm/kube-prometheus-stack.yaml` | stack 本身的設定（保留天數、資源、哪些 namespace 的規則會被讀取、Grafana 的 Loki 資料來源） |
+| `resources/helm/kube-prometheus-stack.yaml` | stack 本身的設定（保留天數、資源、哪些 namespace 的規則會被讀取、Grafana 的 Loki 與 Tempo 資料來源及兩者間的連結） |
 | `resources/helm/loki.yaml` | Loki 的設定（單一程序、保留 72 小時、volume） |
 | `resources/helm/alloy.yaml`、`resources/helm/alloy/config.alloy` | Alloy 的部署方式，以及它怎麼讀日誌、加上哪些 label |
+| `resources/helm/tempo.yaml`、`resources/helm/tempo/network-policy.yaml` | Tempo 的設定（單一程序、72 小時、它的 volume），以及誰能連到它 |
 
 ## 部署後就有的東西
 
 `task k8s:apply`（或發版後的 `task k8s:upgrade`）最後一步是 `task k8s:apply:monitoring`，它做兩件事：
 
-1. 用 Helm 安裝或升級 kube-prometheus-stack、Loki、Alloy 到 `monitoring` namespace（已經裝好就只做升級）。
+1. 用 Helm 安裝或升級 kube-prometheus-stack、Loki、Alloy、Tempo 到 `monitoring` namespace（已經裝好就只做升級）。
 2. 用 kustomize 組出 `deploy/monitoring/overlays/local`，再 `kubectl apply`。
 
 套用之後，不需要再做任何事，下面這些就會自動出現：
@@ -82,6 +87,7 @@ flowchart LR
 | 告警寄到 Mailpit | Operator 把 AlertmanagerConfig 併入 Alertmanager 的設定，並自動加上 `namespace="slot-demo"` 的條件，所以只有這個 namespace 的告警走這條路由 |
 | Grafana 有 slot-demo 的儀表板 | 見下方 |
 | 每個 pod 的日誌進到 Loki | Alloy 在每個節點讀取 pod 的日誌檔送到 Loki；Grafana 有資料來源 `Loki` |
+| 服務的 trace 進到 Tempo | 服務把 span 送到 Tempo（apps 的 `backend-env` 裡的 `TRACING_ACTIVE`）；Grafana 有資料來源 `Tempo`，和 `Loki` 互相連結 |
 
 **儀表板怎麼自動載入。** `kustomization.yaml` 的 `configMapGenerator` 把每個 JSON 檔變成一個 ConfigMap（例如 `dashboard-services`），並加上 label `grafana_dashboard: "1"`。Grafana pod 裡有一個 sidecar 容器 `grafana-sc-dashboard`，它監看**所有 namespace** 帶有這個 label 的 ConfigMap，把內容寫成 `/tmp/dashboards/` 下的檔案，再通知 Grafana 重新載入。Grafana 以「provisioned dashboard」的形式載入它們，放在 General 資料夾。整個過程只要幾秒，不必重啟 Grafana。
 
@@ -89,7 +95,7 @@ flowchart LR
 
 | 指令 | 網址 | 用途 |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | 儀表板、Explore（查指標與日誌）。指令會先印出 `admin` 的密碼 |
+| `task k8s:grafana` | http://localhost:3000 | 儀表板、Explore（查指標、日誌與 trace）。指令會先印出 `admin` 的密碼 |
 | `task k8s:prometheus` | http://localhost:9090 | `/targets` 抓取狀態、`/rules` 規則、`/alerts` 告警、`/query` 試查詢 |
 | `task k8s:alertmanager` | http://localhost:9093 | 目前的告警、靜音（silence） |
 | `task k8s:mailpit` | http://localhost:8026 | 告警信與服務寄出的信 |
@@ -103,13 +109,15 @@ NAME                      DATA   AGE
 dashboard-internal-rpcs   1      18h
 dashboard-logs            1      5m
 dashboard-services        1      18h
-$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy)'
+dashboard-traces          1      5m
+$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy,tempo)'
 NAME          READY   STATUS    RESTARTS   AGE
 alloy-hfs5k   2/2     Running   0          5m
 loki-0        1/1     Running   0          6m
+tempo-0       1/1     Running   0          5m
 ```
 
-在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」與「Slot demo / Logs」。在 Prometheus 的 `/targets`，`serviceMonitor/slot-demo/backend` 底下的每個 pod 都應該是 UP。
+在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」、「Slot demo / Logs」與「Slot demo / Traces」。在 Prometheus 的 `/targets`，`serviceMonitor/slot-demo/backend` 底下的每個 pod 都應該是 UP。
 
 > 服務的映像要是 10.1 以後的版本才有 `/metrics`。舊映像的 target 會是 DOWN（404），`SlotDemoServiceDown` 會一直觸發，儀表板也沒有資料。發版後執行 `task k8s:upgrade` 就會換成新映像。
 
@@ -607,7 +615,7 @@ topk(3, sum by (app) (rate({namespace="slot-demo"}[5m])))
 
 （表格裡的 `\|` 是 Markdown 的跳脫，複製時寫成 `|`。）
 
-**追一個請求。** 前端與 API 的回應都帶有 `X-Request-Id` header。拿到它，用 `|= "<request_id>"` 就能找到這個請求在服務裡的所有日誌，包括它記下的錯誤。這個 id 只在同一個服務裡；請求接著呼叫其他服務時，跨服務的串聯要等 10.4 的 trace。
+**追一個請求。** 前端與 API 的回應都帶有 `X-Request-Id` header。拿到它，用 `|= "<request_id>"` 就能找到這個請求在服務裡的所有日誌，包括它記下的錯誤。這個 id 只在同一個服務裡；這個請求的日誌也帶有 `trace_id`，旁邊的 **Open the trace** 可以追到它呼叫的每個服務（[下一節](#trace-與-traceql)）。
 
 **pod 已經不在了也查得到。** `kubectl logs` 只能看還存在的 pod（加 `--previous` 可以看上一次重啟前的）；Loki 保留 72 小時內所有 pod 的日誌，包括已經被刪掉、被取代的 pod，以及跑完的 Job。
 
@@ -617,6 +625,122 @@ topk(3, sum by (app) (rate({namespace="slot-demo"}[5m])))
 - **時間範圍不要開太大。** 日誌的量遠大於指標，查一週和查一小時的成本差很多。
 - **不分大小寫的搜尋**用 `|~ "(?i)…"`。儀表板的 Search 已經這樣寫好。
 - **在儀表板裡用 Loki。** 面板的資料來源用變數（Logs 儀表板是 `${loki}`），計數的視窗用 `[$__auto]`，Grafana 會依時間範圍挑選。新增儀表板的步驟和 Prometheus 的一樣（[下一節](#新增或修改儀表板)）。
+
+## Trace 與 TraceQL
+
+一條 trace 是一個請求走過各服務的路徑：每一步（請求本身、它發出的每次呼叫、每條 SQL、它發布的每則訊息以及訊息的處理）各有一個 span，分布在它到過的每個服務，全部共用這條 trace 的 id。日誌說明每個服務做了什麼；trace 則顯示先後順序、每一步花了多久、哪一步失敗。
+
+### 去哪裡看
+
+- **Slot demo / Traces 儀表板。** 在上方選服務與最短耗時。Latest traces、Failed traces 與 Spins 依時間由新到舊列出 trace：它的 root span（trace 起點）、所屬服務與整條 trace 的耗時。點 trace id 開啟該 trace。Services 與 Logs 儀表板右上角的 **Traces** 會帶著相同的時間範圍與服務來到這裡。
+- **Explore。** 在 Explore 選資料來源 `Tempo`：**Search** 用選單組出查詢（服務、span 名稱、耗時、狀態），**TraceQL** 用來自己寫；在 **TraceQL** 輸入 trace id 就會開啟那條 trace。
+- **從一行日誌。** 在 Loki 中，帶有 `trace_id` 的日誌下方有 **Open the trace**。
+
+trace 結束約一分鐘後才搜尋得到：Tempo 要等一段時間沒有新的 span，才知道這條 trace 完整了。用 id 開啟則立刻看得到。
+
+### 看懂一條 trace
+
+trace 畫面是一條時間軸：每列一個 span，縮排在開始它的 span 底下，長條的長度就是耗時。以一次 spin 為例：
+
+```
+game      realtime SpinRequest                                    48ms
+game        sql.conn.begin_tx, sql.stmt.exec, sql.tx.commit         2ms
+game        POST /api/platform/v1/provider/rounds/debit            14ms
+platform      POST /api/platform/v1/provider/rounds/debit          12ms
+platform        sql.conn.begin_tx, sql.stmt.exec ×3, sql.tx.commit  8ms
+game        POST /api/platform/v1/provider/rounds/credit           11ms
+platform      POST /api/platform/v1/provider/rounds/credit          9ms
+platform  send platform.round.closed                                3ms   （稍後，由 outbox 發出）
+admin       process platform.round.closed                           4ms
+admin         它的 Redis 指令                                       1ms
+```
+
+- **span 的細節。** 點一列：可以看到它的 attribute（`http.route`、`http.response.status_code`、`db.query.text`（值以 `?` 表示）、`rpc.method`、`messaging.destination.name` …）、resource（`service.name`、`k8s.pod.name`、`service.version`）與 event，例如失敗的 span 記下的錯誤。
+- **失敗的 span** 會標成紅色。拒絕（4xx、`NotFound`、餘額不足）是正常的回應，不是失敗：服務端的 span 不會是紅色；但 OpenTelemetry 在呼叫端把所有非 OK 的回應都標成錯誤，所以呼叫端的 client span 會是紅色。
+- **它的日誌。** span 的選單有 **Logs for this span**：它所屬服務帶有這條 trace id 的日誌，前後各一分鐘，在 Loki 中。
+- **outbox 的空檔。** platform 在派彩的交易裡寫入 `round.closed`，outbox worker 在一秒內發布：`send platform.round.closed` 會在派彩結束後稍晚才開始，但仍在同一條 trace 裡。
+
+### 哪些地方有 span
+
+| Span | 種類 | 服務 | 名稱 |
+|---|---|---|---|
+| HTTP 請求 | server | 全部 | 它的路由：`GET /api/platform/v1/me` |
+| gRPC 呼叫 | client、server | admin、payment（呼叫端）；auth、game、payment、platform（服務端） | `slotdemo.platform.v1.WalletService/Deposit` |
+| 呼叫 platform 的 provider API | client | game | `POST /api/platform/v1/provider/rounds/debit`（platform 那端就是它的 HTTP 請求） |
+| WebSocket 上的 spin | server | game | `realtime SpinRequest` |
+| MySQL 語句，交易的 begin、commit、rollback | client | 全部 | `sql.stmt.exec`、`sql.stmt.query`、`sql.conn.begin_tx`、`sql.tx.commit` … |
+| Redis 指令 | client | 全部 | `get`、`set`、`incrby` … |
+| 發布 outbox 訊息 | producer | game、platform | `send platform.round.closed` |
+| 處理該訊息 | consumer | admin | `process platform.round.closed` |
+
+背景工作不會開始 trace：outbox worker 輪詢資料表、報表與 callback worker、上線狀態的 heartbeat。WebSocket 上的 ping 也不追蹤。
+
+### 基本寫法
+
+TraceQL 查詢在 `{}` 裡挑選 span；只要有一個 span 符合，那條 trace 就會被找到。
+
+**1. 依服務與名稱。** `resource.` 是服務的 attribute，`span.` 是 span 自己的；`name`、`status`、`kind` 與 `duration` 是 span 的內建欄位：
+
+```traceql
+{resource.service.name = "platform"}
+{name = "realtime SpinRequest"}
+{resource.service.name = "game" && kind = server}
+```
+
+**2. 依結果與時間。** `status` 是 `error`、`ok` 或 `unset`；`duration` 帶單位比較：
+
+```traceql
+{status = error}
+{name = "realtime SpinRequest" && duration > 200ms}
+{span.http.response.status_code >= 500}
+```
+
+**3. 依 attribute。** span 帶的任何 attribute，可用 `=`、`!=`、`>`、`=~`（正規表示式）：
+
+```traceql
+{span.http.route = "/api/platform/v1/provider/rounds/debit"}
+{span.db.system.name = "mysql" && duration > 50ms}
+{span.rpc.method = "Deposit"}
+{span.messaging.destination.name = "platform.round.closed"}
+```
+
+**4. span 之間的關係。** `>>` 是「底下有某個後代」，`>` 是「有某個子 span」，兩個 `{}` 之間的 `&&` 是「兩者都在這條 trace 裡」：
+
+```traceql
+{resource.service.name = "game"} >> {resource.service.name = "platform" && status = error}
+{name = "realtime SpinRequest"} >> {span.db.system.name = "mysql" && duration > 20ms}
+{resource.service.name = "payment"} && {resource.service.name = "platform"}
+```
+
+**5. 對一條 trace 的 span 做統計。** 在 `|` 之後，用聚合函式篩選整條 trace：
+
+```traceql
+{span.db.system.name = "mysql"} | count() > 20
+{resource.service.name = "platform"} | avg(duration) > 30ms
+```
+
+### 常用 TraceQL
+
+| 想看 | 查詢 |
+|---|---|
+| 失敗的 trace | `{status = error}` |
+| 某個服務的慢請求 | `{resource.service.name = "platform" && kind = server && duration > 500ms}` |
+| 慢的 spin | `{name = "realtime SpinRequest" && duration > 200ms}` |
+| 呼叫 platform 失敗的 spin | `{name = "realtime SpinRequest"} >> {resource.service.name = "platform" && status = error}` |
+| 慢 SQL | `{span.db.system.name = "mysql" && duration > 50ms}` |
+| 某個路由的 trace | `{span.http.route = "/api/platform/v1/provider/rounds/debit"}` |
+| 儲值（payment 到 platform） | `{span.rpc.method = "Deposit"}` |
+| admin 計入的局 | `{name = "process platform.round.closed"}` |
+| 一條 trace | 在 **TraceQL** 輸入它的 id |
+
+**從玩家回報到 trace。** 用回應的 `X-Request-Id`，或時間與玩家，在 Loki 找到那個請求的日誌（`|= "<request_id>"`，見[追一個請求](#常用查詢-1)）；它上面的 **Open the trace** 就能看到完整路徑。
+
+### 小技巧
+
+- **指定服務與 span 名稱。** `{resource.service.name = "platform" && name = "…"}` 要讀的 block 比只寫 `{span.http.route = "…"}` 少得多。
+- **時間範圍盡量短。** Tempo 一個 block 一個 block 地搜尋：一小時很快，三天就慢。
+- **提早中斷的 trace。** 沒開 tracing 的服務（舊映像、`TRACING_ACTIVE` 未開）不記錄 span，也不傳遞 trace context：trace 停在呼叫它的那一步，它再往下呼叫的會各自開始新的 trace。
+- **在儀表板用 Tempo。** 表格 panel 選資料來源 `${tempo}`、寫 TraceQL 就能列出 trace，和 Traces 儀表板一樣；`${service:regex}` 把多選變數轉成給 `=~` 用的正規表示式。
 
 ## 新增或修改儀表板
 
@@ -686,4 +810,7 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | Loki 裡沒有某個 pod 的日誌 | `kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy` 每個節點是否都有 Alloy 在跑；`kubectl logs -n monitoring ds/alloy -c alloy` 有沒有 `start tailing file` 這個 pod 的檔案、有沒有送出失敗的錯誤。Explore 的時間範圍是否涵蓋那段時間 |
 | Alloy 的日誌有 `entry too far behind` | Loki 拒收比同一個 stream 最新的一行早一小時以上的行。Alloy 記錄讀取位置的檔案不見時（例如節點的 `/var/lib/alloy` 被清掉），它會從頭重讀所有檔案，舊的行就會被拒收；新的行照常收得到 |
 | Explore 查詢失敗，說有 `__error__` | 算數字的查詢遇到不是 JSON 的行：在 `\| json` 後面加 `\| __error__=""` |
+| 完全沒有 trace | pod 的環境變數有 `TRACING_ACTIVE=true` 嗎（`kubectl exec deploy/platform -n slot-demo -- env`，或 ConfigMap `backend-env`）？服務啟動時有沒有記下 `tracing started`，或匯出時的 `opentelemetry` 警告？`tempo-0` 在跑嗎？10.4 以前的映像不會送 span |
+| 新的 trace 搜尋不到 | trace 結束約一分鐘後 Tempo 才會列出；用 id 開啟則立刻看得到。把時間範圍放寬 |
+| trace 停在某個服務 | 那個服務沒有送 span：舊映像，或那裡沒開 tracing。如果訊息是在 outbox 有 `headers` 欄位（migration `202612230000`）之前寫入的，consumer 的 trace 會在發布那一步斷掉 |
 | `task k8s:alerts:test` 失敗 | 見[讀懂失敗訊息](#讀懂失敗訊息)。Git Bash 下 Docker 的路徑被改寫時，確認 task 有設 `MSYS_NO_PATHCONV=1` |

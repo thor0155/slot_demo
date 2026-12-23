@@ -92,7 +92,7 @@ func newFixture(t *testing.T) *fixture {
 	box, err := security.NewSecretBox(bytes.Repeat([]byte{7}, 32))
 	require.NoError(t, err)
 	cb := callbacks.NewService(cfg, mysql, callbackd.NewCallbackDao(), providerd.NewProviderDao())
-	w := wallets.NewService(cfg, mysql, walletd.NewWalletDao(), events.NewWriter(events.ProvideStore()), cb)
+	w := wallets.NewService(cfg, mysql, walletd.NewWalletDao(), events.NewWriter(events.ProvideStore(nil)), cb)
 	cat := catalog.NewService(mysql, catalogd.NewCatalogDao(), providerd.NewProviderDao(), w)
 	pv := providers.NewService(mysql, providerd.NewProviderDao(), catalogd.NewCatalogDao(), &infra.ProviderSecretBox{SecretBox: box})
 	srv, err := grpcserver.New(&grpcserver.GrpcServerConfig{},
@@ -104,7 +104,7 @@ func newFixture(t *testing.T) *fixture {
 			handler.NewProvidersServer(pv, cb),
 			handler.NewReportsServer(reports.NewService(cfg, mysql, reportd.NewReportDao(), zap.NewNop())),
 		),
-		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), nil, zaptest.NewLogger(t)) // nil: no metrics
+		handler.ProvideGrpcInterceptors(infra.InternalToken(token)), nil, nil, zaptest.NewLogger(t)) // nil: no metrics, no tracing
 	require.NoError(t, err)
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Server().Serve(lis) }()

@@ -1,0 +1,209 @@
+{
+  "uid": "slot-demo-traces",
+  "title": "Slot demo / Traces",
+  "description": "The services' traces, from Tempo: the latest, the failed ones and the spins, filtered by service and duration. A trace id opens the trace: every service, call, statement and message of one request, and its log lines.",
+  "tags": [
+    "slot-demo"
+  ],
+  "editable": true,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "links": [
+    {
+      "type": "link",
+      "title": "Services",
+      "tooltip": "The services' metrics, for the same time and service",
+      "url": "/d/slot-demo-services",
+      "icon": "dashboard",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": []
+    },
+    {
+      "type": "link",
+      "title": "Logs",
+      "tooltip": "The lines of the same time and service, from Loki",
+      "url": "/d/slot-demo-logs",
+      "icon": "doc",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": []
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "tempo",
+        "label": "Data source",
+        "query": "tempo",
+        "current": {},
+        "hide": 0
+      },
+      {
+        "type": "custom",
+        "name": "service",
+        "label": "Service",
+        "query": "auth,game,admin,payment,platform",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "hide": 0,
+        "options": []
+      },
+      {
+        "type": "custom",
+        "name": "duration",
+        "label": "At least",
+        "query": "0ms,50ms,100ms,500ms,1s,5s",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "0ms",
+          "value": "0ms"
+        },
+        "hide": 0,
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "table",
+      "title": "Latest traces",
+      "id": 1,
+      "datasource": {
+        "type": "tempo",
+        "uid": "${tempo}"
+      },
+      "description": "Traces with a span of the services chosen, at least as long as chosen, newest first: the root span (where the trace started), its service and its duration. Background work (a worker polling its table) starts no trace.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${tempo}"
+          },
+          "queryType": "traceql",
+          "query": "{resource.service.name=~\"${service:regex}\" && duration >= $duration}",
+          "limit": 50,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "type": "table",
+      "title": "Failed traces",
+      "id": 2,
+      "datasource": {
+        "type": "tempo",
+        "uid": "${tempo}"
+      },
+      "description": "Traces with a span that failed: a 5xx answer, a gRPC call ending in Internal or Unavailable, a handler error, a statement or a publish that failed. Refusals (4xx, NotFound, insufficient balance) are answers, not failures.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${tempo}"
+          },
+          "queryType": "traceql",
+          "query": "{resource.service.name=~\"${service:regex}\" && status = error}",
+          "limit": 50,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "type": "table",
+      "title": "Spins",
+      "id": 3,
+      "datasource": {
+        "type": "tempo",
+        "uid": "${tempo}"
+      },
+      "description": "Each SpinRequest the game handled, from the WebSocket message to the debit and credit calls to platform, their statements, and the round.closed event admin counts.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${tempo}"
+          },
+          "queryType": "traceql",
+          "query": "{name = \"realtime SpinRequest\" && duration >= $duration}",
+          "limit": 50,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}
