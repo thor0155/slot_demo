@@ -37,6 +37,7 @@ components:
   tracing:
     active: ${TRACING_ACTIVE:false}
     serviceName: payment
+    protocol: ${TRACING_PROTOCOL:grpc} # grpc（port 4317）或 http（port 4318），要和接收端的 port 一致
     endpoint: ${TRACING_ENDPOINT:} # host:port，例如 tempo.monitoring.svc:4317
     insecure: ${TRACING_INSECURE:true} # 叢集內不走 TLS
     sampleRatio: ${TRACING_SAMPLE_RATIO:1} # 新 trace 的記錄比例，0 到 1
