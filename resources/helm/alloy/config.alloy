@@ -80,6 +80,15 @@ loki.process "pods" {
 	// the time becomes the line's, the text its content
 	stage.cri { }
 
+	// Kubernetes's probes: the web front ends' nginx writes an access line
+	// for each one (kube-probe's user agent), every few seconds per pod, most
+	// of their lines. They say nothing, so they never reach Loki; Alloy
+	// counts them in loki_process_dropped_lines_total{reason="kube_probe"}.
+	stage.drop {
+		expression          = ".*kube-probe/.*"
+		drop_counter_reason = "kube_probe"
+	}
+
 	// loki.source.file labels each line with its file, which changes with
 	// every pod and restart: the pod and container labels say where it is
 	stage.label_drop {
