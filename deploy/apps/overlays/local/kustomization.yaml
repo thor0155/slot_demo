@@ -1,5 +1,5 @@
 # The local cluster (Docker Desktop's kind): the sites at
-# {platform,play,admin}.K8S_DOMAIN, which the hosts file points at 127.0.0.1
+# {platform,play,admin,grafana}.K8S_DOMAIN, which the hosts file points at 127.0.0.1
 # (Docker Desktop serves the Gateway's LoadBalancer on localhost).
 # K8S_DOMAIN is a placeholder: the k8s tasks put the domain of .env in its
 # place when they apply (each developer uses a domain of their own).
@@ -40,7 +40,12 @@ patches:
       - op: replace
         path: /spec/hostnames
         value: ["admin.K8S_DOMAIN"]
-  # The admin site's allowlist (base/gateway/admin-allowlist.yaml), which
+  - target: { kind: HTTPRoute, name: grafana }
+    patch: |-
+      - op: replace
+        path: /spec/hostnames
+        value: ["grafana.K8S_DOMAIN"]
+  # The admin site's and Grafana's allowlist (base/gateway/admin-allowlist.yaml), which
   # allows no one in base. Docker Desktop hands Envoy every request from its
   # own private address (172.20.0.6 here), wherever the browser is, so locally
   # only "all" or "none" can be told apart: the private networks, as the

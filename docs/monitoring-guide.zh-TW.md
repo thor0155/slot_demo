@@ -91,14 +91,12 @@ flowchart LR
 
 **儀表板怎麼自動載入。** `kustomization.yaml` 的 `configMapGenerator` 把每個 JSON 檔變成一個 ConfigMap（例如 `dashboard-services`），並加上 label `grafana_dashboard: "1"`。Grafana pod 裡有一個 sidecar 容器 `grafana-sc-dashboard`，它監看**所有 namespace** 帶有這個 label 的 ConfigMap，把內容寫成 `/tmp/dashboards/` 下的檔案，再通知 Grafana 重新載入。Grafana 以「provisioned dashboard」的形式載入它們，放在 General 資料夾。整個過程只要幾秒，不必重啟 Grafana。
 
-**打開來看。** 這些介面都沒有對外路由，用 port-forward 在本機開啟，各自佔用一個終端機，Ctrl+C 結束：
+**打開來看。** 監控都從 Grafana 進入：Prometheus 與 Alertmanager 是它的資料來源，沒有自己的網址。
 
 | 指令 | 網址 | 用途 |
 |---|---|---|
-| `task k8s:grafana` | http://localhost:3000 | 儀表板、Explore（查指標、日誌與 trace）。指令會先印出 `admin` 的密碼 |
-| `task k8s:prometheus` | http://localhost:9090 | `/targets` 抓取狀態、`/rules` 規則、`/alerts` 告警、`/query` 試查詢 |
-| `task k8s:alertmanager` | http://localhost:9093 | 目前的告警、靜音（silence） |
-| `task k8s:mailpit` | http://localhost:8026 | 告警信與服務寄出的信 |
+| `task k8s:grafana` | https://grafana.<K8S_DOMAIN> | 儀表板；Explore 查指標（Prometheus：`up` 顯示抓取目標）、日誌與 trace；Alerting 看 Prometheus 的規則與告警，以及 Alertmanager 的告警與靜音（silence）。指令會印出網址與 `admin` 的密碼。經過 Gateway，套用 admin 網站的白名單：hosts 檔要有 `grafana.<K8S_DOMAIN>`（`task k8s:hosts`） |
+| `task k8s:mailpit` | http://localhost:8026 | 告警信與服務寄出的信。以 port-forward 開在本機，Ctrl+C 結束 |
 
 **確認部署結果。**
 
@@ -117,7 +115,7 @@ loki-0        1/1     Running   0          6m
 tempo-0       1/1     Running   0          5m
 ```
 
-在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」、「Slot demo / Logs」與「Slot demo / Traces」。在 Prometheus 的 `/targets`，`serviceMonitor/slot-demo/backend` 底下的每個 pod 都應該是 UP。
+在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」、「Slot demo / Logs」與「Slot demo / Traces」。在 Grafana 的 Explore 選 Prometheus 資料來源，查詢 `up{namespace="slot-demo"}`，`serviceMonitor/slot-demo/backend` 的每個 pod 都應該是 1。
 
 > 服務的映像要是 10.1 以後的版本才有 `/metrics`。舊映像的 target 會是 DOWN（404），`SlotDemoServiceDown` 會一直觸發，儀表板也沒有資料。發版後執行 `task k8s:upgrade` 就會換成新映像。
 
@@ -163,7 +161,7 @@ inactive ──條件成立──▶ pending ──連續成立滿 for──▶ 
                          └──中途不成立──▶ inactive（不寄信）
 ```
 
-只有 `firing` 的告警會送到 Alertmanager。Prometheus 的 `/alerts` 頁面可以看到每條規則目前的狀態；查詢 `ALERTS` 這個內建 series 也可以，它的 `alertstate` label 是 `pending` 或 `firing`。
+只有 `firing` 的告警會送到 Alertmanager。Grafana 的 Alerting → Alert rules 可以看到每條規則目前的狀態（Prometheus 資料來源底下的規則）；查詢 `ALERTS` 這個內建 series 也可以，它的 `alertstate` label 是 `pending` 或 `firing`。
 
 ### 本專案的慣例
 
@@ -363,9 +361,9 @@ tests:
 
 promtool 證明規則的邏輯對；叢集上要確認的是規則有載入、告警送得到收件人。
 
-**1. 規則有載入、沒有錯誤。** Prometheus 的 `/rules` 頁面列出 `slot-demo.money`、`slot-demo.services`、`slot-demo.jobs` 三個 group，每條規則的 State 是 OK；評估出錯會顯示在 Error 欄。`/alerts` 頁面可以看到每條規則目前是 inactive、pending 還是 firing。
+**1. 規則有載入、沒有錯誤。** Grafana 的 Alerting → Alert rules 在 Prometheus 資料來源底下列出 `slot-demo.money`、`slot-demo.services`、`slot-demo.jobs` 三個 group。每條規則會顯示目前是 normal、pending 還是 firing；評估出錯時，規則的 health 會標成 error。
 
-**2. 查詢的值合理。** 把規則的 `expr` 去掉最後的門檻（`> 0.05` 之類），貼到 Prometheus 的 `/query` 或 Grafana 的 Explore 執行，看看實際的數字離門檻多遠。
+**2. 查詢的值合理。** 把規則的 `expr` 去掉最後的門檻（`> 0.05` 之類），貼到 Grafana 的 Explore（Prometheus 資料來源）執行，看看實際的數字離門檻多遠。
 
 **3. 路由正確。** Alertmanager 容器裡有 `amtool`，可以問它「這樣的告警會送到哪裡」：
 
@@ -398,7 +396,7 @@ SlotDemoGuideTest  2026-12-23 03:23:31 UTC  routing test  active
 
 約 30 秒後（路由的 group wait），Mailpit（`task k8s:mailpit`）會收到主旨為 `[FIRING:1] SlotDemoGuideTest guide (slot-demo warning)` 的信，解除後再收到一封 `[RESOLVED]`。
 
-**5. 暫時不想收到某個告警**（例如正在處理、或本機叢集跑著舊映像）：在 Alertmanager 的網頁按 New Silence，或：
+**5. 暫時不想收到某個告警**（例如正在處理、或本機叢集跑著舊映像）：在 Grafana 的 Alerting → Silences 選 Alertmanager 資料來源，新增 silence，或：
 
 ```console
 $ $AM amtool silence add --alertmanager.url=http://localhost:9093 alertname=SlotDemoServiceDown --duration=2h --comment="old images"
@@ -426,7 +424,7 @@ silence 存在 Alertmanager 的 pod 裡，pod 重建就沒了。
 | `up` | gauge | | Prometheus 自己產生：上次抓取成功是 1，失敗是 0 |
 | `kube_*` | 各種 | | kube-state-metrics：pod 重啟次數、Job 狀態等 |
 
-`route` 是 gin 的路由樣式（例如 `/api/admin/v1/members/:id`），不是實際的網址，所以不會因為每個 ID 都多一條 series。在 Prometheus 的 `/query` 輸入 `{namespace="slot-demo"}` 前綴（例如 `http_`）會自動補完指標名稱；`count by (__name__) ({namespace="slot-demo"})` 列出所有指標。
+`route` 是 gin 的路由樣式（例如 `/api/admin/v1/members/:id`），不是實際的網址，所以不會因為每個 ID 都多一條 series。在 Grafana 的 Explore 選 Prometheus 資料來源，輸入指標名稱的開頭（例如 `http_`）會自動補完；`count by (__name__) ({namespace="slot-demo"})` 列出所有指標。
 
 ### 基本寫法
 
@@ -749,10 +747,10 @@ TraceQL 查詢在 `{}` 裡挑選 span；只要有一個 span 符合，那條 tra
 1. **在 Grafana 上做。** Dashboards → New → New dashboard，加面板、寫查詢，調整到滿意。用 Dashboard settings → Variables 加上：
    - `datasource`：類型 Data source，Type 選 Prometheus。每個面板的資料來源選 `${datasource}`。
    - 需要的下拉選單，例如 `service`：類型 Query，查詢 `label_values(http_requests_total{namespace="slot-demo"}, job)`，打開 Multi-value 與 Include All。
-2. **匯出 JSON。** 從 dashboard 右上角的 Export 選單匯出 JSON；不要選「給其他 Grafana 使用」（export externally）的選項，它會把資料來源換成 `${DS_…}` 輸入項。也可以用 API 取得（`task k8s:grafana` 開著時）：
+2. **匯出 JSON。** 從 dashboard 右上角的 Export 選單匯出 JSON；不要選「給其他 Grafana 使用」（export externally）的選項，它會把資料來源換成 `${DS_…}` 輸入項。也可以用 API 取得（`-k`：staging 憑證不受信任）：
 
    ```console
-   $ curl -s -u admin:<密碼> localhost:3000/api/dashboards/uid/<uid> | jq '.dashboard' > dashboard.json
+   $ curl -sk -u admin:<密碼> https://grafana.<K8S_DOMAIN>/api/dashboards/uid/<uid> | jq '.dashboard' > dashboard.json
    ```
 3. **整理 JSON。** 依照現有的兩個檔案：
    - `uid`：固定、看得懂的名稱，例如 `slot-demo-wallet`。Grafana 用它辨識 dashboard，連結也用它。
@@ -799,13 +797,13 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 
 | 症狀 | 檢查 |
 |---|---|
-| 儀表板沒有資料 | Prometheus `/targets` 裡 `serviceMonitor/slot-demo/backend` 的 pod 是否 UP。DOWN 並顯示 404 是舊映像，沒有 `/metrics`：發版後 `task k8s:upgrade`。在 `/query` 執行 `up{namespace="slot-demo"}` 確認有 series |
+| 儀表板沒有資料 | 在 Grafana 的 Explore（Prometheus）查詢 `up{namespace="slot-demo"}`，每個 pod 是否為 1。0 表示 Prometheus 抓不到這個 pod，沒有 `/metrics` 的舊映像就是如此：發版後 `task k8s:upgrade`。完全沒有 series：確認 ServiceMonitor 存在（`kubectl get servicemonitor -n slot-demo`） |
 | 整個 target 都沒出現 | `kubectl get servicemonitor -n slot-demo backend` 是否存在；Service 是否有 `app.kubernetes.io/name` label 與名為 `http` 的 port |
 | 某個面板沒有資料，其他有 | 把面板的查詢貼到 Explore，一段一段拿掉條件，找出哪個 label 不符。變數選了 All 以外的值時，`job=~"$service"` 會只剩那些服務 |
 | Grafana 找不到 dashboard | `kubectl get cm -n slot-demo -l grafana_dashboard=1` 有沒有它；`kubectl logs -n monitoring deploy/monitoring-grafana -c grafana-sc-dashboard` 看 sidecar 有沒有錯誤；JSON 是否有效（`jq . dashboard.json`） |
 | 改了 dashboard 卻存不起來 | 正常，見[修改](#修改) |
-| 告警規則沒有出現在 `/rules` | `kubectl get prometheusrule -n slot-demo`；`kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator` 找 slot-demo 的錯誤 |
-| 告警是 firing，卻沒收到信 | Alertmanager 網頁上有沒有它（沒有：檢查規則的 `namespace` label 是否被 `sum by` 合併掉了）；是否被 silence 或 inhibit（網頁上會標示）；`amtool config routes test` 確認路由；Mailpit 的 NetworkPolicy 是否允許 Alertmanager 連線 |
+| 告警規則沒有出現在 Grafana 的 Alerting → Alert rules | `kubectl get prometheusrule -n slot-demo`；`kubectl logs -n monitoring deploy/monitoring-kube-prometheus-operator` 找 slot-demo 的錯誤 |
+| 告警是 firing，卻沒收到信 | Grafana 的 Alerting → Alert groups 選 Alertmanager 資料來源，有沒有它（沒有：檢查規則的 `namespace` label 是否被 `sum by` 合併掉了）；是否被 silence 或 inhibit（網頁上會標示）；`amtool config routes test` 確認路由；Mailpit 的 NetworkPolicy 是否允許 Alertmanager 連線 |
 | 只收到 critical，沒收到 warning | 正常：同一路由或同一呼叫的 critical 觸發時，warning 被壓住 |
 | Loki 裡沒有某個 pod 的日誌 | `kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy` 每個節點是否都有 Alloy 在跑；`kubectl logs -n monitoring ds/alloy -c alloy` 有沒有 `start tailing file` 這個 pod 的檔案、有沒有送出失敗的錯誤。Explore 的時間範圍是否涵蓋那段時間 |
 | Alloy 的日誌有 `entry too far behind` | Loki 拒收比同一個 stream 最新的一行早一小時以上的行。Alloy 記錄讀取位置的檔案不見時（例如節點的 `/var/lib/alloy` 被清掉），它會從頭重讀所有檔案，舊的行就會被拒收；新的行照常收得到 |

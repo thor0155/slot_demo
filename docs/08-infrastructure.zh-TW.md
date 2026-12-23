@@ -221,12 +221,10 @@ task k8s:apply ISSUER=production    # 同上，使用瀏覽器信任的憑證
 task k8s:upgrade                    # 發版後：同上，並讓服務與網站換用新映像
 task k8s:hosts                      # K8S_DOMAIN 要加到 hosts 檔的那一行
 task k8s:status                     # pod、volume、憑證、streams、Gateway、路由與抓取目標
-task k8s:grafana                    # Grafana 開在 http://localhost:3000，並印出 admin 密碼：dashboard、指標、日誌、trace
-task k8s:alertmanager               # Alertmanager 開在 http://localhost:9093
+task k8s:grafana                    # Grafana 的網址 https://grafana.<K8S_DOMAIN> 與 admin 密碼：dashboard、指標、日誌、trace
 task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各服務的信，以及告警信
 task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
-task k8s:prometheus                 # Prometheus 開在 http://localhost:9090
 task k8s:delete                     # 移除專案但保留資料：namespace 中 PersistentVolumeClaim 以外的物件、ClusterIssuer、GatewayClass、NACK 的 CRD
 task k8s:delete:all                 # 再加上資料（namespace）、cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、它們的 CRD 與 Cloudflare token（會先確認）
 ```
@@ -240,7 +238,7 @@ task k8s:delete:all                 # 再加上資料（namespace）、cert-mana
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 
 ```
-127.0.0.1 platform.<K8S_DOMAIN> play.<K8S_DOMAIN> admin.<K8S_DOMAIN>
+127.0.0.1 platform.<K8S_DOMAIN> play.<K8S_DOMAIN> admin.<K8S_DOMAIN> grafana.<K8S_DOMAIN>
 ```
 
 之後平台網站是 https://platform.<K8S_DOMAIN>，後台是 https://admin.<K8S_DOMAIN>（與 compose 相同的開發用超級管理員）。驗證信：`kubectl port-forward -n slot-demo svc/mailpit 8025`，再開 http://localhost:8025。
@@ -264,7 +262,7 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 - **抓取。** ServiceMonitor `backend` 讓 Prometheus 每 30 秒讀取 auth、game、admin、payment、platform 在 HTTP port 上的 `/metrics`，Service 背後的每個 pod 都會讀（指標內容見[可觀測性](#可觀測性)）。`job` label 就是服務名稱。HTTP port 對所有 pod 開放，所以 NetworkPolicy 不需要修改。網站沒有指標。
 - **儲存。** Prometheus 在自己的 pod 裡保留 3 天的資料：pod 重啟後歷史資料就重新開始。需要保留的叢集，請替 `prometheus.prometheusSpec.storageSpec` 加上 volume。
 - **控制平面。** 本機叢集的 etcd、scheduler、controller manager 與 kube-proxy 不抓取：它們不對 pod 提供指標，抓取失敗只會觸發告警。
-- **Grafana。** 沒有任何路由通往 Grafana。`task k8s:grafana` 把它轉到 http://localhost:3000，並印出使用者 `admin` 的密碼；這是 chart 隨機產生的密碼，存在 secret `monitoring-grafana`。chart 內建的 dashboard（Kubernetes、節點、Prometheus）也一併提供。
+- **Grafana。** https://grafana.<K8S_DOMAIN>，經過 slot-demo 的 Gateway，套用 admin 網站的白名單；使用者是 `admin`，`task k8s:grafana` 會印出它的密碼，這是 chart 隨機產生的密碼，存在 secret `monitoring-grafana`。路由只能送往其他 namespace 中、有 ReferenceGrant 指名的 Service：`resources/helm/grafana/reference-grant.yaml` 由 `k8s:apply:monitoring` 套用在 `monitoring`，只允許 slot-demo 的路由連到 `monitoring-grafana`（`k8s:delete` 會移除它）。Grafana Live 的 WebSocket（`/api/live/`）不設請求逾時，其他請求 120 秒，因為慢的查詢會超過 Envoy 預設的 15 秒。它取代了 `kubectl port-forward`：dashboard 一次送出很多請求時，port-forward 會掉請求（「error creating forwarding stream ... Timeout occurred」）。Prometheus 與 Alertmanager 沒有自己的網址：Grafana 把兩者都設為資料來源，Explore 可以查 Prometheus（`up` 顯示抓取目標），Alerting 顯示 Prometheus 的規則與告警，以及 Alertmanager 的告警與靜音。chart 內建的 dashboard（Kubernetes、節點、Prometheus）也一併提供。
 
 專案的 dashboard 是 `deploy/monitoring/base/dashboards/` 裡的 JSON 檔，從帶有 `grafana_dashboard=1` label 的 ConfigMap 載入：
 
