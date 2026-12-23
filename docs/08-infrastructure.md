@@ -306,6 +306,7 @@ A warning's critical counterpart is named `<name>Critical`. The stack's own inhi
 - **Storage.** One Loki process (SingleBinary) keeps its index and chunks on a 5 GiB volume for 72 hours, as long as Prometheus keeps its metrics; its compactor deletes what is older. Unlike Prometheus's history, the logs outlive a restart of Loki. A real cluster moves to the SimpleScalable mode with object storage (S3, GCS); Alloy and the queries stay the same.
 - **In Grafana.** The stack's values add the data source `Loki` (uid `loki`). Explore searches it with LogQL, and the dashboard Slot demo / Logs shows slot-demo's lines. A request's lines in a service share its `request_id`; following one request across the services comes with traces (10.4).
 - **Its own metrics.** ServiceMonitors make Prometheus scrape Loki (lines received, queries) and Alloy (lines read and sent, errors).
+- **Who reaches it.** Loki asks no credentials and holds every namespace's logs, which `kubectl logs` shows only to whom RBAC allows. A NetworkPolicy (in `loki.yaml`) lets only Alloy, Grafana and Prometheus reach its port 3100: no other pod can read the logs or push made-up lines.
 
 `task k8s:alloy:check` checks with Alloy's image that `config.alloy` is valid and formatted (`alloy fmt -w` formats it), as CI's `alloy` job does when it changes. Searching the logs with LogQL is in the [monitoring guide](monitoring-guide.md#logs-and-logql).
 

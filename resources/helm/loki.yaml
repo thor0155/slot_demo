@@ -69,6 +69,45 @@ monitoring:
   serviceMonitor:
     enabled: true
 
+# Loki asks no credentials (auth_enabled: false, no gateway), and it holds
+# every namespace's logs, which kubectl logs only shows to whom RBAC allows:
+# only the pods that need it reach it. Alloy sends the lines, Grafana
+# queries them, Prometheus scrapes the metrics; Loki itself may reach its own
+# ports (memberlist, gRPC). Any other pod, in any namespace, is refused, so
+# none can read the logs or push made-up lines.
+extraObjects:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: loki
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: loki
+          app.kubernetes.io/instance: loki
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: loki
+                  app.kubernetes.io/instance: loki
+        - from:
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy
+                  app.kubernetes.io/instance: alloy
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: grafana
+                  app.kubernetes.io/instance: monitoring
+            - podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: prometheus
+          ports:
+            - port: 3100
+              protocol: TCP
+
 # none of the other modes' components
 backend: { replicas: 0 }
 read: { replicas: 0 }

@@ -306,6 +306,7 @@ warning 對應的 critical 告警命名為 `<名稱>Critical`。stack 本身的 
 - **儲存。** 一個 Loki 程序（SingleBinary）把索引與資料放在 5 GiB 的 volume，保留 72 小時，和 Prometheus 保留指標的時間相同；更舊的由 compactor 刪除。和 Prometheus 的歷史資料不同，Loki 重啟後日誌還在。正式叢集改用 SimpleScalable 模式搭配物件儲存（S3、GCS），Alloy 與查詢都不用改。
 - **在 Grafana 裡。** stack 的 values 加上資料來源 `Loki`（uid `loki`）。在 Explore 用 LogQL 搜尋；dashboard「Slot demo / Logs」顯示 slot-demo 的日誌。同一個請求在一個服務裡的日誌有相同的 `request_id`；要跨服務追蹤一個請求，要等 trace（10.4）。
 - **它們自己的指標。** ServiceMonitor 讓 Prometheus 抓取 Loki（收到的行數、查詢）與 Alloy（讀取與送出的行數、錯誤）的指標。
+- **誰能連到它。** Loki 不要求任何憑證，又存著所有 namespace 的日誌，而這些日誌用 `kubectl logs` 看時要有 RBAC 權限。NetworkPolicy（在 `loki.yaml`）只讓 Alloy、Grafana 與 Prometheus 連到它的 3100 port：其他 pod 都不能讀取日誌，也不能寫入偽造的日誌。
 
 `task k8s:alloy:check` 用 Alloy 的映像檢查 `config.alloy` 有效且格式正確（用 `alloy fmt -w` 格式化）；它有變動時，CI 的 `alloy` job 也會檢查。用 LogQL 搜尋日誌的方法見[監控使用說明](monitoring-guide.zh-TW.md#日誌與-logql)。
 
