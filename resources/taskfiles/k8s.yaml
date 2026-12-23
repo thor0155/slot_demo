@@ -370,6 +370,14 @@ tasks:
         ignore_error: true
       - cmd: helm uninstall loki -n {{.MONITORING_NS}} --wait
         ignore_error: true
+      # the Prometheus Operator's resources first, while the operator runs: it
+      # removes their finalizer (monitoring.coreos.com/status-cleanup), and
+      # once helm uninstall has removed the operator nobody does, so the
+      # namespace would stay Terminating
+      - cmd: >-
+          kubectl delete -n {{.MONITORING_NS}} --all --ignore-not-found --wait=true
+          prometheuses.monitoring.coreos.com,alertmanagers.monitoring.coreos.com,thanosrulers.monitoring.coreos.com
+        ignore_error: true
       - cmd: helm uninstall monitoring -n {{.MONITORING_NS}} --wait
         ignore_error: true
       - kubectl delete ns {{.MONITORING_NS}} --ignore-not-found --wait=true
