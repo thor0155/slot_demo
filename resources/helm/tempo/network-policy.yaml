@@ -1,5 +1,7 @@
 # Who reaches Tempo (task k8s:tempo:install applies it next to the chart,
-# whose own policy covers its query port only). Tempo asks no credentials and
+# whose own NetworkPolicy stays off: networkPolicy.enabled is false, so this
+# is the only policy on Tempo. Turning the chart's on would add to it, and its
+# allowExternal default lets any pod in). Tempo asks no credentials and
 # holds the traces of every request, with the routes, the SQL and the users'
 # ids the spans carry: only the pods that need it reach it. slot-demo's
 # services send the spans (OTLP gRPC, 4317); Grafana queries them and
