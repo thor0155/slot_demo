@@ -210,7 +210,8 @@ tasks:
       # pod starts: when the apply changes it (a new TRACING_ENDPOINT, say),
       # their running pods restart, or they would go on with the old values
       - |
-        out=$({{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -)
+        # a failed apply stops the task, as the single command did
+        out=$({{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -) || { echo "$out"; exit 1; }
         echo "$out"
         if [ "{{.RESTART}}" != true ] && echo "$out" | grep -q '^configmap/backend-env configured'; then
           kubectl rollout restart -n {{.NS}} deployment -l '{{.BACKENDS}}'
