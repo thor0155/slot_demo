@@ -55,6 +55,10 @@ vars:
   # the grafana repo's tempo chart is deprecated: the community's took over
   GRAFANA_COMMUNITY_CHARTS: https://grafana-community.github.io/helm-charts
   TEMPO_CHART_VERSION: 3.2.2
+  OTEL_CHARTS: https://open-telemetry.github.io/opentelemetry-helm-charts
+  OTEL_COLLECTOR_CHART_VERSION: 0.185.0
+  # otelcol-contrib of the collector the chart runs, for k8s:otel:check
+  OTEL_COLLECTOR_VERSION: 0.167.0
   MONITORING_NS: monitoring
 
 # Helm with --repo still reads the local repo index cache; a repository added
@@ -194,13 +198,24 @@ tasks:
       # the services and sites, which k8s:upgrade restarts; not the data
       # stores (Redis and Mailpit keep their data in memory)
       APPS: app.kubernetes.io/part-of=slot-demo,app.kubernetes.io/name notin (redis,mailpit)
+      # the services that read backend-env
+      BACKENDS: app.kubernetes.io/name in (auth,game,admin,payment,platform)
     cmds:
       - task: envoy:install
       # a Job's pod template is immutable: onboard again from a new Job
       - kubectl delete job -n {{.NS}} platform-onboard --ignore-not-found
       # everything but the onboarding Job, which runs once the services are
       # ready, so it never reaches an old or starting platform
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -"
+      # the services read backend-env as environment variables, taken when a
+      # pod starts: when the apply changes it (a new TRACING_ENDPOINT, say),
+      # their running pods restart, or they would go on with the old values
+      - |
+        # a failed apply stops the task, as the single command did
+        out=$({{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -) || { echo "$out"; exit 1; }
+        echo "$out"
+        if [ "{{.RESTART}}" != true ] && echo "$out" | grep -q '^configmap/backend-env configured'; then
+          kubectl rollout restart -n {{.NS}} deployment -l '{{.BACKENDS}}'
+        fi
       # k8s:upgrade: a Deployment whose manifest did not change keeps its
       # pods; restarted, they pull the new release's latest images (after the
       # apply, so they start with its configuration)
@@ -222,12 +237,13 @@ tasks:
 
   # ------------------------------------------------------------- monitoring
   apply:monitoring:
-    desc: "The monitoring stack, the logs (Loki, Alloy) and the traces (Tempo), then what they watch of slot-demo: the services' scrape targets, the alerts and the Grafana dashboards"
+    desc: "The monitoring stack, the logs (Loki, Alloy) and the traces (Tempo, the OpenTelemetry Collector), then what they watch of slot-demo: the services' scrape targets, the alerts and the Grafana dashboards"
     cmds:
       - task: monitoring:install
       - task: loki:install
       - task: alloy:install
       - task: tempo:install
+      - task: otel:install
       # lets slot-demo's grafana route reach Grafana's Service
       - kubectl apply -n {{.MONITORING_NS}} -f resources/helm/grafana/reference-grant.yaml
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/monitoring/overlays/{{.OVERLAY}} | kubectl apply -f -"
@@ -271,6 +287,29 @@ tasks:
         --version {{.TEMPO_CHART_VERSION}} -n {{.MONITORING_NS}} --create-namespace
         -f resources/helm/tempo.yaml --wait --timeout 5m
       - kubectl apply -n {{.MONITORING_NS}} -f resources/helm/tempo/network-policy.yaml
+
+  otel:install:
+    desc: "Install or upgrade the OpenTelemetry Collector (receives the services' spans, sends them to Tempo and their metrics to Prometheus; a shared cluster add-on) in the monitoring namespace, with who may reach it"
+    cmds:
+      - >-
+        helm upgrade --install otel-collector opentelemetry-collector --repo {{.OTEL_CHARTS}}
+        --version {{.OTEL_COLLECTOR_CHART_VERSION}} -n {{.MONITORING_NS}} --create-namespace
+        -f resources/helm/otel-collector.yaml --wait --timeout 5m
+      - kubectl apply -n {{.MONITORING_NS}} -f resources/helm/otel-collector/network-policy.yaml
+
+  otel:check:
+    desc: "Check the OpenTelemetry Collector's config (resources/helm/otel-collector.yaml) as the chart renders it, with otelcol-contrib validate in Docker"
+    env:
+      MSYS_NO_PATHCONV: "1" # Git Bash: hand docker the volume path as it is
+    cmds:
+      - mkdir -p .task/otel
+      # the chart's ConfigMap holds the config as relay.yaml
+      - >-
+        helm template otel-collector opentelemetry-collector --repo {{.OTEL_CHARTS}}
+        --version {{.OTEL_COLLECTOR_CHART_VERSION}} -n {{.MONITORING_NS}} -f resources/helm/otel-collector.yaml
+        --show-only templates/configmap.yaml
+        | sed -n '/^  relay: |/,$p' | sed -e '1d' -e 's/^    //' > .task/otel/relay.yaml
+      - docker run --rm -e MY_POD_IP=0.0.0.0 -v "{{.ROOT_DIR}}/.task/otel:/cfg" otel/opentelemetry-collector-contrib:{{.OTEL_COLLECTOR_VERSION}} validate --config /cfg/relay.yaml
 
   alloy:check:
     desc: "Check Alloy's config (resources/helm/alloy/config.alloy) with alloy, in Docker: it is valid and formatted"
@@ -356,7 +395,7 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, monitoring stack, Loki, Alloy and Tempo with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Other projects that use them break until they are installed again"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Other projects that use them break until they are installed again"
     prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
@@ -364,6 +403,8 @@ tasks:
       - kubectl delete ns {{.NS}} --ignore-not-found --wait=true
       # their cluster roles too, which removing the namespace would leave;
       # Loki's and Tempo's volumes go with the namespace
+      - cmd: helm uninstall otel-collector -n {{.MONITORING_NS}} --wait
+        ignore_error: true
       - cmd: helm uninstall tempo -n {{.MONITORING_NS}} --wait
         ignore_error: true
       - cmd: helm uninstall alloy -n {{.MONITORING_NS}} --wait

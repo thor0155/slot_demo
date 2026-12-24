@@ -32,7 +32,7 @@ flowchart LR
         MP["Mailpit"]
         LOG[("each pod's<br/>log files")]
     end
-    subgraph mon["namespace monitoring (kube-prometheus-stack, Loki, Alloy, Tempo)"]
+    subgraph mon["namespace monitoring (kube-prometheus-stack, Loki, Alloy, Tempo, OpenTelemetry Collector)"]
         OP["Prometheus Operator"]
         P["Prometheus"]
         AM["Alertmanager"]
@@ -40,6 +40,7 @@ flowchart LR
         G["Grafana"]
         AL["Alloy<br/>(one per node)"]
         LK["Loki"]
+        OC["OpenTelemetry Collector"]
         TP["Tempo"]
     end
     OP -->|"reads, turns into config"| SM & PR & AC
@@ -52,7 +53,9 @@ flowchart LR
     AL -->|"reads"| LOG
     AL -->|"sends"| LK
     G -->|"LogQL"| LK
-    SVC -->|"spans (OTLP gRPC)"| TP
+    SVC -->|"spans (OTLP gRPC)"| OC
+    OC -->|"spans (OTLP gRPC)"| TP
+    P -->|"scrapes the span metrics"| OC
     G -->|"TraceQL"| TP
 ```
 
@@ -70,12 +73,13 @@ Arrows point from the caller to the called. The log files are on the node (`/var
 | `resources/helm/loki.yaml` | Loki's settings (one process, 72 hours, its volume) |
 | `resources/helm/alloy.yaml`, `resources/helm/alloy/config.alloy` | How Alloy runs, and how it reads the logs and which labels it adds |
 | `resources/helm/tempo.yaml`, `resources/helm/tempo/network-policy.yaml` | Tempo's settings (one process, 72 hours, its volume), and who reaches it |
+| `resources/helm/otel-collector.yaml`, `resources/helm/otel-collector/network-policy.yaml` | The OpenTelemetry Collector's pipeline (OTLP in, Kubernetes metadata, batches, Tempo out; the span metrics and service graph for Prometheus), and who reaches it |
 
 ## What a deployment sets up
 
 The last step of `task k8s:apply` (and of `task k8s:upgrade` after a release) is `task k8s:apply:monitoring`. It does two things:
 
-1. Installs or upgrades kube-prometheus-stack, Loki, Alloy and Tempo in the `monitoring` namespace with Helm (only an upgrade once they are there).
+1. Installs or upgrades kube-prometheus-stack, Loki, Alloy, Tempo and the OpenTelemetry Collector in the `monitoring` namespace with Helm (only an upgrade once they are there).
 2. Builds `deploy/monitoring/overlays/local` with kustomize and applies it with `kubectl apply`.
 
 Once applied, the following appear with nothing more to do:
@@ -87,7 +91,8 @@ Once applied, the following appear with nothing more to do:
 | Alerts are mailed to Mailpit | The Operator merges the AlertmanagerConfig into Alertmanager's config and adds a `namespace="slot-demo"` matcher to it, so only this namespace's alerts take this route |
 | Grafana has slot-demo's dashboards | See below |
 | Every pod's logs reach Loki | Alloy reads the pods' log files on each node and sends them to Loki; Grafana has the data source `Loki` |
-| The services' traces reach Tempo | The services send their spans to Tempo (`TRACING_ACTIVE` in the apps' `backend-env`); Grafana has the data source `Tempo`, linked with `Loki` both ways |
+| The services' traces reach Tempo | The services send their spans to the OpenTelemetry Collector (`TRACING_ACTIVE` and `TRACING_ENDPOINT` in the apps' `backend-env`), which sends them on to Tempo; Grafana has the data source `Tempo`, linked with `Loki` both ways |
+| Metrics from the spans | The collector's `spanmetrics` and `servicegraph` connectors count the spans it passes on; Prometheus scrapes them (a ServiceMonitor in the chart) with their exemplars. They feed Explore's Service Graph and the dashboard Slot demo / OpenTelemetry Collector |
 
 **How the dashboards load.** The `configMapGenerator` of `kustomization.yaml` makes a ConfigMap of each JSON file (`dashboard-services`, for one) and labels it `grafana_dashboard: "1"`. The Grafana pod has a sidecar container, `grafana-sc-dashboard`, that watches the ConfigMaps with this label in **every namespace**, writes their contents as files under `/tmp/dashboards/` and tells Grafana to reload. Grafana loads them as provisioned dashboards, in the General folder. It takes a few seconds, with no restart of Grafana.
 
@@ -108,14 +113,14 @@ dashboard-internal-rpcs   1      18h
 dashboard-logs            1      5m
 dashboard-services        1      18h
 dashboard-traces          1      5m
-$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy,tempo)'
+$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy,tempo,otel-collector)'
 NAME          READY   STATUS    RESTARTS   AGE
 alloy-hfs5k   2/2     Running   0          5m
 loki-0        1/1     Running   0          6m
 tempo-0       1/1     Running   0          5m
 ```
 
-Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs", "Slot demo / Logs" and "Slot demo / Traces". In Grafana's Explore, with the Prometheus data source, `up{namespace="slot-demo"}` is 1 for every pod of `serviceMonitor/slot-demo/backend`.
+Searching Grafana's Dashboards page for the tag `slot-demo` shows "Slot demo / Services", "Slot demo / Internal RPCs", "Slot demo / Logs", "Slot demo / Traces" and "Slot demo / OpenTelemetry Collector". In Grafana's Explore, with the Prometheus data source, `up{namespace="slot-demo"}` is 1 for every pod of `serviceMonitor/slot-demo/backend`.
 
 > The services have `/metrics` from the images of 10.1 on. An older image's target is DOWN (404), `SlotDemoServiceDown` keeps firing, and the dashboards have no data. `task k8s:upgrade` after a release brings the new images.
 
@@ -636,6 +641,29 @@ A trace is one request's path through the services: a span for each step (the re
 
 A trace shows in searches about a minute after it ends: Tempo waits until no new span has come for a while, to know the trace is complete. Opened by its id, it shows at once.
 
+### Through the collector
+
+The services do not send to Tempo themselves: they send to the OpenTelemetry Collector, which adds the sending pod's Kubernetes metadata (`k8s.deployment.name`, `k8s.node.name`, … in a span's Resource), batches the spans and passes them on to Tempo, retrying while Tempo is away. On the way it counts them:
+
+- **Service graph.** Explore → `Tempo` → **Service Graph**: who calls whom, with the calls per second and the error ratio on each edge, MySQL, Redis and NATS as nodes. A node's menu opens its traces, or its span metrics.
+- **From a span to its metrics.** A span's menu has **Request rate**, **Error rate** and **p95 duration** of its service, one line per span name (`tracesToMetrics`), five minutes either side.
+- **Exemplars.** In Explore with Prometheus, turn **Exemplars** on under Options: the dots on a `traces_spanmetrics_duration_seconds_bucket` graph are traces, and **Open the trace** opens one.
+- **The dashboard Slot demo / OpenTelemetry Collector.** The requests, error ratio and p95 duration of each service from its spans, the calls between services, the slowest spans; and the collector's own health: spans accepted and refused, sent and failed, how full the queue to Tempo is, its memory and CPU.
+
+```promql
+# server spans per second, by service
+sum by (service_name) (rate(traces_spanmetrics_calls_total{span_kind="SPAN_KIND_SERVER"}[5m]))
+# p95 of a route's server spans
+histogram_quantile(0.95, sum by (le) (rate(traces_spanmetrics_duration_seconds_bucket{span_kind="SPAN_KIND_SERVER", http_route="/api/game/v1/sessions"}[5m])))
+# calls between services
+sum by (client, server) (rate(traces_service_graph_request_total[5m]))
+# the collector: spans in, and to Tempo
+sum(rate(otelcol_receiver_accepted_spans[5m]))
+sum by (exporter) (rate(otelcol_exporter_sent_spans[5m]))
+```
+
+Span metrics count the spans the services recorded, so with a sample ratio below 1 they count fewer than there were requests; the services' own `http_requests_total` count every one.
+
 ### Reading a trace
 
 The trace view is a timeline: each row a span, indented under the span that started it, its bar as long as it took. A spin, for one:
@@ -808,7 +836,10 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | A pod's lines are not in Loki | Does every node run an Alloy (`kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy`)? Does `kubectl logs -n monitoring ds/alloy -c alloy` show `start tailing file` for the pod's files, or errors sending? Does Explore's time range cover the time? |
 | Alloy logs `entry too far behind` | Loki refuses a line over an hour older than the newest of its stream. When the file where Alloy keeps how far it has read is gone (the node's `/var/lib/alloy` cleared), it reads every file again from the start, and the old lines are refused; new lines arrive as before |
 | An Explore query fails over `__error__` | A counting query met a line that is not JSON: add `\| __error__=""` after `\| json` |
-| No traces at all | Is `TRACING_ACTIVE=true` in the pods' environment (`kubectl exec deploy/platform -n slot-demo -- env`, or the ConfigMap `backend-env`)? Does a service log `tracing started` at startup, or `opentelemetry` warnings about exporting? Is `tempo-0` running? Images before 10.4 send no spans |
+| No traces at all | Is `TRACING_ACTIVE=true` in the ConfigMap `backend-env`, and did the pods start after it was set (their age, `kubectl get pods -n slot-demo`; the images have no shell or `env` to ask)? Does a service log `tracing started` at startup, or `opentelemetry` warnings about exporting? Is `tempo-0` running? Images before 10.4 send no spans |
+| No traces, the collector receives none | `sum(rate(otelcol_receiver_accepted_spans[5m]))` is 0: is `TRACING_ENDPOINT` the collector's (`otel-collector.monitoring.svc:4317`) in the ConfigMap `backend-env`, and did the pods start after it was? A pod takes it when it starts: `task k8s:apply` restarts the services when it changes `backend-env`, but a ConfigMap changed by hand needs `kubectl rollout restart -n slot-demo deployment -l app.kubernetes.io/part-of=slot-demo`. Is the collector's pod ready (`kubectl get pods -n monitoring -l app.kubernetes.io/instance=otel-collector`)? Its log names a config error at start |
+| The collector receives spans, Tempo has none | `otelcol_exporter_send_failed_spans` grows and the queue fills: is `tempo-0` running, and does Tempo's NetworkPolicy let the collector in? `kubectl logs -n monitoring deploy/otel-collector` names the export error |
+| No Service Graph, no span metrics | Does Prometheus scrape the collector (`up{job="otel-collector"}`, both ports)? The connectors flush every 15 seconds, and the service graph needs the client and the server span of a call |
 | A new trace is not in the search | Tempo lists a trace about a minute after it ends; opened by its id it shows at once. Widen the time range |
 | A trace stops at a service | The service sent no spans: an old image, or tracing off there. A consumer's trace ends at the publish when the message was written before the outbox had its `headers` column (migration `202612230000`) |
 | `task k8s:alerts:test` fails | See [Reading a failure](#reading-a-failure). If Git Bash rewrites Docker's paths, check that the task sets `MSYS_NO_PATHCONV=1` |

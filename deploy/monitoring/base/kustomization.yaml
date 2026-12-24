@@ -22,6 +22,8 @@ configMapGenerator:
     files: [dashboards/logs.json]
   - name: dashboard-traces
     files: [dashboards/traces.json]
+  - name: dashboard-otel-collector
+    files: [dashboards/otel-collector.json]
 
 generatorOptions:
   disableNameSuffixHash: true

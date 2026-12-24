@@ -3,8 +3,9 @@
 # is the only policy on Tempo. Turning the chart's on would add to it, and its
 # allowExternal default lets any pod in). Tempo asks no credentials and
 # holds the traces of every request, with the routes, the SQL and the users'
-# ids the spans carry: only the pods that need it reach it. slot-demo's
-# services send the spans (OTLP gRPC, 4317); Grafana queries them and
+# ids the spans carry: only the pods that need it reach it. The OpenTelemetry
+# Collector sends the spans (OTLP gRPC, 4317; the services send theirs to it,
+# see otel-collector.yaml); Grafana queries them and
 # Prometheus scrapes the metrics (HTTP, 3200). Any other pod, in any
 # namespace, is refused, so none can read the traces or send made-up ones.
 apiVersion: networking.k8s.io/v1
@@ -19,9 +20,10 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: slot-demo
+              app.kubernetes.io/name: opentelemetry-collector
+              app.kubernetes.io/instance: otel-collector
       ports:
         - port: 4317
           protocol: TCP
