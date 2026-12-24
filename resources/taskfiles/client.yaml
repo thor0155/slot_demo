@@ -4,8 +4,12 @@ version: "3"
 
 vars:
   CLIENT_DIR: "{{.APP_DIR}}/game-client"
-  # Cocos Creator 3.8 editor binary (installed with Cocos Dashboard)
-  COCOS_CREATOR: '{{.COCOS_CREATOR | default "C:/ProgramData/cocos/editors/Creator/3.8.4/CocosCreator.exe"}}'
+  # the editor version of the project (package.json's creator.version)
+  CREATOR_VERSION: 3.8.4
+  # Cocos Creator's editor binary where Cocos Dashboard installs it; the
+  # editor exists only for Windows and macOS
+  COCOS_CREATOR_DEFAULT: '{{if eq OS "darwin"}}/Applications/Cocos/Creator/{{.CREATOR_VERSION}}/CocosCreator.app/Contents/MacOS/CocosCreator{{else}}C:/ProgramData/cocos/editors/Creator/{{.CREATOR_VERSION}}/CocosCreator.exe{{end}}'
+  COCOS_CREATOR: '{{.COCOS_CREATOR | default .COCOS_CREATOR_DEFAULT}}'
   # assets/scenes/Main.scene
   START_SCENE: ee84b894-3327-4eb0-9586-c73467377609
   # Docker Hub namespace of the release images (.github/workflows/release.yml)
@@ -38,13 +42,34 @@ tasks:
     cmds:
       - npm run test:e2e
 
+  check:
+    desc: "Check that this machine can build the client: Windows or macOS, and Cocos Creator {{.CREATOR_VERSION}} at COCOS_CREATOR"
+    dir: "{{.CLIENT_DIR}}"
+    preconditions:
+      - sh: '{{if or (eq OS "windows") (eq OS "darwin")}}true{{else}}false{{end}}'
+        msg: "the client builds only on Windows or macOS ({{OS}} here): Cocos Creator has no editor for it"
+      - sh: test -f "{{.COCOS_CREATOR}}"
+        msg: "Cocos Creator is not at {{.COCOS_CREATOR}}: install {{.CREATOR_VERSION}} with Cocos Dashboard, or pass COCOS_CREATOR= the editor's binary"
+      - sh: >-
+          grep -q '"version": "{{.CREATOR_VERSION}}"' package.json
+        msg: "package.json's creator.version is not {{.CREATOR_VERSION}}: update CREATOR_VERSION in resources/taskfiles/client.yaml"
+    cmds:
+      - echo "Cocos Creator {{.CREATOR_VERSION}} found on {{OS}} at {{.COCOS_CREATOR}}"
+
+  hub:check:
+    desc: "Check that the Docker Hub sign-in may push the game client image (IMAGE_NAMESPACE/slot-demo-game-client), without pushing"
+    cmds:
+      - bash resources/scripts/hub-push-check.sh "{{.IMAGE_NAMESPACE}}/slot-demo-game-client"
+
   build:
     desc: "Build the web client with the Cocos CLI into build/web-mobile (needs a desktop session; COCOS_CREATOR overrides the editor path; -- debug=true for a debug build)"
     dir: "{{.CLIENT_DIR}}"
-    deps: [install]
+    deps: [install, check]
     cmds:
       # The Cocos CLI exits with 36 on success.
       - mkdir -p temp
+      # a failed build leaves no record: client:release BUILD=false refuses it
+      - rm -f temp/build-commit
       - >-
         code=0;
         "{{.COCOS_CREATOR}}" --project "$(pwd)"
@@ -52,26 +77,43 @@ tasks:
         > temp/cli-build.log 2>&1 || code=$?;
         if [ $code -ne 36 ]; then echo "Cocos build failed (exit $code), see temp/builder/log and temp/cli-build.log"; exit 1; fi;
         echo "built build/web-mobile"
+      # what the build is of: the commit when the client had no changes and
+      # the build is the default one, which client:release BUILD=false checks
+      - >-
+        if [ -z "$(git status --porcelain -- .)" ] && [ -z "{{.CLI_ARGS}}" ];
+        then git rev-parse HEAD; else echo none; fi > temp/build-commit
 
   release:
-    desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag)"
+    desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag; BUILD=false pushes the build/web-mobile that client:build made of this very commit)"
     vars:
       VERSION: "{{.VERSION | default .RELEASE_VERSION}}"
+      BUILD: '{{.BUILD | default "true"}}'
       REPO: "{{.IMAGE_NAMESPACE}}/slot-demo-game-client"
     preconditions:
       - sh: test -n "{{.VERSION}}"
         msg: "HEAD is not a release tag: check out the tag (git switch --detach v1.2.3) or pass VERSION="
       - sh: test -z "$(git status --porcelain -- {{.CLIENT_DIR}})"
         msg: "{{.CLIENT_DIR}} has uncommitted changes: the image would not match the tag"
-      # the client joins a release only once its backend was tested and pushed
       - sh: >-
-          test "$(gh run list --workflow release.yml --branch {{.VERSION}} --limit 1
+          test "{{.BUILD}}" = true || { test -d {{.CLIENT_DIR}}/build/web-mobile &&
+          test "$(cat {{.CLIENT_DIR}}/temp/build-commit 2>/dev/null)" = "$(git rev-parse HEAD)"; }
+        msg: "BUILD=false, but build/web-mobile is not a client:build of this commit (none, another commit, uncommitted changes or a custom build): run without BUILD=false"
+      # the client joins a release only once its backend was tested and
+      # pushed: the run of this tag on this commit (a tag deleted and pushed
+      # again on another commit has the earlier run too)
+      - sh: >-
+          test "$(gh run list --workflow release.yml --branch {{.VERSION}} --commit "$(git rev-parse HEAD)" --limit 1
           --json conclusion --jq '.[0].conclusion')" = success
-        msg: "release.yml has not succeeded for {{.VERSION}} (gh run list --workflow release.yml): wait for it or fix it first"
+        msg: "release.yml has not succeeded for {{.VERSION}} on this commit (gh run list --workflow release.yml): check out the tag, wait for the run or fix it first"
     cmds:
+      # the push is the last step: a sign-in that may not push stops it
+      # before the build
+      - task: hub:check
       # The Cocos build needs a GUI, so CI cannot build this image;
-      # release.yml pushes every other image for the same tag.
+      # release.yml pushes every other image for the same tag. task release
+      # built it already on the same clean commit, before tagging.
       - task: build
+        if: '{{eq .BUILD "true"}}'
       - docker build -t "{{.REPO}}:{{.VERSION}}" {{.CLIENT_DIR}}
       - docker push "{{.REPO}}:{{.VERSION}}"
       # latest follows the newest release: the highest tag that is not a

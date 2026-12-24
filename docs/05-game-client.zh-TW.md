@@ -118,7 +118,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
 ## 建置與部署
 
 - **開發**：用 Cocos Creator 3.8.4 開啟 `app/game-client`，以編輯器預覽（`http://localhost:7456`）。沒有 `config.js` 時，客戶端使用 docker-compose 的連接埠（game 8082 / WebSocket 8083）。客戶端需要啟動 token：在平台網站按開始遊戲，或向 platform 取得啟動網址，把網址的位址換成編輯器的位址。
-- **建置**：`task client:build` 執行 Cocos CLI（`COCOS_CREATOR` 可指定編輯器路徑；`task client:build -- debug=true` 為 debug 建置）。CLI 成功時的結束碼是 36。Cocos 建置需要桌面環境，因此在開發機上建置，不在 CI 容器中建置。
+- **建置**：`task client:build` 執行 Cocos CLI（`COCOS_CREATOR` 可指定編輯器路徑；`task client:build -- debug=true` 為 debug 建置）。它會先執行 `task client:check`：必須是 Windows 或 macOS，且 `COCOS_CREATOR` 有與專案版本相同的編輯器（預設為 Cocos Dashboard 在各平台的安裝位置）。CLI 成功時的結束碼是 36。Cocos 建置需要桌面環境，因此在開發機上建置，不在 CI 容器中建置。
 - **提供**：`task client:up` 以 `build/web-mobile` 建立 nginx 映像，於 `http://localhost:5173` 提供（compose profile `client`，後端整套服務不需要 Cocos）。容器啟動時，`40-generate-config.sh` 依 `GAME_URL` 與 `GAME_WS_URL` 產生 `config.js`（compose 由 `CLIENT_GAME_URL` 與 `CLIENT_GAME_WS_URL` 設定，預設為主機連接埠），載入畫面的時間則依下列變數（compose 使用加上 `CLIENT_` 前綴的同名變數，例如 `CLIENT_LOADING_HOLD_MS`）。修改後只需重啟容器，不必重新建置 Cocos。空值或不合法的值（不是 0 到 60000 的整數毫秒）會使用預設值。
 
   | 變數 | `config.loading` | 預設 | 作用 |
