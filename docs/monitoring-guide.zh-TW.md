@@ -646,7 +646,7 @@ trace 結束約一分鐘後才搜尋得到：Tempo 要等一段時間沒有新�
 服務不直接送到 Tempo，而是送到 OpenTelemetry Collector。Collector 會加上送出者 pod 的 Kubernetes 資訊（span 的 Resource 裡的 `k8s.deployment.name`、`k8s.node.name` 等）、把 span 分批，再轉給 Tempo；Tempo 暫時連不到時會重試。途中它會統計這些 span：
 
 - **服務拓樸。** Explore → `Tempo` → **Service Graph**：誰呼叫誰，每條邊標示每秒呼叫數與錯誤率，MySQL、Redis 與 NATS 也是節點。節點的選單可以開啟它的 trace 或 span 指標。
-- **從 span 到它的指標。** span 的選單有 **Request rate**、**Error rate** 與 **p95 duration**，對應它的服務與 span 名稱（`tracesToMetrics`），前後各五分鐘。
+- **從 span 到它的指標。** span 的選單有 **Request rate**、**Error rate** 與 **p95 duration**：它所屬服務的每個 span 名稱各一條線（`tracesToMetrics`），前後各五分鐘。
 - **Exemplar。** 在 Explore 選 Prometheus，在 Options 打開 **Exemplars**：`traces_spanmetrics_duration_seconds_bucket` 圖上的點就是 trace，**Open the trace** 會開啟它。
 - **dashboard「Slot demo / OpenTelemetry Collector」。** 依 span 算出的各服務請求數、錯誤率與 p95 耗時、服務之間的呼叫、最慢的 span；以及 Collector 自己的健康狀況：接收與拒收、送出與失敗的 span，送往 Tempo 的佇列滿了多少，它的記憶體與 CPU。
 

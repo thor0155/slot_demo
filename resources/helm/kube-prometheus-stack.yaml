@@ -109,7 +109,8 @@ grafana:
           enabled: true
         # the OpenTelemetry Collector's servicegraph and spanmetrics
         # (resources/helm/otel-collector.yaml), in Prometheus: Explore's
-        # Service Graph tab, and a span's rate, errors and duration
+        # Service Graph tab, and the rate, errors and duration of a span's
+        # service, a line per span name
         serviceMap:
           datasourceUid: prometheus
         tracesToMetrics:

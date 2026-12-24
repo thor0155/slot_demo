@@ -646,7 +646,7 @@ A trace shows in searches about a minute after it ends: Tempo waits until no new
 The services do not send to Tempo themselves: they send to the OpenTelemetry Collector, which adds the sending pod's Kubernetes metadata (`k8s.deployment.name`, `k8s.node.name`, … in a span's Resource), batches the spans and passes them on to Tempo, retrying while Tempo is away. On the way it counts them:
 
 - **Service graph.** Explore → `Tempo` → **Service Graph**: who calls whom, with the calls per second and the error ratio on each edge, MySQL, Redis and NATS as nodes. A node's menu opens its traces, or its span metrics.
-- **From a span to its metrics.** A span's menu has **Request rate**, **Error rate** and **p95 duration** of its service and span name (`tracesToMetrics`), five minutes either side.
+- **From a span to its metrics.** A span's menu has **Request rate**, **Error rate** and **p95 duration** of its service, one line per span name (`tracesToMetrics`), five minutes either side.
 - **Exemplars.** In Explore with Prometheus, turn **Exemplars** on under Options: the dots on a `traces_spanmetrics_duration_seconds_bucket` graph are traces, and **Open the trace** opens one.
 - **The dashboard Slot demo / OpenTelemetry Collector.** The requests, error ratio and p95 duration of each service from its spans, the calls between services, the slowest spans; and the collector's own health: spans accepted and refused, sent and failed, how full the queue to Tempo is, its memory and CPU.
 
