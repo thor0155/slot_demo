@@ -9,6 +9,7 @@ A web game built with **Cocos Creator 3.8 LTS** (3.8.4, TypeScript), targeting t
 | Game socket, English / 繁體中文 | Done (phase 4.1) |
 | Slot screen: grid and tumble playback, bet, auto play, turbo, free spins, paytable | Done (phase 4.2) |
 | Game rules: the paytable became a paged rules screen | Done (phase 11.1) |
+| Intro cards when the game opens, hints when a feature first happens | Done (phase 11.2) |
 | Start from a platform launch, game session | Done (phase 4.6.2) |
 | Game only: sign-in, lobby, member center and top-up screens removed; in-game bet history | Done (phase 4.6.3) |
 
@@ -41,7 +42,7 @@ app/game-client/
 │       ├── api/gameApi.ts         game's REST API: sessions, game detail, rounds
 │       ├── slot/                  grid geometry and tumble playback steps, SlotController (spin / auto / free spin flow)
 │       ├── ui/                    theme, widgets (label, button, panel, table)
-│       └── views/slot/            SlotView (controls, free spins panel, banners), RulesPanel, HistoryPanel, GridView, symbols
+│       └── views/slot/            SlotView (controls, free spins panel, banners, hints), IntroPanel, RulesPanel, HistoryPanel, GridView, symbols
 ├── build-templates/web-mobile/    index.ejs (loads config.js) and the default config.js
 ├── docker/                        nginx.conf, 40-generate-config.sh
 ├── tests/                         unit tests, e2e/ (net layer vs the stack), ui/ (headless Chrome)
@@ -83,6 +84,8 @@ flowchart LR
 | Spin / auto | A single spin, or auto 10/50/100 (the spin button becomes **STOP (n)**). Auto play stops on insufficient balance, a spin error, a free spin trigger, or a single win of at least 20× the bet |
 | Free spins | A trigger shows a banner, then the spins play by themselves at the trigger's bet. A panel shows spins left, the accumulated multiplier and the feature win; a retrigger adds spins; a closing banner shows the feature total. Spins left from an earlier session (in `Welcome`) resume when the slot opens |
 | Turbo | Shortens the animations and the pauses between spins |
+| Intro | When the game opens: three cards (pay anywhere, multiplier orbs, free spins) with the game's numbers, a "Don't show again" tick box and Play; the game starts, or resumes free spins, once it is closed. It shows once per page load (switching language does not bring it back); ticked, it never shows again in this browser (`localStorage`, per game) |
+| Hints | The first time multiplier orbs pay, and the first time free spins start, a short hint at the top of the grid explains them; it fades by itself and does not hold up play. Each shows once per browser (`localStorage`, per game). Cards and hints: `slot/hints.ts`, tested without the engine |
 | Rules | Six pages, ‹ Previous and Next ›: the paytable at the bet being played (a free spin's is the one that triggered it) with the black holes' pays; how a win is formed and tumbles; multiplier orbs in the base game and in free spins; free spins, their trigger and retrigger; the buttons; RTP, maximum win, "a malfunction voids all pays and plays", the game and client versions. Every number comes from `GET /games/:code` (`slot/rules.ts`, tested without the engine), so the pages match the server's math |
 | History | The player's rounds of this game (`GET /rounds`, 10 per page); a round number opens `GET /rounds/:id` with the bet, win, tumbles, multiplier, black holes and the starting grid. The platform site lists the same rounds as money; the grid is game detail and stays here |
 
@@ -120,7 +123,7 @@ The language comes from the launch (`lang`), otherwise from the browser (`zh*` �
 |---|---|
 | `task client:test` | `tsc` type check (the project needs `temp/` from one editor run or build) and unit tests (Node test runner via `tsx`): frame codec, msgpack payloads, HTTP envelope, the game session (reload, a refused token ends it), launch parameters, socket handshake / heartbeat / backoff / resend / kick / auth loss (fake WebSocket and mocked timers), formatting, tumble geometry and playback steps, the slot flow (bets, auto play stops, free spins, resume, errors) with a fake presenter |
 | `task client:e2e` | The client's own `net/` code against the running stack: a platform launch traded for a game session (once), game detail, `Welcome`, a spin decoded from msgpack, an idempotent retry over a second connection (which kicks the first), rounds and round detail, auth's player token refused, a rejected handshake |
-| `task client:test:browser` | Headless Chrome against the served client, opened from a real launch URL (`?uitest=1` exposes `window.slotDemo`): the token leaves the address bar, slot, the rules pages, bet, spin (the balance must match platform's wallet), turbo, auto play stopped early, bet history, Close. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory). The iframe on the platform site is tested by `task web:test:browser` |
+| `task client:test:browser` | Headless Chrome against the served client, opened from a real launch URL (`?uitest=1` exposes `window.slotDemo`): the token leaves the address bar, the intro and "Don't show again" (gone after a reload), a hint shown once, slot, the rules pages, bet, spin (the balance must match platform's wallet), turbo, auto play stopped early, bet history, Close. `CHROME_PATH`, `CLIENT_URL`; screenshots go to `UI_SHOTS` (default: the temp directory). The iframe on the platform site is tested by `task web:test:browser` |
 
 ## Engine notes
 

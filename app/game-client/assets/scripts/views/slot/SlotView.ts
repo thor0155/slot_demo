@@ -1,5 +1,5 @@
 // The slot screen of Cosmic Cascade: grid, win meter, bet, spin / auto /
-// turbo, free spins and the rules. SlotController decides the flow; this
+// turbo, free spins, the rules, the intro and the first-time hints. SlotController decides the flow; this
 // view lays it out and plays results back.
 import { Label, Node, tween, UIOpacity } from 'cc';
 
@@ -11,11 +11,13 @@ import { View } from '../../core/ViewManager';
 import { errorCode } from '../../net/errors';
 import type { SpinResult } from '../../net/protocol/messages';
 import { CELLS, playback, Step } from '../../slot/grid';
+import { Hint, hintText, Hints, introCards } from '../../slot/hints';
 import { AUTO_COUNTS, Banner, SlotController, Snapshot } from '../../slot/SlotController';
 import { Colors, DESIGN_H, DESIGN_W, FontSize } from '../../ui/theme';
 import { button, drawBox, label, makeNode, panel, setPos, UIButton } from '../../ui/widgets';
 import { GridView } from './GridView';
 import { HistoryPanel } from './HistoryPanel';
+import { IntroPanel } from './IntroPanel';
 import { RulesPanel } from './RulesPanel';
 
 const COL_X = 345; // centre of the control column
@@ -47,12 +49,15 @@ export class SlotView extends View {
     private freeMult!: Label;
     private freeWin!: Label;
     private last: Snapshot | null = null;
+    private hints!: Hints;
+    private hintNode: Node | null = null;
 
     constructor(private readonly ctx: AppContext) {
         super();
     }
 
     build(root: Node): void {
+        this.hints = new Hints(this.ctx.session.gameCode);
         this.buildTopBar(root);
         this.grid = new GridView(root, 98, 6);
         setPos(this.grid.node, -300, -36);
@@ -92,7 +97,15 @@ export class SlotView extends View {
         if (!this.root.isValid) return;
         this.detail = d;
         this.message.string = '';
-        this.ctrl.init(d.bets, d.bets[0]);
+        if (!this.hints.takeIntro()) {
+            this.ctrl.init(d.bets, d.bets[0]);
+            return;
+        }
+        // the game starts (and resumes free spins) once the intro is closed
+        new IntroPanel(this.root, introCards(d), (hide) => {
+            if (hide) this.hints.hideIntro();
+            if (this.root.isValid) this.ctrl.init(d.bets, d.bets[0]);
+        });
     }
 
     // ---- layout ----
@@ -238,6 +251,7 @@ export class SlotView extends View {
                 break;
             case 'multiplier':
                 this.message.string = t('slot.multiplier', { n: step.multiplier });
+                this.hintOnce('multiplier');
                 await this.grid.pulse(step.orbs);
                 this.win.string = credits(step.win);
                 break;
@@ -263,9 +277,28 @@ export class SlotView extends View {
         return new Promise((done) => {
             tween(op).delay(hold).to(0.25, { opacity: 0 }).call(() => {
                 if (n.isValid) n.destroy();
+                if (b.kind === 'freeStart' || b.kind === 'freeResume') this.hintOnce('freeSpins');
                 done();
             }).start();
         });
+    }
+
+    /**
+     * The first time a feature happens, a short hint at the top of the grid.
+     * It does not hold up play, and fades by itself.
+     */
+    private hintOnce(h: Hint): void {
+        if (!this.root.isValid || !this.hints.first(h)) return;
+        if (this.hintNode?.isValid) this.hintNode.destroy();
+        const n = makeNode('Hint', this.root, 580, 96);
+        drawBox(n, Colors.secondary, 14, Colors.gold, 2);
+        setPos(n, -300, 160);
+        label(n, hintText(h), { size: FontSize.small, color: Colors.text, width: 540, wrap: true });
+        this.hintNode = n;
+        const op = n.addComponent(UIOpacity);
+        tween(op).delay(this.last?.turbo ? 3 : 5).to(0.4, { opacity: 0 }).call(() => {
+            if (n.isValid) n.destroy();
+        }).start();
     }
 
     /** The rules pages, at the bet being played (a free spin's is the one that triggered it). */
