@@ -1,6 +1,6 @@
 // The intro shown when the game opens: three feature cards, a "Don't show
 // again" tick box and Play. The cards come from slot/hints.ts.
-import { Label, Node } from 'cc';
+import { Button, Label, Node } from 'cc';
 
 import { t } from '../../core/i18n';
 import { IntroCard } from '../../slot/hints';
@@ -36,15 +36,18 @@ export class IntroPanel {
         });
 
         const y = -H / 2 + 48;
-        // the tick box is a button whose box shows a ✓ when ticked
+        // a tick box that shows ✓ when ticked; the box and its text both toggle it
         const tick = makeNode('Tick', box, 30, 30);
         drawBox(tick, Colors.panel, 6, Colors.textDim, 2);
         setPos(tick, -340, y);
         const mark: Label = label(tick, '', { size: FontSize.body, bold: true, color: Colors.gold, width: 30 });
-        const hideBtn = button(box, t('intro.hide'), 200, 44, () => {
+        const toggle = () => {
             this.hide = !this.hide;
             mark.string = this.hide ? '✓' : '';
-        }, 'link', FontSize.small);
+        };
+        tick.addComponent(Button);
+        tick.on(Button.EventType.CLICK, toggle);
+        const hideBtn = button(box, t('intro.hide'), 200, 44, toggle, 'link', FontSize.small);
         setPos(hideBtn.node, -220, y);
         const play = button(box, t('intro.play'), 220, 56, () => {
             this.layer.destroy();

@@ -32,6 +32,11 @@ export default async function (page) {
   await page.shot('intro');
   await u.click("Don't show again");
   await u.see('✓', 'the ticked box');
+  await u.click('✓'); // the box itself toggles too
+  await page.wait(200);
+  if ((await texts()).includes('✓')) throw new Error('clicking the box did not untick it');
+  await u.click("Don't show again");
+  await u.see('✓', 'ticked again');
   await u.click('Play');
   await u.see('1.00', 'the smallest bet');
   if ((await texts()).includes('Welcome to Cosmic Cascade')) throw new Error('the intro stayed open');
