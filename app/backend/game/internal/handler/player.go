@@ -94,7 +94,7 @@ func (ctrl *playerController) game(c *gin.Context) error {
 	v := gameView{Code: m.Code, Name: "Cosmic Cascade", Version: m.Version, Reels: slot.Reels, Rows: slot.Rows, MinCount: m.MinCount,
 		Bets: set.Bets, ScatterPays: map[string]int64{}, TriggerScatters: m.TriggerScatters, FreeSpins: m.FreeSpins,
 		RetriggerScatters: m.RetriggerScatter, RetriggerSpins: m.RetriggerSpins,
-		MaxWinX: m.MaxWinX, RTP: 0.96,
+		MaxWinX: m.MaxWinX, RTP: m.RTP,
 		CellEncoding: "cells are reel-major (pos = reel*rows + row, row 0 on top); 1-10 = symbol id, 1000+v = multiplier orb worth xv"}
 	for s := slot.CrystalBlue; s <= slot.Scatter; s++ {
 		sv := symbolView{ID: int(s), Name: s.String()}

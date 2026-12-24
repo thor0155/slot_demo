@@ -48,6 +48,7 @@ func (ctrl *providerController) Register(rg *gin.RouterGroup) {
 	g.GET("/games", httpx.Handle(ctrl.games))
 	g.PUT("/games/:code", httpx.Handle(ctrl.putGame))
 	g.PUT("/games/:code/icon", httpx.Handle(ctrl.putIcon))
+	g.PUT("/games/:code/info", httpx.Handle(ctrl.putInfo))
 }
 
 const keyProvider = "provider"
@@ -284,6 +285,30 @@ func (ctrl *providerController) putGame(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, g)
+	return nil
+}
+
+type providerInfoReq struct {
+	RTPBP       int               `json:"rtp_bp"`
+	Volatility  string            `json:"volatility"`
+	MaxWinX     int               `json:"max_win_x"`
+	Description map[string]string `json:"description"`
+}
+
+// putInfo replaces the info of one of the provider's games, which the
+// lobby's info dialog shows (docs/13-provider-integration.md#game-info);
+// catalog checks it.
+func (ctrl *providerController) putInfo(c *gin.Context) error {
+	var req providerInfoReq
+	if err := httpx.Bind(c, &req); err != nil {
+		return err
+	}
+	g, err := ctrl.catalog.SetInfo(c.Request.Context(), provider(c), c.Param("code"), catalog.GameInfo{RTPBP: req.RTPBP,
+		Volatility: req.Volatility, MaxWinX: req.MaxWinX, Description: req.Description})
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, model.NewProviderGameView(g))
 	return nil
 }
 

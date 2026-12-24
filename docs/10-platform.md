@@ -141,7 +141,7 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status, icon_url}], announcements: [{id, text}], balance}`: listed games, announcements shown now, balance. `icon_url` is a path from platform's origin, or null without an icon |
+| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status, icon_url, info}], announcements: [{id, text}], balance}`: listed games, announcements shown now, balance. `icon_url` is a path from platform's origin, or null without an icon; `info` is `{rtp_bp, volatility, max_win_x, description}` from the provider ([13-provider-integration.md](13-provider-integration.md#game-info)), or null without it |
 | GET | `/api/platform/v1/wallet` | Balance (creates the wallet with the signup bonus on first use) |
 | GET | `/api/platform/v1/wallet/ledger` | Own ledger, newest first. `page`, `size`, `type`, `from`, `to` |
 | GET | `/api/platform/v1/rounds` | Own rounds, newest first: `{id, game_code, round_id, status, bet, win, balance_after, created_at}`. `page`, `size`, `from`, `to` |
@@ -160,6 +160,7 @@ Internal API, for payment, admin and `platformctl` only: gRPC package `slotdemo.
 | `GameService` | `ListGames` | Every game, hidden ones included |
 | | `PutGame` | `{code, provider, name, status, sort, launch_url}`: add the game or replace these fields. The provider must exist, and a game never moves to another (`FailedPrecondition`, `Conflict`). Code: 1-32 characters of `[a-z0-9-]`; `launch_url` an http(s) URL, empty if the game cannot be launched |
 | | `SetGameIcon` | `{code, image}`: set the game's icon for its provider (rules in [13-provider-integration.md](13-provider-integration.md#game-icons)) |
+| | `SetGameInfo` | `{code, info}`: set the game's info for its provider (rules in [13-provider-integration.md](13-provider-integration.md#game-info)); `PutGame` keeps it |
 | | `DeleteGame` | Remove a game and its icon from the catalog (`NotFound` if there is none) |
 | | `TestLaunch` | `{code, user_id, operator, lang}` → `{url, expires_in}`: a launch for a test player (`PermissionDenied`, `Forbidden`, for any other), also of a hidden game or one in maintenance (`FailedPrecondition`, `Maintenance`, if its provider is suspended), so the provider can test it before it is listed. The token works once, within an hour (`expires_in` 3600) |
 | `AnnouncementService` | `ListAnnouncements` | Every announcement, past and future ones included |

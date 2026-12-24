@@ -197,5 +197,5 @@ func TestRTP(t *testing.T) {
 	}
 	t.Logf("rounds %d  RTP %.3f%% ±%.3f%% (paid %.3f%%, free %.3f%%)  hit %.2f%%  free spins 1/%.0f  cascades %.3f  top %.0fx  top mult x%d  max-win %d",
 		s.PaidSpins, s.RTP()*100, s.StdErr()*100, s.BaseRTP()*100, s.FreeRTP()*100, s.HitRate()*100, s.TriggerEvery(), s.AvgCascades(), s.TopWinX, s.TopMultiplier, s.MaxWins)
-	require.InDelta(t, 0.96, s.RTP(), 0.005+3*s.StdErr(), "RTP out of range")
+	require.InDelta(t, CosmicCascade.RTP, s.RTP(), 0.005+3*s.StdErr(), "RTP out of range")
 }

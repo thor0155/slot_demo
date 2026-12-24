@@ -1,4 +1,4 @@
-// One player's way through the site: sign up, lobby, wallet history, top-up,
+// One player's way through the site: sign up, lobby and a game's info, wallet history, top-up,
 // reload, language, sign out, sign up again (refused) and sign in again.
 import { expect, test } from '@playwright/test';
 import { signIn, signUp } from './helpers';
@@ -16,6 +16,17 @@ test('a player signs up, tops up and signs in again', async ({ page }) => {
     // the lobby: the seeded game and the signup bonus
     await expect(page.getByText('Cosmic Cascade')).toBeVisible();
     await expect(page.getByTestId('balance')).toHaveText('Balance: 10,000.00');
+
+    // the game's info, as the onboarding gives it (infra/onboard/slotdemo.yaml)
+    await page.getByRole('button', { name: 'About Cosmic Cascade' }).click();
+    const info = page.getByRole('dialog');
+    await expect(info.getByText('96.00%')).toBeVisible();
+    await expect(info.getByText('High')).toBeVisible();
+    await expect(info.getByText('5,000× the total bet')).toBeVisible();
+    await expect(info.getByText(/tumble on a 6×5 grid/)).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('game-info.png') });
+    await info.getByRole('button', { name: 'Close' }).click();
+    await expect(info).toBeHidden();
 
     await page.getByRole('link', { name: 'Member center' }).click();
     await expect(page.getByText(email)).toBeVisible();

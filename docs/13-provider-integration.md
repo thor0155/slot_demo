@@ -31,13 +31,13 @@ sequenceDiagram
 |---|---|---|
 | 1. Create the provider | Platform | `platformctl provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks` (`PutProvider`): `--callback-url` (optional) receives its [balance callbacks](#balance-callbacks) |
 | 2. Issue its secret | Platform | `platformctl provider secret acme` (`SetProviderSecret`): platform makes a random secret and shows it once. Hand it over through a safe channel. `--secret-file` imports one instead (32-128 printable characters); a new secret replaces the old one at once |
-| 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden**. Then `PUT /provider/games/:code/icon` with the game's [icon](#game-icons) |
+| 3. Register its games | Provider | `PUT /provider/games/:code {name, launch_url}`: a new game is **hidden**. Then `PUT /provider/games/:code/icon` with the game's [icon](#game-icons), and `PUT /provider/games/:code/info` with its [info](#game-info) |
 | 4. Test the integration | Both | With the game still hidden: the platform issues a test launch for a **test player** (`platformctl game test-launch acme-slots --user 42 --operator ops-amy`), and the provider runs `providercheck` with it, then plays through its own game. A test launch works **once, within an hour**: the check and each play-through need one of their own |
 | 5. List the game | Platform | `platformctl game put acme-slots --provider acme --name "Acme Slots" --launch-url https://acme.example/play` (`PutGame`, status `active` by default) |
 
 A provider can be **suspended** (`platformctl provider put acme --status suspended`): its calls are refused with `401`, and its games stay listed but cannot be opened (`503 Maintenance`). A provider is removed (`platformctl provider delete acme`) only once it has no games.
 
-Steps 1, 2 and 5 can also be written down in a file and applied with `platformctl apply -f FILE`: it puts each provider (with the secret in its `secret_file`), game (with its `icon`) and test player in place, and running it again puts the same values back. In the local stack, the one-shot `platform-onboard` service (and on Kubernetes the `platform-onboard` Job) runs it on every start with [`app/infra/onboard/slotdemo.yaml`](../app/infra/onboard/slotdemo.yaml): provider `slotdemo` with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`), and its game `cosmic-cascade` with its icon. The catalog otherwise starts empty.
+Steps 1, 2 and 5 can also be written down in a file and applied with `platformctl apply -f FILE`: it puts each provider (with the secret in its `secret_file`), game (with its `icon` and `info`) and test player in place, and running it again puts the same values back. In the local stack, the one-shot `platform-onboard` service (and on Kubernetes the `platform-onboard` Job) runs it on every start with [`app/infra/onboard/slotdemo.yaml`](../app/infra/onboard/slotdemo.yaml): provider `slotdemo` with the secret from `.secrets/provider-slotdemo.key` that game signs with and game's callback URL (`http://game:8080/callbacks/v1/balance`), and its game `cosmic-cascade` with its icon and info. The catalog otherwise starts empty.
 
 **Upgrading an existing stack.** The 4.6.4a migration removes every game and links each player who has rounds to `slotdemo`. Rounds left open by the upgrade finish only after `slotdemo` and its game are onboarded again: until then, game's recovery keeps retrying their credit or rollback and the platform refuses it with 404. Run onboarding (in compose, `platform-onboard`) right after the migration.
 
@@ -73,6 +73,11 @@ games:
     sort: 10
     launch_url: ${ACME_LAUNCH_URL:-https://acme.example/play}
     icon: acme-slots.png                 # optional, relative to the file
+    info:                                # optional: the lobby's info dialog
+      rtp_bp: 9620                       # 96.20%
+      volatility: high                   # low, medium, high or very_high
+      max_win_x: 5000
+      description: { en: "Acme's classic fruit slot." }
 test_players:
   - { user_id: 42, operator: ops-amy, note: acme sandbox }
 ```
@@ -132,6 +137,7 @@ Go providers can use `slotdemo/pkg/providerapi`: `providerapi.Transport` signs e
 | GET | `/games` | The provider's own games, hidden ones included |
 | PUT | `/games/:code` | `{name, launch_url}`: add a game (hidden) or update its name and launch URL. Never changes its status |
 | PUT | `/games/:code/icon` | The image itself as the body (any `Content-Type`) → the game, with `icon_url`: set the game's [icon](#game-icons) |
+| PUT | `/games/:code/info` | `{rtp_bp, volatility, max_win_x, description: {en, zh-TW}}` → the game, with `info`: set the game's [info](#game-info) |
 
 The money calls and their rules (idempotency on `tx_id` and `round_id`, rollback before debit, closed rounds) are in [10-platform.md](10-platform.md#debit-credit-and-rollback). Amounts are int64 cents; `user_id` is a string. Answers use the usual envelope (`{data}` or `{error: {code, message}}`, see [07-protocol.md](07-protocol.md)).
 
@@ -150,6 +156,19 @@ Each game has an icon the lobby shows: the provider uploads it (`PUT /provider/g
 A refused image gets `400` with the reason; a game of another provider, or none, gets `404`. A new icon replaces the old one at once, as a new name does.
 
 Players fetch an icon at `GET /api/platform/v1/games/:code/icon?v=<version>`, without signing in (an `<img>` sends no token). The lobby's `icon_url` gives that path, relative to platform's origin; `v` comes from the icon's hash, so a new icon has a new URL and browsers may keep each one for good (`Cache-Control: immutable`). The icon of a hidden game is not served: its art stays private until the game is listed. If the provider sent the image some other way, the platform sets it with `platformctl game icon` (`SetGameIcon`).
+
+## Game info
+
+The lobby's info dialog shows what the provider says about its game: the RTP, the volatility, the maximum win and a short description. As with an icon, the provider gives it (`PUT /provider/games/:code/info`) and the platform keeps it in its catalog, so the lobby never asks the provider. It is the provider's word on its own math, the figures it had certified; the game's rules screen gives the same numbers from the game itself.
+
+| Field | Rule |
+|---|---|
+| `rtp_bp` | Return to player in basis points, 1 to 10000: `9600` is 96.00%. Whole numbers, so no rounding between the two sides |
+| `volatility` | `low`, `medium`, `high` or `very_high` |
+| `max_win_x` | The maximum win, in total bets, 1 to 1,000,000 |
+| `description` | A short text by language: `en` (required) and `zh-TW`, 1 to 400 characters each. The lobby shows English when there is none in the player's language |
+
+Info out of these rules gets `400` with the reason; a game of another provider, or none, gets `404`. It replaces the old info at once; renaming the game (`PUT /provider/games/:code`) keeps it, and so does an admin's change to the game. A game without info has no info button in the lobby. The platform can set it too: `info` in an apply file, or `SetGameInfo`. The local stack's onboarding gives `cosmic-cascade`'s, and a test in game (`TestOnboardInfo`) checks that its RTP and maximum win match the math model.
 
 ## Balance callbacks
 

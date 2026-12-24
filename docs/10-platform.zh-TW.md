@@ -141,7 +141,7 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 
 | 方法 | 路徑 | 說明 |
 |---|---|---|
-| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status, icon_url}], announcements: [{id, text}], balance}`：列出的遊戲、目前顯示中的公告、餘額。`icon_url` 是相對於 platform 網域的路徑，沒有圖示時為 null |
+| GET | `/api/platform/v1/lobby` | `{games: [{code, name, status, icon_url, info}], announcements: [{id, text}], balance}`：列出的遊戲、目前顯示中的公告、餘額。`icon_url` 是相對於 platform 網域的路徑，沒有圖示時為 null；`info` 是遊戲商提供的 `{rtp_bp, volatility, max_win_x, description}`（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲資訊)），沒有時為 null |
 | GET | `/api/platform/v1/wallet` | 餘額（第一次使用時建立錢包並發放註冊禮金） |
 | GET | `/api/platform/v1/wallet/ledger` | 自己的帳變，新到舊。`page`、`size`、`type`、`from`、`to` |
 | GET | `/api/platform/v1/rounds` | 自己的局紀錄，新到舊：`{id, game_code, round_id, status, bet, win, balance_after, created_at}`。`page`、`size`、`from`、`to` |
@@ -160,6 +160,7 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 | `GameService` | `ListGames` | 所有遊戲，包含隱藏的 |
 | | `PutGame` | `{code, provider, name, status, sort, launch_url}`：新增遊戲或取代這些欄位。遊戲商必須存在，遊戲也不能換到另一家（`FailedPrecondition`，`Conflict`）。code 為 1–32 個 `[a-z0-9-]` 字元；`launch_url` 為 http(s) 網址，遊戲無法啟動時留空 |
 | | `SetGameIcon` | `{code, image}`：代遊戲商設定遊戲圖示（規則見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲圖示)） |
+| | `SetGameInfo` | `{code, info}`：代遊戲商設定遊戲資訊（規則見 [13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#遊戲資訊)）；`PutGame` 會保留它 |
 | | `DeleteGame` | 從目錄移除遊戲及其圖示（不存在時回 `NotFound`） |
 | | `TestLaunch` | `{code, user_id, operator, lang}` → `{url, expires_in}`：為測試玩家發出啟動（其他玩家回 `PermissionDenied`，`Forbidden`），隱藏或維護中的遊戲也可以（遊戲商停權時回 `FailedPrecondition`，`Maintenance`），讓遊戲商在上架前測試。token 只能用一次，一小時內有效（`expires_in` 3600） |
 | `AnnouncementService` | `ListAnnouncements` | 所有公告，包含已過期與尚未開始的 |

@@ -138,9 +138,15 @@ type Game struct {
 	// LaunchURL is the game's front end; a launch adds ?launch=<token>&lang=.
 	LaunchURL string
 	// IconHash is the hex SHA-256 of the game's icon; empty: no icon.
-	IconHash  string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	IconHash string
+	// The game's info for players, from its provider
+	// (docs/13-provider-integration.md#game-info); RTPBP 0: none yet.
+	RTPBP       int `gorm:"column:rtp_bp"` // return to player in basis points: 9600 is 96.00%
+	Volatility  string
+	MaxWinX     int               // the maximum win, in total bets
+	Description map[string]string `gorm:"serializer:json"` // by language: en, zh-TW
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 func (*Game) TableName() string { return "games" }

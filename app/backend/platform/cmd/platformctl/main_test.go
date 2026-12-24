@@ -60,6 +60,11 @@ func (m *games) SetGameIcon(_ context.Context, req *platformv1.SetGameIconReques
 	return &platformv1.SetGameIconResponse{}, args.Error(0)
 }
 
+func (m *games) SetGameInfo(_ context.Context, req *platformv1.SetGameInfoRequest, _ ...grpc.CallOption) (*platformv1.SetGameInfoResponse, error) {
+	args := m.Called(req)
+	return &platformv1.SetGameInfoResponse{}, args.Error(0)
+}
+
 // is matches a request equal to want.
 func is[T proto.Message](want T) any {
 	return mock.MatchedBy(func(got T) bool { return proto.Equal(want, got) })
@@ -87,6 +92,11 @@ games:
     sort: 10
     launch_url: ${CTL_TEST_URL:-http://localhost}
     icon: icons/acme.png
+    info:
+      rtp_bp: 9600
+      volatility: high
+      max_win_x: 5000
+      description: { en: A slot., zh-TW: 老虎機。 }
 test_players:
   - { user_id: 42, operator: ops }
 `)
@@ -97,13 +107,15 @@ test_players:
 	assert.Equal(t, "https://play.example", s.Games[0].LaunchURL, "set: the environment's")
 	assert.Equal(t, filepath.Join(dir, "icons", "acme.png"), s.Games[0].Icon, "relative to the file")
 	assert.EqualValues(t, 10, s.Games[0].Sort)
+	assert.Equal(t, &GameInfoSpec{RTPBP: 9600, Volatility: "high", MaxWinX: 5000,
+		Description: map[string]string{"en": "A slot.", "zh-TW": "老虎機。"}}, s.Games[0].Info)
 	assert.Equal(t, []TestPlayerSpec{{UserID: 42, Operator: "ops"}}, s.TestPlayers)
 
 	_, err = LoadSpec(write(t, dir, "typo.yaml", "games:\n  - code: x\n    launchURL: http://x\n"))
 	assert.ErrorContains(t, err, "launchURL", "an unknown key is an error")
 }
 
-// Apply puts every provider (with its secret), game (with its icon) and
+// Apply puts every provider (with its secret), game (with its icon and info) and
 // test player in place, in that order.
 func TestApply(t *testing.T) {
 	dir := t.TempDir()
@@ -114,7 +126,8 @@ func TestApply(t *testing.T) {
 			{Code: "acme", Name: "Acme", CallbackURL: "http://cb", SecretFile: secret},
 			{Code: "beta", Name: "Beta", Status: "suspended"},
 		},
-		Games: []GameSpec{{Code: "acme-slots", Provider: "acme", Name: "Acme Slots", Sort: 10, LaunchURL: "http://play", Icon: icon},
+		Games: []GameSpec{{Code: "acme-slots", Provider: "acme", Name: "Acme Slots", Sort: 10, LaunchURL: "http://play", Icon: icon,
+			Info: &GameInfoSpec{RTPBP: 9600, Volatility: "high", MaxWinX: 5000, Description: map[string]string{"en": "A slot."}}},
 			{Code: "acme-hidden", Provider: "acme", Name: "Hidden", Status: "hidden"}},
 		TestPlayers: []TestPlayerSpec{{UserID: 42, Operator: "ops", Note: "QA"}},
 	}
@@ -127,6 +140,8 @@ func TestApply(t *testing.T) {
 	g.On("PutGame", is(&platformv1.PutGameRequest{Code: "acme-slots", Provider: "acme", Name: "Acme Slots",
 		Status: platformv1.GameStatus_GAME_STATUS_ACTIVE, Sort: 10, LaunchUrl: "http://play"})).Return(nil).Once()
 	g.On("SetGameIcon", is(&platformv1.SetGameIconRequest{Code: "acme-slots", Image: []byte("png bytes")})).Return(nil).Once()
+	g.On("SetGameInfo", is(&platformv1.SetGameInfoRequest{Code: "acme-slots", Info: &platformv1.GameInfo{RtpBp: 9600,
+		Volatility: "high", MaxWinX: 5000, Description: map[string]string{"en": "A slot."}}})).Return(nil).Once()
 	g.On("PutGame", is(&platformv1.PutGameRequest{Code: "acme-hidden", Provider: "acme", Name: "Hidden",
 		Status: platformv1.GameStatus_GAME_STATUS_HIDDEN})).Return(nil).Once()
 	p.On("PutTestPlayer", is(&platformv1.PutTestPlayerRequest{UserId: 42, Operator: "ops", Note: "QA"})).Return(nil).Once()
