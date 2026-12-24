@@ -57,7 +57,7 @@
   "rules.buttons.close": "{{b}}: back to the platform site.",
   "rules.info.title": "Game information",
   "rules.info.rtp": "The theoretical return to player (RTP) is {{rtp}}%: what the game pays back, on average, over a very large number of spins. One session can pay much more or much less.",
-  "rules.info.maxWin": "The maximum win is {{x}}× the total bet, for a base-game spin or for a whole free spins feature. Reaching it ends the free spins.",
+  "rules.info.maxWin": "The maximum win is {{x}}× the total bet, for a base-game spin or for a whole free spins feature, the spin that triggered it included. A spin that reaches it awards no free spins, and reaching it during free spins ends them.",
   "rules.info.server": "Every result is decided by the server before it is shown; the screen plays it back. Your balance is the one on the platform.",
   "rules.info.malfunction": "A malfunction voids all pays and plays.",
   "rules.info.version": "Game version {{game}}, client {{client}}",
