@@ -46,7 +46,8 @@ export class Hints {
     private readonly introKey: string;
     private readonly seenKey: string;
 
-    constructor(private readonly game: string, private readonly kv: KV | undefined = globalThis.localStorage) {
+    /** kv defaults to localStorage, read only when used: a blocked one throws on the read itself. */
+    constructor(private readonly game: string, private readonly kv?: KV) {
         this.introKey = `slotdemo.intro.${game}`;
         this.seenKey = `slotdemo.hints.${game}`;
     }
@@ -77,9 +78,13 @@ export class Hints {
         return true;
     }
 
+    private store(): KV | undefined {
+        return this.kv ?? globalThis.localStorage;
+    }
+
     private get(k: string): string | null {
         try {
-            return this.kv?.getItem(k) ?? null;
+            return this.store()?.getItem(k) ?? null;
         } catch {
             return null; // storage unavailable
         }
@@ -87,7 +92,7 @@ export class Hints {
 
     private set(k: string, v: string): void {
         try {
-            this.kv?.setItem(k, v);
+            this.store()?.setItem(k, v);
         } catch {
             // storage unavailable: the intro and hints show again next time
         }

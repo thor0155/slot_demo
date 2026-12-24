@@ -62,7 +62,20 @@ test('hints: a broken or missing storage never throws', () => {
     assert.equal(h.takeIntro(), true);
     assert.equal(h.first('multiplier'), true);
     h.hideIntro();
-    assert.equal(new Hints('cosmic-cascade', undefined).first('freeSpins'), true);
+});
+
+test('hints: a localStorage that throws when read (storage blocked) never throws either', () => {
+    const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('SecurityError'); } });
+    try {
+        const h = new Hints('cosmic-cascade');
+        assert.equal(h.takeIntro(), true);
+        h.hideIntro();
+        assert.equal(h.first('freeSpins'), true);
+    } finally {
+        if (was) Object.defineProperty(globalThis, 'localStorage', was);
+        else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
 });
 
 test('hints: every hint has a text in both languages', () => {
