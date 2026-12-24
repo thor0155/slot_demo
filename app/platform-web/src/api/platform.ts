@@ -15,6 +15,20 @@ export interface LobbyGame {
     status: 'active' | 'maintenance';
     /** The icon's path, relative to platform's origin (platformAsset); null: none. */
     icon_url?: string | null;
+    /** What the info dialog shows, from the game's provider; null: none. */
+    info?: GameInfo | null;
+}
+
+export type Volatility = 'low' | 'medium' | 'high' | 'very_high';
+
+export interface GameInfo {
+    /** Return to player in basis points: 9600 is 96.00%. */
+    rtp_bp: number;
+    volatility: Volatility;
+    /** The maximum win, in total bets. */
+    max_win_x: number;
+    /** A short text by language; en is always there. */
+    description: Partial<Record<'en' | 'zh-TW', string>>;
 }
 
 export interface Lobby {

@@ -31,13 +31,13 @@ sequenceDiagram
 |---|---|---|
 | 1. 建立遊戲商 | 平台 | `platformctl provider put acme --name "Acme Games" --callback-url https://acme.example/callbacks`（`PutProvider`）：`--callback-url`（可省略）接收它的[餘額回呼](#餘額回呼) |
 | 2. 發出密鑰 | 平台 | `platformctl provider secret acme`（`SetProviderSecret`）：平台產生隨機密鑰，只顯示這一次，請透過安全管道交付。`--secret-file` 則改為匯入（32 到 128 個可列印字元）；新密鑰會立即取代舊的 |
-| 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏**。接著以 `PUT /provider/games/:code/icon` 上傳遊戲的[圖示](#遊戲圖示) |
+| 3. 登記遊戲 | 遊戲商 | `PUT /provider/games/:code {name, launch_url}`：新遊戲為**隱藏**。接著以 `PUT /provider/games/:code/icon` 上傳遊戲的[圖示](#遊戲圖示)，並以 `PUT /provider/games/:code/info` 提供[遊戲資訊](#遊戲資訊) |
 | 4. 測試串接 | 雙方 | 遊戲仍隱藏時：平台為**測試玩家**發出測試啟動（`platformctl game test-launch acme-slots --user 42 --operator ops-amy`），遊戲商用它執行 `providercheck`，再實際玩過自己的遊戲。測試啟動**只能用一次、一小時內有效**：檢查與每次試玩各需要一組 |
 | 5. 上架遊戲 | 平台 | `platformctl game put acme-slots --provider acme --name "Acme Slots" --launch-url https://acme.example/play`（`PutGame`，狀態預設 `active`） |
 
 遊戲商可以被**停權**（`platformctl provider put acme --status suspended`）：它的呼叫會以 `401` 拒絕，它的遊戲仍列在大廳但無法開啟（`503 Maintenance`）。遊戲商只有在沒有任何遊戲時才能刪除（`platformctl provider delete acme`）。
 
-步驟 1、2、5 也可以寫成檔案，用 `platformctl apply -f FILE` 套用：它會把每個遊戲商（連同 `secret_file` 裡的密鑰）、遊戲（連同 `icon`）與測試玩家設定到位，重跑會把相同的值再寫回去。本機環境中，一次性的 `platform-onboard` 服務（Kubernetes 上則是 `platform-onboard` Job）每次啟動都會以 [`app/infra/onboard/slotdemo.yaml`](../app/infra/onboard/slotdemo.yaml) 執行它：遊戲商 `slotdemo`，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址是 game 的 `http://game:8080/callbacks/v1/balance`；以及它的遊戲 `cosmic-cascade` 與圖示。除此之外，遊戲目錄一開始是空的。
+步驟 1、2、5 也可以寫成檔案，用 `platformctl apply -f FILE` 套用：它會把每個遊戲商（連同 `secret_file` 裡的密鑰）、遊戲（連同 `icon` 與 `info`）與測試玩家設定到位，重跑會把相同的值再寫回去。本機環境中，一次性的 `platform-onboard` 服務（Kubernetes 上則是 `platform-onboard` Job）每次啟動都會以 [`app/infra/onboard/slotdemo.yaml`](../app/infra/onboard/slotdemo.yaml) 執行它：遊戲商 `slotdemo`，密鑰取自 `.secrets/provider-slotdemo.key`，也就是 game 簽名用的那一把，回呼網址是 game 的 `http://game:8080/callbacks/v1/balance`；以及它的遊戲 `cosmic-cascade` 與圖示、遊戲資訊。除此之外，遊戲目錄一開始是空的。
 
 **既有環境升版。** 4.6.4a 的 migration 會刪掉所有遊戲，並把每個有局紀錄的玩家連結到 `slotdemo`。升版時還沒結束的局，要等 `slotdemo` 和它的遊戲重新上架後才能完成；在那之前，game 的 recovery 會一直重送 credit 或 rollback，平台都回 404。migration 跑完請馬上執行上架（compose 中是 `platform-onboard`）。
 
@@ -73,6 +73,11 @@ games:
     sort: 10
     launch_url: ${ACME_LAUNCH_URL:-https://acme.example/play}
     icon: acme-slots.png                 # 可省略，相對於這個檔案
+    info:                                # 可省略：大廳的遊戲資訊
+      rtp_bp: 9620                       # 96.20%
+      volatility: high                   # low, medium, high or very_high
+      max_win_x: 5000
+      description: { en: "Acme's classic fruit slot." }
 test_players:
   - { user_id: 42, operator: ops-amy, note: acme sandbox }
 ```
@@ -132,6 +137,7 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 | GET | `/games` | 遊戲商自己的遊戲，含隱藏的 |
 | PUT | `/games/:code` | `{name, launch_url}`：新增遊戲（隱藏）或更新名稱與啟動網址，不會改變狀態 |
 | PUT | `/games/:code/icon` | 請求內容就是圖片本身（`Content-Type` 不拘）→ 遊戲（含 `icon_url`）：設定遊戲的[圖示](#遊戲圖示) |
+| PUT | `/games/:code/info` | `{rtp_bp, volatility, max_win_x, description: {en, zh-TW}}` → 遊戲（含 `info`）：設定[遊戲資訊](#遊戲資訊) |
 
 金額呼叫與其規則（以 `tx_id`、`round_id` 冪等、撤銷先於扣注、已結束的局）見 [10-platform.zh-TW.md](10-platform.zh-TW.md#扣款派彩與撤銷)。金額為 int64 的分；`user_id` 是字串。回應使用一般的封裝格式（`{data}` 或 `{error: {code, message}}`，見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md)）。
 
@@ -150,6 +156,19 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 不符合規則的圖片回 `400` 並說明原因；別家遊戲商的遊戲或不存在的遊戲回 `404`。新圖示立即取代舊的，和改名稱一樣。
 
 玩家以 `GET /api/platform/v1/games/:code/icon?v=<版本>` 取得圖示，不需要登入（`<img>` 不會帶 token）。大廳的 `icon_url` 就是這個路徑，相對於 platform 的網域；`v` 來自圖示的 hash，所以換了圖示網址也會跟著變，瀏覽器可以永久快取每個版本（`Cache-Control: immutable`）。隱藏遊戲的圖示不提供：遊戲上架前，美術素材不公開。如果遊戲商是用其他方式寄來圖片，平台可以用 `platformctl game icon`（`SetGameIcon`）代為設定。
+
+## 遊戲資訊
+
+大廳的遊戲資訊對話框顯示遊戲商對自家遊戲的說明：RTP、波動度、最高贏分與一段簡介。和圖示一樣，由遊戲商提供（`PUT /provider/games/:code/info`），平台存在自己的目錄裡，大廳不會去問遊戲商。這是遊戲商對自家數學模型的說法，也就是送測認證的數字；遊戲內的規則畫面則由遊戲本身給出同樣的數字。
+
+| 欄位 | 規則 |
+|---|---|
+| `rtp_bp` | 理論返還率，以基點表示，1 到 10000：`9600` 是 96.00%。用整數，兩邊之間不會有四捨五入的差異 |
+| `volatility` | `low`、`medium`、`high` 或 `very_high` |
+| `max_win_x` | 最高贏分，以總押注倍數表示，1 到 1,000,000 |
+| `description` | 依語言的簡短說明：`en`（必填）與 `zh-TW`，各 1 到 400 字。玩家的語言沒有說明時，大廳顯示英文 |
+
+不符合規則的資訊回 `400` 並說明原因；別家遊戲商的遊戲或不存在的遊戲回 `404`。新資訊立即取代舊的；遊戲改名（`PUT /provider/games/:code`）或管理員修改遊戲都會保留它。沒有資訊的遊戲在大廳不會有資訊按鈕。平台也可以代為設定：apply 檔的 `info`，或 `SetGameInfo`。本機環境的 onboarding 會提供 `cosmic-cascade` 的資訊，game 的測試（`TestOnboardInfo`）會檢查它的 RTP 與最高贏分和數學模型一致。
 
 ## 餘額回呼
 

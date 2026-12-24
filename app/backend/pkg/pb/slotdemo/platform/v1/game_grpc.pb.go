@@ -22,6 +22,7 @@ const (
 	GameService_ListGames_FullMethodName   = "/slotdemo.platform.v1.GameService/ListGames"
 	GameService_PutGame_FullMethodName     = "/slotdemo.platform.v1.GameService/PutGame"
 	GameService_SetGameIcon_FullMethodName = "/slotdemo.platform.v1.GameService/SetGameIcon"
+	GameService_SetGameInfo_FullMethodName = "/slotdemo.platform.v1.GameService/SetGameInfo"
 	GameService_DeleteGame_FullMethodName  = "/slotdemo.platform.v1.GameService/DeleteGame"
 	GameService_TestLaunch_FullMethodName  = "/slotdemo.platform.v1.GameService/TestLaunch"
 )
@@ -46,6 +47,10 @@ type GameServiceClient interface {
 	// JPEG or WebP, 256 to 1024 pixels a side, at most 256 KB, which platform
 	// decodes to check (InvalidArgument otherwise).
 	SetGameIcon(ctx context.Context, in *SetGameIconRequest, opts ...grpc.CallOption) (*SetGameIconResponse, error)
+	// SetGameInfo replaces a game's info for players, for its provider: RTP,
+	// volatility, maximum win and a short description (the lobby's info
+	// dialog). NotFound when there is no such game.
+	SetGameInfo(ctx context.Context, in *SetGameInfoRequest, opts ...grpc.CallOption) (*SetGameInfoResponse, error)
 	// DeleteGame removes a game and its icon. NotFound when there is none.
 	DeleteGame(ctx context.Context, in *DeleteGameRequest, opts ...grpc.CallOption) (*DeleteGameResponse, error)
 	// TestLaunch issues a launch of any game, listed or not, for a test
@@ -92,6 +97,16 @@ func (c *gameServiceClient) SetGameIcon(ctx context.Context, in *SetGameIconRequ
 	return out, nil
 }
 
+func (c *gameServiceClient) SetGameInfo(ctx context.Context, in *SetGameInfoRequest, opts ...grpc.CallOption) (*SetGameInfoResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetGameInfoResponse)
+	err := c.cc.Invoke(ctx, GameService_SetGameInfo_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *gameServiceClient) DeleteGame(ctx context.Context, in *DeleteGameRequest, opts ...grpc.CallOption) (*DeleteGameResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteGameResponse)
@@ -132,6 +147,10 @@ type GameServiceServer interface {
 	// JPEG or WebP, 256 to 1024 pixels a side, at most 256 KB, which platform
 	// decodes to check (InvalidArgument otherwise).
 	SetGameIcon(context.Context, *SetGameIconRequest) (*SetGameIconResponse, error)
+	// SetGameInfo replaces a game's info for players, for its provider: RTP,
+	// volatility, maximum win and a short description (the lobby's info
+	// dialog). NotFound when there is no such game.
+	SetGameInfo(context.Context, *SetGameInfoRequest) (*SetGameInfoResponse, error)
 	// DeleteGame removes a game and its icon. NotFound when there is none.
 	DeleteGame(context.Context, *DeleteGameRequest) (*DeleteGameResponse, error)
 	// TestLaunch issues a launch of any game, listed or not, for a test
@@ -156,6 +175,9 @@ func (UnimplementedGameServiceServer) PutGame(context.Context, *PutGameRequest) 
 }
 func (UnimplementedGameServiceServer) SetGameIcon(context.Context, *SetGameIconRequest) (*SetGameIconResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetGameIcon not implemented")
+}
+func (UnimplementedGameServiceServer) SetGameInfo(context.Context, *SetGameInfoRequest) (*SetGameInfoResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetGameInfo not implemented")
 }
 func (UnimplementedGameServiceServer) DeleteGame(context.Context, *DeleteGameRequest) (*DeleteGameResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteGame not implemented")
@@ -238,6 +260,24 @@ func _GameService_SetGameIcon_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GameService_SetGameInfo_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetGameInfoRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GameServiceServer).SetGameInfo(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GameService_SetGameInfo_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GameServiceServer).SetGameInfo(ctx, req.(*SetGameInfoRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _GameService_DeleteGame_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteGameRequest)
 	if err := dec(in); err != nil {
@@ -292,6 +332,10 @@ var GameService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetGameIcon",
 			Handler:    _GameService_SetGameIcon_Handler,
+		},
+		{
+			MethodName: "SetGameInfo",
+			Handler:    _GameService_SetGameInfo_Handler,
 		},
 		{
 			MethodName: "DeleteGame",

@@ -21,6 +21,10 @@ service GameService {
   // JPEG or WebP, 256 to 1024 pixels a side, at most 256 KB, which platform
   // decodes to check (InvalidArgument otherwise).
   rpc SetGameIcon(SetGameIconRequest) returns (SetGameIconResponse);
+  // SetGameInfo replaces a game's info for players, for its provider: RTP,
+  // volatility, maximum win and a short description (the lobby's info
+  // dialog). NotFound when there is no such game.
+  rpc SetGameInfo(SetGameInfoRequest) returns (SetGameInfoResponse);
   // DeleteGame removes a game and its icon. NotFound when there is none.
   rpc DeleteGame(DeleteGameRequest) returns (DeleteGameResponse);
   // TestLaunch issues a launch of any game, listed or not, for a test
@@ -52,6 +56,49 @@ message Game {
   string icon_url = 7;
   google.protobuf.Timestamp created_at = 8;
   google.protobuf.Timestamp updated_at = 9;
+  // The game's info for players; absent until its provider gives it.
+  GameInfo info = 10;
+}
+
+// GameInfo is what the lobby's info dialog shows about a game
+// (docs/13-provider-integration.md#game-info).
+message GameInfo {
+  // Return to player in basis points: 9600 is 96.00%.
+  int32 rtp_bp = 1 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 10000
+  }];
+  string volatility = 2 [(buf.validate.field).string = {
+    in: [
+      "low",
+      "medium",
+      "high",
+      "very_high"
+    ]
+  }];
+  // The maximum win, in total bets.
+  int32 max_win_x = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 1000000
+  }];
+  // A short text by language: en (required) and zh-TW.
+  map<string, string> description = 4 [(buf.validate.field).map = {
+    min_pairs: 1
+    keys: {
+      string: {
+        in: [
+          "en",
+          "zh-TW"
+        ]
+      }
+    }
+    values: {
+      string: {
+        min_len: 1
+        max_len: 400
+      }
+    }
+  }];
 }
 
 message ListGamesRequest {}
@@ -106,6 +153,18 @@ message SetGameIconRequest {
 }
 
 message SetGameIconResponse {
+  Game game = 1;
+}
+
+message SetGameInfoRequest {
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  GameInfo info = 2 [(buf.validate.field).required = true];
+}
+
+message SetGameInfoResponse {
   Game game = 1;
 }
 

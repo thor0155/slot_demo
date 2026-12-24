@@ -23,3 +23,12 @@ games:
     # set through the internal API; a provider uploads its own through the
     # provider API (docs/13, game icons)
     icon: cosmic-cascade.png
+    # the lobby's info dialog (docs/13, game info); rtp_bp and max_win_x
+    # must match the math model (game/internal/slot TestOnboardInfo)
+    info:
+      rtp_bp: 9600
+      volatility: high
+      max_win_x: 5000
+      description:
+        en: Crystals, planets and rockets tumble on a 6×5 grid. Eight or more of a symbol anywhere win, multiplier orbs multiply the win, and four black holes start free spins with a multiplier that keeps growing.
+        zh-TW: 水晶、行星與火箭在 6×5 盤面上連鎖消除。任意位置出現 8 個以上相同符號即中獎，倍數球會放大贏分，4 個黑洞觸發免費旋轉，倍數一路累積。

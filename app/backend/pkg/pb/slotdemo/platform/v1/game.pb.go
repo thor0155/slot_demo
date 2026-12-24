@@ -89,9 +89,11 @@ type Game struct {
 	// Where a launch sends the player; empty: the game cannot be launched.
 	LaunchUrl string `protobuf:"bytes,6,opt,name=launch_url,json=launchUrl,proto3" json:"launch_url,omitempty"`
 	// platform's public path to the icon, with its version; empty without one.
-	IconUrl       string                 `protobuf:"bytes,7,opt,name=icon_url,json=iconUrl,proto3" json:"icon_url,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	IconUrl   string                 `protobuf:"bytes,7,opt,name=icon_url,json=iconUrl,proto3" json:"icon_url,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// The game's info for players; absent until its provider gives it.
+	Info          *GameInfo `protobuf:"bytes,10,opt,name=info,proto3" json:"info,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -189,6 +191,86 @@ func (x *Game) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Game) GetInfo() *GameInfo {
+	if x != nil {
+		return x.Info
+	}
+	return nil
+}
+
+// GameInfo is what the lobby's info dialog shows about a game
+// (docs/13-provider-integration.md#game-info).
+type GameInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Return to player in basis points: 9600 is 96.00%.
+	RtpBp      int32  `protobuf:"varint,1,opt,name=rtp_bp,json=rtpBp,proto3" json:"rtp_bp,omitempty"`
+	Volatility string `protobuf:"bytes,2,opt,name=volatility,proto3" json:"volatility,omitempty"`
+	// The maximum win, in total bets.
+	MaxWinX int32 `protobuf:"varint,3,opt,name=max_win_x,json=maxWinX,proto3" json:"max_win_x,omitempty"`
+	// A short text by language: en (required) and zh-TW.
+	Description   map[string]string `protobuf:"bytes,4,rep,name=description,proto3" json:"description,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GameInfo) Reset() {
+	*x = GameInfo{}
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GameInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GameInfo) ProtoMessage() {}
+
+func (x *GameInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GameInfo.ProtoReflect.Descriptor instead.
+func (*GameInfo) Descriptor() ([]byte, []int) {
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *GameInfo) GetRtpBp() int32 {
+	if x != nil {
+		return x.RtpBp
+	}
+	return 0
+}
+
+func (x *GameInfo) GetVolatility() string {
+	if x != nil {
+		return x.Volatility
+	}
+	return ""
+}
+
+func (x *GameInfo) GetMaxWinX() int32 {
+	if x != nil {
+		return x.MaxWinX
+	}
+	return 0
+}
+
+func (x *GameInfo) GetDescription() map[string]string {
+	if x != nil {
+		return x.Description
+	}
+	return nil
+}
+
 type ListGamesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -197,7 +279,7 @@ type ListGamesRequest struct {
 
 func (x *ListGamesRequest) Reset() {
 	*x = ListGamesRequest{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[1]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -209,7 +291,7 @@ func (x *ListGamesRequest) String() string {
 func (*ListGamesRequest) ProtoMessage() {}
 
 func (x *ListGamesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[1]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -222,7 +304,7 @@ func (x *ListGamesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGamesRequest.ProtoReflect.Descriptor instead.
 func (*ListGamesRequest) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{1}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{2}
 }
 
 type ListGamesResponse struct {
@@ -234,7 +316,7 @@ type ListGamesResponse struct {
 
 func (x *ListGamesResponse) Reset() {
 	*x = ListGamesResponse{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[2]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -246,7 +328,7 @@ func (x *ListGamesResponse) String() string {
 func (*ListGamesResponse) ProtoMessage() {}
 
 func (x *ListGamesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[2]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -259,7 +341,7 @@ func (x *ListGamesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGamesResponse.ProtoReflect.Descriptor instead.
 func (*ListGamesResponse) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{2}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListGamesResponse) GetGames() []*Game {
@@ -284,7 +366,7 @@ type PutGameRequest struct {
 
 func (x *PutGameRequest) Reset() {
 	*x = PutGameRequest{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[3]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -296,7 +378,7 @@ func (x *PutGameRequest) String() string {
 func (*PutGameRequest) ProtoMessage() {}
 
 func (x *PutGameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[3]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -309,7 +391,7 @@ func (x *PutGameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutGameRequest.ProtoReflect.Descriptor instead.
 func (*PutGameRequest) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{3}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *PutGameRequest) GetCode() string {
@@ -363,7 +445,7 @@ type PutGameResponse struct {
 
 func (x *PutGameResponse) Reset() {
 	*x = PutGameResponse{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[4]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -375,7 +457,7 @@ func (x *PutGameResponse) String() string {
 func (*PutGameResponse) ProtoMessage() {}
 
 func (x *PutGameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[4]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -388,7 +470,7 @@ func (x *PutGameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutGameResponse.ProtoReflect.Descriptor instead.
 func (*PutGameResponse) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{4}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PutGameResponse) GetGame() *Game {
@@ -409,7 +491,7 @@ type SetGameIconRequest struct {
 
 func (x *SetGameIconRequest) Reset() {
 	*x = SetGameIconRequest{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[5]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -421,7 +503,7 @@ func (x *SetGameIconRequest) String() string {
 func (*SetGameIconRequest) ProtoMessage() {}
 
 func (x *SetGameIconRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[5]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -434,7 +516,7 @@ func (x *SetGameIconRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetGameIconRequest.ProtoReflect.Descriptor instead.
 func (*SetGameIconRequest) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{5}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SetGameIconRequest) GetCode() string {
@@ -460,7 +542,7 @@ type SetGameIconResponse struct {
 
 func (x *SetGameIconResponse) Reset() {
 	*x = SetGameIconResponse{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[6]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -472,7 +554,7 @@ func (x *SetGameIconResponse) String() string {
 func (*SetGameIconResponse) ProtoMessage() {}
 
 func (x *SetGameIconResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[6]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -485,10 +567,106 @@ func (x *SetGameIconResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetGameIconResponse.ProtoReflect.Descriptor instead.
 func (*SetGameIconResponse) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{6}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SetGameIconResponse) GetGame() *Game {
+	if x != nil {
+		return x.Game
+	}
+	return nil
+}
+
+type SetGameInfoRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	Info          *GameInfo              `protobuf:"bytes,2,opt,name=info,proto3" json:"info,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetGameInfoRequest) Reset() {
+	*x = SetGameInfoRequest{}
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetGameInfoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetGameInfoRequest) ProtoMessage() {}
+
+func (x *SetGameInfoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetGameInfoRequest.ProtoReflect.Descriptor instead.
+func (*SetGameInfoRequest) Descriptor() ([]byte, []int) {
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SetGameInfoRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *SetGameInfoRequest) GetInfo() *GameInfo {
+	if x != nil {
+		return x.Info
+	}
+	return nil
+}
+
+type SetGameInfoResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Game          *Game                  `protobuf:"bytes,1,opt,name=game,proto3" json:"game,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetGameInfoResponse) Reset() {
+	*x = SetGameInfoResponse{}
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetGameInfoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetGameInfoResponse) ProtoMessage() {}
+
+func (x *SetGameInfoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetGameInfoResponse.ProtoReflect.Descriptor instead.
+func (*SetGameInfoResponse) Descriptor() ([]byte, []int) {
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SetGameInfoResponse) GetGame() *Game {
 	if x != nil {
 		return x.Game
 	}
@@ -504,7 +682,7 @@ type DeleteGameRequest struct {
 
 func (x *DeleteGameRequest) Reset() {
 	*x = DeleteGameRequest{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[7]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -516,7 +694,7 @@ func (x *DeleteGameRequest) String() string {
 func (*DeleteGameRequest) ProtoMessage() {}
 
 func (x *DeleteGameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[7]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -529,7 +707,7 @@ func (x *DeleteGameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteGameRequest.ProtoReflect.Descriptor instead.
 func (*DeleteGameRequest) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{7}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteGameRequest) GetCode() string {
@@ -547,7 +725,7 @@ type DeleteGameResponse struct {
 
 func (x *DeleteGameResponse) Reset() {
 	*x = DeleteGameResponse{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[8]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -559,7 +737,7 @@ func (x *DeleteGameResponse) String() string {
 func (*DeleteGameResponse) ProtoMessage() {}
 
 func (x *DeleteGameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[8]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -572,7 +750,7 @@ func (x *DeleteGameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteGameResponse.ProtoReflect.Descriptor instead.
 func (*DeleteGameResponse) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{8}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{11}
 }
 
 type TestLaunchRequest struct {
@@ -589,7 +767,7 @@ type TestLaunchRequest struct {
 
 func (x *TestLaunchRequest) Reset() {
 	*x = TestLaunchRequest{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[9]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -601,7 +779,7 @@ func (x *TestLaunchRequest) String() string {
 func (*TestLaunchRequest) ProtoMessage() {}
 
 func (x *TestLaunchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[9]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -614,7 +792,7 @@ func (x *TestLaunchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestLaunchRequest.ProtoReflect.Descriptor instead.
 func (*TestLaunchRequest) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{9}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TestLaunchRequest) GetCode() string {
@@ -656,7 +834,7 @@ type TestLaunchResponse struct {
 
 func (x *TestLaunchResponse) Reset() {
 	*x = TestLaunchResponse{}
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[10]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -668,7 +846,7 @@ func (x *TestLaunchResponse) String() string {
 func (*TestLaunchResponse) ProtoMessage() {}
 
 func (x *TestLaunchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[10]
+	mi := &file_slotdemo_platform_v1_game_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -681,7 +859,7 @@ func (x *TestLaunchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestLaunchResponse.ProtoReflect.Descriptor instead.
 func (*TestLaunchResponse) Descriptor() ([]byte, []int) {
-	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{10}
+	return file_slotdemo_platform_v1_game_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TestLaunchResponse) GetUrl() string {
@@ -702,7 +880,7 @@ var File_slotdemo_platform_v1_game_proto protoreflect.FileDescriptor
 
 const file_slotdemo_platform_v1_game_proto_rawDesc = "" +
 	"\n" +
-	"\x1fslotdemo/platform/v1/game.proto\x12\x14slotdemo.platform.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\x02\n" +
+	"\x1fslotdemo/platform/v1/game.proto\x12\x14slotdemo.platform.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfc\x02\n" +
 	"\x04Game\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x12\n" +
@@ -715,7 +893,20 @@ const file_slotdemo_platform_v1_game_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x12\n" +
+	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x122\n" +
+	"\x04info\x18\n" +
+	" \x01(\v2\x1e.slotdemo.platform.v1.GameInfoR\x04info\"\xd0\x02\n" +
+	"\bGameInfo\x12!\n" +
+	"\x06rtp_bp\x18\x01 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x90N(\x01R\x05rtpBp\x12C\n" +
+	"\n" +
+	"volatility\x18\x02 \x01(\tB#\xbaH r\x1eR\x03lowR\x06mediumR\x04highR\tvery_highR\n" +
+	"volatility\x12'\n" +
+	"\tmax_win_x\x18\x03 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xc0\x84=(\x01R\amaxWinX\x12s\n" +
+	"\vdescription\x18\x04 \x03(\v2/.slotdemo.platform.v1.GameInfo.DescriptionEntryB \xbaH\x1d\x9a\x01\x1a\b\x01\"\rr\vR\x02enR\x05zh-TW*\ar\x05\x10\x01\x18\x90\x03R\vdescription\x1a>\n" +
+	"\x10DescriptionEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x12\n" +
 	"\x10ListGamesRequest\"E\n" +
 	"\x11ListGamesResponse\x120\n" +
 	"\x05games\x18\x01 \x03(\v2\x1a.slotdemo.platform.v1.GameR\x05games\"\x8c\x02\n" +
@@ -734,6 +925,11 @@ const file_slotdemo_platform_v1_game_proto_rawDesc = "" +
 	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x04code\x12\x1d\n" +
 	"\x05image\x18\x02 \x01(\fB\a\xbaH\x04z\x02\x10\x01R\x05image\"E\n" +
 	"\x13SetGameIconResponse\x12.\n" +
+	"\x04game\x18\x01 \x01(\v2\x1a.slotdemo.platform.v1.GameR\x04game\"o\n" +
+	"\x12SetGameInfoRequest\x12\x1d\n" +
+	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x04code\x12:\n" +
+	"\x04info\x18\x02 \x01(\v2\x1e.slotdemo.platform.v1.GameInfoB\x06\xbaH\x03\xc8\x01\x01R\x04info\"E\n" +
+	"\x13SetGameInfoResponse\x12.\n" +
 	"\x04game\x18\x01 \x01(\v2\x1a.slotdemo.platform.v1.GameR\x04game\"2\n" +
 	"\x11DeleteGameRequest\x12\x1d\n" +
 	"\x04code\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18 R\x04code\"\x14\n" +
@@ -752,11 +948,12 @@ const file_slotdemo_platform_v1_game_proto_rawDesc = "" +
 	"\x17GAME_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12GAME_STATUS_ACTIVE\x10\x01\x12\x1b\n" +
 	"\x17GAME_STATUS_MAINTENANCE\x10\x02\x12\x16\n" +
-	"\x12GAME_STATUS_HIDDEN\x10\x032\xe9\x03\n" +
+	"\x12GAME_STATUS_HIDDEN\x10\x032\xcd\x04\n" +
 	"\vGameService\x12\\\n" +
 	"\tListGames\x12&.slotdemo.platform.v1.ListGamesRequest\x1a'.slotdemo.platform.v1.ListGamesResponse\x12V\n" +
 	"\aPutGame\x12$.slotdemo.platform.v1.PutGameRequest\x1a%.slotdemo.platform.v1.PutGameResponse\x12b\n" +
-	"\vSetGameIcon\x12(.slotdemo.platform.v1.SetGameIconRequest\x1a).slotdemo.platform.v1.SetGameIconResponse\x12_\n" +
+	"\vSetGameIcon\x12(.slotdemo.platform.v1.SetGameIconRequest\x1a).slotdemo.platform.v1.SetGameIconResponse\x12b\n" +
+	"\vSetGameInfo\x12(.slotdemo.platform.v1.SetGameInfoRequest\x1a).slotdemo.platform.v1.SetGameInfoResponse\x12_\n" +
 	"\n" +
 	"DeleteGame\x12'.slotdemo.platform.v1.DeleteGameRequest\x1a(.slotdemo.platform.v1.DeleteGameResponse\x12_\n" +
 	"\n" +
@@ -776,45 +973,55 @@ func file_slotdemo_platform_v1_game_proto_rawDescGZIP() []byte {
 }
 
 var file_slotdemo_platform_v1_game_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_slotdemo_platform_v1_game_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_slotdemo_platform_v1_game_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_slotdemo_platform_v1_game_proto_goTypes = []any{
 	(GameStatus)(0),               // 0: slotdemo.platform.v1.GameStatus
 	(*Game)(nil),                  // 1: slotdemo.platform.v1.Game
-	(*ListGamesRequest)(nil),      // 2: slotdemo.platform.v1.ListGamesRequest
-	(*ListGamesResponse)(nil),     // 3: slotdemo.platform.v1.ListGamesResponse
-	(*PutGameRequest)(nil),        // 4: slotdemo.platform.v1.PutGameRequest
-	(*PutGameResponse)(nil),       // 5: slotdemo.platform.v1.PutGameResponse
-	(*SetGameIconRequest)(nil),    // 6: slotdemo.platform.v1.SetGameIconRequest
-	(*SetGameIconResponse)(nil),   // 7: slotdemo.platform.v1.SetGameIconResponse
-	(*DeleteGameRequest)(nil),     // 8: slotdemo.platform.v1.DeleteGameRequest
-	(*DeleteGameResponse)(nil),    // 9: slotdemo.platform.v1.DeleteGameResponse
-	(*TestLaunchRequest)(nil),     // 10: slotdemo.platform.v1.TestLaunchRequest
-	(*TestLaunchResponse)(nil),    // 11: slotdemo.platform.v1.TestLaunchResponse
-	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*GameInfo)(nil),              // 2: slotdemo.platform.v1.GameInfo
+	(*ListGamesRequest)(nil),      // 3: slotdemo.platform.v1.ListGamesRequest
+	(*ListGamesResponse)(nil),     // 4: slotdemo.platform.v1.ListGamesResponse
+	(*PutGameRequest)(nil),        // 5: slotdemo.platform.v1.PutGameRequest
+	(*PutGameResponse)(nil),       // 6: slotdemo.platform.v1.PutGameResponse
+	(*SetGameIconRequest)(nil),    // 7: slotdemo.platform.v1.SetGameIconRequest
+	(*SetGameIconResponse)(nil),   // 8: slotdemo.platform.v1.SetGameIconResponse
+	(*SetGameInfoRequest)(nil),    // 9: slotdemo.platform.v1.SetGameInfoRequest
+	(*SetGameInfoResponse)(nil),   // 10: slotdemo.platform.v1.SetGameInfoResponse
+	(*DeleteGameRequest)(nil),     // 11: slotdemo.platform.v1.DeleteGameRequest
+	(*DeleteGameResponse)(nil),    // 12: slotdemo.platform.v1.DeleteGameResponse
+	(*TestLaunchRequest)(nil),     // 13: slotdemo.platform.v1.TestLaunchRequest
+	(*TestLaunchResponse)(nil),    // 14: slotdemo.platform.v1.TestLaunchResponse
+	nil,                           // 15: slotdemo.platform.v1.GameInfo.DescriptionEntry
+	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
 }
 var file_slotdemo_platform_v1_game_proto_depIdxs = []int32{
 	0,  // 0: slotdemo.platform.v1.Game.status:type_name -> slotdemo.platform.v1.GameStatus
-	12, // 1: slotdemo.platform.v1.Game.created_at:type_name -> google.protobuf.Timestamp
-	12, // 2: slotdemo.platform.v1.Game.updated_at:type_name -> google.protobuf.Timestamp
-	1,  // 3: slotdemo.platform.v1.ListGamesResponse.games:type_name -> slotdemo.platform.v1.Game
-	0,  // 4: slotdemo.platform.v1.PutGameRequest.status:type_name -> slotdemo.platform.v1.GameStatus
-	1,  // 5: slotdemo.platform.v1.PutGameResponse.game:type_name -> slotdemo.platform.v1.Game
-	1,  // 6: slotdemo.platform.v1.SetGameIconResponse.game:type_name -> slotdemo.platform.v1.Game
-	2,  // 7: slotdemo.platform.v1.GameService.ListGames:input_type -> slotdemo.platform.v1.ListGamesRequest
-	4,  // 8: slotdemo.platform.v1.GameService.PutGame:input_type -> slotdemo.platform.v1.PutGameRequest
-	6,  // 9: slotdemo.platform.v1.GameService.SetGameIcon:input_type -> slotdemo.platform.v1.SetGameIconRequest
-	8,  // 10: slotdemo.platform.v1.GameService.DeleteGame:input_type -> slotdemo.platform.v1.DeleteGameRequest
-	10, // 11: slotdemo.platform.v1.GameService.TestLaunch:input_type -> slotdemo.platform.v1.TestLaunchRequest
-	3,  // 12: slotdemo.platform.v1.GameService.ListGames:output_type -> slotdemo.platform.v1.ListGamesResponse
-	5,  // 13: slotdemo.platform.v1.GameService.PutGame:output_type -> slotdemo.platform.v1.PutGameResponse
-	7,  // 14: slotdemo.platform.v1.GameService.SetGameIcon:output_type -> slotdemo.platform.v1.SetGameIconResponse
-	9,  // 15: slotdemo.platform.v1.GameService.DeleteGame:output_type -> slotdemo.platform.v1.DeleteGameResponse
-	11, // 16: slotdemo.platform.v1.GameService.TestLaunch:output_type -> slotdemo.platform.v1.TestLaunchResponse
-	12, // [12:17] is the sub-list for method output_type
-	7,  // [7:12] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	16, // 1: slotdemo.platform.v1.Game.created_at:type_name -> google.protobuf.Timestamp
+	16, // 2: slotdemo.platform.v1.Game.updated_at:type_name -> google.protobuf.Timestamp
+	2,  // 3: slotdemo.platform.v1.Game.info:type_name -> slotdemo.platform.v1.GameInfo
+	15, // 4: slotdemo.platform.v1.GameInfo.description:type_name -> slotdemo.platform.v1.GameInfo.DescriptionEntry
+	1,  // 5: slotdemo.platform.v1.ListGamesResponse.games:type_name -> slotdemo.platform.v1.Game
+	0,  // 6: slotdemo.platform.v1.PutGameRequest.status:type_name -> slotdemo.platform.v1.GameStatus
+	1,  // 7: slotdemo.platform.v1.PutGameResponse.game:type_name -> slotdemo.platform.v1.Game
+	1,  // 8: slotdemo.platform.v1.SetGameIconResponse.game:type_name -> slotdemo.platform.v1.Game
+	2,  // 9: slotdemo.platform.v1.SetGameInfoRequest.info:type_name -> slotdemo.platform.v1.GameInfo
+	1,  // 10: slotdemo.platform.v1.SetGameInfoResponse.game:type_name -> slotdemo.platform.v1.Game
+	3,  // 11: slotdemo.platform.v1.GameService.ListGames:input_type -> slotdemo.platform.v1.ListGamesRequest
+	5,  // 12: slotdemo.platform.v1.GameService.PutGame:input_type -> slotdemo.platform.v1.PutGameRequest
+	7,  // 13: slotdemo.platform.v1.GameService.SetGameIcon:input_type -> slotdemo.platform.v1.SetGameIconRequest
+	9,  // 14: slotdemo.platform.v1.GameService.SetGameInfo:input_type -> slotdemo.platform.v1.SetGameInfoRequest
+	11, // 15: slotdemo.platform.v1.GameService.DeleteGame:input_type -> slotdemo.platform.v1.DeleteGameRequest
+	13, // 16: slotdemo.platform.v1.GameService.TestLaunch:input_type -> slotdemo.platform.v1.TestLaunchRequest
+	4,  // 17: slotdemo.platform.v1.GameService.ListGames:output_type -> slotdemo.platform.v1.ListGamesResponse
+	6,  // 18: slotdemo.platform.v1.GameService.PutGame:output_type -> slotdemo.platform.v1.PutGameResponse
+	8,  // 19: slotdemo.platform.v1.GameService.SetGameIcon:output_type -> slotdemo.platform.v1.SetGameIconResponse
+	10, // 20: slotdemo.platform.v1.GameService.SetGameInfo:output_type -> slotdemo.platform.v1.SetGameInfoResponse
+	12, // 21: slotdemo.platform.v1.GameService.DeleteGame:output_type -> slotdemo.platform.v1.DeleteGameResponse
+	14, // 22: slotdemo.platform.v1.GameService.TestLaunch:output_type -> slotdemo.platform.v1.TestLaunchResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_slotdemo_platform_v1_game_proto_init() }
@@ -828,7 +1035,7 @@ func file_slotdemo_platform_v1_game_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slotdemo_platform_v1_game_proto_rawDesc), len(file_slotdemo_platform_v1_game_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

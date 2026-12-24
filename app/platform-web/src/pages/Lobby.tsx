@@ -1,6 +1,6 @@
-import { NotificationOutlined, PlayCircleFilled, ToolOutlined } from '@ant-design/icons';
+import { InfoCircleOutlined, NotificationOutlined, PlayCircleFilled, ToolOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Card, Empty, Flex, Skeleton, Tag, Typography } from 'antd';
+import { Button, Card, Descriptions, Empty, Flex, Modal, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { LobbyGame } from '../api/platform';
@@ -11,14 +11,16 @@ import { errorText, useI18n } from '../i18n';
 
 /**
  * Games and announcements from platform's catalog. Each game shows the icon
- * its provider uploaded. Play opens the game on this site, in an iframe
- * (Play.tsx).
+ * its provider uploaded, and an info button when its provider gave its info
+ * (RTP, volatility, maximum win, a description). Play opens the game on this
+ * site, in an iframe (Play.tsx).
  */
 export default function Lobby() {
     const { t } = useI18n();
     const { api } = useApp();
     const user = useUser();
     const lobby = useQuery({ queryKey: ['lobby'], queryFn: () => api.platform.lobby() });
+    const [info, setInfo] = useState<LobbyGame | null>(null);
 
     const hero = (
         <div className="hero">
@@ -57,12 +59,15 @@ export default function Lobby() {
                     {games.map((g) => (
                         <li key={g.code}>
                             <Card className="game" cover={<GameIcon game={g} />}>
-                                <span className="game-name">{g.name}</span>
+                                <Flex align="center" justify="space-between" gap={8}>
+                                    <span className="game-name">{g.name}</span>
+                                    {g.info && (
+                                        <Button type="text" size="small" icon={<InfoCircleOutlined />}
+                                            aria-label={t('lobby.info', { name: g.name })} onClick={() => setInfo(g)} />
+                                    )}
+                                </Flex>
                                 {g.status === 'active' ? (
-                                    <Link className="play-button" to={`/play/${encodeURIComponent(g.code)}`}>
-                                        <PlayCircleFilled aria-hidden />
-                                        {t('lobby.play')}
-                                    </Link>
+                                    <PlayLink game={g} />
                                 ) : (
                                     <Tag icon={<ToolOutlined aria-hidden />} color="warning" style={{ alignSelf: 'flex-start' }}>
                                         {t('lobby.maintenance')}
@@ -73,7 +78,44 @@ export default function Lobby() {
                     ))}
                 </ul>
             </section>
+            {info && <GameInfoDialog game={info} onClose={() => setInfo(null)} />}
         </Flex>
+    );
+}
+
+function PlayLink({ game }: { game: LobbyGame }) {
+    const { t } = useI18n();
+    return (
+        <Link className="play-button" to={`/play/${encodeURIComponent(game.code)}`}>
+            <PlayCircleFilled aria-hidden />
+            {t('lobby.play')}
+        </Link>
+    );
+}
+
+/** "96.00%" for 9600 basis points. */
+export const rtpText = (bp: number) => `${(bp / 100).toFixed(2)}%`;
+
+/**
+ * A game's info, as its provider gave it: the description in the language
+ * shown (English when there is none in it), RTP, volatility and maximum win.
+ */
+export function GameInfoDialog({ game, onClose }: { game: LobbyGame; onClose: () => void }) {
+    const { t, lang } = useI18n();
+    const info = game.info!;
+    return (
+        <Modal open title={game.name} onCancel={onClose} width={480}
+            footer={game.status === 'active' ? <PlayLink game={game} /> : null}>
+            <Flex vertical gap={16}>
+                <Typography.Paragraph style={{ margin: 0 }}>{info.description[lang] ?? info.description.en}</Typography.Paragraph>
+                <Descriptions column={1} size="small" bordered items={[
+                    { key: 'rtp', label: t('lobby.info.rtp'), children: rtpText(info.rtp_bp) },
+                    { key: 'vol', label: t('lobby.info.volatility'), children: t(`lobby.volatility.${info.volatility}`) },
+                    { key: 'max', label: t('lobby.info.maxWin'), children: t('lobby.info.maxWinX', { x: info.max_win_x.toLocaleString('en-US') }) },
+                ]} />
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('lobby.info.note')}</Typography.Text>
+            </Flex>
+        </Modal>
     );
 }
 

@@ -76,6 +76,9 @@ type Model struct {
 	RetriggerScatter int // free spins: scatters that add more spins
 	RetriggerSpins   int
 	MaxWinX          int64 // cap per feature, in total bets
+	// RTP is the return to player the model is tuned for (TestRTP checks
+	// it), as the rules screen and platform's catalog give it.
+	RTP float64
 }
 
 // orbCell is the placeholder used in cell weight tables for "an orb".
@@ -120,4 +123,5 @@ var CosmicCascade = &Model{
 	RetriggerScatter: 3,
 	RetriggerSpins:   5,
 	MaxWinX:          5000,
+	RTP:              0.96,
 }

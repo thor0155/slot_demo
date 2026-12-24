@@ -37,15 +37,25 @@ type ProviderSpec struct {
 }
 
 // GameSpec is a game. Icon, when set, is an image file, relative to the
-// apply file, set as the game's icon.
+// apply file, set as the game's icon; Info, when set, is set as its info
+// for players.
 type GameSpec struct {
-	Code      string `yaml:"code"`
-	Provider  string `yaml:"provider"`
-	Name      string `yaml:"name"`
-	Status    string `yaml:"status"` // active (default), maintenance or hidden
-	Sort      int32  `yaml:"sort"`
-	LaunchURL string `yaml:"launch_url"`
-	Icon      string `yaml:"icon"`
+	Code      string        `yaml:"code"`
+	Provider  string        `yaml:"provider"`
+	Name      string        `yaml:"name"`
+	Status    string        `yaml:"status"` // active (default), maintenance or hidden
+	Sort      int32         `yaml:"sort"`
+	LaunchURL string        `yaml:"launch_url"`
+	Icon      string        `yaml:"icon"`
+	Info      *GameInfoSpec `yaml:"info"`
+}
+
+// GameInfoSpec is a game's info for players (docs/13-provider-integration.md#game-info).
+type GameInfoSpec struct {
+	RTPBP       int32             `yaml:"rtp_bp"` // basis points: 9600 is 96.00%
+	Volatility  string            `yaml:"volatility"`
+	MaxWinX     int32             `yaml:"max_win_x"`
+	Description map[string]string `yaml:"description"`
 }
 
 // TestPlayerSpec is a player account kept for testing providers' games.
@@ -133,6 +143,12 @@ func Apply(ctx context.Context, c *clients, s *Spec, log func(...any)) error {
 		if g.Icon != "" {
 			if _, err := setIcon(ctx, c, g.Code, g.Icon); err != nil {
 				return errors.Wrapf(err, "game %s: icon", g.Code)
+			}
+		}
+		if i := g.Info; i != nil {
+			if _, err := c.games.SetGameInfo(ctx, &platformv1.SetGameInfoRequest{Code: g.Code, Info: &platformv1.GameInfo{
+				RtpBp: i.RTPBP, Volatility: i.Volatility, MaxWinX: i.MaxWinX, Description: i.Description}}); err != nil {
+				return errors.Wrapf(err, "game %s: info", g.Code)
 			}
 		}
 		log("game", g.Code)

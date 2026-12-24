@@ -155,6 +155,10 @@ func gameOf(g *model.GameView) *platformv1.Game {
 	if g.IconURL != nil {
 		out.IconUrl = *g.IconURL
 	}
+	if i := g.Info; i != nil {
+		out.Info = &platformv1.GameInfo{RtpBp: int32(i.RTPBP), Volatility: i.Volatility, MaxWinX: int32(i.MaxWinX),
+			Description: i.Description}
+	}
 	return out
 }
 
@@ -186,6 +190,16 @@ func (s *gamesServer) SetGameIcon(ctx context.Context, req *platformv1.SetGameIc
 		return nil, err
 	}
 	return &platformv1.SetGameIconResponse{Game: gameOf(model.NewGameView(g))}, nil
+}
+
+func (s *gamesServer) SetGameInfo(ctx context.Context, req *platformv1.SetGameInfoRequest) (*platformv1.SetGameInfoResponse, error) {
+	i := req.GetInfo()
+	g, err := s.catalog.SetInfo(ctx, "", req.GetCode(), catalog.GameInfo{RTPBP: int(i.GetRtpBp()),
+		Volatility: i.GetVolatility(), MaxWinX: int(i.GetMaxWinX()), Description: i.GetDescription()})
+	if err != nil {
+		return nil, err
+	}
+	return &platformv1.SetGameInfoResponse{Game: gameOf(model.NewGameView(g))}, nil
 }
 
 func (s *gamesServer) DeleteGame(ctx context.Context, req *platformv1.DeleteGameRequest) (*platformv1.DeleteGameResponse, error) {
