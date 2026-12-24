@@ -136,6 +136,9 @@ func (s *Service) DemoRefill(ctx context.Context, id string) (int64, error) {
 	}
 	w.Balance = s.demoBalance
 	if err := s.demo.Save(ctx, id, w); err != nil {
+		if errors.Is(err, demo.ErrGone) {
+			return 0, errorx.InvalidTokenError
+		}
 		return 0, err
 	}
 	return w.Balance, nil

@@ -91,8 +91,8 @@ game 不保存任何餘額。錢包、帳變流水與加鎖都在 platform 的 `
 試玩 session（階段 11.4）用虛擬幣玩同一款遊戲，完全不碰真實的錢。平台網站對所有人開放試玩，不論是否登入（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#試玩)）；platform 的啟動票證帶 `demo: true`，且不指名玩家。
 
 - **Session。** 以試玩啟動呼叫 `POST /sessions` 會開一個試玩錢包，並用同一把金鑰簽發 token，audience 為 `game-demo`（玩家 session 是 `game-session`），subject 是錢包的隨機 ID。需要玩家 token 的地方（`GET /rounds`）拒絕試玩 token；WebSocket 與 `GET /games/:code` 兩種都接受。
-- **錢包。** 存在 Redis 的 `game:demo:<id>`：餘額、功能狀態（免費旋轉）與 spin 計數，全部隨 session 到期（`game.sessionTTL`）。起始為 `game.demoBalance` credits（`GAME_DEMO_BALANCE`，預設 10000）。錢包已過期時 session 結束（`InvalidToken`），就像玩家 token 被撤銷一樣。
-- **Spin。** 與付費 spin 相同的數學、下注選項與維護模式，使用同一把鎖與相同的 `req_id` 冪等（回應存在錢包旁，與錢包在同一個交易中寫入）。不呼叫 platform、不寫 MySQL 的局、不送 outbox 事件，因此 platform 的帳本、局紀錄與報表都不會出現。局 ID 為 `demo-<n>`。
+- **錢包。** 存在 Redis 的 `game:demo:<id>`，只有一個 key：餘額、功能狀態（免費旋轉）、spin 計數與最後一次 spin 的回應，全部隨 session 到期（`game.sessionTTL`）。起始為 `game.demoBalance` credits（`GAME_DEMO_BALANCE`，預設 10000）。錢包已過期時 session 結束（`InvalidToken`），就像玩家 token 被撤銷一樣。
+- **Spin。** 與付費 spin 相同的數學、下注選項與維護模式，使用同一把鎖，最後一次 spin 以 `req_id` 冪等（一個 session 一次只進行一次 spin，重送只會是最後一次；回應與錢包一起寫入，匿名玩家靠補滿連續 spin 也不會在 Redis 留下一堆回應）。不呼叫 platform、不寫 MySQL 的局、不送 outbox 事件，因此 platform 的帳本、局紀錄與報表都不會出現。局 ID 為 `demo-<n>`。
 - **補充。** 虛擬幣用完時（少於最小下注，且不在免費旋轉中），客戶端可以送 `DemoRefill`，把錢包補回 `game.demoBalance`；還有餘額時回 `Conflict`。玩家 session 送出會得到 `Forbidden`。
 - **即時連線。** 試玩連線綁定身分 `demo:<id>`（同一個 session 的第二條連線會踢掉第一條），且不在玩家群組中，所以不會列在線上名單，也不會被 admin 的 `KickPlayer` 踢掉；維護模式仍會拒絕它的 spin。
 

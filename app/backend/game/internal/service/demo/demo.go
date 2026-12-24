@@ -19,23 +19,26 @@ import (
 	"github.com/thor0155/go-framework/security"
 )
 
-// keyPrefix + the demo session's ID: its wallet; + ":req:" + a req_id: the
-// answer to that spin, for retries.
+// keyPrefix + the demo session's ID: its wallet.
 const keyPrefix = infra.RedisPrefix + "demo:"
 
-// Wallet is a demo session's virtual money and feature state.
+// Wallet is a demo session's virtual money and feature state, with the
+// answer to its last spin. Only the last is kept: a session plays one spin
+// at a time, so a retry can only be of the last one, and an anonymous player
+// spinning on refilled credits leaves no trail of answers in Redis.
 type Wallet struct {
-	Balance int64      `json:"balance"`
-	State   slot.State `json:"state"`
-	Spins   uint64     `json:"spins"` // spins played, which numbers the rounds
+	Balance    int64           `json:"balance"`
+	State      slot.State      `json:"state"`
+	Spins      uint64          `json:"spins"` // spins played, which numbers the rounds
+	LastReqID  string          `json:"last_req_id,omitempty"`
+	LastAnswer json.RawMessage `json:"last_answer,omitempty"`
 }
 
 type Store struct{ rdb db.RedisDB }
 
 func ProvideStore(rdb db.RedisDB) *Store { return &Store{rdb: rdb} }
 
-func walletKey(id string) string        { return keyPrefix + id }
-func answerKey(id, reqID string) string { return keyPrefix + id + ":req:" + reqID }
+func walletKey(id string) string { return keyPrefix + id }
 
 // Create opens a demo wallet with balance, kept for ttl, and returns its ID.
 func (s *Store) Create(ctx context.Context, balance int64, ttl time.Duration) (string, error) {
@@ -75,45 +78,38 @@ func (s *Store) Exists(ctx context.Context, id string) (bool, error) {
 	return n == 1, errors.WithStack(err)
 }
 
-// Save stores the wallet, keeping its expiry; a wallet that is gone stays gone.
+// Save stores the wallet, keeping its expiry; a wallet that is gone stays
+// gone (ErrGone).
 func (s *Store) Save(ctx context.Context, id string, w *Wallet) error {
 	b, err := json.Marshal(w)
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	return errors.WithStack(s.rdb.Client().SetArgs(ctx, walletKey(id), b, redis.SetArgs{Mode: "XX", KeepTTL: true}).Err())
-}
-
-// Answer returns the answer stored for the spin reqID, or nil.
-func (s *Store) Answer(ctx context.Context, id, reqID string) ([]byte, error) {
-	b, err := s.rdb.Client().Get(ctx, answerKey(id, reqID)).Bytes()
+	err = s.rdb.Client().SetArgs(ctx, walletKey(id), b, redis.SetArgs{Mode: "XX", KeepTTL: true}).Err()
 	if errors.Is(err, redis.Nil) {
-		return nil, nil
-	}
-	return b, errors.WithStack(err)
-}
-
-// SaveSpin stores the wallet after a spin and the spin's answer together.
-// The answer lives as long as the wallet, so a retry gets it again.
-func (s *Store) SaveSpin(ctx context.Context, id string, w *Wallet, reqID string, answer []byte) error {
-	b, err := json.Marshal(w)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-	c := s.rdb.Client()
-	ttl, err := c.PTTL(ctx, walletKey(id)).Result()
-	if err != nil {
-		return errors.WithStack(err)
-	}
-	if ttl <= 0 {
 		return ErrGone
 	}
-	_, err = c.TxPipelined(ctx, func(p redis.Pipeliner) error {
-		p.SetArgs(ctx, walletKey(id), b, redis.SetArgs{Mode: "XX", KeepTTL: true})
-		p.Set(ctx, answerKey(id, reqID), answer, ttl)
-		return nil
-	})
-	return errors.WithStack(err)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	return nil
+}
+
+// Answer returns the answer to the spin reqID if it was the wallet's last,
+// or nil.
+func (s *Store) Answer(ctx context.Context, id, reqID string) ([]byte, error) {
+	w, err := s.Get(ctx, id)
+	if err != nil || w == nil || w.LastReqID != reqID {
+		return nil, err
+	}
+	return w.LastAnswer, nil
+}
+
+// SaveSpin stores the wallet after a spin with the spin's answer, which
+// replaces the last one.
+func (s *Store) SaveSpin(ctx context.Context, id string, w *Wallet, reqID string, answer []byte) error {
+	w.LastReqID, w.LastAnswer = reqID, answer
+	return s.Save(ctx, id, w)
 }
 
 // ErrGone: the demo wallet expired with its session.

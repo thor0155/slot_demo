@@ -74,6 +74,10 @@ func TestDemoSpinTouchesNoWallet(t *testing.T) {
 	if err == nil { // free spins (from the first spin) may need no bet
 		assert.Equal(t, "demo-2", next.RoundID)
 	}
+	// only the last answer is kept, in the wallet: spins leave no keys behind
+	keys, err := f.svc.redis().Keys(ctx, "game:demo:"+id+"*").Result()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"game:demo:" + id}, keys)
 }
 
 func TestDemoSpinRefusals(t *testing.T) {
