@@ -102,7 +102,7 @@ test('a launch token becomes a game session, once', async () => {
     assert.equal(c.session.active, true, 'a refused launch is not the session ending');
 });
 
-test('game detail: bets and paytable for the slot screen', async () => {
+test('game detail: bets, paytable and rules for the slot screen', async () => {
     const d = await c.game.gameDetail('cosmic-cascade');
     assert.equal(d.reels * d.rows, 30);
     assert.ok(d.bets.length > 0 && d.bets.every((b, i) => i === 0 || b > d.bets[i - 1]));
@@ -110,6 +110,10 @@ test('game detail: bets and paytable for the slot screen', async () => {
     assert.equal(paying.length, 9);
     assert.ok(paying.every((s) => s.pays!.length === 3));
     assert.ok(d.scatter_pays['4'] > 0);
+    // the rules screen's figures (slot/rules.ts)
+    assert.ok(d.version);
+    assert.ok(d.trigger_scatters > 0 && d.retrigger_scatters > 0);
+    assert.ok(d.free_spins > 0 && d.retrigger_spins > 0 && d.max_win_x > 0 && d.rtp > 0);
     await assert.rejects(c.game.gameDetail('nope'), (e: unknown) => e instanceof ApiError && e.status === 404);
 });
 

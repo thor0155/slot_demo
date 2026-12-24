@@ -163,7 +163,7 @@ sequenceDiagram
 
 | Method | Path | 說明 |
 |---|---|---|
-| GET | `/games/:code` | 遊戲設定：下注選項、符號與賠率（單位為總注的百分之一）、能量球數值、Scatter 獎金、格子編碼 |
+| GET | `/games/:code` | 遊戲設定：數學模型的版本、下注選項、符號與賠率（單位為總注的百分之一）、能量球數值、Scatter 獎金、觸發與再觸發 Free Spin 所需的 Scatter 數、格子編碼 |
 | GET | `/rounds` | 下注紀錄（分頁、日期區間） |
 | GET | `/rounds/:id` | 單局詳情（盤面、消除過程、中獎） |
 

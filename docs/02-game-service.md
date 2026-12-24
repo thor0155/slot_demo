@@ -163,7 +163,7 @@ Public (prefix `/api/game/v1`; the balance and ledger are on platform, `/api/pla
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/games/:code` | Game config: bet options, symbols with pays (hundredths of the total bet), orb values, scatter pays, cell encoding |
+| GET | `/games/:code` | Game config: the math model's version, bet options, symbols with pays (hundredths of the total bet), orb values, scatter pays, the scatters that trigger and retrigger free spins, cell encoding |
 | GET | `/rounds` | Bet history (paging, date range) |
 | GET | `/rounds/:id` | Round details (grid, cascades, wins) |
 

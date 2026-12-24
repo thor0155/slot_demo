@@ -26,10 +26,16 @@ func TestGameConfig(t *testing.T) {
 	r := e2ekit.Call(t, "GET", gameURL+"/api/game/v1/games/"+game, nil, e2ekit.Bearer(token(t, p)))
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	var cfg struct {
-		Bets    []int64
-		Symbols []struct{ Name string }
+		Version           string
+		Bets              []int64
+		Symbols           []struct{ Name string }
+		TriggerScatters   int `json:"trigger_scatters"`
+		RetriggerScatters int `json:"retrigger_scatters"`
 	}
 	r.Into(t, &cfg)
+	require.NotEmpty(t, cfg.Version, "game config: %s", r.Raw)
+	require.Equal(t, 4, cfg.TriggerScatters, "game config: %s", r.Raw)
+	require.Equal(t, 3, cfg.RetriggerScatters, "game config: %s", r.Raw)
 	require.NotEmpty(t, cfg.Bets, "game config: %s", r.Raw)
 	require.EqualValues(t, credit, cfg.Bets[0], "game config: %s", r.Raw)
 	require.Len(t, cfg.Symbols, 10, "game config: %s", r.Raw)

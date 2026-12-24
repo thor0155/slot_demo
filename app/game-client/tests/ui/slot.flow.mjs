@@ -1,4 +1,4 @@
-// Launched as the platform site does it → slot → paytable → bet up → spin →
+// Launched as the platform site does it → slot → rules → bet up → spin →
 // turbo → auto 10, stopped early → bet history and a round's detail → Close.
 // The balance on screen must match the server's wallet.
 import { randomBytes } from 'node:crypto';
@@ -27,10 +27,17 @@ export default async function (page) {
   if ((await page.eval('location.search')).includes('launch=')) throw new Error('the launch token stayed in the address bar');
   await u.see('1.00', 'the smallest bet');
 
-  await u.click('Paytable');
+  await u.click('Rules');
   await u.see('Pays for a total bet of 1.00');
-  await page.shot('paytable');
-  await u.click('OK');
+  await u.see('Page 1 / 6', 'the first rules page');
+  await page.shot('rules');
+  for (let i = 2; i <= 6; i++) {
+    await u.click('Next ›');
+    await u.see(`Page ${i} / 6`, `rules page ${i}`);
+  }
+  await u.see((s) => s.includes('A malfunction voids all pays and plays.'), 'the game information page');
+  await page.shot('rules-info');
+  await u.click('Close');
 
   await u.click('+');
   await u.see('2.00', 'the next bet');

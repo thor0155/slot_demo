@@ -63,20 +63,23 @@ type symbolView struct {
 }
 
 type gameView struct {
-	Code         string           `json:"code"`
-	Name         string           `json:"name"`
-	Reels        int              `json:"reels"`
-	Rows         int              `json:"rows"`
-	MinCount     int              `json:"min_count"`
-	Bets         []int64          `json:"bets"`
-	Symbols      []symbolView     `json:"symbols"`
-	OrbValues    []int            `json:"orb_values"`
-	ScatterPays  map[string]int64 `json:"scatter_pays"` // scatters → total bets
-	FreeSpins    int              `json:"free_spins"`
-	Retrigger    int              `json:"retrigger_spins"`
-	MaxWinX      int64            `json:"max_win_x"`
-	RTP          float64          `json:"rtp"`
-	CellEncoding string           `json:"cell_encoding"`
+	Code              string           `json:"code"`
+	Name              string           `json:"name"`
+	Version           string           `json:"version"` // the math model's
+	Reels             int              `json:"reels"`
+	Rows              int              `json:"rows"`
+	MinCount          int              `json:"min_count"`
+	Bets              []int64          `json:"bets"`
+	Symbols           []symbolView     `json:"symbols"`
+	OrbValues         []int            `json:"orb_values"`
+	ScatterPays       map[string]int64 `json:"scatter_pays"`     // scatters → total bets
+	TriggerScatters   int              `json:"trigger_scatters"` // base game: scatters that award the free spins
+	FreeSpins         int              `json:"free_spins"`
+	RetriggerScatters int              `json:"retrigger_scatters"` // free spins: scatters that add more
+	RetriggerSpins    int              `json:"retrigger_spins"`
+	MaxWinX           int64            `json:"max_win_x"`
+	RTP               float64          `json:"rtp"`
+	CellEncoding      string           `json:"cell_encoding"`
 }
 
 func (ctrl *playerController) game(c *gin.Context) error {
@@ -88,8 +91,9 @@ func (ctrl *playerController) game(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	v := gameView{Code: m.Code, Name: "Cosmic Cascade", Reels: slot.Reels, Rows: slot.Rows, MinCount: m.MinCount,
-		Bets: set.Bets, ScatterPays: map[string]int64{}, FreeSpins: m.FreeSpins, Retrigger: m.RetriggerSpins,
+	v := gameView{Code: m.Code, Name: "Cosmic Cascade", Version: m.Version, Reels: slot.Reels, Rows: slot.Rows, MinCount: m.MinCount,
+		Bets: set.Bets, ScatterPays: map[string]int64{}, TriggerScatters: m.TriggerScatters, FreeSpins: m.FreeSpins,
+		RetriggerScatters: m.RetriggerScatter, RetriggerSpins: m.RetriggerSpins,
 		MaxWinX: m.MaxWinX, RTP: 0.96,
 		CellEncoding: "cells are reel-major (pos = reel*rows + row, row 0 on top); 1-10 = symbol id, 1000+v = multiplier orb worth xv"}
 	for s := slot.CrystalBlue; s <= slot.Scatter; s++ {

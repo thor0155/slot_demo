@@ -13,7 +13,7 @@ export interface GameSession {
     lang: string;
 }
 
-/** GET /games/:code: rules and paytable. */
+/** GET /games/:code: rules and paytable (the rules screen, slot/rules.ts). */
 export interface SymbolInfo {
     id: number;
     name: string;
@@ -24,6 +24,8 @@ export interface SymbolInfo {
 export interface GameDetail {
     code: string;
     name: string;
+    /** The math model's version. */
+    version: string;
     reels: number;
     rows: number;
     min_count: number;
@@ -33,7 +35,11 @@ export interface GameDetail {
     orb_values: number[];
     /** Scatter count → pay in total bets. */
     scatter_pays: Record<string, number>;
+    /** Base game: black holes that award free_spins. */
+    trigger_scatters: number;
     free_spins: number;
+    /** Free spins: black holes that add retrigger_spins. */
+    retrigger_scatters: number;
     retrigger_spins: number;
     max_win_x: number;
     rtp: number;
