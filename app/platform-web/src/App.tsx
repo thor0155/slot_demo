@@ -1,10 +1,10 @@
-// Routes. Signed-out visitors see the sign-in pages; everything else needs
-// a session. A session that ends (sign-out, or a refresh auth refused) sends
-// the player back to the sign-in page.
-import { AppstoreOutlined, CreditCardOutlined, GlobalOutlined, LogoutOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons';
+// Routes. Signed-out visitors see the lobby, demo play and the sign-in
+// pages; everything else needs a session. A session that ends (sign-out, or
+// a refresh auth refused) sends the player back to the sign-in page.
+import { AppstoreOutlined, CreditCardOutlined, GlobalOutlined, LoginOutlined, LogoutOutlined, UserAddOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Flex, Layout, Menu, Tooltip, Typography } from 'antd';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useApp, useUser } from './context';
 import { credits, dateTime } from './format';
@@ -19,20 +19,31 @@ import Register from './pages/Register';
 export default function App() {
     const user = useUser();
     const queries = useQueryClient();
+    // Nothing of the last player stays cached once the session ends. Only
+    // then: clearing on a visitor's first page would drop the showcase
+    // query in flight.
+    const wasSignedIn = useRef(!!user);
     useEffect(() => {
-        if (!user) queries.clear(); // nothing of the last player stays cached
+        if (!user && wasSignedIn.current) queries.clear();
+        wasSignedIn.current = !!user;
     }, [user, queries]);
 
     if (!user) {
         return (
-            <AuthShell>
-                <Routes>
-                    <Route path="/login" element={<Login />} />
-                    <Route path="/register" element={<Register />} />
-                    <Route path="/forgot" element={<Forgot />} />
-                    <Route path="*" element={<ToLogin />} />
-                </Routes>
-            </AuthShell>
+            <Routes>
+                <Route path="/" element={<VisitorShell><Lobby /></VisitorShell>} />
+                <Route path="/demo/:code" element={<VisitorShell><Play demo /></VisitorShell>} />
+                <Route path="*" element={
+                    <AuthShell>
+                        <Routes>
+                            <Route path="/login" element={<Login />} />
+                            <Route path="/register" element={<Register />} />
+                            <Route path="/forgot" element={<Forgot />} />
+                            <Route path="*" element={<ToLogin />} />
+                        </Routes>
+                    </AuthShell>
+                } />
+            </Routes>
         );
     }
     return (
@@ -40,6 +51,7 @@ export default function App() {
             <Routes>
                 <Route path="/" element={<Lobby />} />
                 <Route path="/play/:code" element={<Play />} />
+                <Route path="/demo/:code" element={<Play demo />} />
                 <Route path="/member" element={<Navigate to="/member/profile" replace />} />
                 <Route path="/member/:tab" element={<Member />} />
                 <Route path="*" element={<SignedIn />} />
@@ -95,12 +107,15 @@ export function LangSwitch({ dark }: { dark?: boolean }) {
     );
 }
 
-/** The sign-in pages: a card on the brand's backdrop. */
+/** The sign-in pages: a card on the brand's backdrop, and the way back to the games. */
 function AuthShell({ children }: { children: ReactNode }) {
     const { t } = useI18n();
     return (
         <Flex vertical className="auth-page">
-            <Flex justify="flex-end">
+            <Flex justify="space-between" align="center">
+                <Link to="/">
+                    <AppstoreOutlined aria-hidden /> {t('nav.games')}
+                </Link>
                 <LangSwitch />
             </Flex>
             <Flex flex={1} align="center" justify="center">
@@ -110,6 +125,36 @@ function AuthShell({ children }: { children: ReactNode }) {
                 {t('app.virtual')}
             </Typography.Text>
         </Flex>
+    );
+}
+
+/**
+ * A visitor's frame (not signed in): the lobby and demo play under a header
+ * that offers signing in and registering.
+ */
+function VisitorShell({ children }: { children: ReactNode }) {
+    const { t } = useI18n();
+    const navigate = useNavigate();
+    return (
+        <Layout className="shell">
+            <Layout.Header className="header">
+                <Link to="/" className="brand">
+                    <div className="brand-mark small">S</div>
+                    <span className="brand-name">{t('app.title')}</span>
+                </Link>
+                <Flex align="center" gap={8} className="header-right">
+                    <LangSwitch dark />
+                    <Button type="text" className="on-dark" icon={<LoginOutlined aria-hidden />} onClick={() => navigate('/login')}>
+                        {t('nav.signin')}
+                    </Button>
+                    <Button type="primary" icon={<UserAddOutlined aria-hidden />} onClick={() => navigate('/register')}>
+                        {t('nav.register')}
+                    </Button>
+                </Flex>
+            </Layout.Header>
+            <Layout.Content className="content">{children}</Layout.Content>
+            <Layout.Footer className="footer">{t('app.virtual')}</Layout.Footer>
+        </Layout>
     );
 }
 

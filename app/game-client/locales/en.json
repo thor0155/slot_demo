@@ -129,5 +129,10 @@
   "slot.history": "History",
   "slot.balance": "Balance",
   "history.title": "Bet history",
-  "common.close": "Close"
+  "common.close": "Close",
+  "demo.badge": "DEMO",
+  "demo.outTitle": "Out of demo credits",
+  "demo.outText": "Demo play uses virtual credits that are not real money. Refill them to keep playing.",
+  "demo.refill": "Refill demo credits",
+  "demo.refilled": "Demo credits refilled. Balance: {{amount}}"
 }

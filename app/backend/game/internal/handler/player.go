@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"slotdemo/game/internal/dao/roundd"
+	"slotdemo/game/internal/service/demo"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/rounds"
 	"slotdemo/game/internal/service/settings"
@@ -19,9 +20,10 @@ import (
 
 // playerController serves /api/game/v1 for players with a game session token.
 // A session plays the game it was launched for, and sees that game's rounds
-// only.
+// only. A demo session reads the game too, and has no rounds.
 type playerController struct {
 	verifier *authx.Verifier
+	demo     *demo.Verifier
 	games    *infra.SessionGames
 	rounds   *rounds.Service
 	spins    *spins.Service
@@ -29,9 +31,26 @@ type playerController struct {
 	limiter  *httpx.RateLimiter
 }
 
-func NewPlayerController(v *authx.Verifier, sg *infra.SessionGames, r *rounds.Service, sp *spins.Service,
+func NewPlayerController(v *authx.Verifier, dv *demo.Verifier, sg *infra.SessionGames, r *rounds.Service, sp *spins.Service,
 	st *settings.Service, l *httpx.RateLimiter) *playerController {
-	return &playerController{verifier: v, games: sg, rounds: r, spins: sp, settings: st, limiter: l}
+	return &playerController{verifier: v, demo: dv, games: sg, rounds: r, spins: sp, settings: st, limiter: l}
+}
+
+// anySession lets through a player's session token or a demo session's.
+func (ctrl *playerController) anySession(c *gin.Context) {
+	raw, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if !ok || raw == "" {
+		httpx.Error(c, errorx.UnauthorizedError)
+		return
+	}
+	ctx := c.Request.Context()
+	if _, err := ctrl.verifier.Verify(ctx, raw); err != nil {
+		if _, derr := ctrl.demo.Verify(ctx, raw); derr != nil {
+			httpx.Error(c, err)
+			return
+		}
+	}
+	c.Next()
 }
 
 const keySessionGame = "session_game"
@@ -50,8 +69,9 @@ func (ctrl *playerController) sessionGame(c *gin.Context) {
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
+	rg.GET("/api/game/v1/games/:code", ctrl.anySession, ctrl.sessionGame, httpx.Handle(ctrl.game))
+	// a player's rounds: a demo session has none
 	g := rg.Group("/api/game/v1", httpx.RequireAuth(ctrl.verifier), ctrl.sessionGame)
-	g.GET("/games/:code", httpx.Handle(ctrl.game))
 	g.GET("/rounds", httpx.Handle(ctrl.listRounds))
 	g.GET("/rounds/:id", httpx.Handle(ctrl.getRound))
 }

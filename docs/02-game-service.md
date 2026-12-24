@@ -86,6 +86,16 @@ Game keeps no balances. The wallet, its ledger and its locking live in platform'
 
 `round_ref` is a random 24-character token stored on the round, and platform's round ID too. Every call is idempotent on its transaction ID, so game may retry any of them. A refusal (4xx: insufficient balance, round closed, rolled back) is final; a timeout or 5xx is an unknown outcome. Game's own wallet was retired by the 4.5.2 migration without carrying its balances over: its tables are archived as `wallets_legacy_202612` and `wallet_ledger_legacy_202612` (kept for reconciliation; the down migration restores them). Platform creates a wallet, with its signup bonus, on first use.
 
+## Demo play
+
+A demo session (phase 11.4) plays the same game with virtual credits and touches nothing of the real money. The platform site opens it for anyone, signed in or not ([11-platform-web.md](11-platform-web.md#demo-play)); platform's launch ticket says `demo: true` and names no player.
+
+- **Session.** `POST /sessions` with a demo launch opens a demo wallet and signs a token with the same key, audience `game-demo` (a player session's is `game-session`), its subject the wallet's random ID. A demo token is refused where a player's is needed (`GET /rounds`), and the other way round nothing changes: the WebSocket and `GET /games/:code` take either.
+- **Wallet.** Redis, `game:demo:<id>`, one key: the balance, the feature state (free spins), a spin counter and the last spin's answer, all of it expiring with the session (`game.sessionTTL`). It starts with `game.demoBalance` credits (`GAME_DEMO_BALANCE`, default 10000). A wallet that has expired ends the session (`InvalidToken`), as a revoked player token does.
+- **Spins.** The same math, bets and maintenance as a paid spin, under the same lock and with `req_id` idempotency for the last spin (a session plays one at a time, so a retry is of the last; its answer is written with the wallet, and an anonymous player spinning on refills leaves no trail of answers). No platform call, no MySQL round, no outbox event, so nothing reaches platform's ledger, its rounds or the reports. Round IDs are `demo-<n>`.
+- **Refill.** Out of credits (less than the smallest bet, outside free spins) the client may send `DemoRefill`, which puts the wallet back to `game.demoBalance`; with credits left it is `Conflict`. Player sessions get `Forbidden`.
+- **Realtime.** A demo socket binds the identity `demo:<id>` (a second socket on the same session kicks the first) and is not in the players group, so it is neither listed online nor kicked by admin's `KickPlayer`; maintenance still refuses its spins.
+
 ## Spin flow
 
 A spin spans two databases, so a round moves through statuses instead of one transaction:
@@ -164,7 +174,7 @@ Public (prefix `/api/game/v1`; the balance and ledger are on platform, `/api/pla
 | Method | Path | Description |
 |---|---|---|
 | GET | `/games/:code` | Game config: the math model's version, bet options, symbols with pays (hundredths of the total bet), orb values, scatter pays, the scatters that trigger and retrigger free spins, cell encoding |
-| GET | `/rounds` | Bet history (paging, date range) |
+| GET | `/rounds` | Bet history (paging, date range); a demo session is `401 InvalidToken` |
 | GET | `/rounds/:id` | Round details (grid, cascades, wins) |
 
 WebSocket (`/ws`; the first message after connecting is a Hello handshake carrying the game session token): see [07-protocol.md](07-protocol.md). Game session tokens are signed with `game.sessionKeyFile` (`GAME_SESSION_KEY_FILE`, `.secrets/game-jwt.key`) and last `game.sessionTTL` (2 hours).
@@ -191,4 +201,5 @@ Events are published through a **transactional outbox**: written to `outbox` in 
 ## Tests
 
 - Unit: `internal/slot` (fixed-grid tests and `TestRTP`); `internal/service/spins`: the round state machine against MySQL and Redis in testcontainers and a fake platform (skipped with `-short` or without Docker): settled spins and retries, a refused debit dropping the round, an unknown debit rolled back, a failed rollback or credit finished by the recovery worker (one credit, one event), free spins never debited. `internal/handler`: the gRPC servers against a MySQL container and a fake realtime cluster: filters, paging, field rules, error codes, kicks, settings and the internal token.
-- End-to-end: `task game:e2e` against a running stack: lobby balance from platform (also on concurrent first use), spins over WebSocket (idempotent retry, history, platform ledger, invalid requests, a refused spin leaves no round), handshake rejection, latest-login-wins, revoked tokens, deposits on platform pushed as `BalanceUpdate`, the internal admin API over gRPC (`GAME_GRPC_ADDR`, 127.0.0.1:9082; the token is required and the old HTTP route is gone) and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.
+- Unit, demo play: `internal/service/spins` (`demo_test.go`): a demo spin writes no round and calls no platform, its retry answers the same, refusals (bet, credits, a gone wallet) and refill; `internal/service/sessions`: a demo launch opens a wallet and signs a `game-demo` token for it.
+- End-to-end: `task game:e2e` against a running stack: a demo session (no platform ledger entry, no round, its socket and refill, the player-only routes refused); lobby balance from platform (also on concurrent first use), spins over WebSocket (idempotent retry, history, platform ledger, invalid requests, a refused spin leaves no round), handshake rejection, latest-login-wins, revoked tokens, deposits on platform pushed as `BalanceUpdate`, the internal admin API over gRPC (`GAME_GRPC_ADDR`, 127.0.0.1:9082; the token is required and the old HTTP route is gone) and maintenance mode. `NATS_URL=nats://127.0.0.1:14222` (after `task docker:forward`) also checks the outbox events; `E2E_LONG=1` plays a free spin feature through.

@@ -29,6 +29,10 @@ func NewNotifier(client realtime.Client, logger *zap.Logger) *Notifier {
 // Identity is the realtime identity of a player.
 func Identity(userID uint64) string { return strconv.FormatUint(userID, 10) }
 
+// DemoIdentity is the realtime identity of a demo session (wallet id): it
+// cannot be taken for a player's, which is a number.
+func DemoIdentity(id string) string { return "demo:" + id }
+
 // Balance tells the player's sessions their new balance. Failures are only
 // logged: the money already moved and the client can re-fetch it.
 func (n *Notifier) Balance(ctx context.Context, userID uint64, balance int64, reason, refID string) {
@@ -40,7 +44,12 @@ func (n *Notifier) Balance(ctx context.Context, userID uint64, balance int64, re
 
 // Kick tells every session of the player why, then closes them.
 func (n *Notifier) Kick(ctx context.Context, userID uint64, reason string) (int, error) {
-	sessions, err := n.client.UserSessions(ctx, Identity(userID))
+	return n.KickIdentity(ctx, Identity(userID), reason)
+}
+
+// KickIdentity tells every session of the identity why, then closes them.
+func (n *Notifier) KickIdentity(ctx context.Context, identity, reason string) (int, error) {
+	sessions, err := n.client.UserSessions(ctx, identity)
 	if err != nil {
 		return 0, err
 	}

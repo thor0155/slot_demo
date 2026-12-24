@@ -90,11 +90,13 @@ func (c *Client) Balance(ctx context.Context, userID uint64) (int64, error) {
 }
 
 // Launch is what a redeemed launch token stands for (docs/11-platform-web.md).
+// A demo launch has no player (UserID empty).
 type Launch struct {
 	UserID       string `json:"user_id"`
 	TokenVersion uint32 `json:"tv"`
 	GameCode     string `json:"game_code"`
 	Lang         string `json:"lang"`
+	Demo         bool   `json:"demo"`
 }
 
 // RedeemLaunch uses up a one-time launch token issued by platform.

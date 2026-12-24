@@ -7,12 +7,14 @@ export interface StoreState {
     balance: number;
     gamesState: GameState[];
     conn: SocketState;
+    /** Demo play (from Welcome): virtual credits, no bet history. */
+    demo: boolean;
 }
 
 type Listener = (s: StoreState) => void;
 
 export class Store {
-    private s: StoreState = { balance: 0, gamesState: [], conn: 'idle' };
+    private s: StoreState = { balance: 0, gamesState: [], conn: 'idle', demo: false };
     private readonly listeners = new Set<Listener>();
 
     get state(): Readonly<StoreState> {

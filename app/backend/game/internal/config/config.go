@@ -22,6 +22,10 @@ type Config struct {
 	// Default bet options until an admin stores settings, in credits.
 	Bets []int64 `mapstructure:"bets"`
 
+	// DemoBalance is what a demo session starts with, and what a refill
+	// restores, in virtual credits (docs/02-game-service.md#demo-play).
+	DemoBalance int64 `mapstructure:"demoBalance"`
+
 	// Platform owns the wallets: game debits bets and credits wins there,
 	// through the provider API, as provider ProviderCode signing with the
 	// secret in ProviderSecretFile (docs/13-provider-integration.md).
@@ -47,6 +51,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		SessionIssuer:       "slotdemo-game",
 		SessionTTL:          2 * time.Hour,
 		Bets:                []int64{1, 2, 5, 10, 20, 50, 100},
+		DemoBalance:         10000,
 		PlatformURL:         "http://platform:8080",
 		ProviderCode:        "slotdemo",
 		PlatformTimeout:     3 * time.Second,

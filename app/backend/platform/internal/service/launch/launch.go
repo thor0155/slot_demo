@@ -2,6 +2,10 @@
 // platform site asks for a launch URL carrying a one-time token, and the game
 // redeems that token here to learn who the player is.
 //
+// A demo launch (docs/11-platform-web.md#demo-play) needs no player: anyone
+// may ask for one, and its ticket says demo with no player, so the game plays
+// with virtual credits of its own and never calls the wallet.
+//
 // A token is random, lives 60 seconds in Redis and works once. It keeps the
 // token version (tv) of the player JWT that asked for it, and redeeming it is
 // refused once auth has moved that version on (ban, password change, sign-out
@@ -48,12 +52,14 @@ var NotTestPlayerError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "not a t
 // Langs are the languages a launch can ask the game to show.
 var Langs = []string{"en", "zh-TW"}
 
-// Ticket is what a launch token stands for.
+// Ticket is what a launch token stands for. A demo ticket has no player
+// (UserID empty, TokenVersion 0).
 type Ticket struct {
 	UserID       string `json:"user_id"`
 	TokenVersion uint32 `json:"tv"`
 	GameCode     string `json:"game_code"`
 	Lang         string `json:"lang"`
+	Demo         bool   `json:"demo,omitempty"`
 }
 
 type Service struct {
@@ -105,7 +111,17 @@ func (s *Service) Launch(ctx context.Context, userID uint64, tv uint32, code, la
 	if err != nil {
 		return nil, err
 	}
-	return s.issue(ctx, g, userID, tv, lang, TokenTTL)
+	return s.issue(ctx, g, Ticket{UserID: strconv.FormatUint(userID, 10), TokenVersion: tv, Lang: lang}, TokenTTL)
+}
+
+// DemoLaunch issues a launch token for demo play of a game that can be
+// launched now: no player, and the game plays it with virtual credits.
+func (s *Service) DemoLaunch(ctx context.Context, code, lang string) (*model.LaunchView, error) {
+	g, err := s.playable(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	return s.issue(ctx, g, Ticket{Lang: lang, Demo: true}, TokenTTL)
 }
 
 // TestLaunch issues a launch for a test player (one in test_players), so a
@@ -144,7 +160,7 @@ func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang, ope
 	if !found {
 		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "player not found")
 	}
-	v, err := s.issue(ctx, g, userID, tv, lang, TestTokenTTL)
+	v, err := s.issue(ctx, g, Ticket{UserID: strconv.FormatUint(userID, 10), TokenVersion: tv, Lang: lang}, TestTokenTTL)
 	if err == nil {
 		s.logger.Info("test launch issued", zap.String("operator", operator), zap.Uint64("user_id", userID),
 			zap.String("game", code), zap.String("provider", g.ProviderCode))
@@ -152,8 +168,11 @@ func (s *Service) TestLaunch(ctx context.Context, userID uint64, code, lang, ope
 	return v, err
 }
 
-func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv uint32, lang string, ttl time.Duration) (*model.LaunchView, error) {
+// issue stores the ticket, for game g, under a new token and returns g's
+// launch URL carrying it.
+func (s *Service) issue(ctx context.Context, g *entity.Game, t Ticket, ttl time.Duration) (*model.LaunchView, error) {
 	code := g.Code
+	t.GameCode = code
 	u, err := url.Parse(g.LaunchURL)
 	if err != nil {
 		return nil, errors.Wrapf(err, "launch url of %s", code)
@@ -162,7 +181,7 @@ func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv u
 	if err != nil {
 		return nil, err
 	}
-	b, err := json.Marshal(Ticket{UserID: strconv.FormatUint(userID, 10), TokenVersion: tv, GameCode: code, Lang: lang})
+	b, err := json.Marshal(t)
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
@@ -171,13 +190,14 @@ func (s *Service) issue(ctx context.Context, g *entity.Game, userID uint64, tv u
 	}
 	q := u.Query()
 	q.Set("launch", token)
-	q.Set("lang", lang)
+	q.Set("lang", t.Lang)
 	u.RawQuery = q.Encode()
 	return &model.LaunchView{URL: u.String(), ExpiresIn: int(ttl.Seconds())}, nil
 }
 
 // Redeem uses up a launch token. An unknown, used or expired token, and one
-// whose player's token version has moved on, is InvalidToken. The game's
+// whose player's token version has moved on, is InvalidToken. A demo ticket
+// has no player to check. The game's
 // status was checked at launch, a minute at most before; game enforces its
 // own maintenance on every spin.
 func (s *Service) Redeem(ctx context.Context, token string) (*Ticket, error) {
@@ -191,6 +211,9 @@ func (s *Service) Redeem(ctx context.Context, token string) (*Ticket, error) {
 	var t Ticket
 	if err := json.Unmarshal(raw, &t); err != nil {
 		return nil, errors.WithStack(err)
+	}
+	if t.Demo {
+		return &t, nil
 	}
 	current, found, err := s.versions.GetVersion(ctx, t.UserID)
 	if err != nil {

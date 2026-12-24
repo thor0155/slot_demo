@@ -88,6 +88,7 @@ body,
 }
 .header-right {
     flex: none;
+    margin-left: auto; /* the visitor's header has no menu to push it */
 }
 .balance-pill {
     display: flex;
@@ -203,6 +204,19 @@ body,
 }
 .play-button:hover {
     filter: brightness(1.1);
+}
+.play-actions {
+    display: flex;
+    gap: 8px;
+}
+.play-actions > * {
+    flex: 1;
+}
+/* Demo: the same link, outlined */
+.play-button.demo {
+    color: #6d4aff !important;
+    background: transparent;
+    border: 1px solid #6d4aff;
 }
 
 /* ----------------------------------------------------------- top-up page */

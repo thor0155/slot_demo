@@ -32,9 +32,10 @@ flowchart LR
 
 | 路由 | 頁面 |
 |---|---|
-| `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入（也可改用救援碼）、以 Email 驗證碼註冊、重設密碼。以未驗證的 Email 登入時，驗證碼步驟直接顯示在登入頁；密碼只留在頁面的 state，不會進入 URL 或 history state。未登入時造訪其他路由都會被導到 `/login` |
-| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`：公告與遊戲，每款遊戲是一張卡片，顯示遊戲商提供的圖示（沒有圖示時顯示名稱第一個字）。**開始遊戲** 開啟 `/play/:code`；維護中的遊戲改顯示標籤。遊戲商有提供[遊戲資訊](13-provider-integration.zh-TW.md#遊戲資訊)的遊戲會有 ⓘ 按鈕：開啟對話框，顯示簡介（目前語言沒有時顯示英文）、RTP、波動度、最高贏分，以及開始遊戲 |
+| `/login`、`/register`、`/forgot` | 含 TOTP 步驟的登入（也可改用救援碼）、以 Email 驗證碼註冊、重設密碼。以未驗證的 Email 登入時，驗證碼步驟直接顯示在登入頁；密碼只留在頁面的 state，不會進入 URL 或 history state。未登入時造訪大廳與試玩以外的路由都會被導到 `/login`；左上角的 **遊戲** 回到大廳 |
+| `/` | 大廳，資料來自 `GET /api/platform/v1/lobby`（未登入時為 `GET /api/platform/v1/games`，內容相同但沒有餘額，上方列有登入與註冊）：公告與遊戲，每款遊戲是一張卡片，顯示遊戲商提供的圖示（沒有圖示時顯示名稱第一個字）。**開始遊戲** 開啟 `/play/:code`（未登入時先登入，再開啟遊戲）；**試玩** 開啟 `/demo/:code`；維護中的遊戲改顯示標籤。遊戲商有提供[遊戲資訊](13-provider-integration.zh-TW.md#遊戲資訊)的遊戲會有 ⓘ 按鈕：開啟對話框，顯示簡介（目前語言沒有時顯示英文）、RTP、波動度、最高贏分，以及開始遊戲 |
 | `/play/:code` | 在平台網站上方列下方的 iframe 中玩遊戲（4.6.3 階段，見[在 iframe 中遊戲](#在-iframe-中遊戲463)） |
+| `/demo/:code` | 同上，以[試玩](#試玩)進行，不論是否登入 |
 | `/member/profile`、`/member/security` | 暱稱、密碼、TOTP 設定與移除。啟用 TOTP 後顯示 10 組救援碼一次，可複製、下載（文字檔）或列印（紙上只有救援碼和帳號 Email）。要關閉時，救援碼清單會先隱藏，玩家須從保存的那份輸入隨機指定的一組；輸入錯誤會繼續要求，也可以重新顯示清單。比對在瀏覽器進行，規則與 auth 相同（忽略大小寫、連字號與空白，O 視為 0，I/L 視為 1）；救援碼不會存在瀏覽器裡。TOTP 啟用期間顯示剩餘救援碼數量（剩 3 組以下會提醒），可用 App 驗證碼重新產生一組，並可用 App 驗證碼或救援碼停用 TOTP。以救援碼登入後會直接開啟此頁，在時間窗口結束前（頁面會顯示時間）可以設定新的驗證器取代遺失的那一個。時間窗口的 token 隨 session 保存，Token refresh 後仍保留，登出即失效 |
 | `/member/wallet` | 帳變紀錄，可依類型篩選，每頁 10 筆 |
 | `/member/bets` | 局紀錄，來自 `GET /api/platform/v1/rounds` |
@@ -51,7 +52,7 @@ flowchart LR
 task web:dev           # Vite 開發伺服器 http://localhost:5175（需先以 task backend:up 啟動後端；task docker:up 會以建置好的網站占用此埠）
 task web:test          # 型別檢查與單元測試（session、HTTP refresh、i18n、以 TOTP 或救援碼登入、安全設定頁的救援碼、大廳、遊戲頁）
 task web:up            # nginx 映像 http://localhost:5175（compose profile web）
-task web:test:browser  # 以已安裝的 Chrome 執行 Playwright：註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉；TOTP 與救援碼（下載、列印、輸入一組確認、以救援碼登入、更換驗證器、重新產生、以救援碼停用）
+task web:test:browser  # 以已安裝的 Chrome 執行 Playwright：訪客的大廳與試玩啟動（不送 token、試玩的遊戲 session、連線有回應），接著開始遊戲要求先登入；註冊、大廳、帳變、儲值、重新整理、登出再登入、在 iframe 中開始遊戲與關閉；TOTP 與救援碼（下載、列印、輸入一組確認、以救援碼登入、更換驗證器、重新產生、以救援碼停用）
 ```
 
 ## 遊戲啟動
@@ -95,6 +96,15 @@ sequenceDiagram
 - **只剩遊戲。** Cocos 客戶端不再有登入、大廳、會員中心與儲值畫面，只呼叫 game（見 [05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。它保留下注紀錄面板：單局盤面屬於遊戲細節，平台網站的下注紀錄則以金額列出同樣的局。
 - **game。** 只接受自己的 session token；`GET /api/game/v1/lobby` 已移除（大廳屬於 platform）。
 - **手機。** 手機上使用同一個頁面；也可以改為整頁開啟啟動網址（客戶端會關閉自己的分頁），但平台網站目前還沒有這麼做。
+
+### 試玩
+
+階段 11.4：每款上架遊戲都可以不登入、用虛擬幣試玩。
+
+- **啟動。** `POST /api/platform/v1/games/:code/demo {lang}` 不需要 token（每個 IP 每分鐘 30 次），回傳和一般啟動一樣的啟動網址。它的一次性票證是 `{demo: true, game_code, lang}`：沒有玩家、沒有 token 版本。兌換後不會把任何人與遊戲商建立關聯（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）。
+- **遊戲。** game 開一個試玩 session，附自己的虛擬錢包，起始 10,000.00 credits，隨 session 到期（[02-game-service.zh-TW.md](02-game-service.zh-TW.md#試玩)）。沒有任何 spin 會進到 platform 的錢包、帳本、局紀錄或報表。客戶端顯示 DEMO 標章、隱藏下注紀錄，虛擬幣用完時提供補充（[05-game-client.zh-TW.md](05-game-client.zh-TW.md)）。
+- **網站。** 遊戲頁相同，另外顯示「試玩・虛擬幣」標籤。登入後每張卡片與資訊對話框都有兩個按鈕；上方列的餘額仍是真實餘額。
+- **限制。** 每款上架遊戲都會提供試玩：平台還沒有逐款遊戲的開關，不提供試玩的遊戲商會需要它。
 
 ## 階段
 

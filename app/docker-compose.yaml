@@ -267,6 +267,7 @@ services:
       <<: *backend-env
       POD_NAME: platform
       DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+      PLATFORM_RATE_LIMIT_MULTIPLIER: ${PLATFORM_RATE_LIMIT_MULTIPLIER:-20} # development only
       # rebuild today's gaming report every few seconds (5m by default), so
       # the finance pages and the UI tests show new rounds soon
       PLATFORM_REPORT_INTERVAL: ${PLATFORM_REPORT_INTERVAL:-5s}

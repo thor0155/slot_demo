@@ -99,3 +99,36 @@ describe('Play', () => {
         expect(isCloseMessage(null)).toBe(false);
     });
 });
+
+describe('Play demo', () => {
+    it('a visitor plays a demo: a demo launch with no sign-in, the game from the showcase', async () => {
+        const showcase = { games: lobby.games, announcements: [] };
+        const f = fakeFetch((c) => {
+            if (c.url.endsWith('/demo')) return { status: 200, body: { data: { url: gameUrl, expires_in: 60 } } };
+            return { status: 200, body: { data: showcase } };
+        });
+        const api = createApi(config, new MemStore(), f.fn); // no session: a visitor
+        render(
+            <AppProvider api={api} config={config}>
+                <I18nProvider lang="zh-TW">
+                    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                        <MemoryRouter initialEntries={['/demo/cosmic-cascade']}>
+                            <Routes>
+                                <Route path="/demo/:code" element={<Play demo />} />
+                            </Routes>
+                        </MemoryRouter>
+                    </QueryClientProvider>
+                </I18nProvider>
+            </AppProvider>,
+        );
+        const frame = (await screen.findByTitle('Cosmic Cascade')) as HTMLIFrameElement;
+        expect(frame.getAttribute('src')).toBe(gameUrl);
+        expect(screen.getByText('試玩・虛擬幣')).toBeTruthy();
+        const demos = f.calls.filter((c) => c.url.endsWith('/demo'));
+        expect(demos).toHaveLength(1);
+        expect(demos[0].url).toBe('http://platform/games/cosmic-cascade/demo');
+        expect(demos[0].auth).toBeNull();
+        expect(f.calls.some((c) => c.url.endsWith('/launch') || c.url.endsWith('/lobby'))).toBe(false);
+        expect(f.calls.some((c) => c.url === 'http://platform/games')).toBe(true);
+    });
+});

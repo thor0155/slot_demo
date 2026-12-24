@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
 	"slotdemo/platform/internal/dao/roundd"
 	"slotdemo/platform/internal/dao/walletd"
@@ -17,23 +18,32 @@ import (
 	"github.com/thor0155/go-framework/httpx"
 )
 
-// playerController serves /api/platform/v1 to players (auth's access token).
+// limitDemo caps demo launches per client IP: anyone may ask for one, and
+// each starts a game session.
+var limitDemo = httpx.Limit{Max: 30, Window: time.Minute}
+
+// playerController serves /api/platform/v1 to players (auth's access token),
+// and to anyone what needs no sign-in: the games, their icons and demo play.
 type playerController struct {
 	verifier *authx.Verifier
 	wallets  *wallets.Service
 	catalog  *catalog.Service
 	rounds   *rounds.Service
 	launch   *launch.Service
+	limiter  *httpx.RateLimiter
 }
 
 func NewPlayerController(v *authx.Verifier, w *wallets.Service, cat *catalog.Service, r *rounds.Service,
-	l *launch.Service) *playerController {
-	return &playerController{verifier: v, wallets: w, catalog: cat, rounds: r, launch: l}
+	l *launch.Service, rl *httpx.RateLimiter) *playerController {
+	return &playerController{verifier: v, wallets: w, catalog: cat, rounds: r, launch: l, limiter: rl}
 }
 
 func (ctrl *playerController) Register(rg *gin.RouterGroup) {
 	// public: an <img> sends no access token
 	rg.GET("/api/platform/v1/games/:code/icon", httpx.Handle(ctrl.icon))
+	// public: the lobby of a visitor who has not signed in, and demo play
+	rg.GET("/api/platform/v1/games", httpx.Handle(ctrl.showcase))
+	rg.POST("/api/platform/v1/games/:code/demo", ctrl.limiter.ByIP("demo", limitDemo), httpx.Handle(ctrl.demoGame))
 	g := rg.Group("/api/platform/v1", httpx.RequireAuth(ctrl.verifier))
 	g.GET("/lobby", httpx.Handle(ctrl.lobby))
 	g.GET("/wallet", httpx.Handle(ctrl.wallet))
@@ -52,6 +62,15 @@ func (ctrl *playerController) lobby(c *gin.Context) error {
 		return err
 	}
 	httpx.OK(c, l)
+	return nil
+}
+
+func (ctrl *playerController) showcase(c *gin.Context) error {
+	sh, err := ctrl.catalog.Showcase(c.Request.Context())
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, sh)
 	return nil
 }
 
@@ -115,6 +134,19 @@ type launchReq struct {
 	Lang string `json:"lang" binding:"omitempty,oneof=en zh-TW"`
 }
 
+func bindLaunch(c *gin.Context) (launchReq, error) {
+	var req launchReq
+	if c.Request.ContentLength != 0 {
+		if err := httpx.Bind(c, &req); err != nil {
+			return req, err
+		}
+	}
+	if req.Lang == "" {
+		req.Lang = launch.Langs[0]
+	}
+	return req, nil
+}
+
 // launchGame returns the game's launch URL with a one-time token that keeps
 // the token version of the caller's access token.
 func (ctrl *playerController) launchGame(c *gin.Context) error {
@@ -122,16 +154,26 @@ func (ctrl *playerController) launchGame(c *gin.Context) error {
 	if err != nil {
 		return err
 	}
-	var req launchReq
-	if c.Request.ContentLength != 0 {
-		if err := httpx.Bind(c, &req); err != nil {
-			return err
-		}
-	}
-	if req.Lang == "" {
-		req.Lang = launch.Langs[0]
+	req, err := bindLaunch(c)
+	if err != nil {
+		return err
 	}
 	v, err := ctrl.launch.Launch(c.Request.Context(), uid, httpx.Claims(c).TokenVersion, c.Param("code"), req.Lang)
+	if err != nil {
+		return err
+	}
+	httpx.OK(c, v)
+	return nil
+}
+
+// demoGame returns the game's launch URL for demo play, which anyone may
+// ask for: the game plays it with virtual credits, never the wallet.
+func (ctrl *playerController) demoGame(c *gin.Context) error {
+	req, err := bindLaunch(c)
+	if err != nil {
+		return err
+	}
+	v, err := ctrl.launch.DemoLaunch(c.Request.Context(), c.Param("code"), req.Lang)
 	if err != nil {
 		return err
 	}

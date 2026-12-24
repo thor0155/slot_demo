@@ -42,6 +42,7 @@ export class SlotView extends View {
     private langBtn!: UIButton;
     private rules!: UIButton;
     private history!: UIButton;
+    private demoBadge!: Node;
     private minus!: UIButton;
     private plus!: UIButton;
     private spinBtn!: UIButton;
@@ -76,13 +77,16 @@ export class SlotView extends View {
                 render: (s) => this.render(s),
                 play: (r, turbo) => this.play(r, turbo),
                 banner: (b) => this.banner(b),
-                error: (code) => this.ctx.views.toast(errorText(code), 'error'),
+                error: (code) => this.onError(code),
             },
             newReqId,
             wait: (ms) => new Promise((r) => setTimeout(r, ms)),
         });
         this.onDispose(() => this.ctrl.dispose());
         this.onDispose(this.ctx.store.subscribe((s) => {
+            // demo play (known from Welcome): a badge, and no bet history to show
+            this.demoBadge.active = s.demo;
+            this.history.node.active = !s.demo;
             this.conn.string = s.conn === 'open' ? '' : t(s.conn === 'reconnecting' || s.conn === 'connecting' ? 'conn.reconnecting' : 'conn.offline');
             // beside the intro, before the game starts (render() keeps it after); blank until connected
             if (!this.last && s.conn === 'open') this.balance.string = credits(s.balance);
@@ -136,8 +140,13 @@ export class SlotView extends View {
         setPos(this.back.node, -DESIGN_W / 2 + 95, 0);
         const title = label(bar, 'Cosmic Cascade', { size: FontSize.heading, bold: true, align: 'left' });
         setPos(title.node, -DESIGN_W / 2 + 185, 0);
+        this.demoBadge = makeNode('Demo', bar, 84, 32);
+        drawBox(this.demoBadge, Colors.gold, 16);
+        label(this.demoBadge, t('demo.badge'), { size: FontSize.small, bold: true, color: Colors.bg });
+        setPos(this.demoBadge, -DESIGN_W / 2 + 445, 0);
+        this.demoBadge.active = false;
         this.conn = label(bar, '', { size: FontSize.small, color: Colors.warn, align: 'left', width: 200 });
-        setPos(this.conn.node, -DESIGN_W / 2 + 430, 0);
+        setPos(this.conn.node, -DESIGN_W / 2 + 500, 0);
 
         const balLabel = label(bar, t('slot.balance'), { size: FontSize.small, color: Colors.textDim, align: 'right', width: 200 });
         setPos(balLabel.node, 60, 14);
@@ -330,6 +339,24 @@ export class SlotView extends View {
             const next = this.hintQueue.shift();
             if (next) this.hintOnce(next);
         }).start();
+    }
+
+    /**
+     * A spin's error. Out of demo credits (less than the smallest bet: the
+     * server refills only then), demo play offers them back; short of the
+     * bet chosen, a lower one still plays, and the error says so.
+     */
+    private onError(code: string): void {
+        const s = this.ctx.store.state;
+        const min = this.detail?.bets[0] ?? 0;
+        if (code === 'InsufficientBalance' && s.demo && s.balance < min) {
+            this.ctx.views.dialog(t('demo.outTitle'), t('demo.outText'), [
+                { text: t('launch.close'), style: 'secondary', onClick: () => this.ctx.nav.exit() },
+                { text: t('demo.refill'), onClick: () => this.ctx.socket.demoRefill() },
+            ]);
+            return;
+        }
+        this.ctx.views.toast(errorText(code), 'error');
     }
 
     /** The rules pages, at the bet being played (a free spin's is the one that triggered it). */

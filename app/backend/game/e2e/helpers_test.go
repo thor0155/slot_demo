@@ -37,6 +37,7 @@ const (
 	tPong          = 4
 	tSpinRequest   = 10
 	tSpinResult    = 11
+	tDemoRefill    = 12
 	tBalanceUpdate = 20
 	tKicked        = 30
 	tError         = 99

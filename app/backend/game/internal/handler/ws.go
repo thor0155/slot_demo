@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"slotdemo/game/internal/protocol"
+	"slotdemo/game/internal/service/demo"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
 	"slotdemo/game/internal/service/spins"
@@ -21,11 +22,14 @@ const (
 	keyUserID       = "uid"
 	keyTokenVersion = "tv"
 	keyGame         = "game" // the game the session was launched for
+	keyDemo         = "demo" // demo play: the demo wallet's ID
 )
 
-// wsHandler serves the player WebSocket (docs/07-protocol.md).
+// wsHandler serves the player WebSocket (docs/07-protocol.md), for players
+// and for demo play.
 type wsHandler struct {
 	verifier *authx.Verifier
+	demo     *demo.Verifier
 	games    *infra.SessionGames
 	versions authx.TokenVersionStore
 	spins    *spins.Service
@@ -33,15 +37,16 @@ type wsHandler struct {
 	logger   *zap.Logger
 }
 
-func NewWSHandler(v *authx.Verifier, sg *infra.SessionGames, versions authx.TokenVersionStore, sp *spins.Service,
-	n *notify.Notifier, logger *zap.Logger) *wsHandler {
-	return &wsHandler{verifier: v, games: sg, versions: versions, spins: sp, notifier: n, logger: logger.Named("ws")}
+func NewWSHandler(v *authx.Verifier, dv *demo.Verifier, sg *infra.SessionGames, versions authx.TokenVersionStore,
+	sp *spins.Service, n *notify.Notifier, logger *zap.Logger) *wsHandler {
+	return &wsHandler{verifier: v, demo: dv, games: sg, versions: versions, spins: sp, notifier: n, logger: logger.Named("ws")}
 }
 
 func (h *wsHandler) Register(r *realtime.Router) {
 	r.OnConnected(h.hello)
 	r.OnStream(protocol.TypePing, h.ping)
 	r.OnStream(protocol.TypeSpinRequest, h.spin)
+	r.OnStream(protocol.TypeDemoRefill, h.demoRefill)
 	// a spin is a trace of its own: the debit and credit calls to platform,
 	// the statements and the round.closed event join it (pings are not traced)
 	r.Trace(protocol.TypeSpinRequest, "SpinRequest")
@@ -49,6 +54,9 @@ func (h *wsHandler) Register(r *realtime.Router) {
 
 // otherGameError: a spin for a game the session was not launched for.
 var otherGameError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "this session plays another game")
+
+// notDemoError: a demo refill from a player's session.
+var notDemoError = errorx.NewCodeError(errorx.ErrorCodeForbidden, "only demo play has demo credits")
 
 func sendError(s realtime.Session, err error, reqID string) {
 	code, msg := errorx.GetCode(err), "internal error"
@@ -86,6 +94,10 @@ func (h *wsHandler) authenticate(ctx realtime.Context) error {
 	}
 	claims, err := h.verifier.Verify(ctx, msg.Token)
 	if err != nil {
+		// not a player's: maybe a demo session's
+		if dc, derr := h.demo.Verify(ctx, msg.Token); derr == nil {
+			return h.authenticateDemo(ctx, msg.Token, dc.Subject)
+		}
 		sendError(s, err, "")
 		return err
 	}
@@ -128,6 +140,44 @@ func (h *wsHandler) authenticate(ctx realtime.Context) error {
 	return ctx.Reply(protocol.TypeWelcome, b)
 }
 
+// authenticateDemo binds a demo session: its own identity (a reload kicks the
+// tab it replaces), not in the players group (the online list is of players),
+// and a Welcome with the demo wallet.
+func (h *wsHandler) authenticateDemo(ctx realtime.Context, token, id string) error {
+	s := ctx.Session()
+	game, err := h.games.Game(ctx, token)
+	if err != nil {
+		sendError(s, err, "")
+		return err
+	}
+	identity := notify.DemoIdentity(id)
+	if _, err := h.notifier.KickIdentity(ctx, identity, protocol.KickDuplicateLogin); err != nil {
+		return err
+	}
+	if err := s.BindIdentity(ctx, identity); err != nil {
+		return err
+	}
+	s.Set(keyDemo, id)
+	s.Set(keyGame, game)
+	balance, states, err := h.spins.DemoBalance(ctx, id, game)
+	if err != nil {
+		sendError(s, err, "")
+		return err
+	}
+	b, err := msgpack.Marshal(protocol.Welcome{Balance: balance, GamesState: states, ServerTime: time.Now().UnixMilli(), Demo: true})
+	if err != nil {
+		return err
+	}
+	return ctx.Reply(protocol.TypeWelcome, b)
+}
+
+// demoID returns the demo wallet of a demo session, "" for a player's.
+func demoID(s realtime.Session) string {
+	v, _ := s.Get(keyDemo)
+	id, _ := v.(string)
+	return id
+}
+
 func (h *wsHandler) ping(ctx realtime.Context) error { return ctx.Reply(protocol.TypePong, nil) }
 
 // stillValid reports whether the token the session logged in with has not
@@ -153,6 +203,9 @@ func (h *wsHandler) spin(ctx realtime.Context) error {
 		sendError(s, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "bad SpinRequest"), "")
 		return nil
 	}
+	if id := demoID(s); id != "" {
+		return h.demoSpin(ctx, id, req)
+	}
 	uid, ok := h.stillValid(ctx, s)
 	if !ok {
 		sendError(s, errorx.InvalidTokenError, req.ReqID)
@@ -175,4 +228,53 @@ func (h *wsHandler) spin(ctx realtime.Context) error {
 		return err
 	}
 	return ctx.Reply(protocol.TypeSpinResult, b)
+}
+
+// demoSpin plays a spin of demo session id: a wallet gone (expired) ends the
+// session like a revoked token.
+func (h *wsHandler) demoSpin(ctx realtime.Context, id string, req protocol.SpinRequest) error {
+	s := ctx.Session()
+	if g, _ := s.Get(keyGame); req.GameCode != g {
+		sendError(s, otherGameError, req.ReqID)
+		return nil
+	}
+	res, err := h.spins.DemoSpin(ctx, id, req)
+	if err != nil {
+		sendError(s, err, req.ReqID)
+		switch errorx.GetCode(err) {
+		case errorx.ErrorCodeInvalidToken:
+			return realtime.Terminate(err)
+		case errorx.ErrorCodeFailure:
+			h.logger.Error("demo spin", zap.String("req_id", req.ReqID), zap.Error(err))
+		}
+		return nil
+	}
+	b, err := msgpack.Marshal(res)
+	if err != nil {
+		return err
+	}
+	return ctx.Reply(protocol.TypeSpinResult, b)
+}
+
+// demoRefill restores the demo credits of a demo session that ran out.
+func (h *wsHandler) demoRefill(ctx realtime.Context) error {
+	s := ctx.Session()
+	id := demoID(s)
+	if id == "" {
+		sendError(s, notDemoError, "")
+		return nil
+	}
+	balance, err := h.spins.DemoRefill(ctx, id)
+	if err != nil {
+		sendError(s, err, "")
+		if errorx.GetCode(err) == errorx.ErrorCodeInvalidToken {
+			return realtime.Terminate(err)
+		}
+		return nil
+	}
+	b, err := msgpack.Marshal(protocol.BalanceUpdate{Balance: balance, Reason: protocol.ReasonDemoRefill})
+	if err != nil {
+		return err
+	}
+	return ctx.Reply(protocol.TypeBalanceUpdate, b)
 }

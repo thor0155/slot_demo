@@ -31,9 +31,14 @@ export interface GameInfo {
     description: Partial<Record<'en' | 'zh-TW', string>>;
 }
 
-export interface Lobby {
+/** What the lobby shows anyone, signed in or not. */
+export interface Showcase {
     games: LobbyGame[];
     announcements: { id: string; text: string }[];
+}
+
+/** A signed-in player's lobby: the showcase and the balance. */
+export interface Lobby extends Showcase {
     balance: number;
 }
 
@@ -80,9 +85,19 @@ export class PlatformApi {
         return this.http.get('/lobby');
     }
 
+    /** The lobby's games and announcements, with no sign-in. */
+    showcase(): Promise<Showcase> {
+        return this.http.get('/games');
+    }
+
     /** The game's launch URL with a one-time token (docs/11-platform-web.md). */
     launch(code: string, lang: string): Promise<Launch> {
         return this.http.post(`/games/${encodeURIComponent(code)}/launch`, { lang });
+    }
+
+    /** A launch URL for demo play, with virtual credits: no sign-in needed (docs/11-platform-web.md#demo-play). */
+    demo(code: string, lang: string): Promise<Launch> {
+        return this.http.post(`/games/${encodeURIComponent(code)}/demo`, { lang }, false);
     }
 
     wallet(): Promise<Wallet> {

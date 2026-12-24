@@ -203,5 +203,13 @@
   "err.SpinCancelled": "The spin was cancelled and your bet refunded.",
   "err.ConnectionClosed": "Connection closed.",
   "err.Timeout": "The server did not answer in time. Please try again.",
-  "err.unknown": "Something went wrong ({{code}})."
+  "err.unknown": "Something went wrong ({{code}}).",
+  "nav.signin": "Sign in",
+  "nav.register": "Register",
+  "nav.games": "Browse the games",
+  "lobby.visitor": "Welcome to Slot Demo",
+  "lobby.visitorSubtitle": "Try any game in demo with virtual credits, or sign in to play.",
+  "lobby.demo": "Demo",
+  "lobby.demoOf": "Try {{name}} in demo",
+  "play.demo": "Demo · virtual credits"
 }
