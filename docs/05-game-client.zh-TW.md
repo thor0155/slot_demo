@@ -91,6 +91,8 @@ flowchart LR
 | 規則 | 共六頁，以「‹ 上一頁」「下一頁 ›」切換：依目前押注的賠率表（Free Spin 中沿用觸發時的押注）與黑洞賠付；怎麼算中獎與消除；主遊戲與 Free Spin 的倍數球；Free Spin 的觸發與再觸發；各按鈕；RTP、最高贏分、「故障時所有派彩與遊戲無效」、遊戲與客戶端版本。所有數字都來自 `GET /games/:code`（`slot/rules.ts`，不需引擎即可測試），與伺服器的數學模型一致 |
 | 紀錄 | 玩家在這款遊戲的局（`GET /rounds`，每頁 10 筆）；點局號開啟 `GET /rounds/:id`，顯示押注、贏分、消除次數、倍數、黑洞數與初始盤面。平台網站以金額呈現同樣的局；盤面屬於遊戲細節，留在這裡 |
 
+**試玩**（[02-game-service.zh-TW.md](02-game-service.zh-TW.md#試玩)）：`Welcome.demo` 為 true 時，上方列顯示 DEMO 標章並隱藏下注紀錄（試玩不寫局紀錄）。Spin 因 `InsufficientBalance` 被拒時，開啟「試玩幣用完了」對話框，有關閉與 **補滿試玩幣**，後者送出 `DemoRefill`；新的餘額以 `BalanceUpdate{demo_refill}` 回來，並顯示提示。
+
 **伺服器權威**：客戶端不計算任何輸贏，只播放伺服器回傳的結果（`slot/grid.ts` 把 `SpinResult` 轉成動畫步驟，且一律以伺服器的 `grid_after` 為準）。`SpinResult.balance` 已包含贏分，因此畫面會先顯示扣掉贏分的餘額，直到播放完才加上；播放期間推播的儲值仍會立即顯示。等待結果期間顯示的餘額保持不變，因此重連時的 `Welcome`（可能已包含這局）不會提前顯示贏分。
 
 - Spin 進行中會鎖定關閉、紀錄與切換語言。
@@ -134,7 +136,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
 |---|---|
 | `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式、遊戲 session（重新整理、token 被拒時結束）、啟動參數、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化、等待 store 狀態、執行期設定與載入畫面的停留時間、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試 |
 | `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：以 platform 的啟動 token 換取遊戲 session（只能一次）、遊戲設定、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、下注紀錄與單局明細、auth 的玩家 token 被拒、握手被拒 |
-| `task client:test:browser` | 以 headless Chrome 從真正的啟動網址開啟已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：token 從網址列移除、載入畫面停滿 `holdMs` 並在操作介紹前移除、介紹與「不再顯示」（重新載入後不再出現）、只顯示一次的提示、Slot、規則各頁、下注、Spin（餘額須與 platform 錢包一致）、快速模式、自動中途停止、下注紀錄、關閉。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄）。平台網站的 iframe 由 `task web:test:browser` 測試 |
+| `task client:test:browser` | 以 headless Chrome 從真正的啟動網址開啟已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：token 從網址列移除、載入畫面停滿 `holdMs` 並在操作介紹前移除、介紹與「不再顯示」（重新載入後不再出現）、只顯示一次的提示、Slot、規則各頁、下注、Spin（餘額須與 platform 錢包一致）、快速模式、自動中途停止、下注紀錄、關閉；接著是試玩啟動（`demo.flow.mjs`）：DEMO 標章、沒有下注紀錄、10,000.00 credits、一次 spin、虛擬幣用完的對話框與補充。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄）。平台網站的 iframe 由 `task web:test:browser` 測試 |
 
 ## 引擎注意事項
 

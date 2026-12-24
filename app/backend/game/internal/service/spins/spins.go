@@ -25,6 +25,7 @@ import (
 	"slotdemo/game/internal/dao/roundd"
 	"slotdemo/game/internal/model/entity"
 	"slotdemo/game/internal/protocol"
+	"slotdemo/game/internal/service/demo"
 	"slotdemo/game/internal/service/events"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
@@ -56,14 +57,18 @@ type Service struct {
 	settings *settings.Service
 	events   *events.Writer
 	push     BalancePusher
-	lockTTL  time.Duration
-	rng      slot.RNG
-	logger   *zap.Logger
+	demo     *demo.Store
+	// demoBalance is what a demo wallet starts with and a refill restores, in cents.
+	demoBalance int64
+	lockTTL     time.Duration
+	rng         slot.RNG
+	logger      *zap.Logger
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, rounds roundd.RoundDao, pc *platformclient.Client,
-	st *settings.Service, ev *events.Writer, n *notify.Notifier, logger *zap.Logger) *Service {
+	st *settings.Service, ev *events.Writer, n *notify.Notifier, ds *demo.Store, logger *zap.Logger) *Service {
 	return &Service{mysql: mysql, redis: rdb.Client, rounds: rounds, platform: pc, settings: st, events: ev, push: n,
+		demo: ds, demoBalance: cfg.DemoBalance * config.CreditCents,
 		lockTTL: cfg.SpinLockTTL, rng: slot.CryptoRNG{}, logger: logger.Named("spins")}
 }
 
@@ -96,7 +101,7 @@ func (s *Service) Spin(ctx context.Context, userID uint64, req protocol.SpinRequ
 		return nil, apierr.MaintenanceError
 	}
 
-	unlock, err := s.lock(ctx, userID)
+	unlock, err := s.lock(ctx, strconv.FormatUint(userID, 10))
 	if err != nil {
 		return nil, err
 	}
@@ -333,10 +338,11 @@ var unlockScript = redis.NewScript(`
 if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end
 return 0`)
 
-// lock allows one spin at a time per player, across nodes, so a second
-// concurrent spin fails fast instead of queueing behind the first.
-func (s *Service) lock(ctx context.Context, userID uint64) (func(), error) {
-	key := infra.RedisPrefix + "spin_lock:" + strconv.FormatUint(userID, 10)
+// lock allows one spin at a time per player (a demo session: "demo:" and its
+// ID), across nodes, so a second concurrent spin fails fast instead of
+// queueing behind the first.
+func (s *Service) lock(ctx context.Context, who string) (func(), error) {
+	key := infra.RedisPrefix + "spin_lock:" + who
 	token, err := security.RandomToken(16)
 	if err != nil {
 		return nil, err

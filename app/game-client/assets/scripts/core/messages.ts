@@ -132,6 +132,11 @@ export const en = {
     "slot.balance": "Balance",
     "history.title": "Bet history",
     "common.close": "Close",
+    "demo.badge": "DEMO",
+    "demo.outTitle": "Out of demo credits",
+    "demo.outText": "Demo play uses virtual credits that are not real money. Refill them to keep playing.",
+    "demo.refill": "Refill demo credits",
+    "demo.refilled": "Demo credits refilled. Balance: {{amount}}",
 };
 
 export type MessageKey = keyof typeof en;
@@ -268,4 +273,9 @@ export const zhTW: Record<MessageKey, string> = {
     "slot.balance": "餘額",
     "history.title": "下注紀錄",
     "common.close": "關閉",
+    "demo.badge": "試玩",
+    "demo.outTitle": "試玩幣用完了",
+    "demo.outText": "試玩使用的是虛擬試玩幣，不是真實金額。補滿後即可繼續試玩。",
+    "demo.refill": "補滿試玩幣",
+    "demo.refilled": "試玩幣已補滿。餘額：{{amount}}",
 };

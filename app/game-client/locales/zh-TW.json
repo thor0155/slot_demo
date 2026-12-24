@@ -129,5 +129,10 @@
   "slot.history": "紀錄",
   "slot.balance": "餘額",
   "history.title": "下注紀錄",
-  "common.close": "關閉"
+  "common.close": "關閉",
+  "demo.badge": "試玩",
+  "demo.outTitle": "試玩幣用完了",
+  "demo.outText": "試玩使用的是虛擬試玩幣，不是真實金額。補滿後即可繼續試玩。",
+  "demo.refill": "補滿試玩幣",
+  "demo.refilled": "試玩幣已補滿。餘額：{{amount}}"
 }

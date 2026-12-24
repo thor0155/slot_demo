@@ -178,12 +178,13 @@ sequenceDiagram
 | Type | 方向 | 名稱 | Payload |
 |---|---|---|---|
 | 1 | C→S | `Hello` | token、client_version |
-| 2 | S→C | `Welcome` | user_id、balance、games_state[]（game_code、free_spins_left、free_spin_bet、free_spin_total_win、free_spin_multiplier）、server_time（unix 毫秒） |
+| 2 | S→C | `Welcome` | user_id（試玩時為空）、demo（只在為 true 時出現：[試玩](02-game-service.zh-TW.md#試玩)，虛擬幣）、balance、games_state[]（game_code、free_spins_left、free_spin_bet、free_spin_total_win、free_spin_multiplier）、server_time（unix 毫秒） |
 | 3 | C→S | `Ping` | （空） |
 | 4 | S→C | `Pong` | （空） |
 | 10 | C→S | `SpinRequest` | req_id（8–40 個 `[A-Za-z0-9_-]` 字元，重送時沿用）、game_code、bet（分；Free Spin 期間忽略） |
 | 11 | S→C | `SpinResult` | req_id、round_id、bet、is_free_spin、grid（30 格，格子編碼見 02-game-service.md）、cascades[]（每一步：wins[]（symbol、count、amount、positions）、removed[]、drops[]（各輪掉入的新格子，由上而下）、grid_after）、multipliers[]（pos、value：最終盤面上的能量球）、multiplier_total（實際套用的倍數；0 表示沒有）、base_win、scatter_win、total_win、scatters、max_win、free_spin（triggered、added、left、total_win、accumulated_multiplier；免費局或觸發 Free Spin 時才有）、balance、balance_pending（只在為 true 時出現：Free Spin 的派彩尚未入帳，此時 balance 為 0，之後以 `BalanceUpdate{payout}` 推送） |
-| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / bonus / admin_adjust / bet_rollback / payout：延後入帳的派彩）、ref_id |
+| 12 | C→S | `DemoRefill` | （空）：虛擬幣用完的試玩 session 補回虛擬餘額；回 `BalanceUpdate{demo_refill}`，或 `Error`（還有餘額為 `Conflict`，非試玩為 `Forbidden`） |
+| 20 | S→C | `BalanceUpdate` | balance、reason（deposit / bonus / admin_adjust / bet_rollback / payout：延後入帳的派彩 / demo_refill：試玩補充）、ref_id |
 | 30 | S→C | `Kicked` | reason（duplicate_login / banned / maintenance / admin） |
 | 99 | S→C | `Error` | code、message、req_id |
 

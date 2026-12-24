@@ -3,6 +3,7 @@ package service
 
 import (
 	"slotdemo/game/internal/service/balancecb"
+	"slotdemo/game/internal/service/demo"
 	"slotdemo/game/internal/service/events"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/notify"
@@ -19,6 +20,7 @@ import (
 
 var ProvideSet = wire.NewSet(
 	infra.ProvideSet,
+	demo.ProvideSet,
 	events.ProvideSet,
 	notify.ProvideSet,
 	settings.ProvideSet,

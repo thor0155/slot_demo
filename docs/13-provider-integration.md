@@ -128,7 +128,7 @@ Go providers can use `slotdemo/pkg/providerapi`: `providerapi.Transport` signs e
 
 | Method | Path | Body → answer |
 |---|---|---|
-| POST | `/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`: use up a launch token. Links the player to the provider |
+| POST | `/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang, demo}`: use up a launch token. Links the player to the provider. A demo launch answers `demo: true` with no `user_id` (see below) |
 | GET | `/wallets/:uid` | `{user_id, balance}` |
 | POST | `/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` → `{tx_id, balance, entry_id}`: take a bet |
 | POST | `/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` → the same: pay a win, `final` closes the round |
@@ -140,6 +140,8 @@ Go providers can use `slotdemo/pkg/providerapi`: `providerapi.Transport` signs e
 | PUT | `/games/:code/info` | `{rtp_bp, volatility, max_win_x, description: {en, zh-TW}}` → the game, with `info`: set the game's [info](#game-info) |
 
 The money calls and their rules (idempotency on `tx_id` and `round_id`, rollback before debit, closed rounds) are in [10-platform.md](10-platform.md#debit-credit-and-rollback). Amounts are int64 cents; `user_id` is a string. Answers use the usual envelope (`{data}` or `{error: {code, message}}`, see [07-protocol.md](07-protocol.md)).
+
+**Demo launches.** The platform site offers every listed game in demo, to visitors too ([11-platform-web.md](11-platform-web.md#demo-play)). Its token redeems to `{demo: true, game_code, lang}`, with no player and no token version, and links nobody. The provider then plays the game with its own virtual credits and must make no wallet or round call for it: there is no player to make them for. Platform has no per-game flag for demo yet, so a provider that offers none should answer a demo session with an error its client shows.
 
 **Retries.** A 4xx means the call was refused and nothing was written: retrying the same call gets the same answer. A timeout, network error or 5xx is an unknown outcome: retry with the same `tx_id` until there is an answer, or roll the debit back.
 

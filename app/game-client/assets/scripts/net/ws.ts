@@ -106,6 +106,14 @@ export class GameSocket {
         });
     }
 
+    /**
+     * Demo play: asks for the demo credits back once they ran out. The answer
+     * is a BalanceUpdate{demo_refill}; nothing is sent while not connected.
+     */
+    demoRefill(): void {
+        if (this.welcomed) this.send(MsgType.DemoRefill, null);
+    }
+
     private connect(): void {
         this.teardown();
         this.welcomed = false;

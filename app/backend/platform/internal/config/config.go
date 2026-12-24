@@ -38,6 +38,9 @@ type Config struct {
 	ReportTimezone   string        `mapstructure:"reportTimezone"`
 	ReportInterval   time.Duration `mapstructure:"reportInterval"`
 	ReportCloseAfter time.Duration `mapstructure:"reportCloseAfter"`
+
+	// RateLimitMultiplier scales every rate limit (1 = production values).
+	RateLimitMultiplier int64 `mapstructure:"rateLimitMultiplier"`
 }
 
 // Location is the report timezone.
@@ -57,6 +60,8 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		ReportTimezone:   "Asia/Taipei",
 		ReportInterval:   5 * time.Minute,
 		ReportCloseAfter: time.Hour,
+
+		RateLimitMultiplier: 1,
 	}
 	if err := helper.UnmarshalKey("platform", &cfg); err != nil {
 		return nil, err

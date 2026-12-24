@@ -202,5 +202,13 @@
   "err.SpinCancelled": "此次轉動已取消，下注已退回。",
   "err.ConnectionClosed": "連線已中斷。",
   "err.Timeout": "伺服器沒有及時回應，請稍後再試。",
-  "err.unknown": "發生錯誤（{{code}}）。"
+  "err.unknown": "發生錯誤（{{code}}）。",
+  "nav.signin": "登入",
+  "nav.register": "註冊",
+  "nav.games": "瀏覽遊戲",
+  "lobby.visitor": "歡迎來到 Slot Demo",
+  "lobby.visitorSubtitle": "每款遊戲都能用虛擬幣試玩，登入後即可正式遊玩。",
+  "lobby.demo": "試玩",
+  "lobby.demoOf": "試玩 {{name}}",
+  "play.demo": "試玩・虛擬幣"
 }

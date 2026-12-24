@@ -56,11 +56,12 @@ export class App extends Component {
         this.ctx = ctx;
 
         socket.onState = (s) => store.set({ conn: s });
-        socket.onWelcome = (w) => store.set({ balance: w.balance, gamesState: w.games_state ?? [] });
+        socket.onWelcome = (w) => store.set({ balance: w.balance, gamesState: w.games_state ?? [], demo: w.demo === true });
         socket.onBalance = (b) => {
             store.set({ balance: b.balance });
             if (b.reason === 'payout') return; // a spin's win paid late: the spin already showed it
-            const key = b.reason === 'deposit' ? 'balance.deposit' : b.reason === 'bet_rollback' ? 'balance.refund' : 'balance.admin';
+            const key = b.reason === 'deposit' ? 'balance.deposit' : b.reason === 'bet_rollback' ? 'balance.refund'
+                : b.reason === 'demo_refill' ? 'demo.refilled' : 'balance.admin';
             views.toast(t(key, { amount: credits(b.balance) }), 'success', 4);
         };
         socket.onKicked = (reason) => this.onKicked(reason);

@@ -87,7 +87,8 @@ type redeemReq struct {
 // redeem uses up a launch token: who is playing, at which token version,
 // which game and in which language. A token for another provider's game is
 // refused like an unknown one (it is used up all the same: it was only ever
-// in that game's launch URL). The player is then linked to the provider.
+// in that game's launch URL). The player is then linked to the provider; a
+// demo ticket has none (demo: true, no user_id).
 func (ctrl *providerController) redeem(c *gin.Context) error {
 	var req redeemReq
 	if err := httpx.Bind(c, &req); err != nil {
@@ -104,12 +105,14 @@ func (ctrl *providerController) redeem(c *gin.Context) error {
 		}
 		return err
 	}
-	uid, err := parseUserID(t.UserID)
-	if err != nil {
-		return err
-	}
-	if err := ctrl.providers.Link(ctx, provider(c), uid); err != nil {
-		return err
+	if !t.Demo {
+		uid, err := parseUserID(t.UserID)
+		if err != nil {
+			return err
+		}
+		if err := ctrl.providers.Link(ctx, provider(c), uid); err != nil {
+			return err
+		}
 	}
 	httpx.OK(c, t)
 	return nil

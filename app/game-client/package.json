@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests",
     "messages": "node scripts/messages.mjs",
     "test": "tsx --test \"tests/*.test.ts\"",
-    "test:browser": "node tests/ui/cdp.mjs tests/ui/slot.flow.mjs",
+    "test:browser": "node tests/ui/cdp.mjs tests/ui/slot.flow.mjs && node tests/ui/cdp.mjs tests/ui/demo.flow.mjs",
     "test:e2e": "tsx --test --test-concurrency=1 \"tests/e2e/*.test.ts\""
   },
   "dependencies": {

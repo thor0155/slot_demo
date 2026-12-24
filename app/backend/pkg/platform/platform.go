@@ -8,4 +8,6 @@ const (
 	AudiencePlayer      = "player"
 	AudienceAdmin       = "admin"
 	AudienceGameSession = "game-session"
+	// AudienceGameDemo: game's demo play sessions, which have no player.
+	AudienceGameDemo = "game-demo"
 )

@@ -147,7 +147,16 @@ Player API, with the access token from auth (`Authorization: Bearer`):
 | GET | `/api/platform/v1/rounds` | Own rounds, newest first: `{id, game_code, round_id, status, bet, win, balance_after, created_at}`. `page`, `size`, `from`, `to` |
 | POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`: the game's launch URL with a one-time token (see [11-platform-web.md](11-platform-web.md#game-launch)) |
 
-`GET /api/platform/v1/games/:code/icon?v=` needs no token: a listed game's icon (`404` for a hidden game or one without an icon), cached for good when `v` is the current version.
+Public, with no token:
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/platform/v1/games` | `{games, announcements}`: the lobby without the balance, for a visitor who has not signed in |
+| POST | `/api/platform/v1/games/:code/demo` | `{lang}` → `{url, expires_in}`: a launch URL for [demo play](11-platform-web.md#demo-play), with virtual credits. The same refusals as a launch (`404 NotFound`, `503 Maintenance`); limited to 30 calls a minute per IP (`429 TooManyRequests`) |
+
+`platform.rateLimitMultiplier` (`PLATFORM_RATE_LIMIT_MULTIPLIER`) scales that limit; it is 1 by default, and docker-compose sets 20, as for auth.
+
+`GET /api/platform/v1/games/:code/icon?v=` needs no token either: a listed game's icon (`404` for a hidden game or one without an icon), cached for good when `v` is the current version.
 
 Internal API, for payment, admin and `platformctl` only: gRPC package `slotdemo.platform.v1` ([proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)) on port 9090 (`go run`: 9087), with the internal token (a wrong or missing one is `PermissionDenied`). The Gateway never routes it, and platform serves no `/internal` HTTP route. Game providers, ours included, use the provider API instead ([13-provider-integration.md](13-provider-integration.md#api)). Conventions in [07-protocol.md](07-protocol.md#internal-grpc-apis).
 

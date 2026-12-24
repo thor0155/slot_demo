@@ -17,6 +17,7 @@ const (
 	TypePong          realtime.MessageType = 4  // S→C (empty)
 	TypeSpinRequest   realtime.MessageType = 10 // C→S SpinRequest
 	TypeSpinResult    realtime.MessageType = 11 // S→C SpinResult
+	TypeDemoRefill    realtime.MessageType = 12 // C→S (empty): demo play only; answered by BalanceUpdate{demo_refill}
 	TypeBalanceUpdate realtime.MessageType = 20 // S→C BalanceUpdate
 	TypeKicked        realtime.MessageType = 30 // S→C Kicked
 	TypeError         realtime.MessageType = 99 // S→C Error
@@ -38,6 +39,8 @@ const (
 	ReasonBonus       = "bonus"        // credits the operator gave
 	ReasonRefund      = "bet_rollback" // a cancelled spin's bet was refunded
 	ReasonPayout      = "payout"       // a win paid late, by the recovery worker
+	// ReasonDemoRefill: demo credits refilled (demo play: no ledger entry behind it).
+	ReasonDemoRefill = "demo_refill"
 )
 
 type Hello struct {
@@ -55,10 +58,12 @@ type GameState struct {
 }
 
 type Welcome struct {
-	UserID     string      `msgpack:"user_id"`
+	UserID     string      `msgpack:"user_id"` // empty in demo play
 	Balance    int64       `msgpack:"balance"`
 	GamesState []GameState `msgpack:"games_state"`
 	ServerTime int64       `msgpack:"server_time"` // unix milliseconds
+	// Demo: the session plays with virtual demo credits (docs/02-game-service.md#demo-play).
+	Demo bool `msgpack:"demo,omitempty"`
 }
 
 type SpinRequest struct {

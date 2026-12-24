@@ -32,9 +32,10 @@ flowchart LR
 
 | Route | Page |
 |---|---|
-| `/login`, `/register`, `/forgot` | Sign-in with a TOTP step (or a recovery code instead), registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any other route |
-| `/` | Lobby from `GET /api/platform/v1/lobby`: announcements and games, each a card with its provider's icon (its initial without one). **Play** opens `/play/:code`; a game in maintenance shows a tag instead. A game whose provider gave its [info](13-provider-integration.md#game-info) has an ⓘ button: a dialog with its description (English when there is none in the language shown), RTP, volatility and maximum win, and Play |
+| `/login`, `/register`, `/forgot` | Sign-in with a TOTP step (or a recovery code instead), registration with the email code, password reset. A sign-in with an unverified email shows the code step on the sign-in page; the password stays in the page's state, never in the URL or the history state. A signed-out visitor is sent to `/login` from any route but the lobby and demo play; at the top left, **Games** goes back to the lobby |
+| `/` | Lobby from `GET /api/platform/v1/lobby` (signed out: `GET /api/platform/v1/games`, the same without the balance, under a header with Sign in and Register): announcements and games, each a card with its provider's icon (its initial without one). **Play** opens `/play/:code` (signed out, it signs in first and then opens the game); **Demo** opens `/demo/:code`; a game in maintenance shows a tag instead. A game whose provider gave its [info](13-provider-integration.md#game-info) has an ⓘ button: a dialog with its description (English when there is none in the language shown), RTP, volatility and maximum win, and Play |
 | `/play/:code` | The game in an iframe under the site's header (phase 4.6.3, see [Playing in an iframe](#playing-in-an-iframe-463)) |
+| `/demo/:code` | The same, in [demo play](#demo-play), signed in or not |
 | `/member/profile`, `/member/security` | Nickname, password, TOTP setup and removal. Turning TOTP on shows the 10 recovery codes once, to copy, download (a text file) or print (only the codes and the account's email reach the paper). To close them the player types back one code, picked at random, from the saved copy with the list hidden; a wrong one keeps asking, and the list can be shown again. The check is in the browser and compares as auth does (case, dashes and spaces ignored, O as 0, I/L as 1); the codes are never stored in the browser. While TOTP is on the page shows how many codes are left (a warning at 3 or fewer), makes a new set with an app code, and turns TOTP off with an app code or a recovery code. A sign-in with a recovery code opens this page, which offers to set up a new authenticator in place of the lost one until the re-enroll window ends (the time is shown). The window's token is kept with the session, survives a token refresh and ends with a sign-out |
 | `/member/wallet` | Ledger, filtered by type, 10 per page |
 | `/member/bets` | Rounds from `GET /api/platform/v1/rounds` |
@@ -51,7 +52,7 @@ flowchart LR
 task web:dev           # Vite dev server at http://localhost:5175 (backend from task backend:up; task docker:up serves the built site on this port)
 task web:test          # type check and unit tests (session, HTTP refresh, i18n, sign-in with TOTP or a recovery code, recovery codes on the security page, lobby, game page)
 task web:up            # nginx image at http://localhost:5175 (compose profile web)
-task web:test:browser  # Playwright in the installed Chrome: sign up, lobby, wallet, top-up, reload, sign out and in, play in the iframe and close; TOTP with recovery codes (download, print, type one back, sign in with a code, replace the authenticator, a new set, turn off with a code)
+task web:test:browser  # Playwright in the installed Chrome: a visitor's lobby and a demo launch (no token sent, a demo game session, the socket answered), then Play asking to sign in; sign up, lobby, wallet, top-up, reload, sign out and in, play in the iframe and close; TOTP with recovery codes (download, print, type one back, sign in with a code, replace the authenticator, a new set, turn off with a code)
 ```
 
 ## Game launch
@@ -95,6 +96,15 @@ sequenceDiagram
 - **Game only.** The Cocos client has no sign-in, lobby, member center or top-up screens any more, and calls game alone (see [05-game-client.md](05-game-client.md)). It keeps a bet history panel: the grid of a round is game detail, while the site's bet history lists the same rounds as money.
 - **game.** It accepts only its own session tokens; `GET /api/game/v1/lobby` is gone (the lobby is platform's).
 - **Phones.** The page is the same on a phone; opening the launch URL full page instead is possible (the client then closes its tab), but the site does not do it yet.
+
+### Demo play
+
+Phase 11.4: any listed game can be played for fun with virtual credits, without signing in.
+
+- **Launch.** `POST /api/platform/v1/games/:code/demo {lang}` needs no token (30 a minute per IP) and answers a launch URL like a launch does. Its one-time ticket is `{demo: true, game_code, lang}`: no player, no token version. Redeemed, it links nobody to the provider ([13-provider-integration.md](13-provider-integration.md#api)).
+- **Game.** game opens a demo session with its own virtual wallet of 10,000.00 credits, which expires with the session ([02-game-service.md](02-game-service.md#demo-play)). No spin reaches platform's wallet, ledger, rounds or reports. The client shows a DEMO badge, hides its bet history, and when the credits run out offers to refill them ([05-game-client.md](05-game-client.md)).
+- **Site.** The play page is the same, with a "Demo · virtual credits" tag. Signed in, both buttons are on each card and in the info dialog; the header balance stays the real one.
+- **Limits.** Every listed game is offered in demo: platform has no per-game flag yet, which a provider without demo play would need.
 
 ## Phases
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"slotdemo/game/internal/service/demo"
 	"slotdemo/game/internal/service/infra"
 	"slotdemo/game/internal/service/platformclient"
 	"slotdemo/pkg/platform"
@@ -60,7 +61,50 @@ func setup(t *testing.T, f *fakePlatform) (*Service, *authx.Verifier, binder) {
 	issuer := &infra.SessionIssuer{Issuer: authx.NewIssuer(priv, "slotdemo-game", platform.AudienceGameSession, 2*time.Hour)}
 	verifier := authx.NewVerifier(pub, "slotdemo-game", platform.AudienceGameSession, versions{"42": 5})
 	b := binder{}
-	return &Service{platform: f, issuer: issuer, games: b}, verifier, b
+	demoIssuer := &demo.Issuer{Issuer: authx.NewIssuer(priv, "slotdemo-game", platform.AudienceGameDemo, 2*time.Hour)}
+	return &Service{platform: f, issuer: issuer, demoIssuer: demoIssuer, wallets: demoWallets{}, games: b}, verifier, b
+}
+
+// demoWallets opens demo wallets named demo-<n>.
+type demoWallets struct{}
+
+func (demoWallets) NewDemo(_ context.Context, ttl time.Duration) (string, error) {
+	if ttl != 2*time.Hour {
+		return "", fmt.Errorf("ttl %s", ttl)
+	}
+	return "wallet-1", nil
+}
+
+func TestStartDemo(t *testing.T) {
+	f := redeems(t, &platformclient.Launch{GameCode: "cosmic-cascade", Lang: "en", Demo: true}, nil)
+	s, verifier, bound := setup(t, f)
+	got, err := s.Start(context.Background(), "launch-demo")
+	require.NoError(t, err)
+	assert.True(t, got.Demo)
+	assert.Empty(t, got.UserID)
+	assert.Equal(t, "cosmic-cascade", got.GameCode)
+	assert.Equal(t, binder{got.Token: "cosmic-cascade"}, bound)
+
+	// a demo token is not a player's: the player verifier refuses it
+	_, err = verifier.Verify(context.Background(), got.Token)
+	assert.Equal(t, errorx.ErrorCodeInvalidToken, errorx.GetCode(err))
+}
+
+func TestDemoTokenNamesItsWallet(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	s, _, _ := setup(t, redeems(t, &platformclient.Launch{GameCode: "cosmic-cascade", Demo: true}, nil))
+	s.demoIssuer = &demo.Issuer{Issuer: authx.NewIssuer(priv, "slotdemo-game", platform.AudienceGameDemo, 2*time.Hour)}
+	got, err := s.Start(context.Background(), "launch-demo")
+	require.NoError(t, err)
+
+	claims, err := authx.NewVerifier(pub, "slotdemo-game", platform.AudienceGameDemo, versions{"wallet-1": demo.TokenVersion}).
+		Verify(context.Background(), got.Token)
+	require.NoError(t, err)
+	assert.Equal(t, "wallet-1", claims.Subject)
+	// the wallet gone (expired): the token is refused
+	_, err = authx.NewVerifier(pub, "slotdemo-game", platform.AudienceGameDemo, versions{}).Verify(context.Background(), got.Token)
+	assert.Equal(t, errorx.ErrorCodeInvalidToken, errorx.GetCode(err))
 }
 
 func TestStartSignsTheLaunchTokenVersion(t *testing.T) {

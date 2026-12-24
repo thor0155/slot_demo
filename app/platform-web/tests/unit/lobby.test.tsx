@@ -104,8 +104,36 @@ describe('Lobby', () => {
         expect(icons).toHaveLength(1);
         expect(icons[0].getAttribute('src')).toBe('http://platform/api/platform/v1/games/cosmic-cascade/icon?v=ab12');
         expect(document.querySelector('.game-icon.placeholder')?.textContent).toBe('O');
+        // and Demo, for the game that can be played
+        const demo = screen.getAllByRole('link', { name: '試玩 Cosmic Cascade' });
+        expect(demo).toHaveLength(1);
+        expect(demo[0].getAttribute('href')).toBe('/demo/cosmic-cascade');
         // nothing is launched before Play
         expect(f.calls.some((c) => c.url.endsWith('/launch'))).toBe(false);
+    });
+
+    it('a visitor sees the showcase: Play leads to signing in, Demo needs none', async () => {
+        const { balance: _, ...showcase } = lobby;
+        const f = fakeFetch(() => ({ status: 200, body: { data: showcase } }));
+        const api = createApi(config, new MemStore(), f.fn); // no session
+        render(
+            <AppProvider api={api} config={config}>
+                <I18nProvider lang="zh-TW">
+                    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+                        <MemoryRouter>
+                            <Lobby />
+                        </MemoryRouter>
+                    </QueryClientProvider>
+                </I18nProvider>
+            </AppProvider>,
+        );
+        expect(await screen.findByText('歡迎來到 Slot Demo')).toBeTruthy();
+        const play = await screen.findAllByRole('link', { name: '開始遊戲' });
+        expect(play[0].getAttribute('href')).toBe('/login');
+        expect(screen.getByRole('link', { name: '試玩 Cosmic Cascade' }).getAttribute('href')).toBe('/demo/cosmic-cascade');
+        expect(screen.getByText('Hello')).toBeTruthy();
+        // the public showcase, with no token; never the player's lobby
+        expect(f.calls.map((c) => [c.url, c.auth])).toEqual([['http://platform/api/platform/v1/games', null]]);
     });
 
     it('falls back to the initial when the icon fails, and tries a new icon again', () => {

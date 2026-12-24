@@ -82,12 +82,17 @@ func NewRoundTxView(t *entity.RoundTx) *RoundTxView {
 	return v
 }
 
-// LobbyView is a player's lobby: the listed games, the announcements shown
-// now and the balance.
-type LobbyView struct {
+// ShowcaseView is what the lobby shows anyone, signed in or not: the listed
+// games and the announcements shown now.
+type ShowcaseView struct {
 	Games         []*LobbyGameView         `json:"games"`
 	Announcements []*LobbyAnnouncementView `json:"announcements"`
-	Balance       int64                    `json:"balance"`
+}
+
+// LobbyView is a player's lobby: the showcase and the balance.
+type LobbyView struct {
+	ShowcaseView
+	Balance int64 `json:"balance"`
 }
 
 type LobbyGameView struct {

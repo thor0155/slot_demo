@@ -35,6 +35,20 @@ func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().Wi
 // Lobby returns what a player's lobby shows: the listed games, the
 // announcements shown now and the player's balance.
 func (s *Service) Lobby(ctx context.Context, userID uint64) (*model.LobbyView, error) {
+	sh, err := s.Showcase(ctx)
+	if err != nil {
+		return nil, err
+	}
+	w, err := s.wallets.Get(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return &model.LobbyView{ShowcaseView: *sh, Balance: w.Balance}, nil
+}
+
+// Showcase returns what the lobby shows anyone, signed in or not: the listed
+// games and the announcements shown now.
+func (s *Service) Showcase(ctx context.Context) (*model.ShowcaseView, error) {
 	games, err := s.dao.ListGames(s.db(ctx), false)
 	if err != nil {
 		return nil, err
@@ -44,12 +58,8 @@ func (s *Service) Lobby(ctx context.Context, userID uint64) (*model.LobbyView, e
 	if err != nil {
 		return nil, err
 	}
-	w, err := s.wallets.Get(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := &model.LobbyView{Games: make([]*model.LobbyGameView, len(games)),
-		Announcements: make([]*model.LobbyAnnouncementView, len(anns)), Balance: w.Balance}
+	out := &model.ShowcaseView{Games: make([]*model.LobbyGameView, len(games)),
+		Announcements: make([]*model.LobbyAnnouncementView, len(anns))}
 	for i, g := range games {
 		out.Games[i] = model.NewLobbyGameView(g)
 	}

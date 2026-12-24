@@ -22,7 +22,9 @@ export default function Login() {
     const { t, lang } = useI18n();
     const { api, afterSignIn } = useApp();
     const navigate = useNavigate();
-    const state = useLocation().state as { expired?: boolean; reset?: boolean } | null;
+    const state = useLocation().state as { expired?: boolean; reset?: boolean; next?: string } | null;
+    // where signing in goes: a game the visitor pressed Play on, or the lobby
+    const home = state?.next?.startsWith('/play/') ? state.next : '/';
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [mfaToken, setMfaToken] = useState('');
@@ -46,7 +48,7 @@ export default function Login() {
                 navigate('/member/security', { replace: true, state: { totpReset: true } });
             } else if (r.tokens) {
                 api.session.set(r.tokens);
-                navigate('/', { replace: true });
+                navigate(home, { replace: true });
             }
         } catch (err) {
             // right password, unverified email: send a new code and verify here
@@ -63,7 +65,7 @@ export default function Login() {
         const factor = recovery ? { recovery_code: code.trim() } : { code: code.trim() };
         const pair = await api.auth.loginMfa(mfaToken, factor);
         // after a recovery code, straight to replacing the lost authenticator
-        const next = recovery ? '/member/security' : '/';
+        const next = recovery ? '/member/security' : home;
         afterSignIn.current = next;
         api.session.set(pair);
         navigate(next, { replace: true });

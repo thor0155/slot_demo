@@ -128,7 +128,7 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 
 | 方法 | 路徑 | Body → 回應 |
 |---|---|---|
-| POST | `/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang}`：使用掉一個啟動 token，並把玩家與遊戲商建立關聯 |
+| POST | `/launch/redeem` | `{token}` → `{user_id, tv, game_code, lang, demo}`：使用掉一個啟動 token，並把玩家與遊戲商建立關聯。試玩啟動回 `demo: true`，沒有 `user_id`（見下方） |
 | GET | `/wallets/:uid` | `{user_id, balance}` |
 | POST | `/rounds/debit` | `{user_id, game_code, round_id, tx_id, amount}` → `{tx_id, balance, entry_id}`：扣注 |
 | POST | `/rounds/credit` | `{user_id, game_code, round_id, tx_id, amount, final}` → 同上：派彩，`final` 結束這一局 |
@@ -140,6 +140,8 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 | PUT | `/games/:code/info` | `{rtp_bp, volatility, max_win_x, description: {en, zh-TW}}` → 遊戲（含 `info`）：設定[遊戲資訊](#遊戲資訊) |
 
 金額呼叫與其規則（以 `tx_id`、`round_id` 冪等、撤銷先於扣注、已結束的局）見 [10-platform.zh-TW.md](10-platform.zh-TW.md#扣款派彩與撤銷)。金額為 int64 的分；`user_id` 是字串。回應使用一般的封裝格式（`{data}` 或 `{error: {code, message}}`，見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md)）。
+
+**試玩啟動。** 平台網站對每款上架遊戲都提供試玩，訪客也可以玩（[11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#試玩)）。它的 token 兌換結果是 `{demo: true, game_code, lang}`，沒有玩家、沒有 token 版本，也不建立任何關聯。遊戲商用自己的虛擬幣進行遊戲，且不得為它呼叫任何錢包或局的 API：沒有玩家可以呼叫。平台目前還沒有逐款遊戲的試玩開關，因此不提供試玩的遊戲商，應對試玩 session 回一個客戶端會顯示的錯誤。
 
 **重試。** 4xx 表示呼叫被拒絕、沒有寫入任何東西：用同樣的呼叫重試會得到同樣的回應。逾時、網路錯誤或 5xx 表示結果未知：以同一個 `tx_id` 重試直到有回應，或撤銷該筆扣注。
 

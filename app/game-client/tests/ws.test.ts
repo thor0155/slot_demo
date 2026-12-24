@@ -226,3 +226,18 @@ test('BalanceUpdate is forwarded', () => {
     sockets[0].push(MsgType.BalanceUpdate, { balance: 5000, reason: 'deposit', ref_id: '1' });
     assert.equal(bal, 5000);
 });
+
+test('demoRefill: sent once welcomed, not before; the answer is a BalanceUpdate', () => {
+    const gs = newSocket();
+    const got: unknown[] = [];
+    gs.onBalance = (b) => got.push(b);
+    gs.start();
+    sockets[0].open();
+    gs.demoRefill(); // not welcomed yet: nothing to send
+    assert.deepEqual(sockets[0].types(), [MsgType.Hello]);
+    sockets[0].push(MsgType.Welcome, { ...welcome, user_id: '', demo: true });
+    gs.demoRefill();
+    assert.deepEqual(sockets[0].types(), [MsgType.Hello, MsgType.DemoRefill]);
+    sockets[0].push(MsgType.BalanceUpdate, { balance: 1_000_000, reason: 'demo_refill', ref_id: '' });
+    assert.deepEqual(got, [{ balance: 1_000_000, reason: 'demo_refill', ref_id: '' }]);
+});

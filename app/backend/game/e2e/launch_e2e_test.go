@@ -19,6 +19,7 @@ type gameSession struct {
 	UserID    string `json:"user_id"`
 	GameCode  string `json:"game_code"`
 	Lang      string `json:"lang"`
+	Demo      bool   `json:"demo"`
 }
 
 // launch asks platform for a launch URL, as the platform site does, and

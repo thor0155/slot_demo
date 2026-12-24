@@ -144,3 +144,83 @@ func TestLaunchRefusals(t *testing.T) {
 		Status: platformv1.GameStatus_GAME_STATUS_ACTIVE, LaunchUrl: "javascript:alert(1)"})
 	requireRefused(t, err, codes.InvalidArgument, errorx.ErrorCodeInvalidRequest)
 }
+
+// demoLaunch asks for a demo launch with no sign-in.
+func demoLaunch(t *testing.T, code string, body any) e2ekit.Resp {
+	t.Helper()
+	return e2ekit.Call(t, "POST", e2ekit.PlatformURL+"/api/platform/v1/games/"+code+"/demo", body, nil)
+}
+
+// A demo launch needs no sign-in, and its ticket has no player: redeeming
+// it links no one to the provider.
+func TestDemoLaunch(t *testing.T) {
+	s := newStage(t)
+	r := demoLaunch(t, s.game, map[string]any{"lang": "zh-TW"})
+	require.Equal(t, 200, r.Status, "%s", r.Raw)
+	var v launchView
+	r.Into(t, &v)
+	u, err := url.Parse(v.URL)
+	require.NoError(t, err)
+	require.Equal(t, "localhost:5173", u.Host, "launch url")
+	require.Equal(t, "zh-TW", u.Query().Get("lang"), "launch url")
+	token := u.Query().Get("launch")
+
+	resp := s.redeem(t, token)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	var tk struct {
+		ticket
+		Demo bool `json:"demo"`
+	}
+	resp.Into(t, &tk)
+	require.True(t, tk.Demo, "ticket: %s", resp.Raw)
+	require.Empty(t, tk.UserID, "ticket")
+	require.Zero(t, tk.TokenVersion, "ticket")
+	require.Equal(t, s.game, tk.GameCode, "ticket")
+	require.Equal(t, "zh-TW", tk.Lang, "ticket")
+	// single use, like any launch token
+	resp = s.redeem(t, token)
+	require.Equal(t, 401, resp.Status, "%s", resp.Raw)
+
+	// a real launch ticket carries no demo flag
+	_, realToken := launchToken(t, e2ekit.NewPlayer(t, "platform"), s.game, nil)
+	resp = s.redeem(t, realToken)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	require.NotContains(t, string(resp.Raw), `"demo"`)
+}
+
+func TestDemoLaunchRefusals(t *testing.T) {
+	resp := demoLaunch(t, game, map[string]any{"lang": "fr"})
+	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
+	resp = demoLaunch(t, "no-such-game", nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+
+	code, put := testGame(t)
+	put(platformv1.GameStatus_GAME_STATUS_MAINTENANCE, "https://games.example/e2e")
+	resp = demoLaunch(t, code, nil)
+	require.Equal(t, 503, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "Maintenance", resp.Error.Code)
+	put(platformv1.GameStatus_GAME_STATUS_HIDDEN, "https://games.example/e2e")
+	resp = demoLaunch(t, code, nil)
+	require.Equal(t, 404, resp.Status, "%s", resp.Raw)
+}
+
+// The lobby's games and announcements, for anyone: no sign-in, no balance.
+func TestShowcase(t *testing.T) {
+	s := newStage(t)
+	resp := e2ekit.Call(t, "GET", e2ekit.PlatformURL+"/api/platform/v1/games", nil, nil)
+	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
+	var v struct {
+		Games []struct {
+			Code string `json:"code"`
+		} `json:"games"`
+		Announcements []any `json:"announcements"`
+	}
+	resp.Into(t, &v)
+	found := false
+	for _, g := range v.Games {
+		found = found || g.Code == s.game
+	}
+	require.True(t, found, "the stage's game is listed: %s", resp.Raw)
+	require.NotNil(t, v.Announcements)
+	require.NotContains(t, string(resp.Raw), `"balance"`)
+}

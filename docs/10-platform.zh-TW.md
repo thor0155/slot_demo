@@ -147,7 +147,16 @@ worker 在啟動時及每 `PLATFORM_REPORT_INTERVAL`（5 分鐘）由帳變重�
 | GET | `/api/platform/v1/rounds` | 自己的局紀錄，新到舊：`{id, game_code, round_id, status, bet, win, balance_after, created_at}`。`page`、`size`、`from`、`to` |
 | POST | `/api/platform/v1/games/:code/launch` | `{lang}` → `{url, expires_in}`：遊戲的啟動網址，帶一次性 token（見 [11-platform-web.zh-TW.md](11-platform-web.zh-TW.md#遊戲啟動)） |
 
-`GET /api/platform/v1/games/:code/icon?v=` 不需要 token：已上架遊戲的圖示（隱藏或沒有圖示的遊戲回 `404`），`v` 是目前版本時可永久快取。
+公開，不需要 token：
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/platform/v1/games` | `{games, announcements}`：不含餘額的大廳，給尚未登入的訪客 |
+| POST | `/api/platform/v1/games/:code/demo` | `{lang}` → `{url, expires_in}`：[試玩](11-platform-web.zh-TW.md#試玩)用的啟動網址，使用虛擬幣。拒絕的情況與啟動相同（`404 NotFound`、`503 Maintenance`）；每個 IP 每分鐘最多 30 次（`429 TooManyRequests`） |
+
+`platform.rateLimitMultiplier`（`PLATFORM_RATE_LIMIT_MULTIPLIER`）會放大這個限制；預設為 1，docker-compose 與 auth 一樣設為 20。
+
+`GET /api/platform/v1/games/:code/icon?v=` 同樣不需要 token：已上架遊戲的圖示（隱藏或沒有圖示的遊戲回 `404`），`v` 是目前版本時可永久快取。
 
 內部 API，僅供 payment、admin 與 `platformctl` 使用：gRPC package `slotdemo.platform.v1`（[proto/slotdemo/platform/v1](../app/backend/proto/slotdemo/platform/v1)），port 9090（`go run`：9087），需要內部 token（錯誤或缺少時回 `PermissionDenied`）。Gateway 不會路由到它，platform 也不再提供 `/internal` HTTP 路由。遊戲商（包含我們自己的）改用遊戲商 API（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md#api)）。慣例見 [07-protocol.zh-TW.md](07-protocol.zh-TW.md#內部-grpc-api)。
 

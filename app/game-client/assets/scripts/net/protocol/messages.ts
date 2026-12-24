@@ -11,6 +11,7 @@ export const MsgType = {
     Pong: 4,
     SpinRequest: 10,
     SpinResult: 11,
+    DemoRefill: 12,
     BalanceUpdate: 20,
     Kicked: 30,
     Error: 99,
@@ -32,10 +33,13 @@ export interface GameState {
 }
 
 export interface Welcome {
+    /** Empty in demo play. */
     user_id: string;
     balance: number;
     games_state: GameState[] | null;
     server_time: number;
+    /** Demo play: virtual demo credits, no bet history (docs/02-game-service.md#demo-play). */
+    demo?: boolean;
 }
 
 export interface SpinRequest {
@@ -94,7 +98,8 @@ export interface SpinResult {
 
 export interface BalanceUpdate {
     balance: number;
-    reason: 'deposit' | 'admin_adjust' | 'bonus' | 'bet_rollback' | 'payout';
+    /** demo_refill: demo credits refilled (demo play only). */
+    reason: 'deposit' | 'admin_adjust' | 'bonus' | 'bet_rollback' | 'payout' | 'demo_refill';
     ref_id: string;
 }
 
