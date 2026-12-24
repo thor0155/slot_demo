@@ -30,8 +30,11 @@ export default async function (page) {
   await u.see('Welcome to Cosmic Cascade', 'the intro');
   // the loading screen covers the slot until the intro is up, then fades
   if (await page.eval('window.slotDemo.views.covered')) throw new Error('the loading screen stayed over the intro');
-  await page.wait(600);
-  if (await page.eval('window.slotDemo.views.overlay.children.some((c) => c.name === "Cover")')) throw new Error('the loading screen did not go');
+  for (let i = 0; ; i++) { // a 0.4 s fade, driven by frames: poll, with a limit
+    if (!(await page.eval('window.slotDemo.views.overlay.children.some((c) => c.name === "Cover")'))) break;
+    if (i >= 25) throw new Error('the loading screen did not go');
+    await page.wait(200);
+  }
   await u.see('Pay anywhere', 'the first intro card');
   await page.shot('intro');
   await u.click("Don't show again");
