@@ -82,6 +82,63 @@ tasks:
     cmds:
       - go run ./cmd/providercheck {{.CLI_ARGS}}
 
+  release:
+    desc: "Publish a release end to end, e.g. task release TAG=v0.11.5: checks this machine (Windows or macOS with Cocos Creator, client:check) and its Docker Hub push access (client:hub:check), builds and tests the game client, tags the current commit of main and pushes the tag, waits for release.yml (every check and end-to-end suite, then the backend and web images to Docker Hub), then pushes the game client image. NOTES=true also creates the GitHub release, UPGRADE=true then runs k8s:upgrade"
+    requires:
+      vars: [TAG]
+    vars:
+      NOTES: '{{.NOTES | default "false"}}'
+      UPGRADE: '{{.UPGRADE | default "false"}}'
+    preconditions:
+      - sh: '{{if regexMatch "^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$" .TAG}}true{{else}}false{{end}}'
+        msg: "TAG is not a SemVer tag: pass TAG=vMAJOR.MINOR.PATCH (or -rc.N for a pre-release), see docs/08-infrastructure.md"
+      - sh: test "$(git rev-parse --abbrev-ref HEAD)" = main
+        msg: "a release is tagged on main: git switch main"
+      - sh: test -z "$(git status --porcelain)"
+        msg: "the working tree has changes: commit or stash them, the client image would not match the tag"
+      - sh: git fetch --quiet origin main && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+        msg: "the current commit is not origin/main: the release tags it, so git pull (or push) first"
+      - sh: "! git rev-parse --quiet --verify refs/tags/{{.TAG}} >/dev/null && test -z \"$(git ls-remote --tags origin refs/tags/{{.TAG}})\""
+        msg: "the tag {{.TAG}} exists already: pick the next version"
+      - sh: gh auth status >/dev/null 2>&1
+        msg: "gh is not signed in: gh auth login"
+      # release.yml pushes the backend and web images with these secrets
+      - sh: >-
+          names=$(gh secret list --json name --jq '.[].name') &&
+          echo "$names" | grep -qx DOCKERHUB_USERNAME && echo "$names" | grep -qx DOCKERHUB_TOKEN
+        msg: "the repository has no DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets for release.yml: gh secret set them (a Docker Hub access token with read and write access)"
+    cmds:
+      # this machine must build the client (Windows or macOS with Cocos
+      # Creator) before anything runs
+      - task: client:check
+      # Docker Hub takes this machine's push of the game client image, the
+      # last step: checked before anything is tagged
+      - task: client:hub:check
+      # the client first: CI cannot build it, so a broken client stops the
+      # release before anything is tagged (its type check needs the build's temp/)
+      - task: client:build
+      - task: client:test
+      - git tag {{.TAG}}
+      - git push origin {{.TAG}}
+      # release.yml: ci.yml on the tag, then the tested images to Docker Hub;
+      # its run shows up a few seconds after the push
+      - |
+        id=""; tries=0
+        while [ -z "$id" ] && [ $tries -lt 30 ]; do
+          [ $tries -gt 0 ] && sleep 2
+          id=$(gh run list --workflow release.yml --branch {{.TAG}} --event push --limit 1 --json databaseId --jq '.[0].databaseId')
+          tries=$((tries + 1))
+        done
+        [ -n "$id" ] || { echo "no release.yml run for {{.TAG}} after a minute: see gh run list --workflow release.yml"; exit 1; }
+        gh run watch "$id" --exit-status --interval 30 > /dev/null || { echo "release.yml failed for {{.TAG}}: gh run view $id --log-failed; the tag stays, fix and release the next version"; exit 1; }
+        echo "release.yml succeeded: https://github.com/$(gh repo view --json nameWithOwner --jq .nameWithOwner)/actions/runs/$id"
+      - task: client:release
+        vars: { VERSION: "{{.TAG}}", BUILD: "false" }
+      - cmd: gh release create {{.TAG}} --verify-tag --generate-notes {{if contains "-" .TAG}}--prerelease{{end}}
+        if: '{{eq .NOTES "true"}}'
+      - task: k8s:upgrade
+        if: '{{eq .UPGRADE "true"}}'
+
   provider:check:slotdemo:
     desc: Check our own game, provider slotdemo, against the local stack (credential, game, callback endpoint)
     dir: "{{.BACKEND_DIR}}/pkg"

@@ -4,8 +4,12 @@ version: "3"
 
 vars:
   CLIENT_DIR: "{{.APP_DIR}}/game-client"
-  # Cocos Creator 3.8 editor binary (installed with Cocos Dashboard)
-  COCOS_CREATOR: '{{.COCOS_CREATOR | default "C:/ProgramData/cocos/editors/Creator/3.8.4/CocosCreator.exe"}}'
+  # the editor version of the project (package.json's creator.version)
+  CREATOR_VERSION: 3.8.4
+  # Cocos Creator's editor binary where Cocos Dashboard installs it; the
+  # editor exists only for Windows and macOS
+  COCOS_CREATOR_DEFAULT: '{{if eq OS "darwin"}}/Applications/Cocos/Creator/{{.CREATOR_VERSION}}/CocosCreator.app/Contents/MacOS/CocosCreator{{else}}C:/ProgramData/cocos/editors/Creator/{{.CREATOR_VERSION}}/CocosCreator.exe{{end}}'
+  COCOS_CREATOR: '{{.COCOS_CREATOR | default .COCOS_CREATOR_DEFAULT}}'
   # assets/scenes/Main.scene
   START_SCENE: ee84b894-3327-4eb0-9586-c73467377609
   # Docker Hub namespace of the release images (.github/workflows/release.yml)
@@ -38,10 +42,29 @@ tasks:
     cmds:
       - npm run test:e2e
 
+  check:
+    desc: "Check that this machine can build the client: Windows or macOS, and Cocos Creator {{.CREATOR_VERSION}} at COCOS_CREATOR"
+    dir: "{{.CLIENT_DIR}}"
+    preconditions:
+      - sh: '{{if or (eq OS "windows") (eq OS "darwin")}}true{{else}}false{{end}}'
+        msg: "the client builds only on Windows or macOS ({{OS}} here): Cocos Creator has no editor for it"
+      - sh: test -f "{{.COCOS_CREATOR}}"
+        msg: "Cocos Creator is not at {{.COCOS_CREATOR}}: install {{.CREATOR_VERSION}} with Cocos Dashboard, or pass COCOS_CREATOR= the editor's binary"
+      - sh: >-
+          grep -q '"version": "{{.CREATOR_VERSION}}"' package.json
+        msg: "package.json's creator.version is not {{.CREATOR_VERSION}}: update CREATOR_VERSION in resources/taskfiles/client.yaml"
+    cmds:
+      - echo "Cocos Creator {{.CREATOR_VERSION}} found on {{OS}} at {{.COCOS_CREATOR}}"
+
+  hub:check:
+    desc: "Check that the Docker Hub sign-in may push the game client image (IMAGE_NAMESPACE/slot-demo-game-client), without pushing"
+    cmds:
+      - bash resources/scripts/hub-push-check.sh "{{.IMAGE_NAMESPACE}}/slot-demo-game-client"
+
   build:
     desc: "Build the web client with the Cocos CLI into build/web-mobile (needs a desktop session; COCOS_CREATOR overrides the editor path; -- debug=true for a debug build)"
     dir: "{{.CLIENT_DIR}}"
-    deps: [install]
+    deps: [install, check]
     cmds:
       # The Cocos CLI exits with 36 on success.
       - mkdir -p temp
@@ -54,9 +77,10 @@ tasks:
         echo "built build/web-mobile"
 
   release:
-    desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag)"
+    desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag; BUILD=false keeps the build/web-mobile of this commit)"
     vars:
       VERSION: "{{.VERSION | default .RELEASE_VERSION}}"
+      BUILD: '{{.BUILD | default "true"}}'
       REPO: "{{.IMAGE_NAMESPACE}}/slot-demo-game-client"
     preconditions:
       - sh: test -n "{{.VERSION}}"
@@ -69,9 +93,14 @@ tasks:
           --json conclusion --jq '.[0].conclusion')" = success
         msg: "release.yml has not succeeded for {{.VERSION}} (gh run list --workflow release.yml): wait for it or fix it first"
     cmds:
+      # the push is the last step: a sign-in that may not push stops it
+      # before the build
+      - task: hub:check
       # The Cocos build needs a GUI, so CI cannot build this image;
-      # release.yml pushes every other image for the same tag.
+      # release.yml pushes every other image for the same tag. task release
+      # built it already on the same clean commit, before tagging.
       - task: build
+        if: '{{eq .BUILD "true"}}'
       - docker build -t "{{.REPO}}:{{.VERSION}}" {{.CLIENT_DIR}}
       - docker push "{{.REPO}}:{{.VERSION}}"
       # latest follows the newest release: the highest tag that is not a

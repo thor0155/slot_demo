@@ -116,7 +116,7 @@ Run `task --list` for every task. [docs/08-infrastructure.md](docs/08-infrastruc
 
 ### Release
 
-Pushing a `v*` tag runs every check and the end-to-end suites, then pushes the tested images to Docker Hub (`thorlin/slot-demo-*`). The game client image is built on a developer machine, since the Cocos build needs a GUI: `task client:release` on the tag's checkout. See [docs/08-infrastructure.md](docs/08-infrastructure.md#ci-github-actions).
+Pushing a `v*` tag runs every check and the end-to-end suites, then pushes the tested images to Docker Hub (`thorlin/slot-demo-*`). The game client image is built on a developer machine, since the Cocos build needs a GUI. `task release TAG=vX.Y.Z` runs the whole pipeline from `main`: builds and tests the client, tags and pushes, waits for the workflow, then pushes the client image (`UPGRADE=true` then runs `k8s:upgrade`). See [docs/08-infrastructure.md](docs/08-infrastructure.md#ci-github-actions).
 
 ## Endpoints
 
