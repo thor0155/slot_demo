@@ -31,6 +31,26 @@ export class Store {
         return () => this.listeners.delete(fn);
     }
 
+    /** Resolves true once pred holds (now or later), false when ms pass first. */
+    when(pred: (s: StoreState) => boolean, ms: number): Promise<boolean> {
+        return new Promise((done) => {
+            let finished = false;
+            let off = () => {};
+            const finish = (ok: boolean) => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timer);
+                off();
+                done(ok);
+            };
+            const timer = setTimeout(() => finish(false), ms);
+            off = this.subscribe((s) => {
+                if (pred(s)) finish(true);
+            });
+            if (finished) off(); // held already: subscribe called back before off was set
+        });
+    }
+
     gameState(code: string): GameState | undefined {
         return this.s.gamesState.find((g) => g.game_code === code);
     }

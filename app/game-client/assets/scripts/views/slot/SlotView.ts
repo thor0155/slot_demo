@@ -84,32 +84,46 @@ export class SlotView extends View {
         this.onDispose(() => this.ctrl.dispose());
         this.onDispose(this.ctx.store.subscribe((s) => {
             this.conn.string = s.conn === 'open' ? '' : t(s.conn === 'reconnecting' || s.conn === 'connecting' ? 'conn.reconnecting' : 'conn.offline');
+            // beside the intro, before the game starts (render() keeps it after); blank until connected
+            if (!this.last && s.conn === 'open') this.balance.string = credits(s.balance);
         }));
         this.setControlsEnabled(false);
         this.message.string = t('slot.loading');
         void this.load();
     }
 
+    /**
+     * Loads the game's rules and waits for the first connection (at most
+     * config.loading.connectWaitMs) under the loading screen, then lifts it on the intro or
+     * on a slot ready to play.
+     */
     private async load(): Promise<void> {
+        const { views, store } = this.ctx;
+        const connected = store.when((s) => s.conn === 'open', this.ctx.config.loading.connectWaitMs);
         let d: GameDetail;
         try {
             d = await this.ctx.game.gameDetail(this.ctx.session.gameCode);
         } catch (err) {
-            if (this.root.isValid) this.ctx.views.toast(errorText(errorCode(err)), 'error');
+            if (this.root.isValid) {
+                views.uncover();
+                views.toast(errorText(errorCode(err)), 'error');
+            }
             return;
         }
+        await connected;
         if (!this.root.isValid) return;
         this.detail = d;
         this.message.string = '';
         if (!this.hints.takeIntro()) {
             this.ctrl.init(d.bets, d.bets[0]);
-            return;
+        } else {
+            // the game starts (and resumes free spins) once the intro is closed
+            new IntroPanel(this.root, introCards(d), (hide) => {
+                if (hide) this.hints.hideIntro();
+                if (this.root.isValid) this.ctrl.init(d.bets, d.bets[0]);
+            });
         }
-        // the game starts (and resumes free spins) once the intro is closed
-        new IntroPanel(this.root, introCards(d), (hide) => {
-            if (hide) this.hints.hideIntro();
-            if (this.root.isValid) this.ctrl.init(d.bets, d.bets[0]);
-        });
+        views.uncover();
     }
 
     // ---- layout ----
