@@ -68,6 +68,8 @@ tasks:
     cmds:
       # The Cocos CLI exits with 36 on success.
       - mkdir -p temp
+      # a failed build leaves no record: client:release BUILD=false refuses it
+      - rm -f temp/build-commit
       - >-
         code=0;
         "{{.COCOS_CREATOR}}" --project "$(pwd)"
