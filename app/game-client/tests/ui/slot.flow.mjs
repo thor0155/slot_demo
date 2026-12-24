@@ -54,6 +54,13 @@ export default async function (page) {
   await page.shot('hint');
   await page.eval(`${view}.hintOnce('multiplier')`); // the second time: nothing new
   if ((await texts()).filter((s) => s === hint).length !== 1) throw new Error('the hint showed twice');
+  // a second feature's hint waits for the first to fade instead of replacing it
+  const freeHint = 'Free spins play by themselves. The orbs of every winning spin add to a multiplier that lasts the whole feature.';
+  await page.eval(`${view}.hintOnce('freeSpins')`);
+  if ((await texts()).includes(freeHint)) throw new Error('the free spins hint replaced the one showing');
+  for (let i = 0; i < 40 && !(await texts()).includes(freeHint); i++) await page.wait(250);
+  if (!(await texts()).includes(freeHint)) throw new Error('the free spins hint never came after the first');
+  if ((await texts()).includes(hint)) throw new Error('the first hint stayed');
 
   await u.click('Rules');
   await u.see('Pays for a total bet of 1.00');
