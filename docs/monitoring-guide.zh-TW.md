@@ -836,8 +836,8 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | Loki 裡沒有某個 pod 的日誌 | `kubectl get pods -n monitoring -l app.kubernetes.io/instance=alloy` 每個節點是否都有 Alloy 在跑；`kubectl logs -n monitoring ds/alloy -c alloy` 有沒有 `start tailing file` 這個 pod 的檔案、有沒有送出失敗的錯誤。Explore 的時間範圍是否涵蓋那段時間 |
 | Alloy 的日誌有 `entry too far behind` | Loki 拒收比同一個 stream 最新的一行早一小時以上的行。Alloy 記錄讀取位置的檔案不見時（例如節點的 `/var/lib/alloy` 被清掉），它會從頭重讀所有檔案，舊的行就會被拒收；新的行照常收得到 |
 | Explore 查詢失敗，說有 `__error__` | 算數字的查詢遇到不是 JSON 的行：在 `\| json` 後面加 `\| __error__=""` |
-| 完全沒有 trace | pod 的環境變數有 `TRACING_ACTIVE=true` 嗎（`kubectl exec deploy/platform -n slot-demo -- env`，或 ConfigMap `backend-env`）？服務啟動時有沒有記下 `tracing started`，或匯出時的 `opentelemetry` 警告？`tempo-0` 在跑嗎？10.4 以前的映像不會送 span |
-| 沒有 trace，Collector 也沒收到 | `sum(rate(otelcol_receiver_accepted_spans[5m]))` 為 0：`backend-env` 的 `TRACING_ENDPOINT` 是 Collector 的位址（`otel-collector.monitoring.svc:4317`）嗎？Collector 的 pod 就緒了嗎（`kubectl get pods -n monitoring -l app.kubernetes.io/instance=otel-collector`）？設定有錯時，它啟動時的日誌會寫出來 |
+| 完全沒有 trace | ConfigMap `backend-env` 有 `TRACING_ACTIVE=true` 嗎？pod 是在設定之後才啟動的嗎（看 `kubectl get pods -n slot-demo` 的 AGE；映像裡沒有 shell 或 `env` 可以查）？服務啟動時有沒有記下 `tracing started`，或匯出時的 `opentelemetry` 警告？`tempo-0` 在跑嗎？10.4 以前的映像不會送 span |
+| 沒有 trace，Collector 也沒收到 | `sum(rate(otelcol_receiver_accepted_spans[5m]))` 為 0：ConfigMap `backend-env` 的 `TRACING_ENDPOINT` 是 Collector 的位址（`otel-collector.monitoring.svc:4317`）嗎？pod 是在改了之後才啟動的嗎？pod 只在啟動時讀取：`task k8s:apply` 改到 `backend-env` 時會重啟服務，但手動改 ConfigMap 後要執行 `kubectl rollout restart -n slot-demo deployment -l app.kubernetes.io/part-of=slot-demo`。Collector 的 pod 就緒了嗎（`kubectl get pods -n monitoring -l app.kubernetes.io/instance=otel-collector`）？設定有錯時，它啟動時的日誌會寫出來 |
 | Collector 收到 span，Tempo 卻沒有 | `otelcol_exporter_send_failed_spans` 持續增加、佇列越來越滿：`tempo-0` 在跑嗎？Tempo 的 NetworkPolicy 有讓 Collector 連進去嗎？`kubectl logs -n monitoring deploy/otel-collector` 會寫出匯出的錯誤 |
 | 沒有 Service Graph，也沒有 span 指標 | Prometheus 有抓到 Collector 嗎（`up{job="otel-collector"}`，兩個 port 都要）？connector 每 15 秒輸出一次，而服務拓樸需要一次呼叫的 client 與 server 兩個 span |
 | 新的 trace 搜尋不到 | trace 結束約一分鐘後 Tempo 才會列出；用 id 開啟則立刻看得到。把時間範圍放寬 |

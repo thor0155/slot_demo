@@ -198,13 +198,23 @@ tasks:
       # the services and sites, which k8s:upgrade restarts; not the data
       # stores (Redis and Mailpit keep their data in memory)
       APPS: app.kubernetes.io/part-of=slot-demo,app.kubernetes.io/name notin (redis,mailpit)
+      # the services that read backend-env
+      BACKENDS: app.kubernetes.io/name in (auth,game,admin,payment,platform)
     cmds:
       - task: envoy:install
       # a Job's pod template is immutable: onboard again from a new Job
       - kubectl delete job -n {{.NS}} platform-onboard --ignore-not-found
       # everything but the onboarding Job, which runs once the services are
       # ready, so it never reaches an old or starting platform
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -"
+      # the services read backend-env as environment variables, taken when a
+      # pod starts: when the apply changes it (a new TRACING_ENDPOINT, say),
+      # their running pods restart, or they would go on with the old values
+      - |
+        out=$({{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | {{.FILL_DOMAIN}} | kubectl apply -l 'app.kubernetes.io/name!=platform-onboard' -f -)
+        echo "$out"
+        if [ "{{.RESTART}}" != true ] && echo "$out" | grep -q '^configmap/backend-env configured'; then
+          kubectl rollout restart -n {{.NS}} deployment -l '{{.BACKENDS}}'
+        fi
       # k8s:upgrade: a Deployment whose manifest did not change keeps its
       # pods; restarted, they pull the new release's latest images (after the
       # apply, so they start with its configuration)
