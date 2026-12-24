@@ -55,7 +55,10 @@ type Weighted[T any] struct {
 
 // Model is the complete math configuration of the game.
 type Model struct {
-	Code     string
+	Code string
+	// Version is the math model's version, shown on the game's rules screen:
+	// raise it whenever the pays, weights or features change.
+	Version  string
 	MinCount int // identical symbols needed anywhere on the grid to win
 	// Pays: symbol → pay for counts [MinCount.., 10.., 12+], in hundredths of
 	// the total bet (25 = 0.25×).
@@ -82,6 +85,7 @@ const orbCell = Cell(orbBase)
 // cmd/rtpsim for an RTP of about 96%.
 var CosmicCascade = &Model{
 	Code:     "cosmic-cascade",
+	Version:  "1.0.0",
 	MinCount: 8,
 	Pays: map[Symbol][3]int64{
 		Star:          {1000, 2500, 5000},

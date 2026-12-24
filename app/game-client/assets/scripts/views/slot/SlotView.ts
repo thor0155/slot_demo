@@ -1,7 +1,7 @@
 // The slot screen of Cosmic Cascade: grid, win meter, bet, spin / auto /
-// turbo, free spins and the paytable. SlotController decides the flow; this
+// turbo, free spins and the rules. SlotController decides the flow; this
 // view lays it out and plays results back.
-import { Label, Node, tween, UIOpacity, UITransform } from 'cc';
+import { Label, Node, tween, UIOpacity } from 'cc';
 
 import type { GameDetail } from '../../api/gameApi';
 import type { AppContext } from '../../core/context';
@@ -13,10 +13,10 @@ import type { SpinResult } from '../../net/protocol/messages';
 import { CELLS, playback, Step } from '../../slot/grid';
 import { AUTO_COUNTS, Banner, SlotController, Snapshot } from '../../slot/SlotController';
 import { Colors, DESIGN_H, DESIGN_W, FontSize } from '../../ui/theme';
-import { blocker, button, drawBox, label, makeNode, panel, setPos, UIButton } from '../../ui/widgets';
+import { button, drawBox, label, makeNode, panel, setPos, UIButton } from '../../ui/widgets';
 import { GridView } from './GridView';
 import { HistoryPanel } from './HistoryPanel';
-import { SYMBOL_NAMES, symbolNode } from './symbols';
+import { RulesPanel } from './RulesPanel';
 
 const COL_X = 345; // centre of the control column
 
@@ -35,7 +35,7 @@ export class SlotView extends View {
     private betLabel!: Label;
     private back!: UIButton;
     private langBtn!: UIButton;
-    private paytable!: UIButton;
+    private rules!: UIButton;
     private history!: UIButton;
     private minus!: UIButton;
     private plus!: UIButton;
@@ -114,8 +114,8 @@ export class SlotView extends View {
         setPos(this.balance.node, 60, -13);
         this.history = button(bar, t('slot.history'), 130, 46, () => new HistoryPanel(this.ctx, this.root), 'secondary', FontSize.small);
         setPos(this.history.node, DESIGN_W / 2 - 390, 0);
-        this.paytable = button(bar, t('slot.paytable'), 130, 46, () => this.showPaytable(), 'secondary', FontSize.small);
-        setPos(this.paytable.node, DESIGN_W / 2 - 250, 0);
+        this.rules = button(bar, t('slot.rules'), 130, 46, () => this.showRules(), 'secondary', FontSize.small);
+        setPos(this.rules.node, DESIGN_W / 2 - 250, 0);
         const lang = button(bar, t('lang.switch'), 80, 46, () => this.ctx.nav.toggleLang(), 'secondary', FontSize.small);
         setPos(lang.node, DESIGN_W / 2 - 130, 0);
         // switching language rebuilds the view, so it is locked like Back during spins
@@ -171,7 +171,7 @@ export class SlotView extends View {
     }
 
     private setControlsEnabled(on: boolean): void {
-        for (const b of [this.minus, this.plus, this.spinBtn, ...this.autoBtns, this.turbo, this.paytable]) b.setEnabled(on);
+        for (const b of [this.minus, this.plus, this.spinBtn, ...this.autoBtns, this.turbo, this.rules]) b.setEnabled(on);
     }
 
     private render(s: Snapshot): void {
@@ -187,7 +187,7 @@ export class SlotView extends View {
         this.back.setEnabled(!s.locked);
         this.history.setEnabled(!s.locked);
         this.langBtn.setEnabled(!s.locked);
-        this.paytable.setEnabled(this.detail !== null);
+        this.rules.setEnabled(this.detail !== null);
         this.turbo.setEnabled(true);
         this.turbo.setText(t(s.turbo ? 'slot.turboOn' : 'slot.turboOff'));
         if (s.auto > 0) {
@@ -268,58 +268,10 @@ export class SlotView extends View {
         });
     }
 
-    // ---- paytable ----
-
-    private showPaytable(): void {
+    /** The rules pages, at the bet being played (a free spin's is the one that triggered it). */
+    private showRules(): void {
         const d = this.detail;
         if (!d) return;
-        const bet = this.last?.free?.bet ?? this.last?.bet ?? d.bets[0];
-        const layer = makeNode('Paytable', this.root, DESIGN_W, DESIGN_H);
-        blocker(layer, DESIGN_W, DESIGN_H);
-        const box = panel(layer, 1040, 640);
-        const title = label(box, t('pay.title'), { size: FontSize.heading, bold: true, width: 600 });
-        setPos(title.node, 0, 280);
-        const sub = label(box, t('pay.forBet', { bet: credits(bet) }), { size: FontSize.small, color: Colors.textDim, width: 600 });
-        setPos(sub.node, 0, 246);
-
-        const m = d.min_count;
-        const heads = [t('pay.symbol'), `${m}–${m + 1}`, `${m + 2}–${m + 3}`, `${m + 4}+`];
-        const cols = [-400, -230, -120, -10];
-        heads.forEach((h, i) => {
-            const l = label(box, h, { size: FontSize.small, color: Colors.textDim, width: 120 });
-            setPos(l.node, cols[i], 205);
-        });
-        const paying = d.symbols.filter((s) => s.pays && s.pays.length === 3).reverse(); // highest first
-        paying.forEach((s, row) => {
-            const y = 165 - row * 46;
-            const icon = symbolNode(box, s.id, 42);
-            setPos(icon, cols[0] - 40, y);
-            const name = label(box, SYMBOL_NAMES[s.id] ?? s.name, { size: FontSize.small, align: 'left', width: 100 });
-            setPos(name.node, cols[0] - 12, y);
-            s.pays!.forEach((p, i) => {
-                const l = label(box, credits(Math.floor((bet * p) / 100)), { size: FontSize.small, width: 110 });
-                setPos(l.node, cols[i + 1], y);
-            });
-        });
-
-        const pays = Object.keys(d.scatter_pays).map(Number).sort((a, b) => a - b);
-        const payText = pays.map((k, i) => `${k}${i === pays.length - 1 ? '+' : ''} → ×${d.scatter_pays[String(k)]}`).join(', ');
-        const rules = [
-            t('pay.rules1', { n: m }),
-            t('pay.rules2'),
-            t('pay.rules3', { pays: payText, n: d.free_spins, m: d.retrigger_spins }),
-            t('pay.rules4', { x: d.max_win_x, rtp: (d.rtp * 100).toFixed(0) }),
-        ];
-        let y = 190;
-        for (const r of rules) {
-            const l = label(box, r, { size: FontSize.small, color: Colors.text, width: 430, wrap: true, align: 'left' });
-            const tr = l.node.getComponent(UITransform)!;
-            tr.setAnchorPoint(0, 1); // laid out from the top
-            l.node.setPosition(70, y, 0);
-            l.updateRenderData(true);
-            y -= tr.height + 18;
-        }
-        const close = button(box, t('common.ok'), 200, 52, () => layer.destroy());
-        setPos(close.node, 0, -280);
+        new RulesPanel(this.root, d, this.last?.free?.bet ?? this.last?.bet ?? d.bets[0]);
     }
 }
