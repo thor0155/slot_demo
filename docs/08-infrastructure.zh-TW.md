@@ -360,9 +360,9 @@ task release TAG=v0.6.0 NOTES=true UPGRADE=true    # 另外建 GitHub Release，
 
 1. `client:check`：這台電腦是 Windows 或 macOS（Cocos Creator 沒有其他平台的編輯器），且 `COCOS_CREATOR` 有 Cocos Creator，版本與客戶端 `package.json` 相同。`client:build` 也會做同樣的檢查。接著是 `client:hub:check`：Docker Hub 的 token 服務確實給這台電腦的登入帳號推送 `thorlin/slot-demo-game-client` 的權限（`resources/scripts/hub-push-check.sh` 像 `docker push` 一樣要一個 push token，再讀它給的權限，不會真的推送）。客戶端映像是發布的最後一次推送，所以登入帳號不能推送時，發布會在打 tag 之前就停下；`client:release` 在建置前也會檢查。
 2. `client:build` 與 `client:test`：CI 無法建置遊戲客戶端，所以客戶端有問題時，在打 tag 之前就停下。
-3. 在目前的 commit 打 tag 並推送，觸發 `release.yml`（所有檢查與端對端測試，再推送後端與網站映像）。
+3. 在目前的 commit 打 tag 並推送，觸發 `release.yml`；task 追蹤的是這個 commit 的那次執行，tag 刪掉重推時不會誤用先前的執行（所有檢查與端對端測試，再推送後端與網站映像）。
 4. 等待該次執行（`gh run watch`）。失敗時 tag 保留：修正後發布下一個 PATCH，因為已推送的 tag 可能已有映像發出。
-5. 以第 2 步的建置（同一個乾淨的 commit）執行 `client:release`：以相同 tag 推送遊戲客戶端映像，`:latest` 規則相同。
+5. 以第 2 步的建置執行 `client:release`（`BUILD=false`：`client:build` 會把建置的 commit 記在 `temp/build-commit`，發布時若建置來自其他 commit、有未提交的變更或帶了建置選項就拒絕）：以相同 tag 推送遊戲客戶端映像，`:latest` 規則相同。
 6. `NOTES=true` 時執行 `gh release create --generate-notes`（`-rc.N` 標為 pre-release）；`UPGRADE=true` 時在目前的 kubectl context 執行 `task k8s:upgrade`。
 
 手動執行的相同步驟：

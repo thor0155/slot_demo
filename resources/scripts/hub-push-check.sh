@@ -29,7 +29,10 @@ else
 fi
 [ -n "$user" ] && [ -n "$secret" ] || fail "not signed in: docker login"
 
-response=$(curl -fsS -u "$user:$secret" \
+# the credentials go to curl on stdin, not in its arguments, which other
+# processes can read; curl's config quotes escape \ and "
+escaped=$(printf '%s:%s' "$user" "$secret" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+response=$(printf 'user = "%s"\n' "$escaped" | curl -fsS --config - \
   "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull,push") \
   || fail "the sign-in of $user was refused (expired or revoked token?): docker login again"
 token=$(printf '%s' "$response" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')

@@ -121,12 +121,13 @@ tasks:
       - git tag {{.TAG}}
       - git push origin {{.TAG}}
       # release.yml: ci.yml on the tag, then the tested images to Docker Hub;
-      # its run shows up a few seconds after the push
+      # its run shows up a few seconds after the push. The run of this
+      # commit: a tag deleted and pushed again has an earlier run too
       - |
         id=""; tries=0
         while [ -z "$id" ] && [ $tries -lt 30 ]; do
           [ $tries -gt 0 ] && sleep 2
-          id=$(gh run list --workflow release.yml --branch {{.TAG}} --event push --limit 1 --json databaseId --jq '.[0].databaseId')
+          id=$(gh run list --workflow release.yml --branch {{.TAG}} --event push --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')
           tries=$((tries + 1))
         done
         [ -n "$id" ] || { echo "no release.yml run for {{.TAG}} after a minute: see gh run list --workflow release.yml"; exit 1; }

@@ -360,9 +360,9 @@ task release TAG=v0.6.0 NOTES=true UPGRADE=true    # also the GitHub release, th
 
 1. `client:check`: the machine runs Windows or macOS (Cocos Creator has no other editor) and has Cocos Creator at `COCOS_CREATOR`, of the version in the client's `package.json`. `client:build` runs the same check. Then `client:hub:check`: Docker Hub's token service grants this machine's sign-in push access to `thorlin/slot-demo-game-client` (`resources/scripts/hub-push-check.sh` asks for a push token as `docker push` would and reads its access, without pushing). The client image is the release's last push, so a sign-in that cannot push stops the release before anything is tagged; `client:release` checks it too, before its build.
 2. `client:build` and `client:test`: CI cannot build the game client, so a broken client stops the release before anything is tagged.
-3. Tags the current commit and pushes the tag, which starts `release.yml` (every check and end-to-end suite, then the backend and web images).
+3. Tags the current commit and pushes the tag, which starts `release.yml`; the task follows the run of that commit, so a tag deleted and pushed again never picks up an earlier run (every check and end-to-end suite, then the backend and web images).
 4. Waits for that run (`gh run watch`). If it fails, the tag stays: fix and release the next PATCH, since images of a pushed tag may already be out.
-5. `client:release` with the build of step 2 (same clean commit): pushes the game client image with the same tag, and `:latest` by the same rule.
+5. `client:release` with the build of step 2 (`BUILD=false`: `client:build` records the commit it built in `temp/build-commit`, and the release refuses a build of another commit, of uncommitted changes or with build options): pushes the game client image with the same tag, and `:latest` by the same rule.
 6. With `NOTES=true`, `gh release create --generate-notes` (marked a pre-release for `-rc.N`). With `UPGRADE=true`, `task k8s:upgrade` on the current kubectl context.
 
 By hand, the same steps are:
