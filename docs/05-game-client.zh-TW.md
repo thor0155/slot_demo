@@ -124,7 +124,9 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
   | `LOADING_FADE_IN_MS` | `fadeInMs` | 500 | logo 淡入 |
   | `LOADING_HOLD_MS` | `holdMs` | 2000 | logo 完全出現後至少停留的時間，即使遊戲更早準備好 |
   | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | 淡出到遊戲 |
-  | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | 等待第一次連線的上限，超過就照樣移除（Slot 會顯示「重新連線中…」） |平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`。
+  | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | 等待第一次連線的上限，超過就照樣移除（Slot 會顯示「重新連線中…」） |
+
+  平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`。
 
 ## 測試
 

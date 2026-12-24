@@ -124,7 +124,9 @@ The language comes from the launch (`lang`), otherwise from the browser (`zh*` �
   | `LOADING_FADE_IN_MS` | `fadeInMs` | 500 | The logo fades in |
   | `LOADING_HOLD_MS` | `holdMs` | 2000 | The logo stays at least this long once fully in, even when the game is ready sooner |
   | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | The fade out onto the game |
-  | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | How long it waits for the first connection before lifting anyway (the slot then shows "Reconnecting…") | The platform site embeds the game in an iframe, so nginx sends no `X-Frame-Options`.
+  | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | How long it waits for the first connection before lifting anyway (the slot then shows "Reconnecting…") |
+
+  The platform site embeds the game in an iframe, so nginx sends no `X-Frame-Options`.
 
 ## Tests
 

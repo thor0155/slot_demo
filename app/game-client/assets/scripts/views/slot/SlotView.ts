@@ -84,6 +84,8 @@ export class SlotView extends View {
         this.onDispose(() => this.ctrl.dispose());
         this.onDispose(this.ctx.store.subscribe((s) => {
             this.conn.string = s.conn === 'open' ? '' : t(s.conn === 'reconnecting' || s.conn === 'connecting' ? 'conn.reconnecting' : 'conn.offline');
+            // beside the intro, before the game starts (render() keeps it after); blank until connected
+            if (!this.last && s.conn === 'open') this.balance.string = credits(s.balance);
         }));
         this.setControlsEnabled(false);
         this.message.string = t('slot.loading');
@@ -115,7 +117,6 @@ export class SlotView extends View {
         if (!this.hints.takeIntro()) {
             this.ctrl.init(d.bets, d.bets[0]);
         } else {
-            this.balance.string = credits(store.state.balance); // the top bar shows beside the intro
             // the game starts (and resumes free spins) once the intro is closed
             new IntroPanel(this.root, introCards(d), (hide) => {
                 if (hide) this.hints.hideIntro();
