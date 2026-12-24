@@ -83,7 +83,7 @@ func TestDemoSpinRefusals(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = f.demoSpin(t, id, "demo-0001", bet)
-	assert.Equal(t, errorx.ErrorCode(apierr.CodeInsufficientBalance), errorx.GetCode(err))
+	assert.Equal(t, apierr.CodeInsufficientBalance, errorx.GetCode(err))
 	_, err = f.demoSpin(t, id, "demo-0002", 3*config.CreditCents)
 	assert.Equal(t, errorx.ErrorCodeInvalidRequest, errorx.GetCode(err), "a bet the settings do not offer")
 	_, err = f.demoSpin(t, "no-such-wallet", "demo-0003", bet)
