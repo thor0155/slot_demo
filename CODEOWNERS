@@ -18,5 +18,6 @@
 
 # Deployment and secrets handling.
 /app/docker-compose.yaml          @thor0155
+/app/compose/                     @thor0155
 /resources/taskfiles/             @thor0155
 /taskfile.yaml                    @thor0155

@@ -140,6 +140,7 @@ jobs:
               - "app/backend/**"
               - "app/infra/**"
               - "app/docker-compose.yaml"
+              - "app/compose/**"
               - "resources/taskfiles/**" # e2e runs through task
               - "taskfile.yaml"
             alerts:

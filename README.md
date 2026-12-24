@@ -150,7 +150,8 @@ app/
 ├── admin-web/                React back office (tests: unit, ui/; nginx Dockerfile)
 ├── game-client/              Cocos Creator 3.8 project (tests: unit, e2e/, ui/; nginx Dockerfile)
 ├── infra/                    mysql/ init script, nats/ streams, onboard/ (provider slotdemo and its game)
-└── docker-compose.yaml       profiles: infra, app, client, web
+├── compose/                  infra.yaml, backend.yaml, web.yaml: the stack's parts
+└── docker-compose.yaml       includes them; profiles: infra, backend, web, client
 deploy/                       Kubernetes (Kustomize): bootstrap, data, migration, apps; namespace slot-demo
 docs/                         system design, one file per system (en + zh-TW)
 resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web, k8s)
