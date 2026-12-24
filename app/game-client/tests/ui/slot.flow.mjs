@@ -1,4 +1,5 @@
-// Launched as the platform site does it → slot → rules → bet up → spin →
+// Launched as the platform site does it → intro, "Don't show again" → slot
+// (reloaded: no intro) → rules → bet up → spin →
 // turbo → auto 10, stopped early → bet history and a round's detail → Close.
 // The balance on screen must match the server's wallet.
 import { randomBytes } from 'node:crypto';
@@ -11,6 +12,7 @@ export default async function (page) {
   const email = `ui-slot-${randomBytes(5).toString('hex')}@e2e.test`;
   const pair = await signUp(email, 'uiPassw0rd', 'Slot Tester');
   const u = ui(page);
+  const texts = () => u.texts();
   const view = 'window.slotDemo.views.view';
   const idle = async () => {
     for (let i = 0; i < 150; i++) {
@@ -25,7 +27,40 @@ export default async function (page) {
   await page.goto(url.toString());
   await u.see('SPIN', 'the slot screen');
   if ((await page.eval('location.search')).includes('launch=')) throw new Error('the launch token stayed in the address bar');
+  await u.see('Welcome to Cosmic Cascade', 'the intro');
+  await u.see('Pay anywhere', 'the first intro card');
+  await page.shot('intro');
+  await u.click("Don't show again");
+  await u.see('✓', 'the ticked box');
+  await u.click('✓'); // the box itself toggles too
+  await page.wait(200);
+  if ((await texts()).includes('✓')) throw new Error('clicking the box did not untick it');
+  await u.click("Don't show again");
+  await u.see('✓', 'ticked again');
+  await u.click('Play');
   await u.see('1.00', 'the smallest bet');
+  if ((await texts()).includes('Welcome to Cosmic Cascade')) throw new Error('the intro stayed open');
+
+  // reloaded (the game session is in sessionStorage): the intro stays hidden
+  await page.goto(await page.eval('location.href'));
+  await u.see('SPIN', 'the slot screen after a reload');
+  await u.see('1.00', 'the smallest bet after a reload');
+  if ((await texts()).includes('Welcome to Cosmic Cascade')) throw new Error('the intro came back');
+
+  // a feature's first hint (spins land on orbs at random, so it is called)
+  const hint = "Multiplier orbs! The orbs on the grid add up and multiply this spin's win.";
+  await page.eval(`${view}.hintOnce('multiplier')`);
+  await u.see(hint, 'the multiplier hint');
+  await page.shot('hint');
+  await page.eval(`${view}.hintOnce('multiplier')`); // the second time: nothing new
+  if ((await texts()).filter((s) => s === hint).length !== 1) throw new Error('the hint showed twice');
+  // a second feature's hint waits for the first to fade instead of replacing it
+  const freeHint = 'Free spins play by themselves. The orbs of every winning spin add to a multiplier that lasts the whole feature.';
+  await page.eval(`${view}.hintOnce('freeSpins')`);
+  if ((await texts()).includes(freeHint)) throw new Error('the free spins hint replaced the one showing');
+  for (let i = 0; i < 40 && !(await texts()).includes(freeHint); i++) await page.wait(250);
+  if (!(await texts()).includes(freeHint)) throw new Error('the free spins hint never came after the first');
+  if ((await texts()).includes(hint)) throw new Error('the first hint stayed');
 
   await u.click('Rules');
   await u.see('Pays for a total bet of 1.00');
