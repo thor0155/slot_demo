@@ -1,0 +1,31 @@
+# Who reaches the OpenTelemetry Collector (task k8s:otel:install applies it
+# next to the chart, whose own NetworkPolicy stays off). Like Tempo, the
+# collector asks no credentials: only slot-demo's services send it spans
+# (OTLP: gRPC 4317, HTTP 4318), and only Prometheus scrapes its metrics (its
+# own on 8888, the ones derived from the spans on 8889). Any other pod, in any
+# namespace, is refused, so none can send made-up spans.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-collector
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+      app.kubernetes.io/instance: otel-collector
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: slot-demo
+      ports:
+        - { port: 4317, protocol: TCP }
+        - { port: 4318, protocol: TCP }
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - { port: 8888, protocol: TCP }
+        - { port: 8889, protocol: TCP }

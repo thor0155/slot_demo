@@ -29,9 +29,10 @@ configMapGenerator:
       # who may say who the client is (X-Forwarded-For): Envoy and admin-web,
       # in the pod network; the overlay sets the cluster's pod CIDR
       - HTTP_TRUSTED_PROXIES=
-      # traces to Tempo (task k8s:tempo:install); without it the spans are
-      # dropped, and the requests are not affected
+      # traces to the OpenTelemetry Collector (task k8s:otel:install), which
+      # passes them on to Tempo; without it the spans are dropped, and the
+      # requests are not affected
       - TRACING_ACTIVE=true
-      - TRACING_ENDPOINT=tempo.monitoring.svc:4317
+      - TRACING_ENDPOINT=otel-collector.monitoring.svc:4317
     options:
       disableNameSuffixHash: true

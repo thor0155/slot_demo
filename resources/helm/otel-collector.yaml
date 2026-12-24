@@ -1,0 +1,131 @@
+# Values of the OpenTelemetry Collector (task k8s:otel:install): the one
+# place the services send their spans to (TRACING_ENDPOINT in
+# deploy/apps/base/kustomization.yaml), which passes them on to Tempo. A
+# shared cluster add-on in the monitoring namespace, next to Tempo.
+#
+# Between the services and the store, as the OpenTelemetry project advises:
+# the services only know OTLP and the collector's address, so the backend can
+# change (Tempo here, Jaeger or a vendor elsewhere) without touching them;
+# the collector batches, retries and limits its memory; it adds the pods'
+# Kubernetes metadata; and it derives metrics from the spans on their way
+# through (the connectors below), which Prometheus scrapes:
+#
+#   services --OTLP--> collector --OTLP--> Tempo           (the traces)
+#                          └─ spanmetrics, servicegraph --> Prometheus (RED metrics, the service graph)
+#
+# One replica, as a gateway (a Deployment). The connectors need every span of
+# a trace in the same collector: more replicas would put a first tier with
+# the loadbalancing exporter (by trace id) in front of these.
+mode: deployment
+replicaCount: 1
+fullnameOverride: otel-collector
+
+# contrib: the k8s_attributes processor and both connectors are not in the
+# core image
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+resources: # GOMEMLIMIT is 80% of the limit (useGOMEMLIMIT)
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+# adds k8s.namespace.name, k8s.pod.name, k8s.deployment.name and the like to
+# every span, from the pod that sent it (with the RBAC to read pods)
+presets:
+  kubernetesAttributes:
+    enabled: true
+
+# OTLP only: the chart's Jaeger and Zipkin receivers are turned off
+ports:
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+  # the collector's own metrics (spans accepted, refused, sent, queued)
+  metrics: { enabled: true }
+  # the metrics the connectors derive from the spans
+  spanmetrics:
+    enabled: true
+    containerPort: 8889
+    servicePort: 8889
+    protocol: TCP
+
+# Prometheus scrapes both
+serviceMonitor:
+  enabled: true
+  metricsEndpoints:
+    - port: metrics
+    - port: spanmetrics
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null # the chart's scrape of the collector itself: Prometheus does it
+  connectors:
+    # Rate, errors and duration of every span, by service, span name, kind
+    # and status, as Prometheus metrics: traces_spanmetrics_calls_total and
+    # traces_spanmetrics_duration_seconds_bucket. Each carries exemplars (a
+    # trace id), so a point of a latency graph opens a trace that made it.
+    spanmetrics:
+      namespace: traces.spanmetrics
+      histogram:
+        unit: s # traces_spanmetrics_duration_seconds, as Prometheus names durations
+        explicit:
+          buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]
+      dimensions:
+        - name: http.route
+        - name: rpc.method
+      exemplars:
+        enabled: true
+      metrics_flush_interval: 15s
+    # Who calls whom, from each client span and the server span it led to:
+    # traces_service_graph_request_total and its duration, by client and
+    # server. Grafana draws it as the service graph of the Tempo data source.
+    # Calls to MySQL, Redis and NATS are edges to a node named after the
+    # database or system (db.system.name in the current semantic
+    # conventions, db.system before).
+    servicegraph:
+      latency_histogram_buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]
+      dimensions: []
+      virtual_node_peer_attributes: [db.system.name, db.system, messaging.system, peer.service]
+      store:
+        ttl: 10s
+        max_items: 10000
+  exporters:
+    debug: null
+    # to Tempo, inside the cluster (tempo/network-policy.yaml lets only the
+    # collector in). A queue and retries ride out a restart of Tempo.
+    otlp_grpc/tempo:
+      endpoint: tempo.monitoring.svc:4317
+      tls:
+        insecure: true
+      sending_queue:
+        enabled: true
+        queue_size: 5000
+      retry_on_failure:
+        enabled: true
+        max_elapsed_time: 5m
+    # the connectors' metrics, for Prometheus to scrape, with their exemplars
+    # (OpenMetrics)
+    prometheus:
+      endpoint: ${env:MY_POD_IP}:8889
+      enable_open_metrics: true
+      resource_to_telemetry_conversion:
+        enabled: false
+  processors:
+    batch:
+      send_batch_size: 1024
+      timeout: 2s
+  service:
+    pipelines:
+      logs: null
+      metrics: null
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp_grpc/tempo, spanmetrics, servicegraph]
+      metrics/spans:
+        receivers: [spanmetrics, servicegraph]
+        processors: [memory_limiter, batch]
+        exporters: [prometheus]

@@ -32,7 +32,7 @@ flowchart LR
         MP["Mailpit"]
         LOG[("每個 pod 的<br/>日誌檔")]
     end
-    subgraph mon["namespace monitoring（kube-prometheus-stack、Loki、Alloy、Tempo）"]
+    subgraph mon["namespace monitoring（kube-prometheus-stack、Loki、Alloy、Tempo、OpenTelemetry Collector）"]
         OP["Prometheus Operator"]
         P["Prometheus"]
         AM["Alertmanager"]
@@ -40,6 +40,7 @@ flowchart LR
         G["Grafana"]
         AL["Alloy<br/>（每個節點一個）"]
         LK["Loki"]
+        OC["OpenTelemetry Collector"]
         TP["Tempo"]
     end
     OP -->|"讀取，轉成設定"| SM & PR & AC
@@ -52,7 +53,9 @@ flowchart LR
     AL -->|"讀取"| LOG
     AL -->|"送出"| LK
     G -->|"LogQL"| LK
-    SVC -->|"span（OTLP gRPC）"| TP
+    SVC -->|"span（OTLP gRPC）"| OC
+    OC -->|"span（OTLP gRPC）"| TP
+    P -->|"抓取 span 指標"| OC
     G -->|"TraceQL"| TP
 ```
 
@@ -70,12 +73,13 @@ flowchart LR
 | `resources/helm/loki.yaml` | Loki 的設定（單一程序、保留 72 小時、volume） |
 | `resources/helm/alloy.yaml`、`resources/helm/alloy/config.alloy` | Alloy 的部署方式，以及它怎麼讀日誌、加上哪些 label |
 | `resources/helm/tempo.yaml`、`resources/helm/tempo/network-policy.yaml` | Tempo 的設定（單一程序、72 小時、它的 volume），以及誰能連到它 |
+| `resources/helm/otel-collector.yaml`、`resources/helm/otel-collector/network-policy.yaml` | OpenTelemetry Collector 的 pipeline（收 OTLP、加上 Kubernetes 資訊、分批、送往 Tempo；給 Prometheus 的 span 指標與服務拓樸），以及誰能連到它 |
 
 ## 部署後就有的東西
 
 `task k8s:apply`（或發版後的 `task k8s:upgrade`）最後一步是 `task k8s:apply:monitoring`，它做兩件事：
 
-1. 用 Helm 安裝或升級 kube-prometheus-stack、Loki、Alloy、Tempo 到 `monitoring` namespace（已經裝好就只做升級）。
+1. 用 Helm 安裝或升級 kube-prometheus-stack、Loki、Alloy、Tempo、OpenTelemetry Collector 到 `monitoring` namespace（已經裝好就只做升級）。
 2. 用 kustomize 組出 `deploy/monitoring/overlays/local`，再 `kubectl apply`。
 
 套用之後，不需要再做任何事，下面這些就會自動出現：
@@ -87,7 +91,8 @@ flowchart LR
 | 告警寄到 Mailpit | Operator 把 AlertmanagerConfig 併入 Alertmanager 的設定，並自動加上 `namespace="slot-demo"` 的條件，所以只有這個 namespace 的告警走這條路由 |
 | Grafana 有 slot-demo 的儀表板 | 見下方 |
 | 每個 pod 的日誌進到 Loki | Alloy 在每個節點讀取 pod 的日誌檔送到 Loki；Grafana 有資料來源 `Loki` |
-| 服務的 trace 進到 Tempo | 服務把 span 送到 Tempo（apps 的 `backend-env` 裡的 `TRACING_ACTIVE`）；Grafana 有資料來源 `Tempo`，和 `Loki` 互相連結 |
+| 服務的 trace 進到 Tempo | 服務把 span 送到 OpenTelemetry Collector（apps 的 `backend-env` 裡的 `TRACING_ACTIVE` 與 `TRACING_ENDPOINT`），再由它轉給 Tempo；Grafana 有資料來源 `Tempo`，和 `Loki` 互相連結 |
+| 從 span 算出的指標 | Collector 的 `spanmetrics` 與 `servicegraph` connector 統計經過它的 span；Prometheus 連同 exemplar 抓取（chart 內的 ServiceMonitor）。Explore 的 Service Graph 與 dashboard「Slot demo / OpenTelemetry Collector」都用它們 |
 
 **儀表板怎麼自動載入。** `kustomization.yaml` 的 `configMapGenerator` 把每個 JSON 檔變成一個 ConfigMap（例如 `dashboard-services`），並加上 label `grafana_dashboard: "1"`。Grafana pod 裡有一個 sidecar 容器 `grafana-sc-dashboard`，它監看**所有 namespace** 帶有這個 label 的 ConfigMap，把內容寫成 `/tmp/dashboards/` 下的檔案，再通知 Grafana 重新載入。Grafana 以「provisioned dashboard」的形式載入它們，放在 General 資料夾。整個過程只要幾秒，不必重啟 Grafana。
 
@@ -108,14 +113,14 @@ dashboard-internal-rpcs   1      18h
 dashboard-logs            1      5m
 dashboard-services        1      18h
 dashboard-traces          1      5m
-$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy,tempo)'
+$ kubectl get pods -n monitoring -l 'app.kubernetes.io/instance in (loki,alloy,tempo,otel-collector)'
 NAME          READY   STATUS    RESTARTS   AGE
 alloy-hfs5k   2/2     Running   0          5m
 loki-0        1/1     Running   0          6m
 tempo-0       1/1     Running   0          5m
 ```
 
-在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」、「Slot demo / Logs」與「Slot demo / Traces」。在 Grafana 的 Explore 選 Prometheus 資料來源，查詢 `up{namespace="slot-demo"}`，`serviceMonitor/slot-demo/backend` 的每個 pod 都應該是 1。
+在 Grafana 的 Dashboards 頁面搜尋 tag `slot-demo`，應該看到「Slot demo / Services」、「Slot demo / Internal RPCs」、「Slot demo / Logs」、「Slot demo / Traces」與「Slot demo / OpenTelemetry Collector」。在 Grafana 的 Explore 選 Prometheus 資料來源，查詢 `up{namespace="slot-demo"}`，`serviceMonitor/slot-demo/backend` 的每個 pod 都應該是 1。
 
 > 服務的映像要是 10.1 以後的版本才有 `/metrics`。舊映像的 target 會是 DOWN（404），`SlotDemoServiceDown` 會一直觸發，儀表板也沒有資料。發版後執行 `task k8s:upgrade` 就會換成新映像。
 
@@ -636,6 +641,29 @@ topk(3, sum by (app) (rate({namespace="slot-demo"}[5m])))
 
 trace 結束約一分鐘後才搜尋得到：Tempo 要等一段時間沒有新的 span，才知道這條 trace 完整了。用 id 開啟則立刻看得到。
 
+### 經過 Collector
+
+服務不直接送到 Tempo，而是送到 OpenTelemetry Collector。Collector 會加上送出者 pod 的 Kubernetes 資訊（span 的 Resource 裡的 `k8s.deployment.name`、`k8s.node.name` 等）、把 span 分批，再轉給 Tempo；Tempo 暫時連不到時會重試。途中它會統計這些 span：
+
+- **服務拓樸。** Explore → `Tempo` → **Service Graph**：誰呼叫誰，每條邊標示每秒呼叫數與錯誤率，MySQL、Redis 與 NATS 也是節點。節點的選單可以開啟它的 trace 或 span 指標。
+- **從 span 到它的指標。** span 的選單有 **Request rate**、**Error rate** 與 **p95 duration**，對應它的服務與 span 名稱（`tracesToMetrics`），前後各五分鐘。
+- **Exemplar。** 在 Explore 選 Prometheus，在 Options 打開 **Exemplars**：`traces_spanmetrics_duration_seconds_bucket` 圖上的點就是 trace，**Open the trace** 會開啟它。
+- **dashboard「Slot demo / OpenTelemetry Collector」。** 依 span 算出的各服務請求數、錯誤率與 p95 耗時、服務之間的呼叫、最慢的 span；以及 Collector 自己的健康狀況：接收與拒收、送出與失敗的 span，送往 Tempo 的佇列滿了多少，它的記憶體與 CPU。
+
+```promql
+# 每秒的 server span，依服務
+sum by (service_name) (rate(traces_spanmetrics_calls_total{span_kind="SPAN_KIND_SERVER"}[5m]))
+# 某個路由的 server span p95
+histogram_quantile(0.95, sum by (le) (rate(traces_spanmetrics_duration_seconds_bucket{span_kind="SPAN_KIND_SERVER", http_route="/api/game/v1/sessions"}[5m])))
+# 服務之間的呼叫
+sum by (client, server) (rate(traces_service_graph_request_total[5m]))
+# Collector：收進來的，以及送往 Tempo 的
+sum(rate(otelcol_receiver_accepted_spans[5m]))
+sum by (exporter) (rate(otelcol_exporter_sent_spans[5m]))
+```
+
+span 指標只統計服務有記錄的 span，所以取樣比例小於 1 時，數量會比實際請求少；服務自己的 `http_requests_total` 則每個請求都算。
+
 ### 看懂一條 trace
 
 trace 畫面是一條時間軸：每列一個 span，縮排在開始它的 span 底下，長條的長度就是耗時。以一次 spin 為例：
@@ -809,6 +837,9 @@ $ kubectl delete cm -n slot-demo dashboard-wallet
 | Alloy 的日誌有 `entry too far behind` | Loki 拒收比同一個 stream 最新的一行早一小時以上的行。Alloy 記錄讀取位置的檔案不見時（例如節點的 `/var/lib/alloy` 被清掉），它會從頭重讀所有檔案，舊的行就會被拒收；新的行照常收得到 |
 | Explore 查詢失敗，說有 `__error__` | 算數字的查詢遇到不是 JSON 的行：在 `\| json` 後面加 `\| __error__=""` |
 | 完全沒有 trace | pod 的環境變數有 `TRACING_ACTIVE=true` 嗎（`kubectl exec deploy/platform -n slot-demo -- env`，或 ConfigMap `backend-env`）？服務啟動時有沒有記下 `tracing started`，或匯出時的 `opentelemetry` 警告？`tempo-0` 在跑嗎？10.4 以前的映像不會送 span |
+| 沒有 trace，Collector 也沒收到 | `sum(rate(otelcol_receiver_accepted_spans[5m]))` 為 0：`backend-env` 的 `TRACING_ENDPOINT` 是 Collector 的位址（`otel-collector.monitoring.svc:4317`）嗎？Collector 的 pod 就緒了嗎（`kubectl get pods -n monitoring -l app.kubernetes.io/instance=otel-collector`）？設定有錯時，它啟動時的日誌會寫出來 |
+| Collector 收到 span，Tempo 卻沒有 | `otelcol_exporter_send_failed_spans` 持續增加、佇列越來越滿：`tempo-0` 在跑嗎？Tempo 的 NetworkPolicy 有讓 Collector 連進去嗎？`kubectl logs -n monitoring deploy/otel-collector` 會寫出匯出的錯誤 |
+| 沒有 Service Graph，也沒有 span 指標 | Prometheus 有抓到 Collector 嗎（`up{job="otel-collector"}`，兩個 port 都要）？connector 每 15 秒輸出一次，而服務拓樸需要一次呼叫的 client 與 server 兩個 span |
 | 新的 trace 搜尋不到 | trace 結束約一分鐘後 Tempo 才會列出；用 id 開啟則立刻看得到。把時間範圍放寬 |
 | trace 停在某個服務 | 那個服務沒有送 span：舊映像，或那裡沒開 tracing。如果訊息是在 outbox 有 `headers` 欄位（migration `202612230000`）之前寫入的，consumer 的 trace 會在發布那一步斷掉 |
 | `task k8s:alerts:test` 失敗 | 見[讀懂失敗訊息](#讀懂失敗訊息)。Git Bash 下 Docker 的路徑被改寫時，確認 task 有設 `MSYS_NO_PATHCONV=1` |

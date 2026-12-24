@@ -49,6 +49,10 @@ prometheus:
     # in the pod (emptyDir): a restart starts the history again, which a
     # local cluster can live with; a real one gives storageSpec a volume
     retention: 3d
+    # keeps the exemplars the OpenTelemetry Collector's span metrics carry (a
+    # trace id on a point of a latency histogram), which Grafana opens in
+    # Tempo
+    enableFeatures: [exemplar-storage]
     resources: # [313Mi]; grows with the series and the retention
       requests: { cpu: 100m, memory: 512Mi }
       limits: { memory: 1536Mi }
@@ -103,11 +107,36 @@ grafana:
           datasourceUid: loki
         nodeGraph:
           enabled: true
+        # the OpenTelemetry Collector's servicegraph and spanmetrics
+        # (resources/helm/otel-collector.yaml), in Prometheus: Explore's
+        # Service Graph tab, and a span's rate, errors and duration
+        serviceMap:
+          datasourceUid: prometheus
+        tracesToMetrics:
+          datasourceUid: prometheus
+          spanStartTimeShift: -5m
+          spanEndTimeShift: 5m
+          tags:
+            - { key: service.name, value: service_name }
+          queries:
+            - name: Request rate
+              query: sum by (span_name) (rate(traces_spanmetrics_calls_total{$$__tags}[5m]))
+            - name: Error rate
+              query: sum by (span_name) (rate(traces_spanmetrics_calls_total{$$__tags, status_code="STATUS_CODE_ERROR"}[5m]))
+            - name: p95 duration
+              query: histogram_quantile(0.95, sum by (le, span_name) (rate(traces_spanmetrics_duration_seconds_bucket{$$__tags}[5m])))
   resources: # [381Mi]
     requests: { cpu: 50m, memory: 384Mi }
     limits: { memory: 768Mi }
   # the sidecars that load the dashboards and data sources of the ConfigMaps
   sidecar:
+    # the stack's Prometheus data source: an exemplar's trace_id opens the
+    # trace in Tempo
+    datasources:
+      exemplarTraceIdDestinations:
+        datasourceUid: tempo
+        traceIdLabelName: trace_id
+        urlDisplayLabel: Open the trace
     resources: # [80Mi]
       requests: { cpu: 5m, memory: 96Mi }
       limits: { memory: 192Mi }
