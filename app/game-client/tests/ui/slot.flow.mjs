@@ -1,4 +1,4 @@
-// Launched as the platform site does it → intro, "Don't show again" → slot
+// Launched as the platform site does it → loading screen → intro, "Don't show again" → slot
 // (reloaded: no intro) → rules → bet up → spin →
 // turbo → auto 10, stopped early → bet history and a round's detail → Close.
 // The balance on screen must match the server's wallet.
@@ -28,6 +28,10 @@ export default async function (page) {
   await u.see('SPIN', 'the slot screen');
   if ((await page.eval('location.search')).includes('launch=')) throw new Error('the launch token stayed in the address bar');
   await u.see('Welcome to Cosmic Cascade', 'the intro');
+  // the loading screen covers the slot until the intro is up, then fades
+  if (await page.eval('window.slotDemo.views.covered')) throw new Error('the loading screen stayed over the intro');
+  await page.wait(600);
+  if (await page.eval('window.slotDemo.views.overlay.children.some((c) => c.name === "Cover")')) throw new Error('the loading screen did not go');
   await u.see('Pay anywhere', 'the first intro card');
   await page.shot('intro');
   await u.click("Don't show again");

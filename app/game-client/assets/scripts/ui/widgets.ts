@@ -1,8 +1,8 @@
 // UI built in code (docs/05-game-client.md): shapes are drawn with Graphics,
 // so the client needs no art assets.
 import {
-    Button, Color, Graphics, HorizontalTextAlignment, Label, Layers, Node, UITransform, Vec3,
-    VerticalTextAlignment,
+    builtinResMgr, Button, Color, Graphics, HorizontalTextAlignment, Label, Layers, Node, Sprite, SpriteFrame, Texture2D,
+    UITransform, Vec3, VerticalTextAlignment,
 } from 'cc';
 
 import { Colors, FontSize } from './theme';
@@ -137,10 +137,33 @@ export function button(parent: Node, text: string, w: number, h: number, onClick
     };
 }
 
-/** A transparent node that swallows touches, under dialogs and toasts. */
-export function blocker(parent: Node, w: number, h: number, color = Colors.overlay): Node {
+let white: SpriteFrame | null = null;
+
+/**
+ * Fills the node's box with a colour that can fade. Graphics bakes its
+ * colours when drawn, so UIOpacity leaves it as it is; a Sprite (the
+ * engine's white texture, tinted) follows UIOpacity.
+ */
+export function fadingFill(n: Node, color: Color): Sprite {
+    if (!white) {
+        white = new SpriteFrame();
+        white.texture = builtinResMgr.get<Texture2D>('white-texture');
+        white.packable = false; // the dynamic atlas cannot copy a texture made from raw data
+    }
+    const { w, h } = sizeOf(n);
+    const s = n.addComponent(Sprite);
+    s.sizeMode = Sprite.SizeMode.CUSTOM;
+    s.spriteFrame = white;
+    s.color = color;
+    n.getComponent(UITransform)!.setContentSize(w, h);
+    return s;
+}
+
+/** A transparent node that swallows touches, under dialogs and toasts; `fading` fills it with fadingFill. */
+export function blocker(parent: Node, w: number, h: number, color = Colors.overlay, fading = false): Node {
     const n = makeNode('Blocker', parent, w, h);
-    drawBox(n, color, 0);
+    if (fading) fadingFill(n, color);
+    else drawBox(n, color, 0);
     n.on(Node.EventType.TOUCH_START, (e: { propagationStopped: boolean }) => { e.propagationStopped = true; });
     n.on(Node.EventType.TOUCH_END, (e: { propagationStopped: boolean }) => { e.propagationStopped = true; });
     return n;

@@ -25,6 +25,9 @@ const COL_X = 345; // centre of the control column
 /** The panels a hint must not cover (their layers' names). */
 const PANELS = new Set(['Intro', 'Rules', 'History']);
 
+/** How long the loading screen waits for the first connection. */
+const CONNECT_WAIT_MS = 6000;
+
 /** A grid to show before the first spin: every symbol, no win. */
 const IDLE_GRID = Array.from({ length: CELLS }, (_, i) => 1 + ((i * 7) % 9));
 
@@ -90,26 +93,39 @@ export class SlotView extends View {
         void this.load();
     }
 
+    /**
+     * Loads the game's rules and waits for the first connection (at most
+     * CONNECT_WAIT_MS) under the loading screen, then lifts it on the intro or
+     * on a slot ready to play.
+     */
     private async load(): Promise<void> {
+        const { views, store } = this.ctx;
+        const connected = store.when((s) => s.conn === 'open', CONNECT_WAIT_MS);
         let d: GameDetail;
         try {
             d = await this.ctx.game.gameDetail(this.ctx.session.gameCode);
         } catch (err) {
-            if (this.root.isValid) this.ctx.views.toast(errorText(errorCode(err)), 'error');
+            if (this.root.isValid) {
+                views.uncover();
+                views.toast(errorText(errorCode(err)), 'error');
+            }
             return;
         }
+        await connected;
         if (!this.root.isValid) return;
         this.detail = d;
         this.message.string = '';
         if (!this.hints.takeIntro()) {
             this.ctrl.init(d.bets, d.bets[0]);
-            return;
+        } else {
+            this.balance.string = credits(store.state.balance); // the top bar shows beside the intro
+            // the game starts (and resumes free spins) once the intro is closed
+            new IntroPanel(this.root, introCards(d), (hide) => {
+                if (hide) this.hints.hideIntro();
+                if (this.root.isValid) this.ctrl.init(d.bets, d.bets[0]);
+            });
         }
-        // the game starts (and resumes free spins) once the intro is closed
-        new IntroPanel(this.root, introCards(d), (hide) => {
-            if (hide) this.hints.hideIntro();
-            if (this.root.isValid) this.ctrl.init(d.bets, d.bets[0]);
-        });
+        views.uncover();
     }
 
     // ---- layout ----

@@ -21,6 +21,7 @@ import type { KickReason } from './net/protocol/messages';
 import { Session } from './net/session';
 import { GameSocket } from './net/ws';
 import { DESIGN_H, DESIGN_W } from './ui/theme';
+import { loadingScreen } from './views/slot/LoadingScreen';
 import { SlotView } from './views/slot/SlotView';
 
 const { ccclass } = _decorator;
@@ -47,6 +48,8 @@ export class App extends Component {
         const socket = new GameSocket({ url: config.wsUrl, session, clientVersion: CLIENT_VERSION });
         const store = new Store();
         const views = new ViewManager(this.node);
+        // the game's logo until the slot is ready (SlotView lifts it)
+        views.cover(loadingScreen);
 
         const ctx: AppContext = { config, session, game, socket, store, views, nav: null! };
         ctx.nav = this.makeNav(ctx);

@@ -1,5 +1,5 @@
 // Switches full-screen views and shows overlays (toasts, dialogs) above them.
-import { Label, Node, tween, UIOpacity } from 'cc';
+import { Label, Node, Tween, tween, UIOpacity } from 'cc';
 
 import { Colors, DESIGN_H, DESIGN_W, FontSize } from '../ui/theme';
 import { blocker, button, ButtonStyle, drawBox, label, makeNode, panel, setPos } from '../ui/widgets';
@@ -35,6 +35,7 @@ export class ViewManager {
     private current: View | null = null;
     private factory: (() => View) | null = null;
     private toastNode: Node | null = null;
+    private coverNode: Node | null = null;
 
     constructor(canvas: Node) {
         this.content = makeNode('Views', canvas, DESIGN_W, DESIGN_H);
@@ -56,6 +57,42 @@ export class ViewManager {
         view.root = makeNode(view.constructor.name, this.content, DESIGN_W, DESIGN_H);
         this.current = view;
         view.build(view.root);
+    }
+
+    /**
+     * A full-screen loading screen over the views (dialogs and toasts still
+     * show above it) until uncover(). The view builds under it, so the player
+     * never sees a half-ready screen.
+     */
+    cover(build: (layer: Node) => void): void {
+        this.coverNode?.destroy();
+        const layer = makeNode('Cover', this.overlay, DESIGN_W, DESIGN_H);
+        layer.setSiblingIndex(0);
+        blocker(layer, DESIGN_W, DESIGN_H, Colors.bg, true); // build() too should use what fades: Labels, not Graphics
+        build(layer);
+        this.coverNode = layer;
+    }
+
+    /** Whether the loading screen is up (a fading one no longer counts). */
+    get covered(): boolean {
+        return !!this.coverNode?.isValid;
+    }
+
+    /** Fades the loading screen out; does nothing when there is none. */
+    uncover(seconds = 0.4): void {
+        const n = this.coverNode;
+        this.coverNode = null;
+        if (!n?.isValid) return;
+        n.getChildByName('Blocker')?.off(Node.EventType.TOUCH_START); // the screen below takes clicks while it fades
+        n.getChildByName('Blocker')?.off(Node.EventType.TOUCH_END);
+        const op = n.addComponent(UIOpacity);
+        tween(op).to(seconds, { opacity: 0 }).call(() => {
+            n.walk((c) => {
+                const o = c.getComponent(UIOpacity);
+                if (o) Tween.stopAllByTarget(o);
+            });
+            if (n.isValid) n.destroy();
+        }).start();
     }
 
     /** Rebuilds the current view, e.g. after a language switch. */
