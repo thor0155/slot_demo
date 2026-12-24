@@ -59,9 +59,10 @@ func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().Wi
 
 // Register creates or refreshes a pending account and mails a code, in
 // lang, the language the player registers in and their mails are written
-// in. The response is the same whether or not the email is already
-// registered, so the endpoint cannot be used to discover accounts; the
-// notice to an existing account is in that account's language.
+// in. An email that already has an account (active or banned) is refused
+// with EmailTaken, so the player learns it at once and signs in instead;
+// this tells anyone whether an email is registered, which registration's
+// rate limit keeps slow (docs/09-security.md).
 func (s *Service) Register(ctx context.Context, email, password, nickname, lang string) error {
 	lang = mails.Lang(lang)
 	email, err := NormalizeEmail(email)
@@ -102,10 +103,7 @@ func (s *Service) Register(ctx context.Context, email, password, nickname, lang 
 	}
 
 	if u.Status != entity.UserStatusPending {
-		if ok, err := s.codes.TakeCooldown(ctx, codes.PurposeNotice, email); err != nil || !ok {
-			return err
-		}
-		return s.mailer.SendAlreadyRegistered(ctx, email, u.Lang)
+		return errorx.Errorf(apierr.CodeEmailTaken, "email already registered")
 	}
 	return s.sendCode(ctx, codes.PurposeRegister, u)
 }

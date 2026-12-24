@@ -31,6 +31,7 @@
     "game-client"
   ],
   "EmailTaken": [
+    "platform-web",
     "admin-web"
   ],
   "Failure": [

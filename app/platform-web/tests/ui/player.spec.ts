@@ -1,5 +1,5 @@
 // One player's way through the site: sign up, lobby, wallet history, top-up,
-// reload, language, sign out and in again.
+// reload, language, sign out, sign up again (refused) and sign in again.
 import { expect, test } from '@playwright/test';
 import { signIn, signUp } from './helpers';
 
@@ -60,6 +60,17 @@ test('a player signs up, tops up and signs in again', async ({ page }) => {
     await expect(tab2.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     await tab2.close();
+
+    // signing up again with the same email is refused on the form: no code step
+    await page.getByRole('link', { name: 'Create an account' }).click();
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill('otherPass1234');
+    await page.getByLabel('Nickname').fill('Again');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByRole('alert')).toContainText('This email is already registered.');
+    await expect(page.getByRole('heading', { name: 'Create an account' })).toBeVisible();
+    await page.goto('/login');
+
     await signIn(page, email, 'wrong-password1');
     await expect(page.getByRole('alert')).toBeVisible();
     await signIn(page, email, password);

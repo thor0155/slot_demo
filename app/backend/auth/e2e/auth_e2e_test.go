@@ -56,10 +56,12 @@ func TestRegisterVerifyLoginAndProfile(t *testing.T) {
 	require.Equal(t, "active", me.Map(t)["status"], "me: %s", me.Raw)
 	require.EqualValues(t, email, me.Map(t)["email"], "me: %s", me.Raw)
 
-	// registering an existing email looks the same as a new one
-	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": pw, "nickname": "Again"}, nil)
-	require.Equal(t, 202, resp.Status, "%s", resp.Raw)
-	require.False(t, e2ekit.CodeRe.MatchString(e2ekit.WaitMail(t, email, "Account already exists")), "the already-registered notice must not contain a code")
+	// an email that has an account is refused at once, and the account is untouched
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/register", map[string]any{"email": email, "password": "Other0pw!", "nickname": "Again"}, nil)
+	require.Equal(t, 409, resp.Status, "%s", resp.Raw)
+	require.Equal(t, "EmailTaken", resp.Error.Code, "%s", resp.Raw)
+	resp = e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/login", map[string]any{"email": email, "password": pw}, nil)
+	require.Equal(t, 200, resp.Status, "the old password still signs in: %s", resp.Raw)
 }
 
 func TestLoginFailuresAndLock(t *testing.T) {

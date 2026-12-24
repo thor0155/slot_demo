@@ -96,7 +96,7 @@
 
 | code | HTTP | 意義 |
 |---|---|---|
-| `EmailTaken` | 409 | 已有其他管理員使用這個 Email |
+| `EmailTaken` | 409 | 這個 Email 已有玩家帳號（註冊時），或已有其他管理員使用 |
 | `LastSuperAdmin` | 409 | 最後一位啟用中的超級管理員不能降級或停用 |
 | `SelfChange` | 403 | 管理員變更自己的角色或狀態，或重設自己的 TOTP |
 | `GameExists` | 409 | 新增的遊戲與既有遊戲代碼相同 |

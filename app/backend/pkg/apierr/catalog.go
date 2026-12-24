@@ -64,7 +64,7 @@ var Catalog = map[errorx.ErrorCode][]Client{
 
 	// The back office.
 	CodeStepUpRequired:      admins,
-	CodeEmailTaken:          admins,
+	CodeEmailTaken:          {PlatformWeb, AdminWeb}, // a player's on registering, an admin's
 	CodeLastSuperAdmin:      admins,
 	CodeSelfChange:          admins,
 	CodeGameExists:          admins,

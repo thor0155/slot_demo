@@ -23,7 +23,6 @@ type Purpose string
 const (
 	PurposeRegister Purpose = "register"
 	PurposeReset    Purpose = "reset"
-	PurposeNotice   Purpose = "notice" // cooldown only: "already registered" mails
 )
 
 type Store struct {

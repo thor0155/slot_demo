@@ -168,6 +168,7 @@
   "err.InvalidRequest": "Request rejected.",
   "err.NotFound": "Not found.",
   "err.InvalidCredentials": "Wrong email or password.",
+  "err.EmailTaken": "This email is already registered. Sign in, or use \"Forgot password\".",
   "err.InvalidOTP": "Wrong code.",
   "err.InvalidPassword": "Wrong password.",
   "err.WeakPassword": "Use 8–128 characters with letters and digits.",

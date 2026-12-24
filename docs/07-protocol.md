@@ -96,7 +96,7 @@ The admin API refuses some actions for a reason the admin can act on. Each such 
 
 | code | HTTP | Meaning |
 |---|---|---|
-| `EmailTaken` | 409 | Another admin already uses the email |
+| `EmailTaken` | 409 | The email already has a player account (registration), or another admin uses it |
 | `LastSuperAdmin` | 409 | The last active super admin cannot be demoted or disabled |
 | `SelfChange` | 403 | An admin changing their own role or status, or resetting their own TOTP |
 | `GameExists` | 409 | A new game with the code of an existing one |
