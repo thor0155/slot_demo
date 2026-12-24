@@ -341,9 +341,15 @@ export class SlotView extends View {
         }).start();
     }
 
-    /** A spin's error. Out of demo credits, demo play offers them back. */
+    /**
+     * A spin's error. Out of demo credits (less than the smallest bet: the
+     * server refills only then), demo play offers them back; short of the
+     * bet chosen, a lower one still plays, and the error says so.
+     */
     private onError(code: string): void {
-        if (code === 'InsufficientBalance' && this.ctx.store.state.demo) {
+        const s = this.ctx.store.state;
+        const min = this.detail?.bets[0] ?? 0;
+        if (code === 'InsufficientBalance' && s.demo && s.balance < min) {
             this.ctx.views.dialog(t('demo.outTitle'), t('demo.outText'), [
                 { text: t('launch.close'), style: 'secondary', onClick: () => this.ctx.nav.exit() },
                 { text: t('demo.refill'), onClick: () => this.ctx.socket.demoRefill() },

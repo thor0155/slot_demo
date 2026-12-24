@@ -30,12 +30,16 @@ export default async function (page) {
   const balance = await page.eval(`${store}.balance`);
   await u.see(credits(balance), `the demo balance after the spin, ${credits(balance)}`);
 
-  // out of demo credits (the spin refused): a dialog offers them back
+  // short of the bet chosen, with credits left: an error, no refill
   await page.eval(`${view}.onError('InsufficientBalance')`);
+  await u.see('Not enough balance.', 'the insufficient balance toast');
+  if ((await u.texts()).includes('Out of demo credits')) throw new Error('a refill offered with credits left');
+
+  // out of demo credits (shown as such here; the server still has them): a dialog offers them back
+  await page.eval(`window.slotDemo.store.set({ balance: 0 }), ${view}.onError('InsufficientBalance')`);
   await u.see('Out of demo credits', 'the out-of-credits dialog');
   await page.shot('demo-out');
-  await u.click('Refill demo credits'); // credits are left here: the server keeps the balance
-  await page.wait(300);
+  await u.click('Refill demo credits');
+  await u.see('Already in progress.', 'the server refusing a refill with credits left, shown'); // Conflict
   if ((await u.texts()).includes('Out of demo credits')) throw new Error('the dialog stayed');
-  if ((await page.eval(`${store}.balance`)) !== balance) throw new Error('a refill with credits left changed the balance');
 }

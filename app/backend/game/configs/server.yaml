@@ -103,6 +103,7 @@ game:
   sessionKeyFile: ${GAME_SESSION_KEY_FILE:/secrets/game-jwt.key} # signs game session tokens
   sessionIssuer: ${GAME_SESSION_ISSUER:slotdemo-game}
   sessionTTL: ${GAME_SESSION_TTL:2h}
+  demoBalance: ${GAME_DEMO_BALANCE:10000} # credits a demo session starts with, and refills to
   # game is a provider on the platform (docs/13-provider-integration.md):
   # it calls platform's provider API with its own signed credential
   platformURL: ${PLATFORM_URL:http://platform:8080} # provider API (wallets, launches)

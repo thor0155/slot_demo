@@ -12,7 +12,7 @@ import { GameApi } from './api/gameApi';
 import { CLIENT_VERSION, loadConfig } from './config';
 import type { AppContext, Nav } from './core/context';
 import { credits } from './core/format';
-import { currentLang, setLang, t } from './core/i18n';
+import { currentLang, errorText, setLang, t } from './core/i18n';
 import { Store } from './core/Store';
 import { ViewManager } from './core/ViewManager';
 import { HttpClient } from './net/http';
@@ -66,6 +66,7 @@ export class App extends Component {
         };
         socket.onKicked = (reason) => this.onKicked(reason);
         socket.onAuthLost = () => session.clear();
+        socket.onError = (code) => views.toast(errorText(code), 'error');
         session.onEnded = () => {
             socket.stop();
             this.ended('launch.ended');

@@ -52,6 +52,8 @@ export class GameSocket {
     onKicked: ((reason: KickReason) => void) | null = null;
     /** The server refused the session token: the game session has ended. */
     onAuthLost: (() => void) | null = null;
+    /** An error that answers no spin, e.g. a refused demo refill. */
+    onError: ((code: string) => void) | null = null;
 
     private ws: WebSocketLike | null = null;
     private _state: SocketState = 'idle';
@@ -199,12 +201,14 @@ export class GameSocket {
             this.recoverAuth();
             return;
         }
-        if (e.req_id) {
-            const p = this.pending.get(e.req_id);
-            if (p) {
-                this.pending.delete(e.req_id);
-                p.reject(new ApiError(e.code, e.message));
-            }
+        if (!e.req_id) {
+            this.onError?.(e.code);
+            return;
+        }
+        const p = this.pending.get(e.req_id);
+        if (p) {
+            this.pending.delete(e.req_id);
+            p.reject(new ApiError(e.code, e.message));
         }
     }
 
