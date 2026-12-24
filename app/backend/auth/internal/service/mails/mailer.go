@@ -25,7 +25,6 @@ import (
 type Sender interface {
 	SendVerifyCode(ctx context.Context, to, lang, code string, ttl time.Duration) error
 	SendResetCode(ctx context.Context, to, lang, code string, ttl time.Duration) error
-	SendAlreadyRegistered(ctx context.Context, to, lang string) error
 	// SendRecoveryCodeUsed tells the player a recovery code was used: to
 	// sign in, with left codes left (negative when unknown), or, with
 	// totpOff, to turn TOTP off.
@@ -64,10 +63,6 @@ func (m *SMTPMailer) SendVerifyCode(ctx context.Context, to, lang, code string, 
 
 func (m *SMTPMailer) SendResetCode(ctx context.Context, to, lang, code string, ttl time.Duration) error {
 	return m.mail(ctx, to, lang, "reset", "reset.body", codeData(code, ttl), nil)
-}
-
-func (m *SMTPMailer) SendAlreadyRegistered(ctx context.Context, to, lang string) error {
-	return m.mail(ctx, to, lang, "registered", "registered.body", nil, nil)
 }
 
 func (m *SMTPMailer) SendRecoveryCodeUsed(ctx context.Context, to, lang string, left int, totpOff bool) error {

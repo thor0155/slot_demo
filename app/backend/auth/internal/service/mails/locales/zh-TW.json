@@ -3,8 +3,6 @@
   "verify.body": "你的驗證碼：{{.Code}}\n{{.Minutes}} 分鐘內有效。\n",
   "reset.subject": "SlotDemo：重設密碼",
   "reset.body": "你的重設密碼驗證碼：{{.Code}}\n{{.Minutes}} 分鐘內有效。如果不是你提出的申請，請忽略這封信。\n",
-  "registered.subject": "SlotDemo：帳號已存在",
-  "registered.body": "有人用這個 Email 註冊，但這個帳號已經存在。如果無法登入，請使用「忘記密碼」。\n",
   "recoveryUsed.subject": "SlotDemo：救援碼已被使用",
   "recoveryUsed.totpOff": "剛剛有人使用救援碼關閉了你帳號的兩步驟驗證（TOTP），其他救援碼已失效。如果不是你本人，請立即變更密碼並重新開啟兩步驟驗證。\n",
   "recoveryUsed.signIn": "剛剛有人使用 TOTP 救援碼登入你的帳號。如果不是你本人，請立即變更密碼並重新產生救援碼。\n",

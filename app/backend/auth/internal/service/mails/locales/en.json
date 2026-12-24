@@ -3,8 +3,6 @@
   "verify.body": "Your verification code: {{.Code}}\nIt expires in {{.Minutes}} minutes.\n",
   "reset.subject": "SlotDemo: Password reset",
   "reset.body": "Your password reset code: {{.Code}}\nIt expires in {{.Minutes}} minutes. Ignore this mail if you did not ask for it.\n",
-  "registered.subject": "SlotDemo: Account already exists",
-  "registered.body": "Someone tried to register with this email, but the account already exists. Use \"forgot password\" if you cannot log in.\n",
   "recoveryUsed.subject": "SlotDemo: A recovery code was used",
   "recoveryUsed.totpOff": "A recovery code was just used to turn off TOTP on your account; the other codes no longer work. If it was not you, change your password and turn TOTP back on now.\n",
   "recoveryUsed.signIn": "A TOTP recovery code was just used to sign in to your account. If it was not you, change your password and issue new recovery codes now.\n",

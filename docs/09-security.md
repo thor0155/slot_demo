@@ -13,7 +13,7 @@ A summary of the security measures across systems; see each service's document f
 | Email verification | 6-digit code, valid for 10 minutes, stored only as a hash, at most 5 attempts; activation also requires the account's current password, so re-registering a pending email cannot plant someone else's password |
 | Two-factor authentication | TOTP (RFC 6238): optional for players, mandatory for admins; secrets encrypted with AES-256-GCM; replay protection; 5 consecutive wrong codes per user block TOTP checks for 15 minutes |
 | Login protection | 5 consecutive failures lock the account for 15 minutes (a locked account answers like an unknown email); per-IP rate limits, plus per-player limits on password change and TOTP endpoints (the client IP comes from the TCP peer unless the proxy is listed in `trustedProxies`, so `X-Forwarded-For` cannot be spoofed); login history |
-| Account enumeration | Forgot password and resend code return the same response for unknown emails |
+| Account enumeration | Forgot password and resend code return the same response for unknown emails, and a locked account signs in like an unknown one. Registration does not: an email that has an account is refused at once (`EmailTaken`), so a player who forgot learns it and signs in. That tells anyone whether an email is registered, a trade-off most sites make; registration's rate limit keeps such probing slow |
 
 ## Tokens
 
