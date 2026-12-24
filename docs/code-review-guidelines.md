@@ -105,8 +105,11 @@ mention it as a finding.
   stay under `/internal/` and require the internal token.
 - Credentials: passwords hashed with Argon2id, verification codes and refresh
   tokens stored only as hashes, TOTP secrets encrypted. Rate limits on login,
-  registration and code verification. Responses must not reveal whether an
-  email is registered.
+  registration and code verification. Login, resending a code and password
+  reset must not reveal whether an email is registered. Registration is the
+  one deliberate exception: it answers `409 EmailTaken` for an email that has
+  an account, so a player is stopped on the form (see
+  `docs/09-security.md`); it must stay rate-limited per IP.
 - Injection: SQL built from strings, shell commands, path traversal, XSS
   (`dangerouslySetInnerHTML`, unescaped HTML).
 - Secrets: credentials, tokens or keys in code, config, manifests, logs or
