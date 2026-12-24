@@ -85,7 +85,7 @@ flowchart LR
 | Spin / 自動 | 單次，或自動 10/50/100 局（Spin 按鈕變成 **停止（n）**）。餘額不足、Spin 錯誤、觸發 Free Spin、單局贏分達總注 20 倍以上時自動停止 |
 | Free Spin | 觸發時顯示橫幅，接著以觸發時的總注自動進行。面板顯示剩餘次數、累積倍數與免費遊戲贏分；再觸發會增加次數；結束時以橫幅顯示總贏分。先前未完成的次數（`Welcome` 會帶）會在進入 Slot 時繼續 |
 | 快速模式 | 縮短動畫與每局之間的停頓 |
-| 載入畫面 | 從第一格畫面開始，遊戲 logo 就蓋住 Slot，直到客戶端換完 launch token、連上線並讀完規則（連線最多等 6 秒），再淡出到介紹或可以開始玩的 Slot，不會露出建到一半的畫面。對話框與提示訊息顯示在它上面；規則讀取失敗時會淡出並顯示錯誤。在它之前：網頁背景與遊戲同色（`build-templates/web-mobile/index.ejs`），引擎啟動畫面縮短到最短的 0.5 秒並使用相同底色（`settings/v2/packages/builder.json`）。`ViewManager.cover()` / `uncover()`、`views/slot/LoadingScreen.ts` |
+| 載入畫面 | 從第一格畫面開始，遊戲 logo 在背景上淡入並蓋住 Slot，直到客戶端換完 launch token、連上線並讀完規則。這些都完成、logo 也停滿停留時間後，再淡出到介紹或可以開始玩的 Slot，不會露出建到一半的畫面。時間可以調整（見下表）。對話框與提示訊息顯示在它上面；規則讀取失敗時會淡出並顯示錯誤。在它之前：網頁背景與遊戲同色（`build-templates/web-mobile/index.ejs`），引擎啟動畫面縮短到最短的 0.5 秒並使用相同底色（`settings/v2/packages/builder.json`）。`ViewManager.cover()` / `uncover()`、`views/slot/LoadingScreen.ts` |
 | 介紹 | 開啟遊戲時顯示三張卡片（任意位置中獎、倍數球、免費旋轉），數字來自遊戲設定，附「不再顯示」勾選框與「開始遊戲」；關閉後遊戲才開始（或繼續未完成的 Free Spin）。每次載入頁面顯示一次（切換語言不會再出現）；勾選後在這個瀏覽器不再顯示（`localStorage`，依遊戲分開） |
 | 提示 | 倍數球第一次派彩、Free Spin 第一次開始時，在盤面上方顯示一段簡短說明；會自動淡出，不會擋住遊戲進行。第二則提示會等第一則淡出後才顯示；開著規則或紀錄時不顯示，留到下次功能出現時。每項在每個瀏覽器只顯示一次（`localStorage`，依遊戲分開）。介紹卡與提示：`slot/hints.ts`，不需引擎即可測試 |
 | 規則 | 共六頁，以「‹ 上一頁」「下一頁 ›」切換：依目前押注的賠率表（Free Spin 中沿用觸發時的押注）與黑洞賠付；怎麼算中獎與消除；主遊戲與 Free Spin 的倍數球；Free Spin 的觸發與再觸發；各按鈕；RTP、最高贏分、「故障時所有派彩與遊戲無效」、遊戲與客戶端版本。所有數字都來自 `GET /games/:code`（`slot/rules.ts`，不需引擎即可測試），與伺服器的數學模型一致 |
@@ -117,15 +117,22 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
 
 - **開發**：用 Cocos Creator 3.8.4 開啟 `app/game-client`，以編輯器預覽（`http://localhost:7456`）。沒有 `config.js` 時，客戶端使用 docker-compose 的連接埠（game 8082 / WebSocket 8083）。客戶端需要啟動 token：在平台網站按開始遊戲，或向 platform 取得啟動網址，把網址的位址換成編輯器的位址。
 - **建置**：`task client:build` 執行 Cocos CLI（`COCOS_CREATOR` 可指定編輯器路徑；`task client:build -- debug=true` 為 debug 建置）。CLI 成功時的結束碼是 36。Cocos 建置需要桌面環境，因此在開發機上建置，不在 CI 容器中建置。
-- **提供**：`task client:up` 以 `build/web-mobile` 建立 nginx 映像，於 `http://localhost:5173` 提供（compose profile `client`，後端整套服務不需要 Cocos）。容器啟動時，`40-generate-config.sh` 依 `GAME_URL` 與 `GAME_WS_URL` 產生 `config.js`（compose 由 `CLIENT_GAME_URL` 與 `CLIENT_GAME_WS_URL` 設定，預設為主機連接埠）。平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`。
+- **提供**：`task client:up` 以 `build/web-mobile` 建立 nginx 映像，於 `http://localhost:5173` 提供（compose profile `client`，後端整套服務不需要 Cocos）。容器啟動時，`40-generate-config.sh` 依 `GAME_URL` 與 `GAME_WS_URL` 產生 `config.js`（compose 由 `CLIENT_GAME_URL` 與 `CLIENT_GAME_WS_URL` 設定，預設為主機連接埠），載入畫面的時間則依下列變數（compose 使用加上 `CLIENT_` 前綴的同名變數，例如 `CLIENT_LOADING_HOLD_MS`）。修改後只需重啟容器，不必重新建置 Cocos。空值或不合法的值（不是 0 到 60000 的整數毫秒）會使用預設值。
+
+  | 變數 | `config.loading` | 預設 | 作用 |
+  |---|---|---|---|
+  | `LOADING_FADE_IN_MS` | `fadeInMs` | 500 | logo 淡入 |
+  | `LOADING_HOLD_MS` | `holdMs` | 2000 | logo 完全出現後至少停留的時間，即使遊戲更早準備好 |
+  | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | 淡出到遊戲 |
+  | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | 等待第一次連線的上限，超過就照樣移除（Slot 會顯示「重新連線中…」） |平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`。
 
 ## 測試
 
 | 指令 | 內容 |
 |---|---|
-| `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式、遊戲 session（重新整理、token 被拒時結束）、啟動參數、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化、等待 store 狀態、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試 |
+| `task client:test` | `tsc` 型別檢查（需要編輯器開啟或建置一次產生的 `temp/`）與單元測試（Node test runner，透過 `tsx`）：frame 編解碼、msgpack payload、HTTP 回應格式、遊戲 session（重新整理、token 被拒時結束）、啟動參數、連線的握手／心跳／退避／重送／踢線／登入失效（假 WebSocket 與模擬計時器）、格式化、等待 store 狀態、執行期設定與載入畫面的停留時間、消除的格子位移與播放步驟、Slot 流程（下注、自動停止、Free Spin、繼續未完成次數、錯誤），以假的 presenter 測試 |
 | `task client:e2e` | 以客戶端本身的 `net/` 程式對執行中的服務測試：以 platform 的啟動 token 換取遊戲 session（只能一次）、遊戲設定、`Welcome`、msgpack 解碼的 Spin 結果、透過第二條連線（會踢掉第一條）的冪等重送、下注紀錄與單局明細、auth 的玩家 token 被拒、握手被拒 |
-| `task client:test:browser` | 以 headless Chrome 從真正的啟動網址開啟已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：token 從網址列移除、介紹出現時載入畫面已移除、介紹與「不再顯示」（重新載入後不再出現）、只顯示一次的提示、Slot、規則各頁、下注、Spin（餘額須與 platform 錢包一致）、快速模式、自動中途停止、下注紀錄、關閉。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄）。平台網站的 iframe 由 `task web:test:browser` 測試 |
+| `task client:test:browser` | 以 headless Chrome 從真正的啟動網址開啟已部署的客戶端（`?uitest=1` 會開放 `window.slotDemo`）：token 從網址列移除、載入畫面停滿 `holdMs` 並在操作介紹前移除、介紹與「不再顯示」（重新載入後不再出現）、只顯示一次的提示、Slot、規則各頁、下注、Spin（餘額須與 platform 錢包一致）、快速模式、自動中途停止、下注紀錄、關閉。`CHROME_PATH`、`CLIENT_URL`；截圖存到 `UI_SHOTS`（預設為暫存目錄）。平台網站的 iframe 由 `task web:test:browser` 測試 |
 
 ## 引擎注意事項
 

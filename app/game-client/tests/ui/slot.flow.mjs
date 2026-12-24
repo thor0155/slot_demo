@@ -21,20 +21,27 @@ export default async function (page) {
     }
     throw new Error('the spin never finished');
   };
+  // the loading screen holds the logo (config.loading, ~3 s by default), then fades
+  const coverGone = async () => {
+    for (let i = 0; ; i++) {
+      if (!(await page.eval('window.slotDemo.views.overlay.children.some((c) => c.name === "Cover")'))) return;
+      if (i >= 50) throw new Error('the loading screen did not go');
+      await page.wait(200);
+    }
+  };
 
   const url = new URL(await launchUrl(pair.access_token, 'en'));
   url.searchParams.set('uitest', '1'); // the debug handle (App.ts)
   await page.goto(url.toString());
+  const opened = Date.now();
+  if (!(await page.eval('window.slotDemo.views.covered'))) throw new Error('no loading screen when the game opens');
   await u.see('SPIN', 'the slot screen');
   if ((await page.eval('location.search')).includes('launch=')) throw new Error('the launch token stayed in the address bar');
   await u.see('Welcome to Cosmic Cascade', 'the intro');
-  // the loading screen covers the slot until the intro is up, then fades
-  if (await page.eval('window.slotDemo.views.covered')) throw new Error('the loading screen stayed over the intro');
-  for (let i = 0; ; i++) { // a 0.4 s fade, driven by frames: poll, with a limit
-    if (!(await page.eval('window.slotDemo.views.overlay.children.some((c) => c.name === "Cover")'))) break;
-    if (i >= 25) throw new Error('the loading screen did not go');
-    await page.wait(200);
-  }
+  // the intro is built under the loading screen, which holds the logo for holdMs, then fades
+  await coverGone();
+  const hold = await page.eval('window.slotDemo.config.loading.holdMs');
+  if (Date.now() - opened < hold) throw new Error(`the loading screen went after ${Date.now() - opened} ms, before holdMs (${hold})`);
   await u.see('Pay anywhere', 'the first intro card');
   await page.shot('intro');
   await u.click("Don't show again");
@@ -51,6 +58,7 @@ export default async function (page) {
   // reloaded (the game session is in sessionStorage): the intro stays hidden
   await page.goto(await page.eval('location.href'));
   await u.see('SPIN', 'the slot screen after a reload');
+  await coverGone();
   await u.see('1.00', 'the smallest bet after a reload');
   if ((await texts()).includes('Welcome to Cosmic Cascade')) throw new Error('the intro came back');
 

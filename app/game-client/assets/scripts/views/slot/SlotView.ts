@@ -25,9 +25,6 @@ const COL_X = 345; // centre of the control column
 /** The panels a hint must not cover (their layers' names). */
 const PANELS = new Set(['Intro', 'Rules', 'History']);
 
-/** How long the loading screen waits for the first connection. */
-const CONNECT_WAIT_MS = 6000;
-
 /** A grid to show before the first spin: every symbol, no win. */
 const IDLE_GRID = Array.from({ length: CELLS }, (_, i) => 1 + ((i * 7) % 9));
 
@@ -95,12 +92,12 @@ export class SlotView extends View {
 
     /**
      * Loads the game's rules and waits for the first connection (at most
-     * CONNECT_WAIT_MS) under the loading screen, then lifts it on the intro or
+     * config.loading.connectWaitMs) under the loading screen, then lifts it on the intro or
      * on a slot ready to play.
      */
     private async load(): Promise<void> {
         const { views, store } = this.ctx;
-        const connected = store.when((s) => s.conn === 'open', CONNECT_WAIT_MS);
+        const connected = store.when((s) => s.conn === 'open', this.ctx.config.loading.connectWaitMs);
         let d: GameDetail;
         try {
             d = await this.ctx.game.gameDetail(this.ctx.session.gameCode);

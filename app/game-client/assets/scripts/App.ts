@@ -49,7 +49,7 @@ export class App extends Component {
         const store = new Store();
         const views = new ViewManager(this.node);
         // the game's logo until the slot is ready (SlotView lifts it)
-        views.cover(loadingScreen);
+        views.cover(loadingScreen, config.loading);
 
         const ctx: AppContext = { config, session, game, socket, store, views, nav: null! };
         ctx.nav = this.makeNav(ctx);

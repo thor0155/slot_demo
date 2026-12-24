@@ -1,6 +1,7 @@
 // Switches full-screen views and shows overlays (toasts, dialogs) above them.
 import { Label, Node, Tween, tween, UIOpacity } from 'cc';
 
+import { coverWaitMs, LoadingConfig } from '../config';
 import { Colors, DESIGN_H, DESIGN_W, FontSize } from '../ui/theme';
 import { blocker, button, ButtonStyle, drawBox, label, makeNode, panel, setPos } from '../ui/widgets';
 
@@ -36,6 +37,9 @@ export class ViewManager {
     private factory: (() => View) | null = null;
     private toastNode: Node | null = null;
     private coverNode: Node | null = null;
+    private coverTiming: LoadingConfig | null = null;
+    private coverShownAt = 0;
+    private lifting = false;
 
     constructor(canvas: Node) {
         this.content = makeNode('Views', canvas, DESIGN_W, DESIGN_H);
@@ -62,31 +66,47 @@ export class ViewManager {
     /**
      * A full-screen loading screen over the views (dialogs and toasts still
      * show above it) until uncover(). The view builds under it, so the player
-     * never sees a half-ready screen.
+     * never sees a half-ready screen. build() draws the logo on a node that
+     * fades in; it should use what fades (Labels), not Graphics.
      */
-    cover(build: (layer: Node) => void): void {
+    cover(build: (logo: Node) => void, timing: LoadingConfig): void {
         this.coverNode?.destroy();
         const layer = makeNode('Cover', this.overlay, DESIGN_W, DESIGN_H);
         layer.setSiblingIndex(0);
-        blocker(layer, DESIGN_W, DESIGN_H, Colors.bg, true); // build() too should use what fades: Labels, not Graphics
-        build(layer);
+        blocker(layer, DESIGN_W, DESIGN_H, Colors.bg, true);
+        const logo = makeNode('Logo', layer, DESIGN_W, DESIGN_H);
+        build(logo);
+        const op = logo.addComponent(UIOpacity);
+        op.opacity = 0;
+        tween(op).to(timing.fadeInMs / 1000, { opacity: 255 }).start();
         this.coverNode = layer;
+        this.coverTiming = timing;
+        this.coverShownAt = Date.now();
+        this.lifting = false;
     }
 
-    /** Whether the loading screen is up (a fading one no longer counts). */
+    /** Whether the loading screen is up and still covers the view (not yet fading out). */
     get covered(): boolean {
         return !!this.coverNode?.isValid;
     }
 
-    /** Fades the loading screen out; does nothing when there is none. */
-    uncover(seconds = 0.4): void {
+    /**
+     * Lifts the loading screen: once the logo has been fully in for holdMs,
+     * it fades out. Does nothing when there is none or it is already lifting.
+     */
+    uncover(): void {
         const n = this.coverNode;
-        this.coverNode = null;
-        if (!n?.isValid) return;
-        n.getChildByName('Blocker')?.off(Node.EventType.TOUCH_START); // the screen below takes clicks while it fades
-        n.getChildByName('Blocker')?.off(Node.EventType.TOUCH_END);
+        const timing = this.coverTiming;
+        if (!n?.isValid || !timing || this.lifting) return;
+        this.lifting = true;
+        const wait = coverWaitMs(timing, this.coverShownAt, Date.now());
         const op = n.addComponent(UIOpacity);
-        tween(op).to(seconds, { opacity: 0 }).call(() => {
+        tween(op).delay(wait / 1000).call(() => {
+            if (this.coverNode === n) this.coverNode = null;
+            const b = n.getChildByName('Blocker'); // the view below takes clicks while it fades
+            b?.off(Node.EventType.TOUCH_START);
+            b?.off(Node.EventType.TOUCH_END);
+        }).to(timing.fadeOutMs / 1000, { opacity: 0 }).call(() => {
             n.walk((c) => {
                 const o = c.getComponent(UIOpacity);
                 if (o) Tween.stopAllByTarget(o);

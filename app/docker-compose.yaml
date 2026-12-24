@@ -311,6 +311,11 @@ services:
     environment:
       GAME_URL: ${CLIENT_GAME_URL:-http://localhost:8082/api/game/v1}
       GAME_WS_URL: ${CLIENT_GAME_WS_URL:-ws://localhost:8083/ws}
+      # the loading screen's timing in ms; empty keeps the client's default (docs/05-game-client.md)
+      LOADING_FADE_IN_MS: ${CLIENT_LOADING_FADE_IN_MS:-}
+      LOADING_HOLD_MS: ${CLIENT_LOADING_HOLD_MS:-}
+      LOADING_FADE_OUT_MS: ${CLIENT_LOADING_FADE_OUT_MS:-}
+      LOADING_CONNECT_WAIT_MS: ${CLIENT_LOADING_CONNECT_WAIT_MS:-}
     ports: ["5173:80"]
 
   # The platform site (docs/11-platform-web.md): sign-in, lobby, member center.
