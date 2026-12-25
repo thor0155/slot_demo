@@ -109,7 +109,7 @@ Go tests assert with testify (`require` and `assert`). The end-to-end tests shar
 | Service | Image | Description |
 |---|---|---|
 | `mysql` | mysql:8.4 | Creates `auth_db`, `game_db`, `admin_db`, `payment_db` and `platform_db` on first start; each service uses its own account. The init script is idempotent: `task docker:mysql:init` re-runs it on an existing volume to add databases and users created since |
-| `redis` | redis:7 | Shared instance; services separate their keys by prefix (`auth:`, `game:`, `admin:`, `payment:`, `platform:`) |
+| `redis` | redis:7 | Shared instance with a user per service, each allowed only the keys under its own prefix (`auth:`, `game:`, `admin:`, `payment:`, `platform:`), see [Redis users](#redis-users) |
 | `nats` | nats:2 | Event bus (JetStream, data in the `nats-data` volume) and realtime broker |
 | `nats-init` | natsio/nats-box | Creates the JetStream streams, then exits; `game` and `platform` start after it |
 | `mailpit` | axllent/mailpit | Development SMTP; only the web UI is published, on `127.0.0.1:8025` |
@@ -136,7 +136,7 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 
 | Method | Command | Used for |
 |---|---|---|
-| exec | `task docker:mysql -- game_db`, `task docker:redis` | A database shell |
+| exec | `task docker:mysql -- game_db`, `task docker:redis AS=game` | A database shell (Redis as one service's user) |
 | port-forward | `task docker:forward` / `task docker:forward:stop` | Local `go run`, GUI tools |
 
 `docker:forward` starts a throwaway socat container (`slot-fwd-*`) on the compose network for each data store, bound to `127.0.0.1` only:
@@ -147,6 +147,26 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 | redis:6379 | 16379 | `REDIS_HOST_PORT` |
 | nats:4222 | 14222 | `NATS_HOST_PORT` |
 | mailpit:1025 (SMTP) | 11025 | `SMTP_HOST_PORT` |
+
+## Redis users
+
+Every service shares one Redis, and each signs in as its own user, which may use the keys under its own prefix alone: a service broken into cannot read another's sessions, codes or rate limits, nor change them. Docker compose and Kubernetes start Redis with the same script, `app/infra/redis/redis.sh`, which writes the ACL file from the passwords and starts the server.
+
+| User | Reads and writes | Reads only |
+|---|---|---|
+| `auth` | `auth:*` | |
+| `game` | `game:*` | `auth:tv:*` |
+| `admin` | `admin:*` | |
+| `payment` | `payment:*` | `auth:tv:*` |
+| `platform` | `platform:*` | `auth:tv:*` |
+| `default` (not signed in) | PING alone, for the health checks | |
+
+- **`auth:tv:*`** is the token version auth keeps for each player ([01-auth-service.md](01-auth-service.md#token-design)); game, payment and platform check a player's token against it with GET. A Lua script that declares a key asks for reading and writing it, so a script cannot read a read-only key: a script that needs `auth:tv:*` belongs in auth.
+- **Commands**: reading and writing keys, Lua scripts and MULTI/EXEC. The dangerous and admin ones (FLUSHALL, KEYS, CONFIG, MONITOR, ACL …) are refused, and so are SCAN and RANDOMKEY, which would list every key, not only the user's own. No user has pub/sub channels: realtime's broker is NATS. A service that switches `realtime.broker.driver` to `redis` needs its channels added to its user (`&<prefix>*`).
+- **Passwords**: `<SVC>_REDIS_PASSWORD`, which Redis and that service both read (the service as `DB_REDIS_PASSWORD`; its user name is the service's name, `DB_REDIS_USER` to change it). Compose and `go run` use the development defaults (`.env.example`, the services' `configs/server.local.yaml`); Kubernetes takes them from the Secret `redis-secret`.
+- **A new key prefix** needs nothing as long as it starts with the service's name. A key outside it, or one more service, needs a line in `redis.sh`: until then every command on that key fails with `NOPERM`, in compose as on Kubernetes, so the end-to-end suites catch it.
+- **A change reaches Redis when it starts**, since `redis.sh` writes the users then: compose recreates the container when its settings change (`docker compose up`, or `docker compose restart redis` for a script edit alone). On Kubernetes the script's ConfigMap is named after its contents, so a new script rolls Redis, and `k8s:apply` marks Redis and the services with the version of `redis-secret`, so a new password restarts both (`k8s:upgrade` does not restart Redis otherwise).
+- **Looking inside**: `task docker:redis AS=game -- get game:session:…` signs in as that service and sees what it sees. There is no admin user; the server's own commands (INFO, CLIENT LIST, MONITOR) are left to `docker exec` with a user added for the purpose.
 
 ## Go workspace
 
@@ -203,8 +223,8 @@ resources/helm/  values of the NATS, NACK, kube-prometheus-stack, Loki, Alloy, T
 
 | Layer | What runs | Notes |
 |---|---|---|
-| bootstrap | `app-secrets` (the `.secrets/` files, mounted at `/secrets` as in compose), `mysql-secret` (the development passwords), `nats-auth` and `nack-nkey` (NATS's users), the certificate, the network policies | DNS-01 proves the domain without a public address. The Cloudflare token is the secret `cloudflare-api-token` in the cert-manager namespace (`task k8s:cert:apitoken` creates it from `DNS_API_TOKEN`). |
-| data | `mysql`, `redis`, `mailpit`, and `nats` from the official chart, with JetStream on a volume | The Service names are the ones the configs default to, so the images run unchanged. The streams are NACK `Stream` resources, the same definitions as `app/infra/nats/streams/*.json`; NACK runs namespaced, watching `slot-demo` only. NATS lets in only its users: game, platform and admin by password, NACK by NKEY, each allowed only its own subjects (`resources/helm/nats.yaml`). |
+| bootstrap | `app-secrets` (the `.secrets/` files, mounted at `/secrets` as in compose), `mysql-secret` (the development passwords), `redis-secret` (Redis's users, the same development defaults), `nats-auth` and `nack-nkey` (NATS's users), the certificate, the network policies | DNS-01 proves the domain without a public address. The Cloudflare token is the secret `cloudflare-api-token` in the cert-manager namespace (`task k8s:cert:apitoken` creates it from `DNS_API_TOKEN`). |
+| data | `mysql`, `redis`, `mailpit`, and `nats` from the official chart, with JetStream on a volume | The Service names are the ones the configs default to, so the images run unchanged. The streams are NACK `Stream` resources, the same definitions as `app/infra/nats/streams/*.json`; NACK runs namespaced, watching `slot-demo` only. NATS lets in only its users: game, platform and admin by password, NACK by NKEY, each allowed only its own subjects (`resources/helm/nats.yaml`). Redis starts with the same script as compose (ConfigMap `redis-init`), a user per service ([Redis users](#redis-users)). |
 | migration | `auth-migrate` … `platform-migrate` Jobs, image tags in the overlay's `images:` | A Job's pod template cannot change, so `k8s:apply:migration` deletes the finished Jobs and runs the release's. The admin Job creates the first super admin as in compose. |
 | apps | Deployments and Services `auth`, `game`, `admin`, `payment`, `platform`, `platform-web`, `admin-web`, `game-client`; the Gateway; the `platform-onboard` Job | The images' defaults already name the data stores and each other by their Service names, so only what differs from compose is set: the secrets mounted at `/secrets`, `mysql-secret`'s passwords, `HTTP_TRUSTED_PROXIES` (the pod CIDR, where Envoy and admin-web run), the sites' public URLs and payment's `PAYMENT_PUBLIC_BASE_URL` (overlay). The services run as distroless's `nonroot` (UID 65532) on a read-only root file system, without capabilities; probes on `/readyz` and `/livez`. The sites' nginx image starts as root (port 80, its config written at start) and runs its workers as `nginx`: they keep only the capabilities for that (`CHOWN`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, and `DAC_OVERRIDE` where the start script writes `config.js`), with no privilege escalation. An unprivileged nginx image on a high port would remove root altogether; it is still to do. `platform-onboard` registers the game provider and its game as in compose, with the launch URL `https://play.<K8S_DOMAIN>`. |
 

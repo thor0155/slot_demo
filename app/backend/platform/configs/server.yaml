@@ -5,7 +5,7 @@ components:
       mode: ${DB_REDIS_MODE:single} # single / cluster / sentinel
       endpoints:
       - ${DB_REDIS_ENDPOINTS:redis:6379}
-      username: ${DB_REDIS_USER:}
+      username: ${DB_REDIS_USER:platform} # ACL 使用者：只能存取 platform:* 的 key（app/infra/redis/redis.sh）
       password: ${DB_REDIS_PASSWORD:}
       db: ${DB_REDIS_DB:}
       masterName: ${DB_REDIS_MASTER_NAME:mymaster}

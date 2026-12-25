@@ -19,9 +19,16 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
+          # a user per service, each with its own key prefix (redis.sh); the
+          # passwords it reads are in redis-secret
+          command: ["sh", "/redis/redis.sh"]
+          envFrom:
+            - secretRef:
+                name: redis-secret
           ports:
             - name: redis
               containerPort: 6379
+          # PING needs no sign-in: the default user may run it alone
           readinessProbe:
             exec:
               command: ["redis-cli", "ping"]
@@ -29,3 +36,11 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 256Mi }
+          volumeMounts:
+            - name: init
+              mountPath: /redis
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: redis-init

@@ -4,6 +4,7 @@ components:
     redis:
       endpoints:
       - ${DB_REDIS_ENDPOINTS:127.0.0.1:16379}
+      password: ${DB_REDIS_PASSWORD:platform_redis_dev_pw}
     mysql:
       host: ${DB_MYSQL_HOST:127.0.0.1}
       port: ${DB_MYSQL_PORT:13306}

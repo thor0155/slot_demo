@@ -73,11 +73,16 @@ tasks:
       - docker compose exec mysql bash /docker-entrypoint-initdb.d/01-init-databases.sh
 
   redis:
-    desc: redis-cli
+    desc: "redis-cli as a service's user, e.g. task docker:redis AS=game -- get game:session:1 (each sees its own keys alone; without AS only PING)"
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     interactive: true
     cmds:
-      - docker compose exec redis redis-cli {{.CLI_ARGS}}
+      # the password is the container's <AS>_REDIS_PASSWORD (infra/redis/redis.sh);
+      # AS, not USER: Task takes environment variables as its own, and $USER
+      # is the login name on Linux and macOS
+      - >-
+        docker compose exec redis sh -c
+        '{{if .AS}}REDISCLI_AUTH="$(printenv {{upper .AS}}_REDIS_PASSWORD)" redis-cli --user {{.AS}}{{else}}redis-cli{{end}} "$@"' redis-cli {{.CLI_ARGS}}
 
   build:
     desc: "Build every image: the backend, the sites and the game client, whose Cocos build (client:build, Windows or macOS with Cocos Creator) is made first when there is none (CLIENT=false leaves the client out)"

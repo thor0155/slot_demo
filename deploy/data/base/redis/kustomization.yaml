@@ -1,3 +1,12 @@
 resources:
   - deployment.yaml
   - service.yaml
+
+configMapGenerator:
+  # The same start script as docker compose: a user per service, each with
+  # its own key prefix. Redis reads it only when it starts, so the name
+  # keeps its hash: a change of the script is a new name, and the
+  # Deployment that refers to it rolls.
+  - name: redis-init
+    files:
+      - ../../../../app/infra/redis/redis.sh
