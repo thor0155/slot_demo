@@ -267,6 +267,30 @@ policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集�
 
 要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo deploy/game --image=busybox:1.37 -it -- nc -z -w 3 auth 9090`（會被擋下：game 不呼叫 auth）。debug 容器會留在 pod 裡，直到 pod 被替換。
 
+### NATS 的使用者與權限
+
+Kubernetes 上的 NATS 只讓四個使用者連線（`resources/helm/nats.yaml`），每個使用者只能發布、訂閱自己的 subject。權限是 subject 的樣式：`*` 是一層，`>` 是之後的所有層。JetStream 的 API 也是 subject（`$JS.API.…`，由 nats.go 的 `jetstream` 套件依呼叫組出），所以誰能建立 consumer、誰能刪除 stream，也由同一套規則決定。
+
+| 使用者 | 登入方式 | 發布 | 訂閱 | 用途 |
+|---|---|---|---|---|
+| `game` | 密碼 | `game.>`、`slot-game.>` | `slot-game.>`、`_INBOX.>` | 自己的事件（GAME stream）、即時訊息的 broker |
+| `platform` | 密碼 | `platform.>` | `_INBOX.>` | 自己的事件（PLATFORM stream） |
+| `admin` | 密碼 | `slot-admin.>`，以及只限自己的 consumer：`$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`、`$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`、`$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`、`$JS.API.STREAM.INFO.PLATFORM`、`$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`、`_INBOX.>` | 即時訊息的 broker、即時儀表板的 consumer |
+| NACK | NKEY（伺服器保存公鑰） | `$JS.API.>` | `_INBOX.>` | 套用 Stream 資源 |
+
+`_INBOX.>` 用來接收請求的回覆：JetStream 的發布確認與 API 回應。密碼、NACK 的 NKEY seed 與公鑰由 `task keys:generate` 產生（`.secrets/nats-*`），經由 Secret `nats-auth` 與 `nack-nkey` 提供；服務以 `MQ_NATS_USERNAME` 與 `MQ_NATS_PASSWORD` 讀取自己的帳密。docker compose 的 NATS 沒有使用者，所以漏了權限的修改在 compose 上正常，只會在 Kubernetes 上失敗。
+
+改程式時要跟著改的地方：
+
+| 修改 | `nats.yaml` 要改什麼 |
+|---|---|
+| 服務在自己的前綴下新增事件（`platform.bonus.granted`） | 不用改：`platform.>` 已涵蓋，stream 也已收這個 subject |
+| 新的前綴，或服務要發布別人的前綴（`game` 發 `platform.…`） | 該使用者的 `publish`，以及 stream 的 subjects（`deploy/data/base/nats/streams.yaml`、`app/infra/nats/streams/`） |
+| 新增 consumer，或改了 consumer 的名稱或 filter | 該使用者的 `$JS.API.CONSUMER.CREATE.<stream>.<名稱>.<filter>`、`INFO` 與 `MSG.NEXT.<stream>.<名稱>`、`$JS.API.STREAM.INFO.<stream>`、`$JS.ACK.<stream>.<名稱>.>`。使用 `FilterSubjects`（多個 filter）時，nats.go 改用不含 filter 的 `$JS.API.CONSUMER.CREATE.<stream>.<名稱>` |
+| 新的服務要連線 | 新增使用者與密碼：keygen、bootstrap overlay 的 `nats-auth`、chart 的 `container.env`、Deployment 的 `MQ_NATS_*`，以及 `network-policies/data.yaml` 裡 NATS 的 ingress |
+
+缺少權限不會斷線：呼叫會失敗並回傳 `Permissions Violation for Publish to "<subject>"`，NATS 的 log 也會記下使用者與 subject：`kubectl logs -n slot-demo nats-0 -c nats | grep Violation`。修改後可以用 `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` 與 `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` 確認結果（stream 的 `last_seq`、consumer 的 `ack_floor` 與 `num_pending`），或從帶有該服務 label 的 nats-box pod 測試使用者的權限，這樣 network policy 才會放行。目前仍有一個缺口：所有使用者共用 `_INBOX.>` 前綴（[09-security.zh-TW.md](09-security.zh-TW.md)）。
+
 ### 監控
 
 [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，接著是 Loki 與 Alloy（[日誌](#日誌)），以及 Tempo 與 OpenTelemetry Collector（[Trace](#trace)），再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。

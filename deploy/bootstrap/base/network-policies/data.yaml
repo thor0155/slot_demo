@@ -61,7 +61,7 @@ spec:
 # server and talks to NATS. The API server is outside the pod network: the
 # policy names its address, K8S_API_SERVER, which k8s:apply:bootstrap reads
 # from the cluster's kubernetes Service (6443 on kind, 443 on a managed
-# cluster).
+# cluster). One address: the task refuses a control plane on several.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

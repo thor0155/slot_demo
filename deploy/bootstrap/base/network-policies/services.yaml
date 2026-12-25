@@ -213,7 +213,11 @@ spec:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: nats } }
       ports: [{ port: 4222 }]
-    # the providers' balance callbacks (its own game, provider slotdemo)
+    # the providers' balance callbacks: its own game (provider slotdemo).
+    # An outside provider's callback_url is reached only once a rule names
+    # it here, an allow list (docs/13-provider-integration.md), e.g.
+    #   - to: [{ ipBlock: { cidr: 203.0.113.10/32 } }]
+    #     ports: [{ port: 443 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: game } }
       ports: [{ port: 8080 }]

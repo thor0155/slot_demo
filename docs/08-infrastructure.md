@@ -267,6 +267,30 @@ Policies hold only where the cluster's network plugin enforces them, and a clust
 
 To see a policy work, run a check from a service's own pod: an ephemeral container shares its network and labels, so the policies treat it as that pod, e.g. `kubectl debug -n slot-demo deploy/game --image=busybox:1.37 -it -- nc -z -w 3 auth 9090` (stopped: game does not call auth). The debug container stays in the pod until it is replaced.
 
+### NATS users and permissions
+
+On Kubernetes NATS lets in only four users (`resources/helm/nats.yaml`), and each may publish and subscribe to its own subjects alone. A permission is a subject pattern: `*` is one token, `>` the rest. JetStream's API is subjects too (`$JS.API.…`, which nats.go's `jetstream` package builds from the calls), so the same rules decide who may create a consumer or delete a stream.
+
+| User | Signs in with | Publishes | Subscribes | For |
+|---|---|---|---|---|
+| `game` | password | `game.>`, `slot-game.>` | `slot-game.>`, `_INBOX.>` | its events (GAME stream), its realtime broker |
+| `platform` | password | `platform.>` | `_INBOX.>` | its events (PLATFORM stream) |
+| `admin` | password | `slot-admin.>`, and its consumer only: `$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`, `$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`, `$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`, `$JS.API.STREAM.INFO.PLATFORM`, `$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`, `_INBOX.>` | its realtime broker, the live dashboard's consumer |
+| NACK | NKEY (the server holds its public key) | `$JS.API.>` | `_INBOX.>` | applying the Stream resources |
+
+`_INBOX.>` carries the answers to requests: JetStream's publish acknowledgements and API replies. The passwords, NACK's NKEY seed and public key come from `task keys:generate` (`.secrets/nats-*`) through the Secrets `nats-auth` and `nack-nkey`; the services read theirs as `MQ_NATS_USERNAME` and `MQ_NATS_PASSWORD`. Docker compose's NATS has no users, so a change that misses a permission works there and fails only on Kubernetes.
+
+What to change with the code:
+
+| Change | In `nats.yaml` |
+|---|---|
+| A new event under a service's prefix (`platform.bonus.granted`) | Nothing: `platform.>` covers it, and the stream already takes it |
+| A new prefix, or a service publishing another's (`game` sending `platform.…`) | That user's `publish`, and the stream's subjects (`deploy/data/base/nats/streams.yaml`, `app/infra/nats/streams/`) |
+| A new consumer, or a changed consumer name or filter | Its user's `$JS.API.CONSUMER.CREATE.<stream>.<name>.<filter>`, `INFO` and `MSG.NEXT.<stream>.<name>`, `$JS.API.STREAM.INFO.<stream>` and `$JS.ACK.<stream>.<name>.>`. With `FilterSubjects` (several filters) nats.go creates on `$JS.API.CONSUMER.CREATE.<stream>.<name>`, without the filter |
+| A new service that connects | A user and password: keygen, the bootstrap overlay's `nats-auth`, the chart's `container.env`, the Deployment's `MQ_NATS_*`, and NATS's ingress in `network-policies/data.yaml` |
+
+A missing permission does not drop the connection: the call fails with `Permissions Violation for Publish to "<subject>"`, and NATS logs the user and the subject: `kubectl logs -n slot-demo nats-0 -c nats | grep Violation`. Check the result after a change with `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` and `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` (a stream's `last_seq`, a consumer's `ack_floor` and `num_pending`), or try a user's rights from a nats-box pod labelled as its service, so the network policy lets it in. One gap stays open: every user shares the `_INBOX.>` prefix ([09-security.md](09-security.md)).
+
 ### Monitoring
 
 [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) runs in the `monitoring` namespace: Prometheus, Alertmanager and Grafana, with the Prometheus Operator, kube-state-metrics (pods, restarts) and node-exporter (the node). `task k8s:apply:monitoring`, the last step of `k8s:apply`, installs or upgrades it with `resources/helm/kube-prometheus-stack.yaml`, then Loki and Alloy ([Logs](#logs)), Tempo and the OpenTelemetry Collector ([Traces](#traces)), then applies `deploy/monitoring`. It is a shared add-on: Prometheus reads every namespace's ServiceMonitors and rules, and Grafana every namespace's dashboards.

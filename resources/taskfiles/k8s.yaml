@@ -124,12 +124,14 @@ tasks:
       - sh: '[ "{{.ISSUER}}" = staging ] || [ "{{.ISSUER}}" = production ]'
         msg: "ISSUER is staging or production, not {{.ISSUER}}"
       - sh: '{{if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$" .API_SERVER}}true{{else}}false{{end}}'
-        msg: "the API server's address ({{.API_SERVER}}) is not an IPv4 address: kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes"
+        msg: "NACK's network policy takes one IPv4 address of the API server, and the cluster has {{if .API_SERVER}}{{.API_SERVER}}{{else}}none{{end}} (kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes): list each in deploy/bootstrap/base/network-policies/data.yaml"
     vars:
       BOOTSTRAP: '{{.OVERLAY}}{{if eq .ISSUER "production"}}-production{{end}}'
-      # the API server's address, for NACK's network policy
+      # the API server's address, for NACK's network policy: one only (a
+      # managed cluster's control plane may answer on several, which the
+      # policy would have to list each)
       API_SERVER:
-        sh: kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}'
+        sh: kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[*].endpoints[*].addresses[*]}'
     cmds:
       # every policy of the project relies on it
       - task: netpol:check

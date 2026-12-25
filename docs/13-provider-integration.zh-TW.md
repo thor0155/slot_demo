@@ -184,6 +184,7 @@ Go 實作的遊戲商可以使用 `slotdemo/pkg/providerapi`：`providerapi.Tran
 - **簽名方式與遊戲商自己的請求相同**：`X-Provider` 是遊戲商代碼，用它的密鑰簽名；`path` 是回呼網址的路徑與查詢字串。請用 `providerapi.Verify` 檢查，不符的一律拒絕。
 - **處理完回 2xx**。其他回應、重新導向或 10 秒內沒有回應，都會在 5 秒、10 秒、20 秒……（間隔最多 10 分鐘）後重送，持續 24 小時；之後該回呼標記為 `failed`。
 - **至少一次、不保證順序**：以 `ledger_id` 去重，也不要拿遲到回呼的 `balance_after` 蓋掉較新的餘額。Slot Demo 的 game 在推送給玩家前會重新讀取餘額（`GET /wallets/:uid`）。
+- **在 Kubernetes 上，回呼網址要先放行。** platform 的 network policy 只讓它呼叫有列出的位址（deploy/bootstrap/base/network-policies/services.yaml，白名單）：目前是 game，給遊戲商 `slotdemo` 用。叢集外的遊戲商上架時，要在那裡的 platform egress 加上它回呼主機的位址與 port（`ipBlock`，port 443），否則回呼會逾時、重試 24 小時後變成 `failed`，`provider callbacks` 只看得到逾時。docker compose 沒有 policy。
 - **只通知局以外的變動**：局的扣注、派彩與撤銷由呼叫的遊戲商自己拿到回應，其他遊戲商的局也不會通知。停權或沒有 `callback_url` 的遊戲商收不到回呼。
 
 每筆回呼都和帳本紀錄在同一個交易中寫入，每家遊戲商一筆，因此「變動成立」與「回呼存在」必定一致。每家遊戲商的回呼由各自的送件流程處理，一次最多 10 筆同時送出，因此送給一家遊戲商的回呼不會等待另一家。
