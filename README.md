@@ -58,12 +58,11 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 ```bash
 cp .env.example .env          # optional: development defaults are built in
 task client:build             # optional: Cocos CLI build of the game client (desktop session)
-task docker:build
-task docker:up                # the backend and every front end
+task docker:up                # builds every image, then starts the backend and every front end
 curl localhost:8081/readyz    # auth (game: 8082, admin: 8084, payment: 8086, platform: 8087)
 ```
 
-`task docker:up` starts the backend (keys, data stores, migrations, then auth / game / admin / payment / platform), the platform site at http://localhost:5175 and the back office at http://localhost:5174. The game client at http://localhost:5173 starts only once `task client:build` has run, since its image copies that build. `task backend:build` and `task backend:up` do the backend alone. After a front-end change, rebuild and restart just that one:
+`task docker:up` builds every image, then starts the backend (keys, data stores, migrations, then auth / game / admin / payment / platform), the platform site at http://localhost:5175 and the back office at http://localhost:5174. The game client at http://localhost:5173 comes from its Cocos build, which `task docker:up` makes first when there is none (`task client:build`: Windows or macOS with Cocos Creator; `CLIENT=false` leaves the client out). `task backend:build` and `task backend:up` do the backend alone. After a front-end change, rebuild and restart just that one:
 
 ```bash
 task web:up                   # platform site
