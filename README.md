@@ -41,6 +41,7 @@ System design documents live in [docs/](docs/README.md) ([繁體中文](docs/REA
 | 9 | Admin hardening: step-up TOTP for sensitive actions, two-person approval of large adjustments, admin site restricted by network; player TOTP reset by an admin or by email after a 72-hour wait ([docs/04-admin-service.md](docs/04-admin-service.md)) | ✅ |
 | 10 | Observability with Grafana: metrics and dashboards of every service and its internal RPCs, alerts, central logs, traces | ✅ |
 | 11 | Game rules for players: a paged rules screen and first-run intro in the game, game info on the platform site, demo mode with virtual credits ([docs/00-overview.md](docs/00-overview.md#development-phases)) | ✅ |
+| 12 | Security hardening: network policies that deny by default (egress included) and NATS users with their own subjects; then per-user NATS inboxes, Redis ACLs, Pod Security, Gateway rate limits and security headers, a secret store, optional mTLS ([docs/00-overview.md](docs/00-overview.md#development-phases)) | 🚧 |
 
 ✅ done · 🚧 in progress · 📋 planned
 
