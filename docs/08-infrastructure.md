@@ -273,12 +273,12 @@ On Kubernetes NATS lets in only four users (`resources/helm/nats.yaml`), and eac
 
 | User | Signs in with | Publishes | Subscribes | For |
 |---|---|---|---|---|
-| `game` | password | `game.>`, `slot-game.>` | `slot-game.>`, `_INBOX.>` | its events (GAME stream), its realtime broker |
-| `platform` | password | `platform.>` | `_INBOX.>` | its events (PLATFORM stream) |
-| `admin` | password | `slot-admin.>`, and its consumer only: `$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`, `$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`, `$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`, `$JS.API.STREAM.INFO.PLATFORM`, `$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`, `_INBOX.>` | its realtime broker, the live dashboard's consumer |
+| `game` | password | `game.>`, `slot-game.>` | `slot-game.>`, `_INBOX_game.>` | its events (GAME stream), its realtime broker |
+| `platform` | password | `platform.>` | `_INBOX_platform.>` | its events (PLATFORM stream) |
+| `admin` | password | `slot-admin.>`, and its consumer only: `$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`, `$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`, `$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`, `$JS.API.STREAM.INFO.PLATFORM`, `$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`, `_INBOX_admin.>` | its realtime broker, the live dashboard's consumer |
 | NACK | NKEY (the server holds its public key) | `$JS.API.>` | `_INBOX.>` | applying the Stream resources |
 
-`_INBOX.>` carries the answers to requests: JetStream's publish acknowledgements and API replies. The passwords, NACK's NKEY seed and public key come from `task keys:generate` (`.secrets/nats-*`) through the Secrets `nats-auth` and `nack-nkey`; the services read theirs as `MQ_NATS_USERNAME` and `MQ_NATS_PASSWORD`. Docker compose's NATS has no users, so a change that misses a permission works there and fails only on Kubernetes.
+Replies come back on an inbox: JetStream's publish acknowledgements, API answers and the messages a pull consumer fetches. Each service sets its own prefix (`inboxPrefix` in its `configs/server.yaml`, `_INBOX_<user>`, `MQ_NATS_INBOX_PREFIX` to change it) and may subscribe to that one alone, so none reads the others' replies; NACK keeps the default `_INBOX`. A new service user needs both: the prefix in its config and `_INBOX_<user>.>` in its subscribe list, or each request it makes times out. The passwords, NACK's NKEY seed and public key come from `task keys:generate` (`.secrets/nats-*`) through the Secrets `nats-auth` and `nack-nkey`; the services read theirs as `MQ_NATS_USERNAME` and `MQ_NATS_PASSWORD`. Docker compose's NATS has no users, so a change that misses a permission works there and fails only on Kubernetes.
 
 What to change with the code:
 
@@ -289,7 +289,7 @@ What to change with the code:
 | A new consumer, or a changed consumer name or filter | Its user's `$JS.API.CONSUMER.CREATE.<stream>.<name>.<filter>`, `INFO` and `MSG.NEXT.<stream>.<name>`, `$JS.API.STREAM.INFO.<stream>` and `$JS.ACK.<stream>.<name>.>`. With `FilterSubjects` (several filters) nats.go creates on `$JS.API.CONSUMER.CREATE.<stream>.<name>`, without the filter |
 | A new service that connects | A user and password: keygen, the bootstrap overlay's `nats-auth`, the chart's `container.env`, the Deployment's `MQ_NATS_*`, and NATS's ingress in `network-policies/data.yaml` |
 
-A missing permission does not drop the connection: the call fails with `Permissions Violation for Publish to "<subject>"`, and NATS logs the user and the subject: `kubectl logs -n slot-demo nats-0 -c nats | grep Violation`. Check the result after a change with `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` and `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` (a stream's `last_seq`, a consumer's `ack_floor` and `num_pending`), or try a user's rights from a nats-box pod labelled as its service, so the network policy lets it in. One gap stays open: every user shares the `_INBOX.>` prefix ([09-security.md](09-security.md)).
+A missing permission does not drop the connection: the call fails with `Permissions Violation for Publish to "<subject>"`, and NATS logs the user and the subject: `kubectl logs -n slot-demo nats-0 -c nats | grep Violation`. Check the result after a change with `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` and `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` (a stream's `last_seq`, a consumer's `ack_floor` and `num_pending`), or try a user's rights from a nats-box pod labelled as its service, so the network policy lets it in.
 
 ### Monitoring
 

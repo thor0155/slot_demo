@@ -6,14 +6,13 @@
 # port). Each may publish and subscribe to what it uses alone, so a broken
 # into service cannot forge another's events. The passwords and NACK's
 # public key come from the Secret nats-auth (bootstrap step, task
-# keys:generate). _INBOX.> carries the answers to requests: JetStream's
-# publish acknowledgements and API replies.
+# keys:generate).
 #
-# Limit: every user shares the default inbox prefix, so each may subscribe
-# to the others' answers too (admin's pulled round.closed events, NACK's API
-# replies), though none may publish to an inbox to forge one. Closing it
-# needs a prefix per user (_INBOX_admin.> and so on), which go-framework's
-# NATS client does not set yet.
+# Replies (JetStream's publish acknowledgements, API answers, the messages a
+# pull consumer fetches) come back on an inbox. Each service sets its own
+# prefix (inboxPrefix in its configs/server.yaml: _INBOX_game, and so on) and
+# may subscribe to that one alone, so none reads the others' replies. NACK
+# keeps the default _INBOX, which these prefixes are not under.
 config:
   jetstream:
     enabled: true
@@ -28,13 +27,13 @@ config:
           password: << $GAME_PASSWORD >>
           permissions:
             publish: ["game.>", "slot-game.>"]
-            subscribe: ["slot-game.>", "_INBOX.>"]
+            subscribe: ["slot-game.>", "_INBOX_game.>"]
         # platform: its events (the PLATFORM stream)
         - user: platform
           password: << $PLATFORM_PASSWORD >>
           permissions:
             publish: ["platform.>"]
-            subscribe: ["_INBOX.>"]
+            subscribe: ["_INBOX_platform.>"]
         # admin: its realtime broker, and its durable consumer of the
         # PLATFORM stream alone (create, look up, pull, acknowledge), by name
         # and filter: admin-dashboard on platform.round.closed
@@ -52,7 +51,7 @@ config:
               - "$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard"
               - "$JS.API.STREAM.INFO.PLATFORM"
               - "$JS.ACK.PLATFORM.admin-dashboard.>"
-            subscribe: ["slot-admin.>", "_INBOX.>"]
+            subscribe: ["slot-admin.>", "_INBOX_admin.>"]
         # NACK applies the Stream resources: the JetStream API
         - nkey: << $NACK_PUBLIC_KEY >>
           permissions:
