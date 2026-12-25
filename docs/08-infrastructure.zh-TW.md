@@ -26,7 +26,7 @@ task docker:down       # 停止 stack 的所有容器，不論由哪個 profile 
 
 `task docker:up` 會先建置所有映像（`docker:build`），所以容器不會跑到比程式碼舊的映像，接著啟用 `backend`、`web` 與 `client`；只有映像變了的容器會被重建（後端映像帶有精確到分鐘的建置時間，所以每次執行都會重建後端容器）。遊戲客戶端的映像會複製 `app/game-client/build/web-mobile`：還沒有的話，`docker:build` 會先以 `task client:build` 建置，這需要裝有 Cocos Creator 的 Windows 或 macOS，否則會停下並說明缺少什麼。`CLIENT=false`（`task docker:up CLIENT=false`）會略過遊戲客戶端。已有的建置會直接使用：修改客戶端後，請再執行 `task client:build`，然後以 `task client:up`（或 `task docker:up`）提供新的建置。
 
-建置的快取有兩層。Docker 的 layer 快取會跳過輸入沒變的步驟（`package-lock.json` 沒變時的 `npm ci`）。BuildKit 的 cache mount 則在每次建置之間保留 Go 的模組快取、編譯快取與 npm 的下載快取（`app/backend/Dockerfile`、兩個網站的 Dockerfile），所以修改程式碼後，Go 只重新編譯有改動的套件：服務裡改一行，重建後端映像約 75 秒，原本約 250 秒。`docker builder prune` 會清空這兩層快取。`docker:down`、`docker:ps` 與 `docker:logs` 涵蓋所有 profile（`--profile "*"`）。CI 只啟動後端（`task backend:up`）。
+建置的快取有兩層。Docker 的 layer 快取會跳過輸入沒變的步驟（`package-lock.json` 沒變時的 `npm ci`）。BuildKit 的 cache mount 則在每次建置之間保留 Go 的模組快取、編譯快取與 npm 的下載快取（`app/backend/Dockerfile`、兩個網站的 Dockerfile），所以修改程式碼後，Go 只重新編譯有改動的套件：服務裡改一行，重建後端映像約 75 秒，原本約 250 秒。`docker builder prune` 會清空這兩層快取。layer 快取不會帶上 cache mount，所以 CI 另外以 [buildkit-cache-dance](https://github.com/reproducible-containers/buildkit-cache-dance) 把 Go 的 mount 存進 Actions cache（push 到 main 時儲存，PR 還原 main 的），與 layer 快取並存。`docker:down`、`docker:ps` 與 `docker:logs` 涵蓋所有 profile（`--profile "*"`）。CI 只啟動後端（`task backend:up`）。
 
 ### B. 基礎設施用 compose，服務用 `go run`（開發後端時建議）
 

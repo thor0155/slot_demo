@@ -14,7 +14,8 @@
 # from one build to the next: a code change rebuilds the compile layer, but
 # its go build recompiles only the packages that changed, and a go.mod change
 # downloads only the modules that are new. The caches stay out of the image
-# layers; `docker builder prune` empties them.
+# layers; `docker builder prune` empties them. CI carries them between runs
+# by their ids, go-mod and go-build (.github/workflows/ci.yml, e2e).
 FROM golang:1.27 AS deps
 
 # Build each service as a standalone module: pkg is resolved via its replace
@@ -30,7 +31,7 @@ COPY game/go.mod game/go.sum ./game/
 COPY admin/go.mod admin/go.sum ./admin/
 COPY payment/go.mod payment/go.sum ./payment/
 COPY platform/go.mod platform/go.sum ./platform/
-RUN --mount=type=cache,target=/go/pkg/mod \
+RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod \
     for s in auth game admin payment platform; do (cd $s && go mod download) || exit 1; done
 
 # Every service's commands, compiled without the build metadata, so the
@@ -39,7 +40,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # compiled packages).
 FROM deps AS compile
 COPY . .
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod --mount=type=cache,id=go-build,target=/root/.cache/go-build \
     for s in auth game admin payment platform; do \
       (cd $s && wire ./cmd/... && go build ./cmd/...) || exit 1; \
     done
@@ -49,7 +50,7 @@ ARG SERVICE
 ARG CMD=server
 ARG TOOLS=""
 WORKDIR /src/${SERVICE}
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod --mount=type=cache,id=go-build,target=/root/.cache/go-build \
     mkdir -p /out/tools && for t in ${TOOLS}; do go build -ldflags "-s -w" -o /out/tools/$t ./cmd/$t || exit 1; done
 # The build metadata comes last: every RUN after an ARG sees it, so a date or
 # commit that changes on each build would otherwise run the tools' build in
@@ -61,7 +62,7 @@ ARG BUILD_VERSION="v0.0.0"
 ARG BUILD_DATE="unknown"
 ARG BUILD_COMMIT="unknown"
 ARG BUILD_BRANCH="unknown"
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,id=go-mod,target=/go/pkg/mod --mount=type=cache,id=go-build,target=/root/.cache/go-build \
     go build \
     -ldflags \
     "-s -w \

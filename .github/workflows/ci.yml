@@ -361,11 +361,12 @@ jobs:
       # Layer cache in the GitHub Actions cache. Every image shares the
       # Dockerfile's module download and its compile stage, which builds all
       # the services' commands at once; each image then only links (the
-      # build metadata changes on every build). With unchanged go.mod files
-      # the download comes from the cache, and with unchanged code the
-      # compiled packages too. The cache needs a BuildKit builder
-      # (setup-buildx) and the runtime token, which actions see but run steps
-      # do not (ghaction-github-runtime). A compose file added for this step
+      # build metadata changes on every build). The modules and the compiled
+      # packages are in BuildKit cache mounts, which layers do not carry:
+      # the steps below bring them (go-mod, go-build). The layer cache needs
+      # a BuildKit builder (setup-buildx) and the runtime token, which
+      # actions see but run steps do not (ghaction-github-runtime). A compose
+      # file added for this step
       # gives every image the one scope "backend" to read; one image writes
       # it, as the shared layers are the whole of it (the images' own link
       # step takes seconds). Only pushes to main write the cache: pull
@@ -373,7 +374,40 @@ jobs:
       # and a copy per pull request would push main's out of the repository's
       # 10 GB.
       - uses: docker/setup-buildx-action@v4
+        id: buildx
       - uses: crazy-max/ghaction-github-runtime@v4
+
+      # The cache mounts (Go's module and build caches) in the Actions
+      # cache: restored here and put into the builder by
+      # buildkit-cache-dance; after the job's steps its post step takes them
+      # out again, and actions/cache's post step, which runs after it (post
+      # steps run in reverse order), saves them. As with the layers, only
+      # pushes to main save: pull requests restore main's.
+      - name: Restore the cache mounts, to save them at the end
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/mounts
+          key: backend-mounts-${{ github.sha }}
+          restore-keys: backend-mounts-
+      - name: Restore the cache mounts
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/mounts
+          key: backend-mounts-${{ github.sha }}
+          restore-keys: backend-mounts-
+      - run: mkdir -p "$RUNNER_TEMP/mounts/go-mod" "$RUNNER_TEMP/mounts/go-build"
+      - name: Put the cache mounts into the builder
+        uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-map: |
+            {
+              "${{ runner.temp }}/mounts/go-mod": { "target": "/go/pkg/mod", "id": "go-mod" },
+              "${{ runner.temp }}/mounts/go-build": { "target": "/root/.cache/go-build", "id": "go-build" }
+            }
+          skip-extraction: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - name: Cache settings for the images
         env:
           WRITE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
