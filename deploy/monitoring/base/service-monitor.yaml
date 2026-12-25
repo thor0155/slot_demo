@@ -1,7 +1,9 @@
 # Prometheus scrapes /metrics on the HTTP port of each backend service, every
 # pod behind it (docs/08-infrastructure.md#observability). The job label is
-# the Service's name: auth, game, admin, payment, platform. The HTTP ports are
-# open to every pod (apps' network policies), the monitoring namespace's too.
+# the Service's name: auth, game, admin, payment, platform. Prometheus
+# (monitoring) reaches each service's HTTP port through that service's
+# network policy (deploy/bootstrap/base/network-policies/services.yaml): a
+# new target needs a rule there too.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
