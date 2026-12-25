@@ -53,7 +53,7 @@ tasks:
       - task --list
 
   keys:generate:
-    desc: Create development secrets in .secrets/ (JWT key pairs for auth, admin and game sessions, TOTP key, internal token, provider secrets); keeps existing files
+    desc: Create development secrets in .secrets/ (JWT key pairs for auth, admin and game sessions, TOTP key, internal token, provider secrets, NATS passwords and NACK's NKEY); keeps existing files
     dir: "{{.BACKEND_DIR}}/pkg"
     sources: ["cmd/keygen/*.go"]
     status:
@@ -67,6 +67,11 @@ tasks:
       - test -f ../../../.secrets/payment-mock.key
       - test -f ../../../.secrets/provider-secrets.key
       - test -f ../../../.secrets/provider-slotdemo.key
+      - test -f ../../../.secrets/nats-game.password
+      - test -f ../../../.secrets/nats-platform.password
+      - test -f ../../../.secrets/nats-admin.password
+      - test -f ../../../.secrets/nats-nack.nkey
+      - test -f ../../../.secrets/nats-nack.pub
     cmds:
       - go run ./cmd/keygen -dir ../../../.secrets
 

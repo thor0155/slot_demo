@@ -1,15 +1,75 @@
 # Values of the official NATS chart (task k8s:nats:install): one server with
 # JetStream on a volume, as docker compose runs it. The Service is "nats",
 # the name the services' configs default to.
+#
+# Only known users connect (docker compose's NATS stays open: it publishes no
+# port). Each may publish and subscribe to what it uses alone, so a broken
+# into service cannot forge another's events. The passwords and NACK's
+# public key come from the Secret nats-auth (bootstrap step, task
+# keys:generate). _INBOX.> carries the answers to requests: JetStream's
+# publish acknowledgements and API replies.
+#
+# Limit: every user shares the default inbox prefix, so each may subscribe
+# to the others' answers too (admin's pulled round.closed events, NACK's API
+# replies), though none may publish to an inbox to forge one. Closing it
+# needs a prefix per user (_INBOX_admin.> and so on), which go-framework's
+# NATS client does not set yet.
 config:
   jetstream:
     enabled: true
     fileStore:
       pvc:
         size: 1Gi
+  merge:
+    authorization:
+      users:
+        # game: its events (the GAME stream) and its realtime broker
+        - user: game
+          password: << $GAME_PASSWORD >>
+          permissions:
+            publish: ["game.>", "slot-game.>"]
+            subscribe: ["slot-game.>", "_INBOX.>"]
+        # platform: its events (the PLATFORM stream)
+        - user: platform
+          password: << $PLATFORM_PASSWORD >>
+          permissions:
+            publish: ["platform.>"]
+            subscribe: ["_INBOX.>"]
+        # admin: its realtime broker, and its durable consumer of the
+        # PLATFORM stream alone (create, look up, pull, acknowledge), by name
+        # and filter: admin-dashboard on platform.round.closed
+        # (app/backend/admin/internal/service/monitor/consumer.go). nats.go
+        # puts both in the create subject, and the server holds the
+        # consumer's filter to it, so no other consumer (one on the wallet
+        # events, say) can be created, changed or read.
+        - user: admin
+          password: << $ADMIN_PASSWORD >>
+          permissions:
+            publish:
+              - "slot-admin.>"
+              - "$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed"
+              - "$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard"
+              - "$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard"
+              - "$JS.API.STREAM.INFO.PLATFORM"
+              - "$JS.ACK.PLATFORM.admin-dashboard.>"
+            subscribe: ["slot-admin.>", "_INBOX.>"]
+        # NACK applies the Stream resources: the JetStream API
+        - nkey: << $NACK_PUBLIC_KEY >>
+          permissions:
+            publish: ["$JS.API.>"]
+            subscribe: ["_INBOX.>"]
 natsBox:
   enabled: false
 container:
+  env:
+    GAME_PASSWORD:
+      valueFrom: { secretKeyRef: { name: nats-auth, key: game-password } }
+    PLATFORM_PASSWORD:
+      valueFrom: { secretKeyRef: { name: nats-auth, key: platform-password } }
+    ADMIN_PASSWORD:
+      valueFrom: { secretKeyRef: { name: nats-auth, key: admin-password } }
+    NACK_PUBLIC_KEY:
+      valueFrom: { secretKeyRef: { name: nats-auth, key: nack-public-key } }
   merge:
     resources:
       requests: { cpu: 50m, memory: 64Mi }

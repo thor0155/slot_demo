@@ -1,0 +1,35 @@
+# task k8s:netpol:check: a web server, and a policy that lets nothing reach
+# it but probes labelled allowed. A probe without the label must be stopped.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web
+  labels: { app: web }
+spec:
+  containers:
+    - name: nginx
+      image: nginx:1.29-alpine
+      ports: [{ containerPort: 80 }]
+      readinessProbe:
+        tcpSocket: { port: 80 }
+        periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: { app: web }
+  ports: [{ port: 80 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-only-allowed
+spec:
+  podSelector:
+    matchLabels: { app: web }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { probe: allowed } }

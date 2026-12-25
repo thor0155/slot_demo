@@ -189,7 +189,8 @@ app/backend/
 ```
 deploy/
 ├── bootstrap/   ClusterIssuer（Let's Encrypt，Cloudflare DNS-01）、萬用字元憑證
-│                *.<K8S_DOMAIN>；local overlay 加上 secrets
+│                *.<K8S_DOMAIN>、network policy（network-policies/）；local overlay
+│                加上 secrets
 ├── data/        MySQL（StatefulSet）、Redis、Mailpit、NACK Stream 資源
 ├── migration/   各服務的 migration Job，使用發布的映像
 ├── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
@@ -200,8 +201,8 @@ resources/helm/  NATS、NACK、kube-prometheus-stack、Loki、Alloy、Tempo 與 
 
 | 層 | 執行的內容 | 說明 |
 |---|---|---|
-| bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、憑證 | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
-| data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。 |
+| bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、`nats-auth` 與 `nack-nkey`（NATS 的使用者）、憑證、network policy | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
+| data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。NATS 只讓自己的使用者連線：game、platform、admin 用密碼，NACK 用 NKEY，每個使用者只能使用自己的 subject（`resources/helm/nats.yaml`）。 |
 | migration | `auth-migrate` … `platform-migrate` Job，映像 tag 寫在 overlay 的 `images:` | Job 的 pod template 不能修改，所以 `k8s:apply:migration` 先刪除已完成的 Job，再執行該版本的 Job。admin 的 Job 與 compose 相同，會建立第一位超級管理員。 |
 | apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站的 nginx 映像以 root 啟動（port 80、啟動時寫入設定），worker 以 `nginx` 執行：只保留這些需要的 capability（`CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE`，啟動 script 要寫 `config.js` 的再加 `DAC_OVERRIDE`），並禁止提權。改用在高 port 執行的非特權 nginx 映像才能完全不用 root，這還是待辦。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.<K8S_DOMAIN>`。 |
 
@@ -227,6 +228,7 @@ task k8s:grafana                    # Grafana 的網址 https://grafana.<K8S_DOM
 task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各服務的信，以及告警信
 task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
+task k8s:netpol:check               # 叢集確實執行 NetworkPolicy（k8s:apply 會先執行）
 task k8s:delete                     # 移除專案但保留資料：namespace 中 PersistentVolumeClaim 以外的物件、ClusterIssuer、GatewayClass、NACK 的 CRD
 task k8s:delete:all                 # 再加上資料（namespace）、cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、OpenTelemetry Collector、它們的 CRD 與 Cloudflare token（會先確認）
 ```
@@ -255,13 +257,45 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | `play.<K8S_DOMAIN>` | `/` | game-client |
 | `admin.<K8S_DOMAIN>` | `/` | admin-web，它的 nginx 把 `/api/admin/` 與 `/ws` 轉給 admin（與 compose 相同：refresh cookie 維持同源） |
 
-內部 API 是 port 9090 上的 gRPC，不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，NetworkPolicy（`deploy/apps/base/network-policies.yaml`、`deploy/data/base/network-policies.yaml`）只讓呼叫端連到 gRPC port 與資料儲存（[09-security.zh-TW.md](09-security.zh-TW.md)）。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
+內部 API 是 port 9090 上的 gRPC，不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，下面的 network policy 只讓呼叫端連得到（[09-security.zh-TW.md](09-security.zh-TW.md)）。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
+
+### Network policy
+
+`slot-demo` 裡的連線不論進出，沒有 policy 允許就連不上：`deploy/bootstrap/base/network-policies/default.yaml` 拒絕所有 ingress 與 egress，並讓每個 pod 都能查詢 DNS；每一類工作負載一個檔案（`data.yaml`、`services.yaml`、`sites.yaml`、`jobs.yaml`），列出它提供什麼、呼叫什麼。因此網站的 pod 連不到任何資料庫，服務只連得到它用到的資料儲存、服務與 port（例如 game：MySQL、Redis、NATS、platform 的遊戲商 API、collector），也沒有任何東西連得到網際網路（只有 NACK 連得到 API server，位址由 `k8s:apply:bootstrap` 從叢集讀出）。Envoy（envoy-gateway-system）連得到它路由的 HTTP port，Prometheus（monitoring）連得到 `/metrics`。這些 policy 在 bootstrap 階段隨 namespace 一起套用，早於 NATS 與 NACK 的 chart 啟動。kubelet 的 probe 與 `kubectl port-forward` 不是 pod 之間的流量，不受影響。兩個工作負載之間要新增連線時，兩端都需要規則：呼叫端的 egress 與被呼叫端的 ingress。
+
+policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集會默默忽略。`k8s:apply` 與 `k8s:upgrade` 一開始會執行 `task k8s:netpol:check`：在暫時的 namespace 裡，policy 允許的探測要連得到 web server，不允許的要被擋下，否則 task 停止。Docker Desktop 上由 kindnet 以 nftables queue 執行 policy，WSL 2 的 kernel 從 6.6 起才有這個功能（`wsl --update`；5.15 缺少 `CONFIG_NFT_QUEUE`，kindnet 的 log 會不斷出現 `netlink receive: no such file or directory`）。node 的 containerd 在 kindnet 底下重啟時，它的 policy controller 也會卡住，而每次啟動 Docker Desktop 都會發生：此時檢查會先載入 kernel 模組、重啟一次 kindnet，再檢查一次。
+
+要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo deploy/game --image=busybox:1.37 -it -- nc -z -w 3 auth 9090`（會被擋下：game 不呼叫 auth）。debug 容器會留在 pod 裡，直到 pod 被替換。
+
+### NATS 的使用者與權限
+
+Kubernetes 上的 NATS 只讓四個使用者連線（`resources/helm/nats.yaml`），每個使用者只能發布、訂閱自己的 subject。權限是 subject 的樣式：`*` 是一層，`>` 是之後的所有層。JetStream 的 API 也是 subject（`$JS.API.…`，由 nats.go 的 `jetstream` 套件依呼叫組出），所以誰能建立 consumer、誰能刪除 stream，也由同一套規則決定。
+
+| 使用者 | 登入方式 | 發布 | 訂閱 | 用途 |
+|---|---|---|---|---|
+| `game` | 密碼 | `game.>`、`slot-game.>` | `slot-game.>`、`_INBOX.>` | 自己的事件（GAME stream）、即時訊息的 broker |
+| `platform` | 密碼 | `platform.>` | `_INBOX.>` | 自己的事件（PLATFORM stream） |
+| `admin` | 密碼 | `slot-admin.>`，以及只限自己的 consumer：`$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`、`$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`、`$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`、`$JS.API.STREAM.INFO.PLATFORM`、`$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`、`_INBOX.>` | 即時訊息的 broker、即時儀表板的 consumer |
+| NACK | NKEY（伺服器保存公鑰） | `$JS.API.>` | `_INBOX.>` | 套用 Stream 資源 |
+
+`_INBOX.>` 用來接收請求的回覆：JetStream 的發布確認與 API 回應。密碼、NACK 的 NKEY seed 與公鑰由 `task keys:generate` 產生（`.secrets/nats-*`），經由 Secret `nats-auth` 與 `nack-nkey` 提供；服務以 `MQ_NATS_USERNAME` 與 `MQ_NATS_PASSWORD` 讀取自己的帳密。docker compose 的 NATS 沒有使用者，所以漏了權限的修改在 compose 上正常，只會在 Kubernetes 上失敗。
+
+改程式時要跟著改的地方：
+
+| 修改 | `nats.yaml` 要改什麼 |
+|---|---|
+| 服務在自己的前綴下新增事件（`platform.bonus.granted`） | 不用改：`platform.>` 已涵蓋，stream 也已收這個 subject |
+| 新的前綴，或服務要發布別人的前綴（`game` 發 `platform.…`） | 該使用者的 `publish`，以及 stream 的 subjects（`deploy/data/base/nats/streams.yaml`、`app/infra/nats/streams/`） |
+| 新增 consumer，或改了 consumer 的名稱或 filter | 該使用者的 `$JS.API.CONSUMER.CREATE.<stream>.<名稱>.<filter>`、`INFO` 與 `MSG.NEXT.<stream>.<名稱>`、`$JS.API.STREAM.INFO.<stream>`、`$JS.ACK.<stream>.<名稱>.>`。使用 `FilterSubjects`（多個 filter）時，nats.go 改用不含 filter 的 `$JS.API.CONSUMER.CREATE.<stream>.<名稱>` |
+| 新的服務要連線 | 新增使用者與密碼：keygen、bootstrap overlay 的 `nats-auth`、chart 的 `container.env`、Deployment 的 `MQ_NATS_*`，以及 `network-policies/data.yaml` 裡 NATS 的 ingress |
+
+缺少權限不會斷線：呼叫會失敗並回傳 `Permissions Violation for Publish to "<subject>"`，NATS 的 log 也會記下使用者與 subject：`kubectl logs -n slot-demo nats-0 -c nats | grep Violation`。修改後可以用 `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` 與 `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` 確認結果（stream 的 `last_seq`、consumer 的 `ack_floor` 與 `num_pending`），或從帶有該服務 label 的 nats-box pod 測試使用者的權限，這樣 network policy 才會放行。目前仍有一個缺口：所有使用者共用 `_INBOX.>` 前綴（[09-security.zh-TW.md](09-security.zh-TW.md)）。
 
 ### 監控
 
 [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) 跑在 `monitoring` namespace：包含 Prometheus、Alertmanager 與 Grafana，以及 Prometheus Operator、kube-state-metrics（pod、重啟次數）與 node-exporter（節點）。`task k8s:apply:monitoring` 是 `k8s:apply` 的最後一步：它用 `resources/helm/kube-prometheus-stack.yaml` 安裝或升級這套 stack，接著是 Loki 與 Alloy（[日誌](#日誌)），以及 Tempo 與 OpenTelemetry Collector（[Trace](#trace)），再套用 `deploy/monitoring`。這是共用元件：Prometheus 讀取所有 namespace 的 ServiceMonitor 與規則，Grafana 讀取所有 namespace 的 dashboard。
 
-- **抓取。** ServiceMonitor `backend` 讓 Prometheus 每 30 秒讀取 auth、game、admin、payment、platform 在 HTTP port 上的 `/metrics`，Service 背後的每個 pod 都會讀（指標內容見[可觀測性](#可觀測性)）。`job` label 就是服務名稱。HTTP port 對所有 pod 開放，所以 NetworkPolicy 不需要修改。網站沒有指標。
+- **抓取。** ServiceMonitor `backend` 讓 Prometheus 每 30 秒讀取 auth、game、admin、payment、platform 在 HTTP port 上的 `/metrics`，Service 背後的每個 pod 都會讀（指標內容見[可觀測性](#可觀測性)）。`job` label 就是服務名稱。每個服務的 network policy 都讓 Prometheus（monitoring）連入它的 HTTP port：新增抓取目標時，它的 policy 也要加上這條規則，否則目標會一直是 down。網站沒有指標。
 - **儲存。** Prometheus 在自己的 pod 裡保留 3 天的資料：pod 重啟後歷史資料就重新開始。需要保留的叢集，請替 `prometheus.prometheusSpec.storageSpec` 加上 volume。
 - **控制平面。** 本機叢集的 etcd、scheduler、controller manager 與 kube-proxy 不抓取：它們不對 pod 提供指標，抓取失敗只會觸發告警。
 - **Grafana。** https://grafana.<K8S_DOMAIN>，經過 slot-demo 的 Gateway，套用 admin 網站的白名單；使用者是 `admin`，`task k8s:grafana` 會印出它的密碼，這是 chart 隨機產生的密碼，存在 secret `monitoring-grafana`。路由只能送往其他 namespace 中、有 ReferenceGrant 指名的 Service：`resources/helm/grafana/reference-grant.yaml` 由 `k8s:apply:monitoring` 套用在 `monitoring`，只允許 slot-demo 的路由連到 `monitoring-grafana`（`k8s:delete` 會移除它）。Grafana Live 的 WebSocket（`/api/live/`）不設請求逾時，其他請求 120 秒，因為慢的查詢會超過 Envoy 預設的 15 秒。它取代了 `kubectl port-forward`：dashboard 一次送出很多請求時，port-forward 會掉請求（「error creating forwarding stream ... Timeout occurred」）。Prometheus 與 Alertmanager 沒有自己的網址：Grafana 把兩者都設為資料來源，Explore 可以查 Prometheus（`up` 顯示抓取目標），Alerting 顯示 Prometheus 的規則與告警，以及 Alertmanager 的告警與靜音。chart 內建的 dashboard（Kubernetes、節點、Prometheus）也一併提供。
