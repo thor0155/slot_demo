@@ -134,7 +134,8 @@ slot_demo/
 │   ├── game-client/           # Cocos Creator 3.8 專案
 │   ├── platform-web/          # React + Vite：登入、大廳、會員中心
 │   ├── admin-web/             # React + Vite
-│   └── docker-compose.yaml
+│   ├── compose/               # infra、backend、web：本機 stack 的各部分
+│   └── docker-compose.yaml    # 以 include: 組合它們
 ├── deploy/                    # Kubernetes（Kustomize），namespace slot-demo
 ├── docs/                      # 本文件
 └── resources/taskfiles/       # Task 子任務

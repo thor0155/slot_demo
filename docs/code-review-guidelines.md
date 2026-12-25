@@ -44,7 +44,8 @@ mention it as a finding.
   compiles with loose-mode Babel, so spreading anything but an array
   (`[...str]`, `[...set]`, `[...map.values()]`) is a bug: use `Array.from`.
 - `app/admin-web`: React + TypeScript (strict), Vite.
-- `app/docker-compose.yaml`, `deploy/`: local stack and Kubernetes manifests.
+- `app/docker-compose.yaml` (includes `app/compose/*.yaml`), `deploy/`: local
+  stack and Kubernetes manifests.
 - `docs/`: system design, one file per system, in English (`*.md`) and
   Traditional Chinese (`*.zh-TW.md`). They describe intended behaviour; code
   that contradicts them needs both language versions updated.

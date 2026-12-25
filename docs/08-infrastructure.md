@@ -13,7 +13,9 @@ task docker:logs
 task docker:down       # stops every container, whichever profile started it
 ```
 
-The compose file groups its services into profiles:
+`app/docker-compose.yaml` only includes the stack's parts, one file each in `app/compose/`: `infra.yaml` (the data stores and Mailpit), `backend.yaml` (the migrations, the five services, onboarding) and `web.yaml` (the front ends). Included files form one project: a part depends on another's services and joins its networks (`admin-web` on `admin-front`, declared with admin in `backend.yaml`). Each is included with `app/` as its project directory, so relative paths start at `app/` as before. Commands keep using `app/docker-compose.yaml` (or `docker compose` in `app/`). YAML anchors stay within a file, so the backend's shared build arguments, environment and secrets mount are at the top of `backend.yaml`.
+
+The services are grouped into profiles, which run across the files:
 
 | Profile | Services | Tasks |
 |---|---|---|

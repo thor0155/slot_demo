@@ -1,0 +1,69 @@
+# Data stores and mail (profiles infra and backend): MySQL with one database
+# per service, Redis, NATS with JetStream and its streams, Mailpit.
+# Included by ../docker-compose.yaml, with app/ as the project directory:
+# relative paths start there.
+
+services:
+  mysql:
+    image: mysql:8.4
+    profiles: [infra, backend]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev_pw}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
+      GAME_DB_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+      TZ: UTC
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infra/mysql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    profiles: [infra, backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nats:
+    image: nats:2-alpine
+    profiles: [infra, backend]
+    # -js: JetStream (the outbox publishes to streams), stored in /data;
+    # 8222: monitoring endpoint
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes: [nats-data:/data]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Creates the JetStream streams (infra/nats/streams/*.json) and exits.
+  # Streams are infrastructure: the services only publish and subscribe.
+  nats-init:
+    image: natsio/nats-box:latest
+    profiles: [infra, backend]
+    environment: { NATS_URL: "nats://nats:4222" }
+    volumes: ["./infra/nats:/nats:ro"]
+    command: ["sh", "/nats/streams.sh"]
+    depends_on:
+      nats: { condition: service_healthy }
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: [infra, backend]
+    # Only the web UI (to read verification mails), on loopback. SMTP stays internal.
+    ports: ["127.0.0.1:8025:8025"]
+
+volumes:
+  mysql-data:
+  nats-data:

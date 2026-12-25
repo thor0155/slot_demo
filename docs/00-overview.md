@@ -134,7 +134,8 @@ slot_demo/
 │   ├── game-client/           # Cocos Creator 3.8 project
 │   ├── platform-web/          # React + Vite: sign-in, lobby, member center
 │   ├── admin-web/             # React + Vite
-│   └── docker-compose.yaml
+│   ├── compose/               # infra, backend, web: the local stack's parts
+│   └── docker-compose.yaml    # includes them
 ├── deploy/                    # Kubernetes (Kustomize), namespace slot-demo
 ├── docs/                      # these documents
 └── resources/taskfiles/       # Task includes

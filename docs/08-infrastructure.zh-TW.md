@@ -13,7 +13,9 @@ task docker:logs
 task docker:down       # 停止 stack 的所有容器，不論由哪個 profile 啟動
 ```
 
-compose 檔把服務分成以下 profile：
+`app/docker-compose.yaml` 只負責 include stack 的各部分，每部分一個檔案，放在 `app/compose/`：`infra.yaml`（資料儲存與 Mailpit）、`backend.yaml`（migration、五個服務、onboarding）、`web.yaml`（前端）。被 include 的檔案屬於同一個 project：一部分可以依賴另一部分的服務、加入它的 network（`admin-web` 加入 `admin-front`，這個 network 與 admin 一起宣告在 `backend.yaml`）。每個檔案都以 `app/` 為 project directory 被 include，所以相對路徑和以前一樣從 `app/` 起算。指令照舊使用 `app/docker-compose.yaml`（或在 `app/` 裡執行 `docker compose`）。YAML 錨點只在同一個檔案內有效，所以後端共用的建置參數、環境變數與 secrets 掛載放在 `backend.yaml` 開頭。
+
+服務分成以下 profile，profile 可以橫跨多個檔案：
 
 | Profile | 服務 | Task |
 |---|---|---|

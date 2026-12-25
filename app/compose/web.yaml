@@ -1,0 +1,49 @@
+# The front ends, each its own profile: the game client (client) and the
+# platform site and back office (web). The browser calls the services on
+# their host ports; admin-web reaches admin on the admin-front network of
+# backend.yaml.
+# Included by ../docker-compose.yaml, with app/ as the project directory:
+# relative paths start there.
+
+services:
+  # ---------------------------------------------------------------- client
+  # Serves the prebuilt Cocos web build (task client:build first); its own
+  # profile, so the backend stack does not need Cocos Creator. It is the game
+  # only, opened by the platform site's launch URL, and the browser calls game
+  # on its host ports.
+  game-client:
+    image: slot-game-client:${TAG:-latest}
+    profiles: [client]
+    build: ./game-client
+    environment:
+      GAME_URL: ${CLIENT_GAME_URL:-http://localhost:8082/api/game/v1}
+      GAME_WS_URL: ${CLIENT_GAME_WS_URL:-ws://localhost:8083/ws}
+      # the loading screen's timing in ms; empty keeps the client's default (docs/05-game-client.md)
+      LOADING_FADE_IN_MS: ${CLIENT_LOADING_FADE_IN_MS:-}
+      LOADING_HOLD_MS: ${CLIENT_LOADING_HOLD_MS:-}
+      LOADING_FADE_OUT_MS: ${CLIENT_LOADING_FADE_OUT_MS:-}
+      LOADING_CONNECT_WAIT_MS: ${CLIENT_LOADING_CONNECT_WAIT_MS:-}
+    ports: ["5173:80"]
+
+  # The platform site (docs/11-platform-web.md): sign-in, lobby, member center.
+  platform-web:
+    image: slot-platform-web:${TAG:-latest}
+    profiles: [web]
+    build: ./platform-web
+    environment:
+      AUTH_URL: ${WEB_AUTH_URL:-http://localhost:8081/api/auth/v1}
+      PLATFORM_URL: ${WEB_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
+      PAYMENT_URL: ${WEB_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
+    ports: ["5175:80"]
+
+  # The back office (docs/06-admin-web.md): nginx serves the build and
+  # proxies /api/admin/ to admin, so the refresh cookie stays same-origin.
+  admin-web:
+    image: slot-admin-web:${TAG:-latest}
+    profiles: [web]
+    build: ./admin-web
+    ports: ["5174:80"]
+    # its own network (backend.yaml) and address, the one admin trusts as a
+    # proxy
+    networks:
+      admin-front: { ipv4_address: 172.30.0.10 }
