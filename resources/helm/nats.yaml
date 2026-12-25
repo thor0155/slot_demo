@@ -30,19 +30,22 @@ config:
             publish: ["platform.>"]
             subscribe: ["_INBOX.>"]
         # admin: its realtime broker, and its durable consumer of the
-        # PLATFORM stream (create, look up, pull, acknowledge), not the
-        # stream's other consumers or its messages directly
+        # PLATFORM stream alone (create, look up, pull, acknowledge), by name
+        # and filter: admin-dashboard on platform.round.closed
+        # (app/backend/admin/internal/service/monitor/consumer.go). nats.go
+        # puts both in the create subject, and the server holds the
+        # consumer's filter to it, so no other consumer (one on the wallet
+        # events, say) can be created, changed or read.
         - user: admin
           password: << $ADMIN_PASSWORD >>
           permissions:
             publish:
               - "slot-admin.>"
-              - "$JS.API.CONSUMER.CREATE.PLATFORM.>"
-              - "$JS.API.CONSUMER.DURABLE.CREATE.PLATFORM.>"
-              - "$JS.API.CONSUMER.INFO.PLATFORM.>"
-              - "$JS.API.CONSUMER.MSG.NEXT.PLATFORM.>"
+              - "$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed"
+              - "$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard"
+              - "$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard"
               - "$JS.API.STREAM.INFO.PLATFORM"
-              - "$JS.ACK.PLATFORM.>"
+              - "$JS.ACK.PLATFORM.admin-dashboard.>"
             subscribe: ["slot-admin.>", "_INBOX.>"]
         # NACK applies the Stream resources: the JetStream API
         - nkey: << $NACK_PUBLIC_KEY >>
