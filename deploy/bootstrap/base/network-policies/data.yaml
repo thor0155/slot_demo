@@ -1,0 +1,93 @@
+# The data stores serve the services and call nothing. Each service still
+# logs in to its own database only: these keep every other pod (the sites,
+# say, or one broken into) from connecting at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mysql
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mysql }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [auth, game, admin, payment, platform,
+                  auth-migrate, game-migrate, admin-migrate, payment-migrate, platform-migrate]
+      ports: [{ port: 3306 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: redis }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [auth, game, admin, payment, platform]
+      ports: [{ port: 6379 }]
+---
+# NATS (the Helm chart, task k8s:nats:install): the services that publish
+# or subscribe, and NACK, which applies the streams. One server: no routes
+# between servers to allow.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nats
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: nats, app.kubernetes.io/component: nats }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [game, admin, platform]
+        - podSelector: { matchLabels: { app: nack } }
+      ports: [{ port: 4222 }]
+---
+# NACK (its Helm chart) reconciles the Stream resources: it watches the API
+# server and talks to NATS. The API server runs on the node, outside the pod
+# network, reached at its address on 6443 (443 for a managed cluster's).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nack
+spec:
+  podSelector:
+    matchLabels: { app: nack }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: nats, app.kubernetes.io/component: nats } }
+      ports: [{ port: 4222 }]
+    - ports: [{ port: 6443 }, { port: 443 }]
+---
+# Mailpit: auth's mails and the cluster Alertmanager's (slot-demo's alerts)
+# over SMTP. Its web UI is reached by port-forward (k8s:mailpit), which no
+# policy stops.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: mailpit }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: auth } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: alertmanager } }
+      ports: [{ port: 1025 }]

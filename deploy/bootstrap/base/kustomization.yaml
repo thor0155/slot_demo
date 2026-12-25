@@ -1,8 +1,14 @@
 # What the namespace needs before anything runs in it: the TLS certificate
-# (cert-manager, Let's Encrypt over Cloudflare DNS-01). The overlay adds the
+# (cert-manager, Let's Encrypt over Cloudflare DNS-01) and the network
+# policies, default deny and each workload's traffic (network-policies/). The overlay adds the
 # secrets. Cluster-scoped names carry the project prefix, so another project
 # on the same cluster (k8s_training) is never touched.
 resources:
   - cluster-issuer-staging.yaml
   - cluster-issuer-production.yaml
   - certificate.yaml
+  - network-policies/default.yaml
+  - network-policies/data.yaml
+  - network-policies/services.yaml
+  - network-policies/sites.yaml
+  - network-policies/jobs.yaml

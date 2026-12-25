@@ -18,7 +18,6 @@ resources:
   - game-client
   - onboard
   - gateway
-  - network-policies.yaml
 
 # Shared by every backend service.
 configMapGenerator:

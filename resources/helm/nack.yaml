@@ -4,6 +4,12 @@
 jetstream:
   nats:
     url: nats://nats:4222
+    # signs in with its NKEY (the Secret nack-nkey, from the bootstrap step);
+    # NATS knows it by its public key (resources/helm/nats.yaml)
+    nkey:
+      secret:
+        name: nack-nkey
+        key: nack.nkey
 namespaced: true
 resources:
   requests: { cpu: 20m, memory: 32Mi }

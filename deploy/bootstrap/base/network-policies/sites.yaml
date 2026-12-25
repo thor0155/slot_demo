@@ -1,0 +1,32 @@
+# The sites: nginx serving the builds, reached through the Gateway. The
+# browser calls the services itself; only admin-web proxies to one.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [platform-web, game-client, admin-web]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: envoy } }
+      ports: [{ port: http }]
+---
+# admin-web's nginx proxies /api/admin/ and the dashboard's /ws to admin
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: admin-web
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: admin-web }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
+      ports: [{ port: 8080 }, { port: 8081 }]

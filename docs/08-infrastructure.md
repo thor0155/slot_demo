@@ -189,7 +189,8 @@ A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_trainin
 ```
 deploy/
 ├── bootstrap/   ClusterIssuers (Let's Encrypt, Cloudflare DNS-01), the wildcard Certificate
-│                *.<K8S_DOMAIN>; the local overlay adds the secrets
+│                *.<K8S_DOMAIN>, the network policies (network-policies/); the local
+│                overlay adds the secrets
 ├── data/        MySQL (StatefulSet), Redis, Mailpit, NACK Stream resources
 ├── migration/   a migration Job per service, on the release images
 ├── apps/        the services, the sites, the Gateway and its routes, the onboarding Job
@@ -200,8 +201,8 @@ resources/helm/  values of the NATS, NACK, kube-prometheus-stack, Loki, Alloy, T
 
 | Layer | What runs | Notes |
 |---|---|---|
-| bootstrap | `app-secrets` (the `.secrets/` files, mounted at `/secrets` as in compose), `mysql-secret` (the development passwords), the certificate | DNS-01 proves the domain without a public address. The Cloudflare token is the secret `cloudflare-api-token` in the cert-manager namespace (`task k8s:cert:apitoken` creates it from `DNS_API_TOKEN`). |
-| data | `mysql`, `redis`, `mailpit`, and `nats` from the official chart, with JetStream on a volume | The Service names are the ones the configs default to, so the images run unchanged. The streams are NACK `Stream` resources, the same definitions as `app/infra/nats/streams/*.json`; NACK runs namespaced, watching `slot-demo` only. |
+| bootstrap | `app-secrets` (the `.secrets/` files, mounted at `/secrets` as in compose), `mysql-secret` (the development passwords), `nats-auth` and `nack-nkey` (NATS's users), the certificate, the network policies | DNS-01 proves the domain without a public address. The Cloudflare token is the secret `cloudflare-api-token` in the cert-manager namespace (`task k8s:cert:apitoken` creates it from `DNS_API_TOKEN`). |
+| data | `mysql`, `redis`, `mailpit`, and `nats` from the official chart, with JetStream on a volume | The Service names are the ones the configs default to, so the images run unchanged. The streams are NACK `Stream` resources, the same definitions as `app/infra/nats/streams/*.json`; NACK runs namespaced, watching `slot-demo` only. NATS lets in only its users: game, platform and admin by password, NACK by NKEY, each allowed only its own subjects (`resources/helm/nats.yaml`). |
 | migration | `auth-migrate` … `platform-migrate` Jobs, image tags in the overlay's `images:` | A Job's pod template cannot change, so `k8s:apply:migration` deletes the finished Jobs and runs the release's. The admin Job creates the first super admin as in compose. |
 | apps | Deployments and Services `auth`, `game`, `admin`, `payment`, `platform`, `platform-web`, `admin-web`, `game-client`; the Gateway; the `platform-onboard` Job | The images' defaults already name the data stores and each other by their Service names, so only what differs from compose is set: the secrets mounted at `/secrets`, `mysql-secret`'s passwords, `HTTP_TRUSTED_PROXIES` (the pod CIDR, where Envoy and admin-web run), the sites' public URLs and payment's `PAYMENT_PUBLIC_BASE_URL` (overlay). The services run as distroless's `nonroot` (UID 65532) on a read-only root file system, without capabilities; probes on `/readyz` and `/livez`. The sites' nginx image starts as root (port 80, its config written at start) and runs its workers as `nginx`: they keep only the capabilities for that (`CHOWN`, `SETUID`, `SETGID`, `NET_BIND_SERVICE`, and `DAC_OVERRIDE` where the start script writes `config.js`), with no privilege escalation. An unprivileged nginx image on a high port would remove root altogether; it is still to do. `platform-onboard` registers the game provider and its game as in compose, with the launch URL `https://play.<K8S_DOMAIN>`. |
 
@@ -227,6 +228,7 @@ task k8s:grafana                    # Grafana's address, https://grafana.<K8S_DO
 task k8s:mailpit                    # Mailpit on http://localhost:8026: the mails, the alerts' included
 task k8s:alerts:test                # the alerts' promtool tests, in Docker
 task k8s:alloy:check                # Alloy's config is valid and formatted, in Docker
+task k8s:netpol:check               # the cluster enforces NetworkPolicies (k8s:apply runs it first)
 task k8s:delete                     # the project but its data: the namespace's objects but the PersistentVolumeClaims, the ClusterIssuers, the GatewayClass, NACK's CRDs
 task k8s:delete:all                 # also the data (the namespace), cert-manager, Envoy Gateway, the monitoring stack, Loki with the logs, Alloy, Tempo with the traces, the OpenTelemetry Collector, their CRDs and the Cloudflare token (asks first)
 ```
@@ -255,7 +257,15 @@ Gateway: Envoy Gateway, the shared controller (`task k8s:envoy:install` installs
 | `play.<K8S_DOMAIN>` | `/` | game-client |
 | `admin.<K8S_DOMAIN>` | `/` | admin-web, whose nginx proxies `/api/admin/` and `/ws` to admin (as in compose: the refresh cookie stays same-origin) |
 
-The internal APIs are gRPC on port 9090, which gets no route at all. Services call each other through ClusterIP Services, and NetworkPolicies (`deploy/apps/base/network-policies.yaml`, `deploy/data/base/network-policies.yaml`) let only their callers reach the gRPC ports and the data stores ([09-security.md](09-security.md)). The sites call the APIs on their own host, so CORS stays off.
+The internal APIs are gRPC on port 9090, which gets no route at all. Services call each other through ClusterIP Services, which the network policies below limit to the callers ([09-security.md](09-security.md)). The sites call the APIs on their own host, so CORS stays off.
+
+### Network policies
+
+Nothing in `slot-demo` connects to anything unless a policy lets it, in either direction: `deploy/bootstrap/base/network-policies/default.yaml` denies all ingress and egress and lets every pod look names up, and one file per kind of workload (`data.yaml`, `services.yaml`, `sites.yaml`, `jobs.yaml`) lists what each serves and what it calls. So a site's pod reaches no database, a service only the stores, services and ports it uses (game: MySQL, Redis, NATS, platform's provider API, the collector), and nothing reaches the internet. Envoy (envoy-gateway-system) reaches the HTTP ports it routes to, Prometheus (monitoring) `/metrics`. They are applied with the namespace in the bootstrap step, before NATS's and NACK's charts start. kubelet's probes and `kubectl port-forward` are not pod-to-pod traffic and pass. A new connection between two workloads needs a rule on both ends: the caller's egress and the callee's ingress.
+
+Policies hold only where the cluster's network plugin enforces them, and a cluster that does not ignores them silently. `k8s:apply` and `k8s:upgrade` start with `task k8s:netpol:check`: in a scratch namespace, a probe a policy allows must reach a web server, and one it does not must be stopped, or the task stops. On Docker Desktop, kindnet enforces them with nftables queues, which WSL 2's kernel has from 6.6 (`wsl --update`; 5.15 lacks `CONFIG_NFT_QUEUE`, and kindnet's log repeats `netlink receive: no such file or directory`). Its policy controller also hangs when the node's containerd restarts under it, which happens at each start of Docker Desktop: the check then restarts kindnet once (after loading the kernel modules) and checks again.
+
+To see a policy work, run a check from a service's own pod: an ephemeral container shares its network and labels, so the policies treat it as that pod, e.g. `kubectl debug -n slot-demo deploy/game --image=busybox:1.37 -it -- nc -z -w 3 auth 9090` (stopped: game does not call auth). The debug container stays in the pod until it is replaced.
 
 ### Monitoring
 

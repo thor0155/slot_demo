@@ -11,6 +11,8 @@
 #                     and slot-demo's alerts
 #   task k8s:alerts:test  the alerts' promtool tests (Docker)
 #   task k8s:alloy:check  Alloy's config is valid and formatted (Docker)
+#   task k8s:netpol:check the cluster enforces NetworkPolicies, which the
+#                         project's isolation relies on (k8s:apply runs it)
 #   task k8s:upgrade  after a release: k8s:apply, restarting the services on
 #                     the new latest images
 # The sites are https://{platform,play,admin,grafana}.$K8S_DOMAIN, a domain of your
@@ -124,13 +126,66 @@ tasks:
     vars:
       BOOTSTRAP: '{{.OVERLAY}}{{if eq .ISSUER "production"}}-production{{end}}'
     cmds:
+      # every policy of the project relies on it
+      - task: netpol:check
       - task: namespace
       - task: cert-manager:install
       - task: cert:apitoken
       # changing the issuer makes cert-manager issue the certificate again
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | {{.FILL_DOMAIN}} | kubectl apply -f -"
+      # the policies of earlier releases, under the apps and data steps:
+      # policies add up, and these opened the HTTP ports to every pod
+      - >-
+        kubectl delete networkpolicy -n {{.NS}} --ignore-not-found
+        auth-ingress game-ingress payment-ingress platform-ingress mysql-ingress redis-ingress mailpit-ingress
       # DNS-01 waits for the TXT record to propagate: a few minutes
       - kubectl wait -n {{.NS}} --for=condition=Ready certificate/slot-demo-tls --timeout=600s
+
+  netpol:check:
+    desc: "Check that the cluster enforces NetworkPolicies, which the project's isolation relies on: in a scratch namespace, a probe a policy allows reaches a server and one it does not is stopped. On Docker Desktop it repairs kindnet's policy controller once if not (it hangs when the node's containerd restarts under it, at each start of Docker Desktop)"
+    vars:
+      CHECK_NS: slot-demo-netpol-check
+    cmds:
+      # one left by a run before is still being removed
+      - kubectl delete ns {{.CHECK_NS}} --ignore-not-found --wait=true --timeout=120s > /dev/null
+      - kubectl create ns {{.CHECK_NS}} > /dev/null
+      - kubectl apply -n {{.CHECK_NS}} -f resources/k8s/netpol-check.yaml > /dev/null
+      - kubectl wait -n {{.CHECK_NS}} --for=condition=Ready pod/web --timeout=180s > /dev/null
+      - |
+        # REACHED or BLOCKED, from a pod with the given labels
+        probe() {
+          kubectl run -n {{.CHECK_NS}} "probe-$1-$RANDOM" --labels="probe=$1" --rm -i --restart=Never \
+            --image=busybox:1.37 --command -- sh -c 'wget -q -T 3 -O /dev/null http://web && echo REACHED || echo BLOCKED' 2>/dev/null \
+            | grep -oE 'REACHED|BLOCKED' | head -n 1
+        }
+        enforced() { [ "$(probe allowed)" = REACHED ] && [ "$(probe denied)" = BLOCKED ]; }
+        cleanup() { kubectl delete ns {{.CHECK_NS}} --wait=false > /dev/null; }
+
+        if enforced; then cleanup; echo "NetworkPolicies are enforced"; exit 0; fi
+        if [ "$(kubectl config current-context)" != docker-desktop ]; then
+          cleanup
+          echo "this cluster does not enforce NetworkPolicies: its CNI has to (Calico, Cilium, kindnet with kube-network-policies); every policy of the project is ignored until it does"
+          exit 1
+        fi
+        # Docker Desktop: kindnet enforces them with nftables queues (WSL 2
+        # kernel 6.6 or later, wsl --update), and its controller hangs when
+        # containerd restarts under it: load the modules, restart kindnet
+        echo "NetworkPolicies are not enforced: restarting kindnet's policy controller"
+        docker exec desktop-control-plane modprobe -a nfnetlink_queue nft_queue || true
+        kubectl rollout restart -n kube-system daemonset/kindnet > /dev/null
+        kubectl rollout status -n kube-system daemonset/kindnet --timeout=120s > /dev/null
+        tries=0
+        until enforced; do
+          tries=$((tries + 1))
+          if [ $tries -ge 10 ]; then
+            cleanup
+            echo "NetworkPolicies are still not enforced: kindnet's log (kubectl logs -n kube-system daemonset/kindnet) says why; its nftables queues need WSL 2's kernel 6.6 or later (wsl --update), see docs/08-infrastructure.md"
+            exit 1
+          fi
+          sleep 3
+        done
+        cleanup
+        echo "NetworkPolicies are enforced (kindnet restarted)"
 
   cert-manager:install:
     desc: Install cert-manager (a shared cluster add-on) unless it is there

@@ -41,6 +41,14 @@ spec:
                 secretKeyRef:
                   name: mysql-secret
                   key: PLATFORM_DB_PASSWORD
+            # NATS knows each service as its own user (resources/helm/nats.yaml)
+            - name: MQ_NATS_USERNAME
+              value: platform
+            - name: MQ_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nats-auth
+                  key: platform-password
           ports:
             - name: http
               containerPort: 8080

@@ -41,6 +41,14 @@ spec:
                 secretKeyRef:
                   name: mysql-secret
                   key: GAME_DB_PASSWORD
+            # NATS knows each service as its own user (resources/helm/nats.yaml)
+            - name: MQ_NATS_USERNAME
+              value: game
+            - name: MQ_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nats-auth
+                  key: game-password
           ports:
             - name: http
               containerPort: 8080

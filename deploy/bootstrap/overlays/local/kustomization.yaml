@@ -39,6 +39,20 @@ secretGenerator:
       - ../../../../.secrets/payment-mock.key
       - ../../../../.secrets/provider-secrets.key
       - ../../../../.secrets/provider-slotdemo.key
+  # NATS's users (resources/helm/nats.yaml): a password per service that
+  # connects, read by the server and by that service, and the public key of
+  # NACK's NKEY, which the server knows NACK by.
+  - name: nats-auth
+    files:
+      - game-password=../../../../.secrets/nats-game.password
+      - platform-password=../../../../.secrets/nats-platform.password
+      - admin-password=../../../../.secrets/nats-admin.password
+      - nack-public-key=../../../../.secrets/nats-nack.pub
+  # The seed of NACK's NKEY, which it signs in with: a Secret of its own,
+  # since NACK's chart mounts the whole Secret
+  - name: nack-nkey
+    files:
+      - nack.nkey=../../../../.secrets/nats-nack.nkey
   # The MySQL passwords: root, and one user per service database. The same
   # development defaults as docker compose; a real environment would take
   # them from a secret store instead.

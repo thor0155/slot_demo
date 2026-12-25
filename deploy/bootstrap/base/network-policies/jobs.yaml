@@ -1,0 +1,30 @@
+# The Jobs: each migration reaches MySQL, onboarding reaches platform's
+# internal gRPC API (platformctl). Nothing reaches them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: migrations
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [auth-migrate, game-migrate, admin-migrate, payment-migrate, platform-migrate]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
+      ports: [{ port: 3306 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: platform-onboard
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: platform-onboard }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
+      ports: [{ port: 9090 }]

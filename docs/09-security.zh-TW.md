@@ -30,8 +30,8 @@
 |---|---|
 | 內部 API | port 9090 上的 gRPC，Gateway 不會路由到它；需要內部 token（`authorization: Bearer`，以常數時間比對） |
 | 遊戲商 API | 每家遊戲商以自己的密鑰為每個請求簽名（HMAC-SHA256，涵蓋遊戲商、時間、方法、路徑與 body；5 分鐘時間窗）。密鑰以 AES-256-GCM 加密保存。遊戲商只能存取自己的遊戲與開啟過這些遊戲的玩家（[13-provider-integration.zh-TW.md](13-provider-integration.zh-TW.md)） |
-| K8s | NetworkPolicy：每個服務的 gRPC port 只接受它的呼叫端（platform：admin、payment 與上架 Job；auth、game、payment：admin），MySQL 只接受各服務與其 migration Job，Redis 只接受各服務，Mailpit 的 SMTP 只接受 auth；HTTP port 維持開放，給 Gateway、probe 與遊戲商 API 使用。需要會執行 NetworkPolicy 的網路外掛（Docker Desktop 的 kind 使用 kindnet，有支援）。NATS 來自 Helm chart，沒有設定。機密放 Secret |
-| 事件 | NATS 只在叢集內部；可加帳號密碼 |
+| K8s | network policy 預設拒絕 `slot-demo` 裡所有進出的連線，每個工作負載只允許它提供與呼叫的連線（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#network-policy)）：gRPC port 只接受它的呼叫端（platform：admin、payment 與上架 Job；auth、game、payment：admin），HTTP port 只接受 Envoy、Prometheus 與呼叫它的服務，MySQL 接受各服務與其 migration，Redis 接受各服務，NATS 接受 game、platform、admin 與 NACK，Mailpit 的 SMTP 接受 auth 與 Alertmanager，任何 pod 都連不到網際網路。`k8s:apply` 會先確認叢集確實執行這些 policy。機密放 Secret |
+| 事件 | Kubernetes 上的 NATS 只讓自己的使用者連線：game、platform、admin 用密碼，NACK 用 NKEY（伺服器只保存公鑰），每個使用者只能使用自己的 subject，所以被入侵的服務無法偽造其他服務的事件，也無法修改 stream（`resources/helm/nats.yaml`）。compose 的 NATS 不對外公開 port，維持不設認證 |
 
 ## 遊戲與錢包
 
