@@ -41,6 +41,7 @@ components:
       username: ${MQ_NATS_USERNAME:}
       password: ${MQ_NATS_PASSWORD:}
       token: ${MQ_NATS_TOKEN:}
+      inboxPrefix: ${MQ_NATS_INBOX_PREFIX:_INBOX_admin} # 回覆只送到自己的 subject，NATS 只讓 admin 訂閱 _INBOX_admin.>
       maxReconnects: ${MQ_NATS_MAX_RECONNECTS:-1} # -1 表示無限重連
       reconnectWait: ${MQ_NATS_RECONNECT_WAIT:2s}
       connectTimeout: ${MQ_NATS_CONNECT_TIMEOUT:2s}

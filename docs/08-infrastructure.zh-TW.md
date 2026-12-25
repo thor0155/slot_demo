@@ -273,12 +273,12 @@ Kubernetes 上的 NATS 只讓四個使用者連線（`resources/helm/nats.yaml`�
 
 | 使用者 | 登入方式 | 發布 | 訂閱 | 用途 |
 |---|---|---|---|---|
-| `game` | 密碼 | `game.>`、`slot-game.>` | `slot-game.>`、`_INBOX.>` | 自己的事件（GAME stream）、即時訊息的 broker |
-| `platform` | 密碼 | `platform.>` | `_INBOX.>` | 自己的事件（PLATFORM stream） |
-| `admin` | 密碼 | `slot-admin.>`，以及只限自己的 consumer：`$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`、`$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`、`$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`、`$JS.API.STREAM.INFO.PLATFORM`、`$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`、`_INBOX.>` | 即時訊息的 broker、即時儀表板的 consumer |
+| `game` | 密碼 | `game.>`、`slot-game.>` | `slot-game.>`、`_INBOX_game.>` | 自己的事件（GAME stream）、即時訊息的 broker |
+| `platform` | 密碼 | `platform.>` | `_INBOX_platform.>` | 自己的事件（PLATFORM stream） |
+| `admin` | 密碼 | `slot-admin.>`，以及只限自己的 consumer：`$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`、`$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`、`$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`、`$JS.API.STREAM.INFO.PLATFORM`、`$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`、`_INBOX_admin.>` | 即時訊息的 broker、即時儀表板的 consumer |
 | NACK | NKEY（伺服器保存公鑰） | `$JS.API.>` | `_INBOX.>` | 套用 Stream 資源 |
 
-`_INBOX.>` 用來接收請求的回覆：JetStream 的發布確認與 API 回應。密碼、NACK 的 NKEY seed 與公鑰由 `task keys:generate` 產生（`.secrets/nats-*`），經由 Secret `nats-auth` 與 `nack-nkey` 提供；服務以 `MQ_NATS_USERNAME` 與 `MQ_NATS_PASSWORD` 讀取自己的帳密。docker compose 的 NATS 沒有使用者，所以漏了權限的修改在 compose 上正常，只會在 Kubernetes 上失敗。
+回覆會送到 inbox：JetStream 的發布確認、API 回應，以及 pull consumer 拉取的訊息。每個服務設定自己的前綴（`configs/server.yaml` 的 `inboxPrefix`，即 `_INBOX_<user>`，可用 `MQ_NATS_INBOX_PREFIX` 修改），也只能訂閱這個前綴，所以讀不到其他服務的回覆；NACK 維持預設的 `_INBOX`。新增服務使用者時兩邊都要設定：config 裡的前綴，以及訂閱清單裡的 `_INBOX_<user>.>`，否則它發出的每個請求都會逾時。密碼、NACK 的 NKEY seed 與公鑰由 `task keys:generate` 產生（`.secrets/nats-*`），經由 Secret `nats-auth` 與 `nack-nkey` 提供；服務以 `MQ_NATS_USERNAME` 與 `MQ_NATS_PASSWORD` 讀取自己的帳密。docker compose 的 NATS 沒有使用者，所以漏了權限的修改在 compose 上正常，只會在 Kubernetes 上失敗。
 
 改程式時要跟著改的地方：
 
@@ -289,7 +289,7 @@ Kubernetes 上的 NATS 只讓四個使用者連線（`resources/helm/nats.yaml`�
 | 新增 consumer，或改了 consumer 的名稱或 filter | 該使用者的 `$JS.API.CONSUMER.CREATE.<stream>.<名稱>.<filter>`、`INFO` 與 `MSG.NEXT.<stream>.<名稱>`、`$JS.API.STREAM.INFO.<stream>`、`$JS.ACK.<stream>.<名稱>.>`。使用 `FilterSubjects`（多個 filter）時，nats.go 改用不含 filter 的 `$JS.API.CONSUMER.CREATE.<stream>.<名稱>` |
 | 新的服務要連線 | 新增使用者與密碼：keygen、bootstrap overlay 的 `nats-auth`、chart 的 `container.env`、Deployment 的 `MQ_NATS_*`，以及 `network-policies/data.yaml` 裡 NATS 的 ingress |
 
-缺少權限不會斷線：呼叫會失敗並回傳 `Permissions Violation for Publish to "<subject>"`，NATS 的 log 也會記下使用者與 subject：`kubectl logs -n slot-demo nats-0 -c nats | grep Violation`。修改後可以用 `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` 與 `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` 確認結果（stream 的 `last_seq`、consumer 的 `ack_floor` 與 `num_pending`），或從帶有該服務 label 的 nats-box pod 測試使用者的權限，這樣 network policy 才會放行。目前仍有一個缺口：所有使用者共用 `_INBOX.>` 前綴（[09-security.zh-TW.md](09-security.zh-TW.md)）。
+缺少權限不會斷線：呼叫會失敗並回傳 `Permissions Violation for Publish to "<subject>"`，NATS 的 log 也會記下使用者與 subject：`kubectl logs -n slot-demo nats-0 -c nats | grep Violation`。修改後可以用 `kubectl port-forward -n slot-demo pod/nats-0 18222:8222` 與 `curl "http://127.0.0.1:18222/jsz?streams=true&consumers=true"` 確認結果（stream 的 `last_seq`、consumer 的 `ack_floor` 與 `num_pending`），或從帶有該服務 label 的 nats-box pod 測試使用者的權限，這樣 network policy 才會放行。
 
 ### 監控
 
