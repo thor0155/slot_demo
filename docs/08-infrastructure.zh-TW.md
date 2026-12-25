@@ -165,6 +165,7 @@ game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
 - **指令**：讀寫 key、Lua script、MULTI/EXEC。危險與管理類指令（FLUSHALL、KEYS、CONFIG、MONITOR、ACL 等）一律拒絕；SCAN 與 RANDOMKEY 也拒絕，因為它們會列出所有 key，而不只是自己的。所有使用者都沒有 pub/sub channel：realtime 的 broker 是 NATS。若服務把 `realtime.broker.driver` 改成 `redis`，要在它的使用者加上自己的 channel（`&<prefix>*`）。
 - **密碼**：`<SVC>_REDIS_PASSWORD`，Redis 與該服務都會讀（服務讀的是 `DB_REDIS_PASSWORD`；使用者名稱就是服務名稱，可用 `DB_REDIS_USER` 改）。compose 與 `go run` 用開發預設值（`.env.example`、各服務的 `configs/server.local.yaml`）；Kubernetes 從 Secret `redis-secret` 取得。
 - **新的 key 前綴**只要以服務名稱開頭就不必改任何設定。前綴以外的 key，或新增一個服務，要在 `redis.sh` 加一行；在那之前，對該 key 的每個指令都會回 `NOPERM`，compose 與 Kubernetes 都一樣，所以端對端測試會抓到。
+- **變更要等 Redis 重新啟動才生效**，因為 `redis.sh` 是在啟動時寫出使用者：compose 在設定改變時會重建容器（`docker compose up`；只改 script 時用 `docker compose restart redis`）。Kubernetes 上 script 的 ConfigMap 名稱跟著內容變，所以新的 script 會讓 Redis rollout；`k8s:apply` 也會在 Redis 與各服務標上 `redis-secret` 的版本，所以改了密碼兩邊都會重啟（除此之外 `k8s:upgrade` 不會重啟 Redis）。
 - **查看內容**：`task docker:redis USER=game -- get game:session:…` 以該服務的身分登入，看到的就是它能看到的。沒有管理員使用者；server 本身的指令（INFO、CLIENT LIST、MONITOR）要另外加一個使用者，再用 `docker exec` 執行。
 
 ## Go Workspace

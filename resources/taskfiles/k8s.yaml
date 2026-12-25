@@ -224,10 +224,29 @@ tasks:
       - task: nats:install
       - task: nack:install
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl apply -f -"
+      # Redis writes its users from redis-secret when it starts (redis.sh,
+      # whose ConfigMap name changes with it, so a new script rolls it)
+      - task: redis:secret:stamp
+        vars: { DEPLOYMENTS: redis }
       - kubectl rollout status -n {{.NS}} statefulset/mysql --timeout=300s
       - kubectl rollout status -n {{.NS}} deployment/redis --timeout=120s
       - kubectl rollout status -n {{.NS}} deployment/mailpit --timeout=120s
       - kubectl wait -n {{.NS}} --for=condition=Ready stream --all --timeout=120s
+
+  redis:secret:stamp:
+    internal: true
+    # Marks the pod templates of DEPLOYMENTS with redis-secret's version, so
+    # that a change of the Secret, which bootstrap applies, restarts Redis
+    # and the services: both read the passwords only when a pod starts. The
+    # version stays when an apply leaves the Secret unchanged, and so do the
+    # pods. The annotation is not in the manifests, so an apply keeps it.
+    cmds:
+      - |
+        version=$(kubectl get secret -n {{.NS}} redis-secret -o jsonpath='{.metadata.resourceVersion}')
+        for d in {{.DEPLOYMENTS}}; do
+          kubectl patch deployment -n {{.NS}} "$d" --type merge \
+            -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"slot-demo/redis-secret\":\"$version\"}}}}}"
+        done
 
   nats:install:
     desc: Install NATS with JetStream (the official chart) in slot-demo
@@ -278,6 +297,9 @@ tasks:
         if [ "{{.RESTART}}" != true ] && echo "$out" | grep -q '^configmap/backend-env configured'; then
           kubectl rollout restart -n {{.NS}} deployment -l '{{.BACKENDS}}'
         fi
+      # their Redis passwords too, which Redis has already restarted with
+      - task: redis:secret:stamp
+        vars: { DEPLOYMENTS: auth game admin payment platform }
       # k8s:upgrade: a Deployment whose manifest did not change keeps its
       # pods; restarted, they pull the new release's latest images (after the
       # apply, so they start with its configuration)
