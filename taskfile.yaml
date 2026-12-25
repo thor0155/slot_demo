@@ -71,6 +71,7 @@ tasks:
       - test -f ../../../.secrets/nats-platform.password
       - test -f ../../../.secrets/nats-admin.password
       - test -f ../../../.secrets/nats-nack.nkey
+      - test -f ../../../.secrets/nats-nack.pub
     cmds:
       - go run ./cmd/keygen -dir ../../../.secrets
 

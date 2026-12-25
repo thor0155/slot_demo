@@ -123,8 +123,13 @@ tasks:
     preconditions:
       - sh: '[ "{{.ISSUER}}" = staging ] || [ "{{.ISSUER}}" = production ]'
         msg: "ISSUER is staging or production, not {{.ISSUER}}"
+      - sh: '{{if regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$" .API_SERVER}}true{{else}}false{{end}}'
+        msg: "the API server's address ({{.API_SERVER}}) is not an IPv4 address: kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes"
     vars:
       BOOTSTRAP: '{{.OVERLAY}}{{if eq .ISSUER "production"}}-production{{end}}'
+      # the API server's address, for NACK's network policy
+      API_SERVER:
+        sh: kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}'
     cmds:
       # every policy of the project relies on it
       - task: netpol:check
@@ -132,7 +137,7 @@ tasks:
       - task: cert-manager:install
       - task: cert:apitoken
       # changing the issuer makes cert-manager issue the certificate again
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | {{.FILL_DOMAIN}} | kubectl apply -f -"
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | {{.FILL_DOMAIN}} | sed -e 's/K8S_API_SERVER/{{.API_SERVER}}/g' | kubectl apply -f -"
       # the policies of earlier releases, under the apps and data steps:
       # policies add up, and these opened the HTTP ports to every pod
       - >-

@@ -8,6 +8,12 @@
 # public key come from the Secret nats-auth (bootstrap step, task
 # keys:generate). _INBOX.> carries the answers to requests: JetStream's
 # publish acknowledgements and API replies.
+#
+# Limit: every user shares the default inbox prefix, so each may subscribe
+# to the others' answers too (admin's pulled round.closed events, NACK's API
+# replies), though none may publish to an inbox to forge one. Closing it
+# needs a prefix per user (_INBOX_admin.> and so on), which go-framework's
+# NATS client does not set yet.
 config:
   jetstream:
     enabled: true
