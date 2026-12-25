@@ -27,6 +27,17 @@ services:
   redis:
     image: redis:7-alpine
     profiles: [infra, backend]
+    # a user per service, each with its own key prefix (infra/redis/redis.sh)
+    entrypoint: ["sh", "/redis/redis.sh"]
+    environment:
+      AUTH_REDIS_PASSWORD: ${AUTH_REDIS_PASSWORD:-auth_redis_dev_pw}
+      GAME_REDIS_PASSWORD: ${GAME_REDIS_PASSWORD:-game_redis_dev_pw}
+      ADMIN_REDIS_PASSWORD: ${ADMIN_REDIS_PASSWORD:-admin_redis_dev_pw}
+      PAYMENT_REDIS_PASSWORD: ${PAYMENT_REDIS_PASSWORD:-payment_redis_dev_pw}
+      PLATFORM_REDIS_PASSWORD: ${PLATFORM_REDIS_PASSWORD:-platform_redis_dev_pw}
+    volumes:
+      - ./infra/redis:/redis:ro
+    # PING needs no sign-in: the default user may run it alone
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

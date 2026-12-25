@@ -64,3 +64,13 @@ secretGenerator:
       - ADMIN_DB_PASSWORD=admin_dev_pw
       - PAYMENT_DB_PASSWORD=payment_dev_pw
       - PLATFORM_DB_PASSWORD=platform_dev_pw
+  # Redis's users (app/infra/redis/redis.sh): a password per service, read
+  # by Redis and by that service. The same development defaults as docker
+  # compose.
+  - name: redis-secret
+    literals:
+      - AUTH_REDIS_PASSWORD=auth_redis_dev_pw
+      - GAME_REDIS_PASSWORD=game_redis_dev_pw
+      - ADMIN_REDIS_PASSWORD=admin_redis_dev_pw
+      - PAYMENT_REDIS_PASSWORD=payment_redis_dev_pw
+      - PLATFORM_REDIS_PASSWORD=platform_redis_dev_pw

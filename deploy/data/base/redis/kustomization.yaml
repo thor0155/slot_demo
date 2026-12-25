@@ -1,3 +1,13 @@
 resources:
   - deployment.yaml
   - service.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  # The same start script as docker compose: a user per service, each with
+  # its own key prefix.
+  - name: redis-init
+    files:
+      - ../../../../app/infra/redis/redis.sh

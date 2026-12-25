@@ -41,6 +41,11 @@ spec:
                 secretKeyRef:
                   name: mysql-secret
                   key: PAYMENT_DB_PASSWORD
+            - name: DB_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: PAYMENT_REDIS_PASSWORD
           ports:
             - name: http
               containerPort: 8080

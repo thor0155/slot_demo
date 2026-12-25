@@ -109,7 +109,7 @@ Go 測試以 testify（`require` 與 `assert`）斷言。e2e 測試共用的 `sl
 | 服務 | 映像 | 說明 |
 |---|---|---|
 | `mysql` | mysql:8.4 | 啟動時建立 `auth_db`、`game_db`、`admin_db`、`payment_db`、`platform_db`，各服務使用自己的帳號。初始化腳本是冪等的：`task docker:mysql:init` 會在既有 volume 上重跑，補上之後新增的資料庫與帳號 |
-| `redis` | redis:7 | 共用實例，各服務以 key 前綴（`auth:`、`game:`、`admin:`、`payment:`、`platform:`）區隔 |
+| `redis` | redis:7 | 共用實例，每個服務各有一個使用者，只能存取自己前綴（`auth:`、`game:`、`admin:`、`payment:`、`platform:`）底下的 key，見 [Redis 使用者](#redis-使用者) |
 | `nats` | nats:2 | 事件匯流排（JetStream，資料存在 `nats-data` volume）與 realtime broker |
 | `nats-init` | natsio/nats-box | 建立 JetStream stream 後結束；`game` 與 `platform` 在它完成後才啟動 |
 | `mailpit` | axllent/mailpit | 開發用 SMTP；只開放 Web UI 在 `127.0.0.1:8025` 看信 |
@@ -136,7 +136,7 @@ game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
 
 | 方式 | 指令 | 用途 |
 |---|---|---|
-| exec | `task docker:mysql -- game_db`、`task docker:redis` | 進入資料庫 shell |
+| exec | `task docker:mysql -- game_db`、`task docker:redis USER=game` | 進入資料庫 shell（Redis 以某個服務的使用者登入） |
 | port-forward | `task docker:forward` / `task docker:forward:stop` | 本機 `go run`、GUI 工具連線 |
 
 `docker:forward` 會在 compose 網路上為每個基礎設施啟動一個暫時的 socat 容器（`slot-fwd-*`），只綁定 `127.0.0.1`：
@@ -147,6 +147,25 @@ game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
 | redis:6379 | 16379 | `REDIS_HOST_PORT` |
 | nats:4222 | 14222 | `NATS_HOST_PORT` |
 | mailpit:1025（SMTP） | 11025 | `SMTP_HOST_PORT` |
+
+## Redis 使用者
+
+所有服務共用一個 Redis，各自以自己的使用者登入，只能存取自己前綴底下的 key：一個服務被入侵，也讀不到、改不了其他服務的 session、驗證碼與限流資料。docker compose 與 Kubernetes 用同一支 script `app/infra/redis/redis.sh` 啟動 Redis：它依密碼寫出 ACL 檔，再啟動 server。
+
+| 使用者 | 可讀寫 | 唯讀 |
+|---|---|---|
+| `auth` | `auth:*` | |
+| `game` | `game:*` | `auth:tv:*` |
+| `admin` | `admin:*` | |
+| `payment` | `payment:*` | `auth:tv:*` |
+| `platform` | `platform:*` | `auth:tv:*` |
+| `default`（未登入） | 只能 PING，給健康檢查用 | |
+
+- **`auth:tv:*`** 是 auth 為每位玩家保存的 token 版本（[01-auth-service.zh-TW.md](01-auth-service.zh-TW.md#token-設計)），game、payment、platform 用 GET 讀它來檢查玩家的 token。Lua script 宣告的 key 一律要求讀寫權限，所以 script 讀不到唯讀的 key：需要 `auth:tv:*` 的 script 應該放在 auth。
+- **指令**：讀寫 key、Lua script、MULTI/EXEC。危險與管理類指令（FLUSHALL、KEYS、CONFIG、MONITOR、ACL 等）一律拒絕；SCAN 與 RANDOMKEY 也拒絕，因為它們會列出所有 key，而不只是自己的。所有使用者都沒有 pub/sub channel：realtime 的 broker 是 NATS。若服務把 `realtime.broker.driver` 改成 `redis`，要在它的使用者加上自己的 channel（`&<prefix>*`）。
+- **密碼**：`<SVC>_REDIS_PASSWORD`，Redis 與該服務都會讀（服務讀的是 `DB_REDIS_PASSWORD`；使用者名稱就是服務名稱，可用 `DB_REDIS_USER` 改）。compose 與 `go run` 用開發預設值（`.env.example`、各服務的 `configs/server.local.yaml`）；Kubernetes 從 Secret `redis-secret` 取得。
+- **新的 key 前綴**只要以服務名稱開頭就不必改任何設定。前綴以外的 key，或新增一個服務，要在 `redis.sh` 加一行；在那之前，對該 key 的每個指令都會回 `NOPERM`，compose 與 Kubernetes 都一樣，所以端對端測試會抓到。
+- **查看內容**：`task docker:redis USER=game -- get game:session:…` 以該服務的身分登入，看到的就是它能看到的。沒有管理員使用者；server 本身的指令（INFO、CLIENT LIST、MONITOR）要另外加一個使用者，再用 `docker exec` 執行。
 
 ## Go Workspace
 
@@ -203,8 +222,8 @@ resources/helm/  NATS、NACK、kube-prometheus-stack、Loki、Alloy、Tempo 與 
 
 | 層 | 執行的內容 | 說明 |
 |---|---|---|
-| bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、`nats-auth` 與 `nack-nkey`（NATS 的使用者）、憑證、network policy | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
-| data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。NATS 只讓自己的使用者連線：game、platform、admin 用密碼，NACK 用 NKEY，每個使用者只能使用自己的 subject（`resources/helm/nats.yaml`）。 |
+| bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、`redis-secret`（Redis 的使用者，同樣是開發預設值）、`nats-auth` 與 `nack-nkey`（NATS 的使用者）、憑證、network policy | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
+| data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。NATS 只讓自己的使用者連線：game、platform、admin 用密碼，NACK 用 NKEY，每個使用者只能使用自己的 subject（`resources/helm/nats.yaml`）。Redis 與 compose 用同一支 script 啟動（ConfigMap `redis-init`），每個服務一個使用者（[Redis 使用者](#redis-使用者)）。 |
 | migration | `auth-migrate` … `platform-migrate` Job，映像 tag 寫在 overlay 的 `images:` | Job 的 pod template 不能修改，所以 `k8s:apply:migration` 先刪除已完成的 Job，再執行該版本的 Job。admin 的 Job 與 compose 相同，會建立第一位超級管理員。 |
 | apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站的 nginx 映像以 root 啟動（port 80、啟動時寫入設定），worker 以 `nginx` 執行：只保留這些需要的 capability（`CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE`，啟動 script 要寫 `config.js` 的再加 `DAC_OVERRIDE`），並禁止提權。改用在高 port 執行的非特權 nginx 映像才能完全不用 root，這還是待辦。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.<K8S_DOMAIN>`。 |
 

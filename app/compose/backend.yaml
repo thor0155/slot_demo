@@ -113,6 +113,7 @@ services:
       <<: *backend-env
       POD_NAME: auth
       DB_MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
+      DB_REDIS_PASSWORD: ${AUTH_REDIS_PASSWORD:-auth_redis_dev_pw}
       AUTH_RATE_LIMIT_MULTIPLIER: ${AUTH_RATE_LIMIT_MULTIPLIER:-20} # development only
       GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
@@ -133,6 +134,7 @@ services:
       <<: *backend-env
       POD_NAME: game
       DB_MYSQL_PASSWORD: ${GAME_DB_PASSWORD:-game_dev_pw}
+      DB_REDIS_PASSWORD: ${GAME_REDIS_PASSWORD:-game_redis_dev_pw}
       GAME_RATE_LIMIT_MULTIPLIER: ${GAME_RATE_LIMIT_MULTIPLIER:-20}
       GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
@@ -154,6 +156,7 @@ services:
       <<: *backend-env
       POD_NAME: admin
       DB_MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD:-admin_dev_pw}
+      DB_REDIS_PASSWORD: ${ADMIN_REDIS_PASSWORD:-admin_redis_dev_pw}
       ADMIN_COOKIE_SECURE: "false" # served over plain HTTP here
       ADMIN_RATE_LIMIT_MULTIPLIER: ${ADMIN_RATE_LIMIT_MULTIPLIER:-20}
       # admin-web's nginx alone may say who the client is (X-Forwarded-For):
@@ -177,6 +180,7 @@ services:
       <<: *backend-env
       POD_NAME: payment
       DB_MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_pw}
+      DB_REDIS_PASSWORD: ${PAYMENT_REDIS_PASSWORD:-payment_redis_dev_pw}
       PAYMENT_RATE_LIMIT_MULTIPLIER: ${PAYMENT_RATE_LIMIT_MULTIPLIER:-20}
       PAYMENT_PUBLIC_BASE_URL: ${PAYMENT_PUBLIC_BASE_URL:-http://localhost:8086}
       # rebuild today's cash report every few seconds (5m by default), so the
@@ -201,6 +205,7 @@ services:
       <<: *backend-env
       POD_NAME: platform
       DB_MYSQL_PASSWORD: ${PLATFORM_DB_PASSWORD:-platform_dev_pw}
+      DB_REDIS_PASSWORD: ${PLATFORM_REDIS_PASSWORD:-platform_redis_dev_pw}
       PLATFORM_RATE_LIMIT_MULTIPLIER: ${PLATFORM_RATE_LIMIT_MULTIPLIER:-20} # development only
       # rebuild today's gaming report every few seconds (5m by default), so
       # the finance pages and the UI tests show new rounds soon

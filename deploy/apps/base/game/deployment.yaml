@@ -41,6 +41,11 @@ spec:
                 secretKeyRef:
                   name: mysql-secret
                   key: GAME_DB_PASSWORD
+            - name: DB_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: GAME_REDIS_PASSWORD
             # NATS knows each service as its own user (resources/helm/nats.yaml)
             - name: MQ_NATS_USERNAME
               value: game
