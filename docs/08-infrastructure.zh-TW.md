@@ -136,7 +136,7 @@ game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
 
 | 方式 | 指令 | 用途 |
 |---|---|---|
-| exec | `task docker:mysql -- game_db`、`task docker:redis USER=game` | 進入資料庫 shell（Redis 以某個服務的使用者登入） |
+| exec | `task docker:mysql -- game_db`、`task docker:redis AS=game` | 進入資料庫 shell（Redis 以某個服務的使用者登入） |
 | port-forward | `task docker:forward` / `task docker:forward:stop` | 本機 `go run`、GUI 工具連線 |
 
 `docker:forward` 會在 compose 網路上為每個基礎設施啟動一個暫時的 socat 容器（`slot-fwd-*`），只綁定 `127.0.0.1`：
@@ -166,7 +166,7 @@ game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
 - **密碼**：`<SVC>_REDIS_PASSWORD`，Redis 與該服務都會讀（服務讀的是 `DB_REDIS_PASSWORD`；使用者名稱就是服務名稱，可用 `DB_REDIS_USER` 改）。compose 與 `go run` 用開發預設值（`.env.example`、各服務的 `configs/server.local.yaml`）；Kubernetes 從 Secret `redis-secret` 取得。
 - **新的 key 前綴**只要以服務名稱開頭就不必改任何設定。前綴以外的 key，或新增一個服務，要在 `redis.sh` 加一行；在那之前，對該 key 的每個指令都會回 `NOPERM`，compose 與 Kubernetes 都一樣，所以端對端測試會抓到。
 - **變更要等 Redis 重新啟動才生效**，因為 `redis.sh` 是在啟動時寫出使用者：compose 在設定改變時會重建容器（`docker compose up`；只改 script 時用 `docker compose restart redis`）。Kubernetes 上 script 的 ConfigMap 名稱跟著內容變，所以新的 script 會讓 Redis rollout；`k8s:apply` 也會在 Redis 與各服務標上 `redis-secret` 的版本，所以改了密碼兩邊都會重啟（除此之外 `k8s:upgrade` 不會重啟 Redis）。
-- **查看內容**：`task docker:redis USER=game -- get game:session:…` 以該服務的身分登入，看到的就是它能看到的。沒有管理員使用者；server 本身的指令（INFO、CLIENT LIST、MONITOR）要另外加一個使用者，再用 `docker exec` 執行。
+- **查看內容**：`task docker:redis AS=game -- get game:session:…` 以該服務的身分登入，看到的就是它能看到的。沒有管理員使用者；server 本身的指令（INFO、CLIENT LIST、MONITOR）要另外加一個使用者，再用 `docker exec` 執行。
 
 ## Go Workspace
 

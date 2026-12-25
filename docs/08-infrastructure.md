@@ -136,7 +136,7 @@ The data store containers **publish no ports** to the host (except the Mailpit w
 
 | Method | Command | Used for |
 |---|---|---|
-| exec | `task docker:mysql -- game_db`, `task docker:redis USER=game` | A database shell (Redis as one service's user) |
+| exec | `task docker:mysql -- game_db`, `task docker:redis AS=game` | A database shell (Redis as one service's user) |
 | port-forward | `task docker:forward` / `task docker:forward:stop` | Local `go run`, GUI tools |
 
 `docker:forward` starts a throwaway socat container (`slot-fwd-*`) on the compose network for each data store, bound to `127.0.0.1` only:
@@ -166,7 +166,7 @@ Every service shares one Redis, and each signs in as its own user, which may use
 - **Passwords**: `<SVC>_REDIS_PASSWORD`, which Redis and that service both read (the service as `DB_REDIS_PASSWORD`; its user name is the service's name, `DB_REDIS_USER` to change it). Compose and `go run` use the development defaults (`.env.example`, the services' `configs/server.local.yaml`); Kubernetes takes them from the Secret `redis-secret`.
 - **A new key prefix** needs nothing as long as it starts with the service's name. A key outside it, or one more service, needs a line in `redis.sh`: until then every command on that key fails with `NOPERM`, in compose as on Kubernetes, so the end-to-end suites catch it.
 - **A change reaches Redis when it starts**, since `redis.sh` writes the users then: compose recreates the container when its settings change (`docker compose up`, or `docker compose restart redis` for a script edit alone). On Kubernetes the script's ConfigMap is named after its contents, so a new script rolls Redis, and `k8s:apply` marks Redis and the services with the version of `redis-secret`, so a new password restarts both (`k8s:upgrade` does not restart Redis otherwise).
-- **Looking inside**: `task docker:redis USER=game -- get game:session:…` signs in as that service and sees what it sees. There is no admin user; the server's own commands (INFO, CLIENT LIST, MONITOR) are left to `docker exec` with a user added for the purpose.
+- **Looking inside**: `task docker:redis AS=game -- get game:session:…` signs in as that service and sees what it sees. There is no admin user; the server's own commands (INFO, CLIENT LIST, MONITOR) are left to `docker exec` with a user added for the purpose.
 
 ## Go workspace
 
