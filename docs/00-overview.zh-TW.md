@@ -224,3 +224,11 @@ slot_demo/
    - **11.2** 遊戲端的介紹與提示：第一次開啟遊戲時顯示兩三張特色介紹卡，可勾選「不再顯示」（記在 local storage）；功能第一次出現時（觸發免費遊戲、出現倍數球）顯示簡短提示 ✅
    - **11.3** 平台網站的遊戲資訊：從大廳開啟資訊對話框，顯示簡介、RTP、波動度與最高獎金 ✅
    - **11.4** 試玩模式：不必登入即可從大廳用虛擬幣試玩；試玩的 session 與錢包完全不碰真實餘額、帳本與報表 ✅
+12. 安全強化：叢集裡每一部分只連得到、也只被它需要的對象連到；某一部分被入侵時，能做的事也很有限
+   - **12.1** network policy 與 NATS 使用者：`k8s:apply` 先確認叢集確實執行 NetworkPolicy（Docker Desktop 上需要 WSL 2 kernel 6.6 以上，kindnet 的 controller 卡住時會重啟它）；`slot-demo` 裡每個工作負載預設拒絕所有進出的連線，只允許它提供與呼叫的連線，egress 也包含在內；NATS 只讓 game、platform、admin（密碼）與 NACK（NKEY）連線，每個使用者只能使用自己的 subject（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#network-policy)） ✅
+   - **12.2** 每個 NATS 使用者自己的回覆 inbox：go-framework 的 NATS client 可以設定 inbox 前綴，讓每個使用者只訂閱得到自己的回覆（`_INBOX_<user>.>`），看不到其他人的（需要先發布 go-framework 新版） 📋
+   - **12.3** Redis：設定密碼，或為每個服務建立只能存取自己 key 前綴（`game:`、`admin:` 等）的 ACL 使用者，讓一個服務無法讀取或修改其他服務的 session 與限流資料 📋
+   - **12.4** Pod Security Admission：`slot-demo` namespace 強制套用 `restricted` 設定（非 root、不得提升權限、移除 capability、使用 seccomp profile），由叢集拒絕不符合的 pod，而不只是靠各 manifest 自己的設定 📋
+   - **12.5** Gateway：所有副本共用的全域限流（Envoy Gateway 的 `BackendTrafficPolicy`），擋在服務自己的限流之前；網站加上安全標頭（HSTS、Content Security Policy、`X-Content-Type-Options`、`Referrer-Policy`，以及讓遊戲 iframe 仍能運作的 frame 規則） 📋
+   - **12.6** 機密：Secret 改由機密儲存（Sealed Secrets 或 External Secrets）提供，不再從開發者電腦產生檔案後 apply；移除 overlay 裡的開發用密碼 📋
+   - **12.7** 選做：服務之間的雙向 TLS（service mesh：Linkerd，或 Istio 的 ambient mode）：叢集內的流量加密，雙方也都能確認對方的身分 📋
