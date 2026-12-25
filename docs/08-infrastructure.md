@@ -7,8 +7,8 @@ English | [繁體中文](08-infrastructure.zh-TW.md)
 ### A. Everything in docker-compose
 
 ```bash
-task docker:build      # build every image (the game client only once built)
-task docker:up         # the backend, both sites, and the game client once built
+task docker:up         # build every image (docker:build), then start the backend, both sites and the game client
+task docker:build      # build only; makes the game client's Cocos build first when there is none
 task docker:logs
 task docker:down       # stops every container, whichever profile started it
 ```
@@ -24,7 +24,9 @@ The services are grouped into profiles, which run across the files:
 | `web` | `platform-web`, `admin-web` | `task web:up`, `task admin-web:up` |
 | `client` | `game-client` | `task client:up` |
 
-`task docker:up` enables `backend` and `web`, and `client` only when `app/game-client/build/web-mobile` exists (`task client:build`); otherwise it says it skipped the game client. `docker:down`, `docker:ps` and `docker:logs` cover every profile (`--profile "*"`). CI starts only the backend (`task backend:up`).
+`task docker:up` builds every image first (`docker:build`), so a container never runs an image older than the code, then enables `backend`, `web` and `client`; only the containers whose image changed are recreated (the backend's images carry the build time, to the minute, so its containers are recreated on each run). The game client's image copies `app/game-client/build/web-mobile`: when there is none, `docker:build` makes it with `task client:build`, which needs Windows or macOS with Cocos Creator and stops with what is missing otherwise. `CLIENT=false` (`task docker:up CLIENT=false`) leaves the game client out. An existing build is used as it is: after a client change, run `task client:build` again, then `task client:up` (or `task docker:up`) to serve it.
+
+Builds are cached at two levels. Docker's layer cache skips a step whose inputs did not change (`npm ci` while `package-lock.json` stays the same). BuildKit cache mounts keep Go's module and build caches and npm's download cache from one build to the next (`app/backend/Dockerfile`, the sites' Dockerfiles), so after a code change Go recompiles only the packages that changed: a one-line change in a service rebuilds the backend images in about 75 s instead of about 250 s. `docker builder prune` empties both. Layer caches do not carry cache mounts, so CI saves the Go mounts in the Actions cache with [buildkit-cache-dance](https://github.com/reproducible-containers/buildkit-cache-dance) (pushes to main save, pull requests restore main's), beside its layer cache. `docker:down`, `docker:ps` and `docker:logs` cover every profile (`--profile "*"`). CI starts only the backend (`task backend:up`).
 
 ### B. Infra in compose, services with `go run` (recommended for backend work)
 

@@ -4,7 +4,9 @@
 FROM node:24-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
-RUN npm ci
+# npm's download cache is a BuildKit cache mount, kept between builds: a
+# lockfile change downloads only the packages that are new
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
 RUN npm run build
 

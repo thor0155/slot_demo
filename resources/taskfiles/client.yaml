@@ -47,9 +47,9 @@ tasks:
     dir: "{{.CLIENT_DIR}}"
     preconditions:
       - sh: '{{if or (eq OS "windows") (eq OS "darwin")}}true{{else}}false{{end}}'
-        msg: "the client builds only on Windows or macOS ({{OS}} here): Cocos Creator has no editor for it"
+        msg: "the client builds only on Windows or macOS ({{OS}} here): Cocos Creator has no editor for it (docker:build and docker:up CLIENT=false leave the client out)"
       - sh: test -f "{{.COCOS_CREATOR}}"
-        msg: "Cocos Creator is not at {{.COCOS_CREATOR}}: install {{.CREATOR_VERSION}} with Cocos Dashboard, or pass COCOS_CREATOR= the editor's binary"
+        msg: "Cocos Creator is not at {{.COCOS_CREATOR}}: install {{.CREATOR_VERSION}} with Cocos Dashboard, or pass COCOS_CREATOR= the editor's binary (docker:build and docker:up CLIENT=false leave the client out)"
       - sh: >-
           grep -q '"version": "{{.CREATOR_VERSION}}"' package.json
         msg: "package.json's creator.version is not {{.CREATOR_VERSION}}: update CREATOR_VERSION in resources/taskfiles/client.yaml"

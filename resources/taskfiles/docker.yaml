@@ -3,14 +3,14 @@ version: "3"
 vars:
   # every profile: down, ps and logs reach whatever was started
   COMPOSE: docker compose --profile "*"
-  # the backend and the front ends; the game client only once built (its
-  # image copies build/web-mobile, which needs Cocos Creator)
+  # CLIENT=false leaves the game client out: its image copies
+  # build/web-mobile, which only Cocos Creator (Windows or macOS) can make
+  CLIENT: '{{.CLIENT | default "true"}}'
+  # the backend and the front ends; the game client unless CLIENT=false
+  # (docker:build makes its build first), and by docker:up only once built
   PROFILES: >-
     --profile backend --profile web
-    $(test -d game-client/build/web-mobile && echo --profile client)
-  CLIENT_HINT: >-
-    test -d game-client/build/web-mobile ||
-    echo "game-client skipped: no build/web-mobile yet (task client:build)"
+    {{if ne .CLIENT "false"}}$(test -d game-client/build/web-mobile && echo --profile client){{end}}
   # compose project "slot-demo" -> default network name
   NETWORK: slot-demo_default
   SOCAT_IMAGE: alpine/socat:latest
@@ -80,7 +80,7 @@ tasks:
       - docker compose exec redis redis-cli {{.CLI_ARGS}}
 
   build:
-    desc: Build every image (the backend, the sites, and the game client once built)
+    desc: "Build every image: the backend, the sites and the game client, whose Cocos build (client:build, Windows or macOS with Cocos Creator) is made first when there is none (CLIENT=false leaves the client out)"
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     env:
       BUILD_VERSION: "{{.BUILD_VERSION}}"
@@ -88,15 +88,24 @@ tasks:
       BUILD_COMMIT: "{{.BUILD_COMMIT}}"
       BUILD_BRANCH: "{{.BUILD_BRANCH}}"
     cmds:
-      - "{{.CLIENT_HINT}}"
+      # no build/web-mobile yet: make it, or stop with what this machine
+      # lacks (client:check)
+      - task: :client:build
+        if: '{{if ne .CLIENT "false"}}test ! -d game-client/build/web-mobile{{else}}false{{end}}'
+      - cmd: echo "game-client skipped (CLIENT=false)"
+        if: '{{if eq .CLIENT "false"}}true{{else}}false{{end}}'
       - docker compose {{.PROFILES}} build
 
+  # Builds first, so a container never runs an image older than the code:
+  # compose would otherwise start whatever image of that name exists. The
+  # build cache keeps an unchanged image's rebuild short, and up recreates
+  # only the containers whose image changed.
   up:
-    desc: "Start everything: the backend (task backend:up), the sites at :5175 and :5174, and the game client at :5173 once built"
+    desc: "Build every image (docker:build, the game client's Cocos build included), then start everything: the backend (task backend:up), the sites at :5175 and :5174, and the game client at :5173 (CLIENT=false leaves it out)"
     dir: "{{.DOCKER_COMPOSE_DIR}}"
     deps: [":keys:generate"]
     cmds:
-      - "{{.CLIENT_HINT}}"
+      - task: build
       - docker compose {{.PROFILES}} up -d
 
   down:
