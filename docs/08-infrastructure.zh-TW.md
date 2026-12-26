@@ -305,7 +305,7 @@ policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集�
 
 每個容器都移除所有 capability，並禁止提升權限。
 
-- **NATS 的資料。** NATS 以前以 root 執行，所以 JetStream 目錄屬於 root，現在以 1000 執行的 server 無法寫入（`storage directory is not writable`）。kind 的 volume 是主機上的目錄，`fsGroup` 不會改變擁有者。所以第一次 apply 會把資料交給 1000（`k8s:nats:data:chown`，由 `k8s:namespace` 在 namespace 開始強制 restricted 之前執行）。運作中的 server 會繼續以 root 寫入檔案（新的 message block、consumer 的狀態、停止時存下的 index），所以這個 task 會先把 NATS scale 到 0，再由一個 root pod 對 volume 執行 chown，之後由 `k8s:apply:data` 以 1000 重新啟動 NATS。這段期間 NATS 會停擺，服務之後會自動重連。升級完成後，`k8s:nats:data:check` 只要發現 `/data/jetstream` 底下還有不屬於 1000 的檔案就會失敗。這次交接只在 StatefulSet 還是舊的 pod template 時執行，之後或是全新的叢集都什麼都不做。
+- **NATS 的資料。** NATS 以前以 root 執行，所以 JetStream 目錄屬於 root，現在以 1000 執行的 server 無法寫入（`storage directory is not writable`）。kind 的 volume 是主機上的目錄，`fsGroup` 不會改變擁有者。所以第一次 `k8s:apply:data` 會在重新安裝 NATS 之前，先把資料交給 1000（`k8s:nats:data:chown`）。運作中的 server 會繼續以 root 寫入檔案（新的 message block、consumer 的狀態、停止時存下的 index），所以這個 task 會先把 NATS scale 到 0，暫時把 namespace 改成 baseline，由一個 root pod 對 volume 執行 chown，之後 `k8s:apply:data` 會把 namespace 設回 restricted，並以 1000 重新啟動 NATS。這段期間 NATS 會停擺，服務之後會自動重連。升級完成後，`k8s:nats:data:check` 只要發現 `/data/jetstream` 底下還有不屬於 1000 的檔案就會失敗。這次交接只在 StatefulSet 還是舊的 pod template 時執行，之後或是全新的叢集都什麼都不做。
 - **除錯。** ephemeral container 一樣會被檢查：`kubectl debug` 要加 `--profile=restricted`。在服務的 pod 裡，它會以 pod 的使用者執行。
 - **新增 workload** 需要 `runAsNonRoot`、數字的 `runAsUser`（Kubernetes 無法檢查名稱）、`seccompProfile: RuntimeDefault`、`allowPrivilegeEscalation: false` 與 `capabilities: { drop: [ALL] }`。想知道 namespace 會拒絕哪些 pod 又不想改動它：`kubectl label --dry-run=server --overwrite ns slot-demo pod-security.kubernetes.io/enforce=restricted`。
 

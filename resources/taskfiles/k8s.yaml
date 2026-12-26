@@ -114,8 +114,6 @@ tasks:
     desc: Create the slot-demo namespace, which enforces Pod Security restricted
     cmds:
       - kubectl get ns {{.NS}} > /dev/null 2>&1 || kubectl create ns {{.NS}}
-      # before the namespace refuses the root pod that does it
-      - task: nats:data:chown
       # Pod Security Admission: the cluster refuses a pod that runs as root,
       # may gain privileges, keeps capabilities or has no seccomp profile.
       # The version is pinned, so a cluster upgrade with stricter rules
@@ -233,6 +231,9 @@ tasks:
   apply:data:
     desc: MySQL, Redis, NATS with its streams, Mailpit (waits until they are ready)
     cmds:
+      # right before nats:install starts NATS again, and before namespace
+      # enforces restricted again (it relaxes it to baseline for the chown)
+      - task: nats:data:chown
       - task: namespace
       - task: nats:install
       - task: nats:data:check
@@ -284,7 +285,7 @@ tasks:
       - kubectl scale statefulset -n {{.NS}} nats --replicas=0
       - kubectl wait -n {{.NS}} --for=delete pod/nats-0 --timeout=300s
       # a run cut short may have left the namespace enforcing restricted:
-      # baseline lets root chown, the namespace task sets restricted again
+      # baseline lets root chown, apply:data's namespace task sets restricted again
       - kubectl label ns {{.NS}} --overwrite pod-security.kubernetes.io/enforce=baseline
       - >-
         kubectl run -n {{.NS}} nats-data-chown --rm -i --quiet --restart=Never --image={{.IMAGE}}
