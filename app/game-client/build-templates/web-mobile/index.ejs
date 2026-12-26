@@ -46,11 +46,16 @@
     </div>
   <!-- Runtime config (API URLs): rewritten from environment variables by the nginx container. -->
   <script src="config.js" charset="utf-8"></script>
-  <!-- Cocos's loader, as its template writes it but with no inline script:
-       the Content Security Policy (docker/18-csp.envsh) allows none -->
-  <script src="src/polyfills.bundle.js" charset="utf-8"></script>
-  <script src="src/system.bundle.js" charset="utf-8"></script>
-  <script src="src/import-map.json" type="systemjs-importmap" charset="utf-8"></script>
-  <script src="boot.js" charset="utf-8"></script>
+  <!-- Cocos's loader, as its template (index-plugin.ejs) writes it, with the
+       file names the build gives, but no inline script: the Content Security
+       Policy (docker/18-csp.envsh) allows none. boot.js imports the entry
+       named in data-index. The web debugger (vConsole) is left out: it
+       starts from an inline script. -->
+  <% if (polyfillsBundleFile) { %>
+  <script src="<%= polyfillsBundleFile %>" charset="utf-8"></script>
+  <% } %>
+  <script src="<%= systemJsBundleFile %>" charset="utf-8"></script>
+  <script src="<%= importMapFile %>" type="systemjs-importmap" charset="utf-8"></script>
+  <script src="boot.js" data-index="./<%= indexJsName %>" charset="utf-8"></script>
 </body>
 </html>

@@ -66,22 +66,38 @@ tasks:
     dir: "{{.CLIENT_DIR}}"
     deps: [install, check]
     cmds:
-      # The Cocos CLI exits with 36 on success.
+      # The Cocos CLI exits with 36 on success. The options after -- join
+      # its own, unquoted (CLI_ARGS quotes each, which Cocos would read as
+      # part of the name and value).
       - mkdir -p temp
       # a failed build leaves no record: client:release BUILD=false refuses it
       - rm -f temp/build-commit
       - >-
         code=0;
         "{{.COCOS_CREATOR}}" --project "$(pwd)"
-        --build "platform=web-mobile;debug=false;startScene={{.START_SCENE}};{{.CLI_ARGS}}"
+        --build "platform=web-mobile;debug=false;startScene={{.START_SCENE}};{{join ";" .CLI_ARGS_LIST}}"
         > temp/cli-build.log 2>&1 || code=$?;
         if [ $code -ne 36 ]; then echo "Cocos build failed (exit $code), see temp/builder/log and temp/cli-build.log"; exit 1; fi;
         echo "built build/web-mobile"
+      # the page loads what the build has: index.ejs names Cocos's files from
+      # the build, but boot.js's entry (data-index) and config.js, which nginx
+      # writes at start, keep their names only without md5Cache
+      - task: build:check
       # what the build is of: the commit when the client had no changes and
       # the build is the default one, which client:release BUILD=false checks
       - >-
         if [ -z "$(git status --porcelain -- .)" ] && [ -z "{{.CLI_ARGS}}" ];
         then git rev-parse HEAD; else echo none; fi > temp/build-commit
+
+  build:check:
+    internal: true
+    dir: "{{.CLIENT_DIR}}/build/web-mobile"
+    cmds:
+      - |
+        for f in $(grep -oE '(src|data-index)="[^"]+"' index.html | sed -E 's/^[a-z-]+="(\.\/)?//; s/"$//'); do
+          [ -f "$f" ] || { echo "build/web-mobile/index.html loads $f, which the build does not have (md5Cache, or another Cocos version's template?)"; exit 1; }
+        done
+        [ -f config.js ] || { echo "the build has no config.js, which nginx writes at start: md5Cache renames it"; exit 1; }
 
   release:
     desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag; BUILD=false pushes the build/web-mobile that client:build made of this very commit)"

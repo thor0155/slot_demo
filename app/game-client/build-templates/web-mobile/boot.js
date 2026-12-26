@@ -4,6 +4,7 @@
 document.getElementById('GameCanvas').addEventListener('contextmenu', function (e) {
   e.preventDefault();
 });
-System.import('./index.js').catch(function (err) {
+// the entry's name, which the build gives (index.ejs)
+System.import(document.currentScript.dataset.index).catch(function (err) {
   console.error(err);
 });
