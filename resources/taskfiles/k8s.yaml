@@ -27,6 +27,8 @@ version: "3"
 
 vars:
   NS: slot-demo
+  # the Pod Security Standards version the namespace enforces
+  PSA_VERSION: v1.34
   OVERLAY: '{{.OVERLAY | default "local"}}'
   # the certificate's issuer: staging (untrusted, no tight limits) or
   # production (trusted, 5 certificates a week for the same names)
@@ -109,12 +111,21 @@ tasks:
         silent: true
 
   namespace:
-    desc: Create the slot-demo namespace
-    status:
-      - kubectl get ns {{.NS}}
+    desc: Create the slot-demo namespace, which enforces Pod Security restricted
     cmds:
-      - kubectl create ns {{.NS}}
-      - kubectl label ns {{.NS}} app.kubernetes.io/part-of=slot-demo
+      - kubectl get ns {{.NS}} > /dev/null 2>&1 || kubectl create ns {{.NS}}
+      # Pod Security Admission: the cluster refuses a pod that runs as root,
+      # may gain privileges, keeps capabilities or has no seccomp profile.
+      # The version is pinned, so a cluster upgrade with stricter rules
+      # warns (audit, warn: latest) before it refuses.
+      - >-
+        kubectl label ns {{.NS}} --overwrite app.kubernetes.io/part-of=slot-demo
+        pod-security.kubernetes.io/enforce=restricted
+        pod-security.kubernetes.io/enforce-version={{.PSA_VERSION}}
+        pod-security.kubernetes.io/warn=restricted
+        pod-security.kubernetes.io/warn-version=latest
+        pod-security.kubernetes.io/audit=restricted
+        pod-security.kubernetes.io/audit-version=latest
 
   # ------------------------------------------------------------- bootstrap
   apply:bootstrap:
@@ -221,6 +232,7 @@ tasks:
     desc: MySQL, Redis, NATS with its streams, Mailpit (waits until they are ready)
     cmds:
       - task: namespace
+      - task: nats:data:chown
       - task: nats:install
       - task: nack:install
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl apply -f -"
@@ -247,6 +259,22 @@ tasks:
           kubectl patch deployment -n {{.NS}} "$d" --type merge \
             -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"slot-demo/redis-secret\":\"$version\"}}}}}"
         done
+
+  nats:data:chown:
+    internal: true
+    # Before Pod Security restricted, NATS ran as root and so wrote its
+    # JetStream data as root, which the server, now user 1000
+    # (resources/helm/nats.yaml), cannot read: hand it over once, from the
+    # running root server, before the upgrade replaces it. kind's volumes
+    # are host directories, where fsGroup changes no owner.
+    status:
+      - >-
+        ! kubectl get pod -n {{.NS}} nats-0 > /dev/null 2>&1 ||
+        [ "$(kubectl exec -n {{.NS}} nats-0 -c nats -- id -u)" != 0 ] ||
+        [ "$(kubectl exec -n {{.NS}} nats-0 -c nats -- stat -c %u /data/jetstream 2>/dev/null || echo 1000)" = 1000 ]
+    cmds:
+      - kubectl exec -n {{.NS}} nats-0 -c nats -- chown -R 1000:1000 /data
+      - echo "NATS's data now belongs to user 1000"
 
   nats:install:
     desc: Install NATS with JetStream (the official chart) in slot-demo

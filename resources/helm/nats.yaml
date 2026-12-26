@@ -73,8 +73,23 @@ container:
     resources:
       requests: { cpu: 50m, memory: 64Mi }
       limits: { memory: 512Mi }
+    securityContext: &restricted
+      allowPrivilegeEscalation: false
+      capabilities: { drop: [ALL] }
 reloader:
   merge:
     resources:
       requests: { cpu: 10m, memory: 16Mi }
       limits: { memory: 64Mi }
+    securityContext: *restricted
+# Pod Security restricted (the namespace enforces it): not root. The
+# reloader signals the server, so both run as the same user. The data a
+# root server wrote before is handed to it by task k8s:nats:data:chown.
+podTemplate:
+  merge:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }

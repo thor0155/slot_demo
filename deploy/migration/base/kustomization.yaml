@@ -7,6 +7,30 @@ labels:
       app.kubernetes.io/part-of: slot-demo
       app.kubernetes.io/component: migration
 
+# Pod Security restricted (the namespace enforces it): distroless's nonroot
+# user, by number, as the services
+patches:
+  - target: { kind: Job }
+    patch: |-
+      apiVersion: batch/v1
+      kind: Job
+      metadata: { name: any }
+      spec:
+        template:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            containers:
+              - name: migrate
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+
 resources:
   - auth-migrate.yaml
   - game-migrate.yaml

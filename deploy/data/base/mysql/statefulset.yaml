@@ -15,9 +15,20 @@ spec:
       labels:
         app.kubernetes.io/name: mysql
     spec:
+      # Pod Security restricted (the namespace enforces it): the image's mysql user, which
+      # owns the data; started as it, the entrypoint skips its switch from root
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: mysql
           image: mysql:8.4
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           # MYSQL_ROOT_PASSWORD, and the services' passwords the init script reads
           envFrom:
             - secretRef:
