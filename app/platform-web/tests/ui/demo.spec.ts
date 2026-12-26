@@ -1,7 +1,7 @@
 // Demo play: a visitor, signed out, sees the lobby, opens a game's demo in
 // the iframe (a demo launch, a demo game session), and is sent to sign in
 // for real play.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 
 test('a visitor tries a game in demo from the public lobby', async ({ page }) => {
     await page.goto('/');

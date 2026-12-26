@@ -46,7 +46,9 @@ vars:
   NATS_CHART_VERSION: 2.15.3
   NACK_CHART_VERSION: 0.36.0
   CERT_MANAGER_VERSION: v1.21.1
-  ENVOY_GATEWAY_VERSION: v1.8.3
+  # v1.8.5 or later: earlier releases keep the local rate limits of 20
+  # client addresses only per route (deploy/apps/base/gateway/rate-limits.yaml)
+  ENVOY_GATEWAY_VERSION: v1.8.6
   PROMETHEUS_CHARTS: https://prometheus-community.github.io/helm-charts
   KUBE_PROMETHEUS_STACK_VERSION: 96.9.2
   # promtool of the Prometheus the stack runs, for k8s:alerts:test
@@ -377,12 +379,21 @@ tasks:
       - kubectl wait -n {{.NS}} --for=condition=Complete job/platform-onboard --timeout=180s
 
   envoy:install:
-    desc: Install Envoy Gateway (a shared cluster add-on) unless it is there
+    desc: Install Envoy Gateway (a shared cluster add-on), or upgrade it to ENVOY_GATEWAY_VERSION, unless it runs that version
     status:
-      - helm status eg -n envoy-gateway-system
-    cmds:
       - >-
-        helm install eg oci://docker.io/envoyproxy/gateway-helm
+        helm list -n envoy-gateway-system --filter '^eg$' -o yaml | grep -q 'chart: gateway-helm-{{.ENVOY_GATEWAY_VERSION}}$'
+    cmds:
+      # Helm installs a chart's CRDs only the first time, never upgrades
+      # them: Envoy Gateway's and the Gateway API's (the experimental channel,
+      # which gateway-helm installs) come from their own chart, applied
+      # server-side as Envoy Gateway's upgrade notes say
+      - >-
+        helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm --version {{.ENVOY_GATEWAY_VERSION}}
+        --set crds.gatewayAPI.enabled=true --set crds.gatewayAPI.channel=experimental --set crds.envoyGateway.enabled=true
+        | kubectl apply --server-side --force-conflicts -f - > /dev/null
+      - >-
+        helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm
         --version {{.ENVOY_GATEWAY_VERSION}} -n envoy-gateway-system --create-namespace --wait
 
   # ------------------------------------------------------------- monitoring

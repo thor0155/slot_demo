@@ -1,0 +1,2 @@
+/* the game's background (ui/theme.ts Colors.bg) from the first paint, not the template's grey */
+html, body { background-color: #0c0a1e; }

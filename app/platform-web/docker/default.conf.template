@@ -1,0 +1,36 @@
+# The platform site. nginx's image fills in ${CSP} at start (from
+# 18-csp.envsh, which builds it from the API URLs) and writes the result to
+# conf.d.
+
+# Cache-Control by path. Every header is set in the server block: an
+# add_header in a location would drop all of the server's.
+map $uri $cache_control {
+    # config.js is generated at container start: never cache it
+    /config.js  "no-store";
+    # file names carry a content hash
+    ~^/assets/  "public, max-age=31536000, immutable";
+    default     "no-cache";
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    add_header Cache-Control $cache_control;
+    # what the page may load, connect to and frame (docs/11-platform-web.md)
+    add_header Content-Security-Policy "${CSP}" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    # the site frames the game, nothing frames the site
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # a missing asset is a 404, not the app
+    location /assets/ {
+    }
+
+    # client-side routes (/member/wallet, /login, ...) all load the app
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

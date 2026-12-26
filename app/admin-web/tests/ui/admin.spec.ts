@@ -2,7 +2,7 @@
 // creates a viewer (confirming with a fresh code), finds it in the audit log
 // and signs out; the viewer enrolls 2FA on the first sign-in, sees only what
 // a viewer may, and stays signed in across a reload (the refresh cookie).
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { code, email, password, passwordStep, secret, signOut, stepUp } from './signin';
 
 test('admins sign in with 2FA, and a super admin manages admins', async ({ page }) => {

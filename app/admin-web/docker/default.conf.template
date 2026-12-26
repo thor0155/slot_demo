@@ -1,7 +1,26 @@
+# Cache-Control by path; the proxied API and WebSocket keep admin's. Every
+# header is set in the server block: an add_header in a location would drop
+# all of the server's.
+map $uri $cache_control {
+    ~^/api/     "";
+    /ws         "";
+    # file names carry a content hash
+    ~^/assets/  "public, max-age=31536000, immutable";
+    default     "no-cache";
+}
+
 server {
     listen 8080;
     server_name _;
     root /usr/share/nginx/html;
+
+    add_header Cache-Control $cache_control;
+    # the back office loads and calls its own origin only (the API and the
+    # WebSocket go through this nginx), and is never framed
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "same-origin" always;
 
     # admin is looked up when a request comes, not once at start: nginx starts
     # even while admin is down or being replaced, and follows it to a new
@@ -31,19 +50,12 @@ server {
         proxy_read_timeout 1h;
     }
 
-    # file names carry a content hash
+    # a missing asset is a 404, not the app
     location /assets/ {
-        add_header Cache-Control "public, max-age=31536000, immutable";
-        add_header X-Content-Type-Options "nosniff" always;
     }
 
-    # client-side routes all load the app; a back office is never framed
-    # (add_header in a location replaces the server's, so they are all here)
+    # client-side routes all load the app
     location / {
-        add_header Cache-Control "no-cache";
-        add_header X-Frame-Options "DENY" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "same-origin" always;
         try_files $uri $uri/ /index.html;
     }
 }

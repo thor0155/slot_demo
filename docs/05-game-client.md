@@ -44,8 +44,8 @@ app/game-client/
 │       ├── slot/                  grid geometry and tumble playback steps, SlotController (spin / auto / free spin flow)
 │       ├── ui/                    theme, widgets (label, button, panel, table)
 │       └── views/slot/            SlotView (controls, free spins panel, banners, hints), LoadingScreen, IntroPanel, RulesPanel, HistoryPanel, GridView, symbols
-├── build-templates/web-mobile/    index.ejs (loads config.js) and the default config.js
-├── docker/                        nginx.conf, 40-generate-config.sh
+├── build-templates/web-mobile/    index.ejs (loads config.js, then Cocos with boot.js), theme.css and the default config.js
+├── docker/                        default.conf.template, 18-csp.envsh, 40-generate-config.sh
 ├── tests/                         unit tests, e2e/ (net layer vs the stack), ui/ (headless Chrome)
 ├── Dockerfile                     nginx serving build/web-mobile
 └── settings/, package.json        Cocos project settings, npm dependencies (@msgpack/msgpack)
@@ -118,7 +118,7 @@ The language comes from the launch (`lang`), otherwise from the browser (`zh*` �
 ## Build and deployment
 
 - **Development**: open `app/game-client` in Cocos Creator 3.8.4 and preview from the editor (`http://localhost:7456`). Without a `config.js` the client uses the docker-compose ports (game 8082 / WebSocket 8083). It needs a launch token: press Play on the platform site, or ask platform for a launch URL and replace its address with the editor's.
-- **Build**: `task client:build` runs the Cocos CLI (`COCOS_CREATOR` overrides the editor path; `task client:build -- debug=true` for a debug build). It first runs `task client:check`: Windows or macOS, and the editor of the project's version at `COCOS_CREATOR` (by default where Cocos Dashboard installs it on each). The CLI exits with 36 on success. A Cocos build needs a desktop session, so it runs on a developer machine, not in a CI container.
+- **Build**: `task client:build` runs the Cocos CLI (`COCOS_CREATOR` overrides the editor path; `task client:build -- debug=true` for a debug build). It first runs `task client:check`: Windows or macOS, and the editor of the project's version at `COCOS_CREATOR` (by default where Cocos Dashboard installs it on each). The options after `--` go to the CLI as its own (`key=value`, several at once). The CLI exits with 36 on success; the task then checks that every file the page loads is in the build, which fails a build with `md5Cache`: it renames `config.js`, which nginx writes at start, and not the entry `boot.js` imports. A Cocos build needs a desktop session, so it runs on a developer machine, not in a CI container.
 - **Serve**: `task client:up` builds the nginx image from `build/web-mobile` and serves it at `http://localhost:5173` (compose profile `client`, so the backend stack does not need Cocos). At start, `40-generate-config.sh` writes `config.js` from `GAME_URL` and `GAME_WS_URL` (compose sets them from `CLIENT_GAME_URL` and `CLIENT_GAME_WS_URL`, defaulting to the host ports), and the loading screen's timing from the variables below (compose: the same names prefixed `CLIENT_`, e.g. `CLIENT_LOADING_HOLD_MS`). Changing them needs a container restart, not a Cocos build. An empty or invalid value (not a whole number of ms from 0 to 60000) keeps the default.
 
   | Variable | `config.loading` | Default | What it sets |
@@ -128,7 +128,7 @@ The language comes from the launch (`lang`), otherwise from the browser (`zh*` �
   | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | The fade out onto the game |
   | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | How long it waits for the first connection before lifting anyway (the slot then shows "Reconnecting…") |
 
-  The platform site embeds the game in an iframe, so nginx sends no `X-Frame-Options`.
+  The platform site embeds the game in an iframe, so nginx sends no `X-Frame-Options`: its Content Security Policy lets only the platform sites of `PLATFORM_ORIGINS` frame it (compose: `CLIENT_PLATFORM_ORIGINS`, `http://localhost:5175` by default), and allows no inline script or style, so the page template (`build-templates/web-mobile/index.ejs`) loads Cocos with `boot.js` and its background with `theme.css` ([08-infrastructure.md](08-infrastructure.md#the-gateways-limits-and-headers)).
 
 ## Tests
 

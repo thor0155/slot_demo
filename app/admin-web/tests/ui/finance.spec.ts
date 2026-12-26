@@ -2,7 +2,7 @@
 // wrong amount through the stack's own APIs; the super admin reads the
 // revenue (and exports it), the top players and the payments, then
 // reconciles today with the provider and resolves the wrong charge.
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext } from './csp';
 import { newPlayer, newProvider, type Player } from './players';
 import { signInSuper } from './signin';
 

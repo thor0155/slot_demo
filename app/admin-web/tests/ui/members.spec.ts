@@ -1,7 +1,7 @@
 // Members end to end: a player signs up through auth (the code from
 // Mailpit); the super admin finds them, adjusts the balance through the
 // review step, bans and unbans them, and finds both in the audit log.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { newPlayer } from './players';
 import { signInSuper, stepUp } from './signin';
 

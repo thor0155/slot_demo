@@ -1,6 +1,6 @@
 // One player's way through the site: sign up, lobby and a game's info, wallet history, top-up,
 // reload, language, sign out, sign up again (refused) and sign in again.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { signIn, signUp } from './helpers';
 
 test('a player signs up, tops up and signs in again', async ({ page }) => {

@@ -2,3 +2,5 @@ resources:
   - gateway.yaml
   - routes.yaml
   - admin-allowlist.yaml
+  - rate-limits.yaml
+  - security-headers.yaml

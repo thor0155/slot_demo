@@ -2,7 +2,7 @@
 // (download, print, type one back), sign in with a code and replace the lost
 // authenticator, make a new set, and turn it off with a code.
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './csp';
 import { signIn, signUp } from './helpers';
 import { step, totp } from './totp';
 

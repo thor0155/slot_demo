@@ -1,7 +1,7 @@
 // The live dashboard end to end: it opens on admin's WebSocket through
 // nginx, and a round a provider settles reaches it as it closes, a big win
 // in both feeds.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { newPlayer, newProvider } from './players';
 import { signInSuper } from './signin';
 

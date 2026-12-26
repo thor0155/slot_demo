@@ -63,6 +63,7 @@
 
 - 所有輸入以結構驗證（gin binding + validator）；資料庫查詢一律參數化（GORM）。
 - CORS 只允許設定的來源。
-- 回應標頭：`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`；nginx 設定 CSP。
+- 回應標頭：每個網站的 nginx 設定 Content Security Policy（頁面可以載入、連線、嵌入什麼，以及誰可以嵌入它）、`X-Content-Type-Options`、`Referrer-Policy`，不會被嵌入的網站另加 `X-Frame-Options`；Kubernetes 上 Gateway 為每個回應加上 HSTS（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#gateway-的限流與標頭)）。
+- 限流：Kubernetes 上 Gateway 在請求到達服務之前，限制每個網站對同一個 client 位址每分鐘 600 個請求，擋在服務針對各端點的限流之前。
 - 錯誤回應不洩漏內部細節（stack trace 只寫日誌）。
 - 機密不進版控：`.env`、`.secrets/` 列入 `.gitignore`，只提供 `.env.example`。

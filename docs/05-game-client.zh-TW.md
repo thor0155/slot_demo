@@ -44,8 +44,8 @@ app/game-client/
 │       ├── slot/                  盤面座標與消除播放步驟、SlotController（Spin／自動／Free Spin 流程）
 │       ├── ui/                    theme、widgets（label、button、panel、table）
 │       └── views/slot/            SlotView（操作區、Free Spin 面板、提示橫幅、功能提示）、LoadingScreen、IntroPanel、RulesPanel、HistoryPanel、GridView、符號
-├── build-templates/web-mobile/    index.ejs（載入 config.js）與預設 config.js
-├── docker/                        nginx.conf、40-generate-config.sh
+├── build-templates/web-mobile/    index.ejs（載入 config.js，再以 boot.js 載入 Cocos）、theme.css 與預設 config.js
+├── docker/                        default.conf.template、18-csp.envsh、40-generate-config.sh
 ├── tests/                         單元測試、e2e/（net 層對整套服務）、ui/（headless Chrome）
 ├── Dockerfile                     以 nginx 提供 build/web-mobile
 └── settings/、package.json        Cocos 專案設定、npm 相依（@msgpack/msgpack）
@@ -118,7 +118,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
 ## 建置與部署
 
 - **開發**：用 Cocos Creator 3.8.4 開啟 `app/game-client`，以編輯器預覽（`http://localhost:7456`）。沒有 `config.js` 時，客戶端使用 docker-compose 的連接埠（game 8082 / WebSocket 8083）。客戶端需要啟動 token：在平台網站按開始遊戲，或向 platform 取得啟動網址，把網址的位址換成編輯器的位址。
-- **建置**：`task client:build` 執行 Cocos CLI（`COCOS_CREATOR` 可指定編輯器路徑；`task client:build -- debug=true` 為 debug 建置）。它會先執行 `task client:check`：必須是 Windows 或 macOS，且 `COCOS_CREATOR` 有與專案版本相同的編輯器（預設為 Cocos Dashboard 在各平台的安裝位置）。CLI 成功時的結束碼是 36。Cocos 建置需要桌面環境，因此在開發機上建置，不在 CI 容器中建置。
+- **建置**：`task client:build` 執行 Cocos CLI（`COCOS_CREATOR` 可指定編輯器路徑；`task client:build -- debug=true` 為 debug 建置）。它會先執行 `task client:check`：必須是 Windows 或 macOS，且 `COCOS_CREATOR` 有與專案版本相同的編輯器（預設為 Cocos Dashboard 在各平台的安裝位置）。`--` 之後的選項會原樣交給 CLI（`key=value`，可一次給多個）。CLI 成功時的結束碼是 36；之後 task 會檢查頁面載入的每個檔案都在建置結果裡，所以開了 `md5Cache` 的建置會失敗：它會把 nginx 啟動時才寫入的 `config.js` 改名，卻不會改 `boot.js` 要載入的入口。Cocos 建置需要桌面環境，因此在開發機上建置，不在 CI 容器中建置。
 - **提供**：`task client:up` 以 `build/web-mobile` 建立 nginx 映像，於 `http://localhost:5173` 提供（compose profile `client`，後端整套服務不需要 Cocos）。容器啟動時，`40-generate-config.sh` 依 `GAME_URL` 與 `GAME_WS_URL` 產生 `config.js`（compose 由 `CLIENT_GAME_URL` 與 `CLIENT_GAME_WS_URL` 設定，預設為主機連接埠），載入畫面的時間則依下列變數（compose 使用加上 `CLIENT_` 前綴的同名變數，例如 `CLIENT_LOADING_HOLD_MS`）。修改後只需重啟容器，不必重新建置 Cocos。空值或不合法的值（不是 0 到 60000 的整數毫秒）會使用預設值。
 
   | 變數 | `config.loading` | 預設 | 作用 |
@@ -128,7 +128,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
   | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | 淡出到遊戲 |
   | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | 等待第一次連線的上限，超過就照樣移除（Slot 會顯示「重新連線中…」） |
 
-  平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`。
+  平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`：它的 Content Security Policy 只讓 `PLATFORM_ORIGINS` 的平台網站嵌入（compose 為 `CLIENT_PLATFORM_ORIGINS`，預設 `http://localhost:5175`），而且不允許 inline script 或 style，所以頁面模板（`build-templates/web-mobile/index.ejs`）以 `boot.js` 載入 Cocos、以 `theme.css` 設定背景（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#gateway-的限流與標頭)）。
 
 ## 測試
 

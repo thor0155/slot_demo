@@ -1,7 +1,7 @@
 // Play: the platform site asks platform for a launch URL and opens the game in
 // an iframe on its own page; the game trades the one-time token for its own
 // session, and its close message brings the player back to the lobby.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 
 const authUrl = process.env.AUTH_URL ?? 'http://localhost:8081';
 const mailpit = process.env.MAILPIT_URL ?? 'http://127.0.0.1:8025';
