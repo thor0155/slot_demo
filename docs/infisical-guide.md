@@ -234,7 +234,7 @@ A new `redis-secret` signs everyone out, since Redis keeps the sessions. A new `
 | Put the values in Infisical | `task k8s:secrets:upload` (`FRESH=true` for a new cluster) |
 | New passwords | `task k8s:secrets:renew NAMES="mysql-secret redis-secret admin-bootstrap"` |
 | The first super admin's sign-in | `task k8s:admin` |
-| End-to-end tests against the cluster | `task k8s:secrets:export`, then `SECRETS_DIR=.task/k8s-secrets task game:e2e`; delete `.task/k8s-secrets` afterwards |
+| End-to-end tests against the cluster | `task k8s:secrets:export`, then `SECRETS_DIR=$PWD/.task/k8s-secrets task game:e2e` (an absolute path: the tests run in their own directory); delete `.task/k8s-secrets` afterwards |
 | The sync's state | `kubectl get externalsecret -n slot-demo` (STATUS `SecretSynced`) |
 | Remove everything from the cluster | `task k8s:delete:all` (ESO and its CRDs too). Infisical keeps the values, and the next `k8s:apply`'s new cluster takes them; for all new ones, empty the environment (or use another), then `task k8s:secrets:upload FRESH=true` |
 

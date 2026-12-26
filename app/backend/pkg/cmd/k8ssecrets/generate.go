@@ -31,13 +31,16 @@ var fromKeygen = map[string]map[string]string{
 var passwords = []string{"mysql-secret", "redis-secret", "admin-bootstrap"}
 
 // generate returns new values for the Secrets, by Infisical secret name.
-// keygen writes its files into a scratch directory, removed at the end.
+// keygen writes its files into a scratch directory, removed at the end:
+// keys/ in one only its user may enter (0700), since keygen makes its
+// directory and files readable by all (for compose's containers).
 func generate(secrets []secret) (map[string]string, error) {
-	dir, err := os.MkdirTemp("", "k8ssecrets-")
+	parent, err := os.MkdirTemp("", "k8ssecrets-")
 	if err != nil {
 		return nil, errors.WithStack(err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { _ = os.RemoveAll(parent) }()
+	dir := filepath.Join(parent, "keys")
 	needKeys := false
 	for _, s := range secrets {
 		if !slices.Contains(passwords, s.name) {

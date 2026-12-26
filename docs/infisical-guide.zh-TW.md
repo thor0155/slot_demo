@@ -234,7 +234,7 @@ flowchart TD
 | 把值放進 Infisical | `task k8s:secrets:upload`（新叢集加 `FRESH=true`） |
 | 換密碼 | `task k8s:secrets:renew NAMES="mysql-secret redis-secret admin-bootstrap"` |
 | 看首位超級管理員的登入資料 | `task k8s:admin` |
-| 對叢集跑 end-to-end 測試 | `task k8s:secrets:export`，然後 `SECRETS_DIR=.task/k8s-secrets task game:e2e`；用完刪除 `.task/k8s-secrets` |
+| 對叢集跑 end-to-end 測試 | `task k8s:secrets:export`，然後 `SECRETS_DIR=$PWD/.task/k8s-secrets task game:e2e`（要用絕對路徑：測試在自己的目錄執行）；用完刪除 `.task/k8s-secrets` |
 | 查看同步狀態 | `kubectl get externalsecret -n slot-demo`（STATUS 應為 `SecretSynced`） |
 | 移除整個叢集的安裝 | `task k8s:delete:all`（也會移除 ESO 與它的 CRD）。Infisical 裡的值保留，下次 `k8s:apply` 建立的新叢集直接沿用它們；要全部換成新值，先清空該環境（或換一個環境），再 `task k8s:secrets:upload FRESH=true` |
 

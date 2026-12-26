@@ -253,15 +253,13 @@ tasks:
         env: { NS: "{{.NS}}" }
 
   external-secrets:install:
-    desc: Install External Secrets Operator (a shared cluster add-on, in the external-secrets namespace), or upgrade it to EXTERNAL_SECRETS_CHART_VERSION, unless it runs that version
-    status:
-      - >-
-        helm list -n external-secrets --filter '^external-secrets$' -o yaml | grep -q 'chart: external-secrets-{{.EXTERNAL_SECRETS_CHART_VERSION}}$'
+    desc: Install External Secrets Operator (a shared cluster add-on, in the external-secrets namespace), or upgrade it to EXTERNAL_SECRETS_CHART_VERSION and the values of resources/helm/external-secrets.yaml (unchanged ones restart nothing)
     cmds:
       # the chart's CRDs are templates: an upgrade upgrades them too
       - >-
         helm upgrade --install external-secrets external-secrets --repo {{.EXTERNAL_SECRETS_CHARTS}}
-        --version {{.EXTERNAL_SECRETS_CHART_VERSION}} -n external-secrets --create-namespace --wait
+        --version {{.EXTERNAL_SECRETS_CHART_VERSION}} -n external-secrets --create-namespace
+        -f resources/helm/external-secrets.yaml --wait
 
   secrets:upload:
     desc: "Put the project's Secrets in Infisical, where k8s:apply's External Secrets Operator makes them from: the cluster's current ones (from a release before Infisical; those Infisical has already stay), or FRESH=true new values for all, for a new cluster and an empty Infisical environment. Signs in as INFISICAL_ADMIN_CLIENT_ID (.env), which may write. Then k8s:apply"
@@ -301,7 +299,7 @@ tasks:
       - kubectl rollout status -n {{.NS}} deployment -l 'app.kubernetes.io/name in (auth,game,admin,payment,platform)' --timeout=300s
 
   secrets:export:
-    desc: "Write the cluster's app-secrets files to DIR (default .task/k8s-secrets, git-ignored), for the end-to-end tests against the cluster: SECRETS_DIR=<DIR> task game:e2e"
+    desc: "Write the cluster's app-secrets files to DIR (default .task/k8s-secrets, git-ignored), for the end-to-end tests against the cluster: SECRETS_DIR=$PWD/.task/k8s-secrets task game:e2e (absolute: the tests run in their own directory)"
     vars:
       DIR: '{{.DIR | default ".task/k8s-secrets"}}'
     env:
