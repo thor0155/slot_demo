@@ -4,8 +4,9 @@ resources:
   - ../../base
 
 patches:
-  # The development super admin, as in docker compose: a known password and
-  # the TOTP secret of .secrets/, so tests can sign in. Local only.
+  # The first super admin, enrolled in TOTP already as in docker compose, so
+  # tests can sign in: its password from admin-bootstrap and its TOTP secret
+  # from app-secrets, both from Infisical (task k8s:admin prints them).
   - target: { kind: Job, name: admin-migrate }
     patch: |-
       - op: add
@@ -13,7 +14,9 @@ patches:
         value: { name: ADMIN_BOOTSTRAP_EMAIL, value: admin@slotdemo.local }
       - op: add
         path: /spec/template/spec/containers/0/env/-
-        value: { name: ADMIN_BOOTSTRAP_PASSWORD, value: admin_dev_pw1 }
+        value:
+          name: ADMIN_BOOTSTRAP_PASSWORD
+          valueFrom: { secretKeyRef: { name: admin-bootstrap, key: password } }
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value: { name: ADMIN_BOOTSTRAP_TOTP_FILE, value: /secrets/admin-bootstrap.totp }

@@ -157,7 +157,7 @@ docs/                         system design, one file per system (en + zh-TW)
 resources/taskfiles/          Task includes (backend, service, docker, client, web, admin-web, k8s)
 resources/helm/               values of the NATS and NACK charts
 taskfile.yaml                 entry point: task --list
-.secrets/                     generated keys and tokens (task keys:generate, not committed)
+.secrets/                     development keys and tokens for compose and go run (task keys:generate, not committed); Kubernetes takes its own from Infisical
 ```
 
 ## Screenshots

@@ -55,7 +55,7 @@ tasks:
   keys:generate:
     desc: Create development secrets in .secrets/ (JWT key pairs for auth, admin and game sessions, TOTP key, internal token, provider secrets, NATS passwords and NACK's NKEY); keeps existing files
     dir: "{{.BACKEND_DIR}}/pkg"
-    sources: ["cmd/keygen/*.go"]
+    sources: ["cmd/keygen/*.go", "keygen/*.go"]
     status:
       - test -f ../../../.secrets/auth-jwt.key
       - test -f ../../../.secrets/admin-jwt.key

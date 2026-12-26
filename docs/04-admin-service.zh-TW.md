@@ -60,7 +60,8 @@ sequenceDiagram
 | `admin-migrate` 執行的地方 | 未提供 `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` | 結果 |
 |---|---|---|
 | Docker Compose（`app/docker-compose.yaml`） | compose 自動帶入 `admin@slotdemo.local` / `admin_dev_pw1` 與 TOTP 檔 `/secrets/admin-bootstrap.totp` | 以這組值建立，TOTP 已綁定 |
-| 其他（`go run ./cmd/migrate`、Kubernetes） | `configs/migrate*.yaml` 的 Email 預設為空 | 尚無管理員：**migrate 失敗**；已有管理員：不做任何事 |
+| 本機 Kubernetes overlay（`deploy/migration/overlays/local`） | overlay 帶入 `admin@slotdemo.local`、Secret `admin-bootstrap` 裡的隨機密碼（Infisical），以及 `app-secrets` 的 TOTP 金鑰（[docs/08，機密](08-infrastructure.zh-TW.md#機密)） | 以這組值建立，TOTP 已綁定；`task k8s:admin` 會印出它們 |
+| 其他（`go run ./cmd/migrate`、其他 Kubernetes overlay） | `configs/migrate*.yaml` 的 Email 預設為空 | 尚無管理員：**migrate 失敗**；已有管理員：不做任何事 |
 
 - 程式本身沒有預設帳號，只有 compose 檔為開發環境提供一組。可在 `.env` 覆寫（`ADMIN_BOOTSTRAP_EMAIL`、`ADMIN_BOOTSTRAP_PASSWORD`）；設定 `ADMIN_BOOTSTRAP_TOTP_FILE=`（留空）則改為首次登入時掃 QR code 綁定 TOTP。
 - 密碼必須符合規則（8–128 字元，含英文字母與數字），否則 migrate 會失敗。
