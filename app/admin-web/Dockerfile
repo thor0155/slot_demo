@@ -10,7 +10,9 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:1.29-alpine
+# nginx's unprivileged image: it runs as user 101 and listens on 8080, so the
+# pod passes Pod Security restricted (no root, no capabilities)
+FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY --from=build /src/dist /usr/share/nginx/html
 # the image fills ${...} in templates from the environment at start; nginx
 # variables ($host, ...) are not environment variables and stay as they are.
@@ -20,5 +22,7 @@ ENV ADMIN_API_URL=http://admin:8080 \
     ADMIN_WS_URL=http://admin:8081/ws \
     NGINX_RESOLVER=127.0.0.11
 COPY docker/default.conf.template /etc/nginx/templates/default.conf.template
+USER root
 RUN chown -R nginx:nginx /usr/share/nginx/html
-EXPOSE 80
+USER 101
+EXPOSE 8080

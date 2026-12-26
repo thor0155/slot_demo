@@ -19,6 +19,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
+        # nginx's unprivileged image, by number: Kubernetes cannot check a name
+        runAsUser: 101
+        runAsGroup: 101
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: admin-web
@@ -32,7 +36,7 @@ spec:
               value: kube-dns.kube-system.svc.cluster.local
           ports:
             - name: http
-              containerPort: 80
+              containerPort: 8080
           readinessProbe:
             httpGet:
               path: /
@@ -41,11 +45,7 @@ spec:
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
-          # The nginx image starts as root to bind port 80 and write its config,
-          # then runs the workers as nginx: only those privileges are left.
-          # (An unprivileged nginx image, on a high port, is a follow-up.)
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-              add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]

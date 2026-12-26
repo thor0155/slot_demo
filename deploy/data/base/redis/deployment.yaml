@@ -16,9 +16,20 @@ spec:
       labels:
         app.kubernetes.io/name: redis
     spec:
+      # Pod Security restricted (the namespace enforces it): the image's redis user;
+      # redis.sh then writes the users file as it
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: redis
           image: redis:7-alpine
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           # a user per service, each with its own key prefix (redis.sh); the
           # passwords it reads are in redis-secret
           command: ["sh", "/redis/redis.sh"]

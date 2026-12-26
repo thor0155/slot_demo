@@ -102,9 +102,9 @@ flowchart TB
 | payment gRPC (internal) | 9086 | 9090 | 127.0.0.1:9086 |
 | platform HTTP | 8087 | 8080 | 8087 |
 | platform gRPC (internal) | 9087 | 9090 | 127.0.0.1:9087 |
-| game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 80 | 5173 |
-| platform-web (React, nginx) | 5175 (Vite) | 80 | 5175 |
-| admin-web (React) | 5174 (Vite) | 80 | 5174 |
+| game-client (Cocos web build, nginx) | 7456 (Cocos preview) | 8080 | 5173 |
+| platform-web (React, nginx) | 5175 (Vite) | 8080 | 5175 |
+| admin-web (React) | 5174 (Vite) | 8080 | 5174 |
 | MySQL / Redis / NATS / SMTP | 13306 / 16379 / 14222 / 11025 (via `task docker:forward`, 127.0.0.1 only) | 3306 / 6379 / 4222 / 1025 | **not published** |
 | Mailpit web (dev mail inbox) | — | 8025 | 127.0.0.1:8025 |
 
@@ -228,7 +228,7 @@ slot_demo/
    - **12.1** network policies and NATS users: `k8s:apply` first checks that the cluster enforces NetworkPolicies (on Docker Desktop, WSL 2's kernel 6.6 or later, and kindnet restarted when its controller hangs); every workload in `slot-demo` denied by default both ways and allowed only what it serves and calls, egress included; NATS lets in only game, platform and admin (passwords) and NACK (NKEY), each allowed only its own subjects ([08-infrastructure.md](08-infrastructure.md#network-policies)) ✅
    - **12.2** NATS reply inboxes per user: go-framework's NATS client takes an inbox prefix, so each user subscribes to its own replies only (`_INBOX_<user>.>`), not the others' (go-framework v0.7.0) ✅
    - **12.3** Redis: an ACL user per service with its own key prefix (`game:`, `admin:` and so on; game, payment and platform also read `auth:tv:` only), in compose as on Kubernetes, so one service cannot read or change another's sessions and limits ✅
-   - **12.4** Pod Security Admission: the `slot-demo` namespace enforces the `restricted` profile (non-root, no privilege escalation, dropped capabilities, a seccomp profile), so the cluster refuses a pod that does not, not only the manifests' own settings 📋
+   - **12.4** Pod Security Admission: the `slot-demo` namespace enforces the `restricted` profile (non-root, no privilege escalation, dropped capabilities, a seccomp profile), so the cluster refuses a pod that does not, not only the manifests' own settings; the sites on nginx's unprivileged image, the data stores and NATS as users of their own ✅
    - **12.5** the Gateway: rate limits shared by all replicas (Envoy Gateway's `BackendTrafficPolicy`) in front of the services' own, and security headers on the sites (HSTS, a Content Security Policy, `X-Content-Type-Options`, `Referrer-Policy`, frame rules that keep the game's iframe working) 📋
    - **12.6** secrets: the Secrets come from a secret store (Sealed Secrets or External Secrets) instead of files generated and applied from a developer machine, and the development passwords of the overlay go 📋
    - **12.7** optional, mutual TLS between the services (a service mesh: Linkerd, or Istio's ambient mode): traffic inside the cluster encrypted, and each side sure who the other is 📋

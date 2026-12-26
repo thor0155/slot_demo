@@ -16,9 +16,20 @@ spec:
       labels:
         app.kubernetes.io/name: mailpit
     spec:
+      # Pod Security restricted (the namespace enforces it): mailpit needs no user of its
+      # own (it keeps the mails in memory and listens above 1024)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: mailpit
           image: axllent/mailpit:v1.35
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: smtp
               containerPort: 1025

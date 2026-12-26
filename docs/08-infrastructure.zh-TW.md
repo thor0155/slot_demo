@@ -226,7 +226,7 @@ resources/helm/  NATS、NACK、kube-prometheus-stack、Loki、Alloy、Tempo 與 
 | bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、`redis-secret`（Redis 的使用者，同樣是開發預設值）、`nats-auth` 與 `nack-nkey`（NATS 的使用者）、憑證、network policy | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
 | data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。NATS 只讓自己的使用者連線：game、platform、admin 用密碼，NACK 用 NKEY，每個使用者只能使用自己的 subject（`resources/helm/nats.yaml`）。Redis 與 compose 用同一支 script 啟動（ConfigMap `redis-init`），每個服務一個使用者（[Redis 使用者](#redis-使用者)）。 |
 | migration | `auth-migrate` … `platform-migrate` Job，映像 tag 寫在 overlay 的 `images:` | Job 的 pod template 不能修改，所以 `k8s:apply:migration` 先刪除已完成的 Job，再執行該版本的 Job。admin 的 Job 與 compose 相同，會建立第一位超級管理員。 |
-| apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站的 nginx 映像以 root 啟動（port 80、啟動時寫入設定），worker 以 `nginx` 執行：只保留這些需要的 capability（`CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE`，啟動 script 要寫 `config.js` 的再加 `DAC_OVERRIDE`），並禁止提權。改用在高 port 執行的非特權 nginx 映像才能完全不用 root，這還是待辦。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.<K8S_DOMAIN>`。 |
+| apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站使用 nginx 的非特權映像，以它的 `nginx` 使用者（UID 101）在 port 8080 執行，同樣不帶任何 capability；它們的 Service 仍是 port 80。每個 pod 都符合 [Pod Security](#pod-security) 的 restricted。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.<K8S_DOMAIN>`。 |
 
 overlay 會讀取目錄外的檔案（init script、`.secrets/`），所以 task 以 `kubectl kustomize --load-restrictor LoadRestrictionsNone` 建置。
 
@@ -287,7 +287,28 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 
 policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集會默默忽略。`k8s:apply` 與 `k8s:upgrade` 一開始會執行 `task k8s:netpol:check`：在暫時的 namespace 裡，policy 允許的探測要連得到 web server，不允許的要被擋下，否則 task 停止。Docker Desktop 上由 kindnet 以 nftables queue 執行 policy，WSL 2 的 kernel 從 6.6 起才有這個功能（`wsl --update`；5.15 缺少 `CONFIG_NFT_QUEUE`，kindnet 的 log 會不斷出現 `netlink receive: no such file or directory`）。node 的 containerd 在 kindnet 底下重啟時，它的 policy controller 也會卡住，而每次啟動 Docker Desktop 都會發生：此時檢查會先載入 kernel 模組、重啟一次 kindnet，再檢查一次。
 
-要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo deploy/game --image=busybox:1.37 -it -- nc -z -w 3 auth 9090`（會被擋下：game 不呼叫 auth）。debug 容器會留在 pod 裡，直到 pod 被替換。
+要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo deploy/game --profile=restricted --image=busybox:1.37 -it -- nc -z -w 3 auth 9090`（會被擋下：game 不呼叫 auth）。debug 容器會留在 pod 裡，直到 pod 被替換。
+
+### Pod Security
+
+`slot-demo` namespace 強制套用 Pod Security Standards 的 `restricted` 設定（每次 apply 時由 `task k8s:namespace` 加上標籤）：API server 會拒絕可能以 root 執行、可能提升權限、保留 `NET_BIND_SERVICE` 以外的 capability，或沒有 seccomp profile 的 pod。安全不再只靠各 workload 自己的設定：漏了設定的 manifest 會被拒絕，而不是照樣執行。`enforce` 固定在叢集的版本（`resources/taskfiles/k8s.yaml` 的 `PSA_VERSION`，目前是 `v1.34`）；`warn` 與 `audit` 跟著 `latest`，所以較新、較嚴的版本會先警告，而不是直接拒絕。
+
+| Workload | 執行身分 | 說明 |
+|---|---|---|
+| auth、game、admin、payment、platform、migration Job、`platform-onboard` | 65532（distroless 的 `nonroot`） | 唯讀根檔案系統 |
+| platform-web、admin-web、game-client | 101（`nginx`） | nginx 的非特權映像，port 8080 |
+| mysql | 999（`mysql`） | 映像本身的使用者，資料屬於它；以它啟動時，entrypoint 會跳過從 root 切換身分的步驟 |
+| redis | 999（`redis`） | `redis.sh` 以它的身分寫出使用者檔 |
+| mailpit | 1000 | 郵件存在記憶體中 |
+| nats 與它的 config reloader | 1000 | 同一個使用者，因為 reloader 要送 signal 給 server（`resources/helm/nats.yaml`） |
+| nack | 1000 | `resources/helm/nack.yaml` |
+
+每個容器都移除所有 capability，並禁止提升權限。
+
+- **NATS 的資料。** NATS 以前以 root 執行，所以 JetStream 目錄屬於 root，現在以 1000 執行的 server 無法寫入（`storage directory is not writable`）。kind 的 volume 是主機上的目錄，`fsGroup` 不會改變擁有者。所以第一次 `k8s:apply:data` 會在重新安裝 NATS 之前，先把資料交給 1000（`k8s:nats:data:chown`）。運作中的 server 會繼續以 root 寫入檔案（新的 message block、consumer 的狀態、停止時存下的 index），所以這個 task 會先把 NATS scale 到 0（若 StatefulSet 存在），暫時把 namespace 改成 baseline，由一個 root pod 對 volume 執行 chown，之後 `k8s:apply:data` 會把 namespace 設回 restricted，並以 1000 重新啟動 NATS。這段期間 NATS 會停擺，服務之後會自動重連。升級完成後，`k8s:nats:data:check` 只要發現 `/data/jetstream` 底下還有不屬於 1000 的檔案就會失敗。檢查通過後會在 volume 上做標記（PVC `nats-js-nats-0` 的 `slot-demo/nats-data-owner=1000`），交接是看這個標記、而不是看 StatefulSet，決定要不要執行。所以 `k8s:delete` 留下的 root volume 也會被交接；交接過一次之後，或是全新的叢集（它的 volume 在第一次 apply 時就會被檢查並標記），都什麼都不做。
+- **除錯。** ephemeral container 一樣會被檢查：`kubectl debug` 要加 `--profile=restricted`。在服務的 pod 裡，它會以 pod 的使用者執行。
+- **一次性的 pod。** 手動建立的 pod，例如以 Job 或 `kubectl run` 執行的 admin CLI（docs/04-admin-service.zh-TW.md），只要沒有設定下面「新增 workload」所列的欄位，一樣會被拒絕。最簡單的做法是複製 `kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/migration/overlays/local` 渲染出的 admin-migrate Job：migration 的 patch 已經幫它加上 restricted 的 securityContext（user 65532，也就是映像本身的使用者），也帶有資料庫密碼和 secrets。改掉它的名稱和 `args`（例如 `["admin", "reset", "--email", "boss@example.com", "--totp", "--activate"]`），apply 之後看它的 log，再把它刪掉。若用 `kubectl run`，`--overrides` 必須寫出整個 container，並帶上那份 securityContext（`--overrides` 會整個取代 container 清單）。
+- **新增 workload** 需要 `runAsNonRoot`、數字的 `runAsUser`（Kubernetes 無法檢查名稱）、`seccompProfile: RuntimeDefault`、`allowPrivilegeEscalation: false` 與 `capabilities: { drop: [ALL] }`。想知道 namespace 會拒絕哪些 pod 又不想改動它：`kubectl label --dry-run=server --overwrite ns slot-demo pod-security.kubernetes.io/enforce=restricted`。
 
 ### NATS 的使用者與權限
 

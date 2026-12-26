@@ -23,7 +23,7 @@ services:
       LOADING_HOLD_MS: ${CLIENT_LOADING_HOLD_MS:-}
       LOADING_FADE_OUT_MS: ${CLIENT_LOADING_FADE_OUT_MS:-}
       LOADING_CONNECT_WAIT_MS: ${CLIENT_LOADING_CONNECT_WAIT_MS:-}
-    ports: ["5173:80"]
+    ports: ["5173:8080"]
 
   # The platform site (docs/11-platform-web.md): sign-in, lobby, member center.
   platform-web:
@@ -34,7 +34,7 @@ services:
       AUTH_URL: ${WEB_AUTH_URL:-http://localhost:8081/api/auth/v1}
       PLATFORM_URL: ${WEB_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
       PAYMENT_URL: ${WEB_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
-    ports: ["5175:80"]
+    ports: ["5175:8080"]
 
   # The back office (docs/06-admin-web.md): nginx serves the build and
   # proxies /api/admin/ to admin, so the refresh cookie stays same-origin.
@@ -42,7 +42,7 @@ services:
     image: slot-admin-web:${TAG:-latest}
     profiles: [web]
     build: ./admin-web
-    ports: ["5174:80"]
+    ports: ["5174:8080"]
     # its own network (backend.yaml) and address, the one admin trusts as a
     # proxy
     networks:
