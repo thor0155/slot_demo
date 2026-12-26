@@ -275,6 +275,9 @@ tasks:
     requires:
       vars: [NAMES]
     cmds:
+      # before Infisical changes: the cluster must take the new values at once
+      - cmd: '{{.SECRETS_SCRIPT}} renew-check "{{.NAMES}}"'
+        env: { NS: "{{.NS}}" }
       - "{{.K8SSECRETS}} renew -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}} {{.NAMES}}"
       - cmd: '{{.SECRETS_SCRIPT}} sync "{{.NAMES}}"'
         env: { NS: "{{.NS}}" }
@@ -286,6 +289,8 @@ tasks:
       - task: secrets:stamp
         vars: { SECRETS: redis-secret, WORKLOADS: deployment/redis }
       - kubectl rollout status -n {{.NS}} statefulset/mysql --timeout=300s
+      - cmd: "{{.SECRETS_SCRIPT}} mysql-check"
+        env: { NS: "{{.NS}}" }
       - kubectl rollout status -n {{.NS}} deployment/redis --timeout=120s
       - task: secrets:stamp
         vars:
@@ -303,7 +308,7 @@ tasks:
       - "{{.SECRETS_SCRIPT}} export {{.DIR}}"
 
   admin:
-    desc: "The first super admin's sign-in on the cluster: the email, the password and the TOTP secret it was created with (an authenticator app takes the secret); changed in admin-web since, they are no longer its own"
+    desc: "The first super admin's sign-in on the cluster: the email, admin-bootstrap's password and the TOTP secret (an authenticator app takes it). The admin got them when it was created, the first one: a password changed in admin-web since, or admin-bootstrap renewed after that, is no longer its own"
     deps: [domain]
     cmds:
       - cmd: >-
@@ -358,6 +363,9 @@ tasks:
       - task: secrets:stamp
         vars: { SECRETS: mysql-secret, WORKLOADS: statefulset/mysql }
       - kubectl rollout status -n {{.NS}} statefulset/mysql --timeout=300s
+      # its probes pass with a refused password: check the users' own
+      - cmd: "{{.SECRETS_SCRIPT}} mysql-check"
+        env: { NS: "{{.NS}}" }
       - kubectl rollout status -n {{.NS}} deployment/redis --timeout=120s
       - kubectl rollout status -n {{.NS}} deployment/mailpit --timeout=120s
       - kubectl wait -n {{.NS}} --for=condition=Ready stream --all --timeout=120s

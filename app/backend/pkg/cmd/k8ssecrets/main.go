@@ -215,6 +215,11 @@ func renew(st store, secrets []secret, names []string) error {
 		}
 		fmt.Println("renewed", name)
 	}
+	for _, s := range chosen {
+		if s.name == "admin-bootstrap" {
+			fmt.Println("admin-bootstrap counts only while there is no admin: an admin made already keeps its password (k8s:admin prints the new one)")
+		}
+	}
 	return nil
 }
 

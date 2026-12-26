@@ -11,6 +11,11 @@
 #            until it has; NAMES to sync only those
 #   mysql    gives MySQL's users the passwords of mysql-secret, before a new
 #            one restarts MySQL (its users keep those they were created with)
+#   mysql-check  checks that MySQL takes mysql-secret's passwords, once it
+#            runs: its probes cannot tell (mysqladmin ping succeeds even when
+#            the password is refused)
+#   renew-check  before k8s:secrets:renew changes Infisical: the cluster can
+#            take the new values at once (NAMES)
 #   stamp    marks workloads with a checksum of the Secrets they read, so a
 #            change restarts them: they read their secrets when they start
 #   export   writes app-secrets's files to a directory, for the end-to-end
@@ -83,23 +88,36 @@ sync() {
 # new password or, before MySQL has it, the one its pod started with, it sets
 # every user's (root's too). Run it before MySQL restarts with the new
 # Secret: the old root password is gone then.
+# a password of mysql-secret, which the SQL below takes unquoted
+db_password() {
+  local value
+  value=$(secret_value mysql-secret "$1")
+  [[ $value =~ ^[A-Za-z0-9_]+$ ]] || die "mysql-secret: $1 has characters this script does not quote"
+  printf '%s' "$value"
+}
+
+# mysql_as USER: runs the statements of its input in MySQL as USER, with the
+# password on the input's first line; an empty line: root's password the pod
+# started with. Nothing on a command line.
+mysql_as() {
+  kubectl exec -i -n "$NS" mysql-0 -c mysql -- sh -c \
+    'IFS= read -r pw; [ -n "$pw" ] || pw=$MYSQL_ROOT_PASSWORD; MYSQL_PWD=$pw mysql -u"$0" -h 127.0.0.1 --batch --silent' "$1"
+}
+
 mysql_sync() {
-  kubectl get pod -n "$NS" mysql-0 > /dev/null 2>&1 || { echo "MySQL is not running: it makes its users with mysql-secret's passwords when it first starts"; return; }
-  local sql root value user
-  root=$(secret_value mysql-secret MYSQL_ROOT_PASSWORD)
-  [[ $root =~ ^[A-Za-z0-9_]+$ ]] || die "mysql-secret: MYSQL_ROOT_PASSWORD has characters this script does not quote"
+  if ! kubectl get pod -n "$NS" mysql-0 > /dev/null 2>&1; then
+    # its data may be there (k8s:delete keeps it), with users of other
+    # passwords: mysql-check tells once MySQL runs
+    echo "MySQL is not running: mysql-check checks its users' passwords once it does"
+    return
+  fi
+  local sql root user
+  root=$(db_password MYSQL_ROOT_PASSWORD)
   sql="ALTER USER IF EXISTS 'root'@'%' IDENTIFIED BY '$root'; ALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY '$root';"
   for user in $SERVICES; do
-    value=$(secret_value mysql-secret "$(upper "$user")_DB_PASSWORD")
-    [[ $value =~ ^[A-Za-z0-9_]+$ ]] || die "mysql-secret: $(upper "$user")_DB_PASSWORD has characters this script does not quote"
-    sql="$sql ALTER USER IF EXISTS '$user'@'%' IDENTIFIED BY '$value';"
+    sql="$sql ALTER USER IF EXISTS '$user'@'%' IDENTIFIED BY '$(db_password "$(upper "$user")_DB_PASSWORD")';"
   done
-  # the password on the first line of the input, the statements after it; an
-  # empty line: the one the pod started with. Nothing on a command line.
-  run() {
-    kubectl exec -i -n "$NS" mysql-0 -c mysql -- sh -c \
-      'IFS= read -r pw; [ -n "$pw" ] || pw=$MYSQL_ROOT_PASSWORD; MYSQL_PWD=$pw mysql -uroot -h 127.0.0.1 --batch --silent'
-  }
+  run() { mysql_as root; }
   if printf '%s\nSELECT 1;\n' "$root" | run > /dev/null 2>&1; then
     printf '%s\n%s\n' "$root" "$sql" | run
     echo "MySQL's users have mysql-secret's passwords"
@@ -109,6 +127,32 @@ mysql_sync() {
   else
     die "MySQL takes neither mysql-secret's root password nor the one its pod started with: the old password is lost (see docs/08-infrastructure.md#secrets)"
   fi
+}
+
+mysql_check() {
+  local user pw refused=""
+  for user in root $SERVICES; do
+    if [ "$user" = root ]; then pw=$(db_password MYSQL_ROOT_PASSWORD); else pw=$(db_password "$(upper "$user")_DB_PASSWORD"); fi
+    printf '%s\nSELECT 1;\n' "$pw" | mysql_as "$user" > /dev/null 2>&1 || refused="$refused $user"
+  done
+  [ -z "$refused" ] || die "MySQL refuses mysql-secret's passwords for:$refused. Its data has users of other passwords: mysql-secret changed while MySQL was not running, so nothing gave them the new ones. Put the old values back in Infisical (its version history of each secret), k8s:apply, then k8s:secrets:renew while MySQL runs (docs/08-infrastructure.md#secrets)"
+  echo "MySQL takes mysql-secret's passwords"
+}
+
+# Before Infisical changes: what renew puts in place right after must work,
+# or Infisical and the cluster would part (a new password Infisical has and
+# MySQL's users do not)
+renew_check() {
+  local name
+  for name in ${1:?usage: k8s-secrets.sh renew-check NAMES}; do
+    kubectl get externalsecret -n "$NS" "$name" > /dev/null 2>&1 ||
+      die "the cluster has no ExternalSecret $name to take the new values: k8s:apply first"
+  done
+  case " $1 " in
+    *" mysql-secret "*)
+      [ "$(kubectl get pod -n "$NS" mysql-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ] ||
+        die "MySQL is not running: a new mysql-secret must reach its users while it runs (k8s:apply first)" ;;
+  esac
 }
 
 # stamp SECRETS KIND/NAME...: the annotation slot-demo/secrets, a checksum of
@@ -126,11 +170,17 @@ stamp() {
   done
 }
 
-# app-secrets's files into a directory
+# app-secrets's files into a directory: the default one, made again, or one
+# that is empty or new (never .secrets/, compose's own, say)
+EXPORT_DIR=.task/k8s-secrets
 export_secrets() {
   local dir=${1:?usage: k8s-secrets.sh export DIR} key value
   has_secret app-secrets || die "the cluster has no app-secrets"
-  rm -rf "$dir"
+  if [ "$dir" = "$EXPORT_DIR" ]; then
+    rm -rf "$dir"
+  elif [ -e "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
+    die "$dir is not empty: the files go into an empty or new directory ($EXPORT_DIR by default)"
+  fi
   mkdir -p "$dir"
   # shellcheck disable=SC2016 # a Go template's variables, not the shell's
   while read -r key value; do
@@ -143,7 +193,9 @@ case "${1:-}" in
   tidy) tidy ;;
   sync) sync "${2:-}" ;;
   mysql) mysql_sync ;;
+  mysql-check) mysql_check ;;
+  renew-check) renew_check "${2:-}" ;;
   stamp) shift; stamp "$@" ;;
   export) export_secrets "${2:-}" ;;
-  *) die "usage: k8s-secrets.sh tidy|sync [NAMES]|mysql|stamp SECRETS KIND/NAME...|export DIR" ;;
+  *) die "usage: k8s-secrets.sh tidy|sync [NAMES]|mysql|mysql-check|renew-check NAMES|stamp SECRETS KIND/NAME...|export DIR" ;;
 esac
