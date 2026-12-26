@@ -271,32 +271,39 @@ tasks:
     # server keeps writing (a new message block, a consumer's state, the
     # index it saves when it stops), so stop it first, then chown the
     # volume from a root pod; nats:install starts it again as 1000. NATS is
-    # down until then, the services reconnect. Only while the StatefulSet
-    # still has the old pod template, which sets no user. kind's volumes are
-    # host directories, where fsGroup changes no owner.
+    # down until then, the services reconnect. The data is the volume's,
+    # which k8s:delete keeps without the StatefulSet: so it goes by the
+    # volume, which nats:data:check marks once user 1000 owns all of it (a
+    # new volume at its first apply). kind's volumes are host directories,
+    # where fsGroup changes no owner.
     vars:
-      IMAGE:
-        sh: kubectl get statefulset -n {{.NS}} nats -o jsonpath='{.spec.template.spec.containers[?(@.name=="nats")].image}' 2>/dev/null || true
+      PVC: nats-js-nats-0
+      # any image with chown: the StatefulSet, and its image, may be gone
+      CHOWN_IMAGE: busybox:1.37
     status:
       - >-
-        ! kubectl get statefulset -n {{.NS}} nats > /dev/null 2>&1 ||
-        [ "$(kubectl get statefulset -n {{.NS}} nats -o jsonpath='{.spec.template.spec.securityContext.runAsUser}')" = 1000 ]
+        ! kubectl get pvc -n {{.NS}} {{.PVC}} > /dev/null 2>&1 ||
+        [ "$(kubectl get pvc -n {{.NS}} {{.PVC}} -o jsonpath='{.metadata.annotations.slot-demo/nats-data-owner}')" = 1000 ]
     cmds:
-      - kubectl scale statefulset -n {{.NS}} nats --replicas=0
-      - kubectl wait -n {{.NS}} --for=delete pod/nats-0 --timeout=300s
+      - |
+        if kubectl get statefulset -n {{.NS}} nats > /dev/null 2>&1; then
+          kubectl scale statefulset -n {{.NS}} nats --replicas=0
+          kubectl wait -n {{.NS}} --for=delete pod/nats-0 --timeout=300s
+        fi
       # a run cut short may have left the namespace enforcing restricted:
       # baseline lets root chown, apply:data's namespace task sets restricted again
       - kubectl label ns {{.NS}} --overwrite pod-security.kubernetes.io/enforce=baseline
       - >-
-        kubectl run -n {{.NS}} nats-data-chown --rm -i --quiet --restart=Never --image={{.IMAGE}}
-        --overrides='{"spec":{"securityContext":{"runAsUser":0},"containers":[{"name":"nats-data-chown","image":"{{.IMAGE}}","command":["chown","-R","1000:1000","/data"],"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"nats-js-nats-0"}}]}}'
+        kubectl run -n {{.NS}} nats-data-chown --rm -i --quiet --restart=Never --image={{.CHOWN_IMAGE}}
+        --overrides='{"spec":{"securityContext":{"runAsUser":0},"containers":[{"name":"nats-data-chown","image":"{{.CHOWN_IMAGE}}","command":["chown","-R","1000:1000","/data"],"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"{{.PVC}}"}}]}}'
       - echo "NATS's data now belongs to user 1000"
 
   nats:data:check:
     internal: true
     # NATS, user 1000, can read all of its data: a file of another owner
     # (data from before Pod Security restricted that nats:data:chown did not
-    # hand over) would make JetStream fail or lose its messages
+    # hand over) would make JetStream fail or lose its messages. Marks the
+    # volume as handed over then, which nats:data:chown goes by.
     cmds:
       - |
         left=$(kubectl exec -n {{.NS}} nats-0 -c nats -- find /data/jetstream ! -user 1000 -print 2>&1 | head -5)
@@ -305,6 +312,7 @@ tasks:
           echo "$left"
           exit 1
         fi
+      - kubectl annotate pvc -n {{.NS}} nats-js-nats-0 --overwrite slot-demo/nats-data-owner=1000
 
   nats:install:
     desc: Install NATS with JetStream (the official chart) in slot-demo
