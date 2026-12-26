@@ -330,7 +330,7 @@ Every container drops all capabilities and may not escalate privileges.
 
 ### Secrets
 
-The cluster's Secrets come from **Infisical**, an open-source secrets manager (Infisical Cloud), through **External Secrets Operator** (ESO, a shared add-on in the `external-secrets` namespace). The bootstrap overlay holds a SecretStore, the project's Infisical environment, and an ExternalSecret per Secret (`deploy/bootstrap/overlays/local/secrets/`), each naming a Secret's keys and the Infisical secrets that hold them; ESO makes the Secrets from them. Nothing secret is in the repository or comes from files on a developer's machine: `k8s:apply` needs neither `.secrets/` nor development passwords. Docker compose and `go run` keep the development secrets (`.secrets/`, `.env`).
+The [Infisical guide](infisical-guide.md) has the concepts, the flows and the steps. The cluster's Secrets come from **Infisical**, an open-source secrets manager (Infisical Cloud), through **External Secrets Operator** (ESO, a shared add-on in the `external-secrets` namespace). The bootstrap overlay holds a SecretStore, the project's Infisical environment, and an ExternalSecret per Secret (`deploy/bootstrap/overlays/local/secrets/`), each naming a Secret's keys and the Infisical secrets that hold them; ESO makes the Secrets from them. Nothing secret is in the repository or comes from files on a developer's machine: `k8s:apply` needs neither `.secrets/` nor development passwords. Docker compose and `go run` keep the development secrets (`.secrets/`, `.env`).
 
 | Secret | Holds | Can change on a running cluster |
 |---|---|---|

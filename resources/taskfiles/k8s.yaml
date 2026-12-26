@@ -266,7 +266,9 @@ tasks:
   secrets:upload:
     desc: "Put the project's Secrets in Infisical, where k8s:apply's External Secrets Operator makes them from: the cluster's current ones (from a release before Infisical; those Infisical has already stay), or FRESH=true new values for all, for a new cluster and an empty Infisical environment. Signs in as INFISICAL_ADMIN_CLIENT_ID (.env), which may write. Then k8s:apply"
     cmds:
-      - "{{.K8SSECRETS}} upload -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}}{{if eq .FRESH \"true\"}} -fresh{{end}}"
+      - cmd: "{{.K8SSECRETS}} upload -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}}{{if eq .FRESH \"true\"}} -fresh{{end}}"
+        # the same API and environment as the SecretStore, defaults included
+        env: { INFISICAL_API_URL: "{{.INFISICAL_API}}", INFISICAL_ENVIRONMENT: "{{.INFISICAL_ENV}}" }
 
   secrets:renew:
     desc: "New passwords for NAMES (any of mysql-secret, redis-secret, admin-bootstrap) in Infisical, then in the cluster: the Secrets synced, MySQL's users given theirs, then MySQL, Redis and the services restarted with them. A new redis-secret signs everyone out (Redis keeps the sessions)"
@@ -276,7 +278,9 @@ tasks:
       # before Infisical changes: the cluster must take the new values at once
       - cmd: '{{.SECRETS_SCRIPT}} renew-check "{{.NAMES}}"'
         env: { NS: "{{.NS}}" }
-      - "{{.K8SSECRETS}} renew -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}} {{.NAMES}}"
+      - cmd: "{{.K8SSECRETS}} renew -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}} {{.NAMES}}"
+        # the same API and environment as the SecretStore, defaults included
+        env: { INFISICAL_API_URL: "{{.INFISICAL_API}}", INFISICAL_ENVIRONMENT: "{{.INFISICAL_ENV}}" }
       - cmd: '{{.SECRETS_SCRIPT}} sync "{{.NAMES}}"'
         env: { NS: "{{.NS}}" }
       # what k8s:apply does with a new Secret, in the same order
@@ -673,7 +677,7 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, External Secrets Operator, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Infisical keeps the secrets, which a new cluster cannot use with new data (k8s:secrets:upload FRESH=true wants an empty environment). Other projects that use them break until they are installed again"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, External Secrets Operator, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Infisical keeps the secrets, and the next k8s:apply's new cluster takes them (for all new ones, empty the environment, then k8s:secrets:upload FRESH=true). Other projects that use them break until they are installed again"
     prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, External Secrets Operator, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete

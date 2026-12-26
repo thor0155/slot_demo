@@ -330,7 +330,7 @@ policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集�
 
 ### 機密
 
-叢集的 Secret 來自開源的機密管理服務 **Infisical**（Infisical Cloud），由 **External Secrets Operator**（ESO，共用元件，在 `external-secrets` namespace）同步過來。bootstrap overlay 裡有一個 SecretStore（專案在 Infisical 的環境），以及每個 Secret 各一個 ExternalSecret（`deploy/bootstrap/overlays/local/secrets/`），寫明 Secret 的每個 key 對應 Infisical 的哪個 secret；ESO 依此產生 Secret。repository 裡沒有任何機密，也不再從開發者電腦的檔案取得：`k8s:apply` 不需要 `.secrets/`，也不需要開發用密碼。docker compose 與 `go run` 仍用開發用機密（`.secrets/`、`.env`）。
+概念、流程圖與操作步驟見 [Infisical 使用說明](infisical-guide.zh-TW.md)。叢集的 Secret 來自開源的機密管理服務 **Infisical**（Infisical Cloud），由 **External Secrets Operator**（ESO，共用元件，在 `external-secrets` namespace）同步過來。bootstrap overlay 裡有一個 SecretStore（專案在 Infisical 的環境），以及每個 Secret 各一個 ExternalSecret（`deploy/bootstrap/overlays/local/secrets/`），寫明 Secret 的每個 key 對應 Infisical 的哪個 secret；ESO 依此產生 Secret。repository 裡沒有任何機密，也不再從開發者電腦的檔案取得：`k8s:apply` 不需要 `.secrets/`，也不需要開發用密碼。docker compose 與 `go run` 仍用開發用機密（`.secrets/`、`.env`）。
 
 | Secret | 內容 | 叢集運作中能否更換 |
 |---|---|---|
