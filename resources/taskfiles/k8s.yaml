@@ -114,6 +114,8 @@ tasks:
     desc: Create the slot-demo namespace, which enforces Pod Security restricted
     cmds:
       - kubectl get ns {{.NS}} > /dev/null 2>&1 || kubectl create ns {{.NS}}
+      # before the namespace refuses the root pod that does it
+      - task: nats:data:chown
       # Pod Security Admission: the cluster refuses a pod that runs as root,
       # may gain privileges, keeps capabilities or has no seccomp profile.
       # The version is pinned, so a cluster upgrade with stricter rules
@@ -232,8 +234,8 @@ tasks:
     desc: MySQL, Redis, NATS with its streams, Mailpit (waits until they are ready)
     cmds:
       - task: namespace
-      - task: nats:data:chown
       - task: nats:install
+      - task: nats:data:check
       - task: nack:install
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl apply -f -"
       # Redis writes its users from redis-secret when it starts (redis.sh,
@@ -264,17 +266,44 @@ tasks:
     internal: true
     # Before Pod Security restricted, NATS ran as root and so wrote its
     # JetStream data as root, which the server, now user 1000
-    # (resources/helm/nats.yaml), cannot read: hand it over once, from the
-    # running root server, before the upgrade replaces it. kind's volumes
-    # are host directories, where fsGroup changes no owner.
+    # (resources/helm/nats.yaml), cannot read: hand it over once. A running
+    # server keeps writing (a new message block, a consumer's state, the
+    # index it saves when it stops), so stop it first, then chown the
+    # volume from a root pod; nats:install starts it again as 1000. NATS is
+    # down until then, the services reconnect. Only while the StatefulSet
+    # still has the old pod template, which sets no user. kind's volumes are
+    # host directories, where fsGroup changes no owner.
+    vars:
+      IMAGE:
+        sh: kubectl get statefulset -n {{.NS}} nats -o jsonpath='{.spec.template.spec.containers[?(@.name=="nats")].image}' 2>/dev/null || true
     status:
       - >-
-        ! kubectl get pod -n {{.NS}} nats-0 > /dev/null 2>&1 ||
-        [ "$(kubectl exec -n {{.NS}} nats-0 -c nats -- id -u)" != 0 ] ||
-        [ "$(kubectl exec -n {{.NS}} nats-0 -c nats -- stat -c %u /data/jetstream 2>/dev/null || echo 1000)" = 1000 ]
+        ! kubectl get statefulset -n {{.NS}} nats > /dev/null 2>&1 ||
+        [ "$(kubectl get statefulset -n {{.NS}} nats -o jsonpath='{.spec.template.spec.securityContext.runAsUser}')" = 1000 ]
     cmds:
-      - kubectl exec -n {{.NS}} nats-0 -c nats -- chown -R 1000:1000 /data
+      - kubectl scale statefulset -n {{.NS}} nats --replicas=0
+      - kubectl wait -n {{.NS}} --for=delete pod/nats-0 --timeout=300s
+      # a run cut short may have left the namespace enforcing restricted:
+      # baseline lets root chown, the namespace task sets restricted again
+      - kubectl label ns {{.NS}} --overwrite pod-security.kubernetes.io/enforce=baseline
+      - >-
+        kubectl run -n {{.NS}} nats-data-chown --rm -i --quiet --restart=Never --image={{.IMAGE}}
+        --overrides='{"spec":{"securityContext":{"runAsUser":0},"containers":[{"name":"nats-data-chown","image":"{{.IMAGE}}","command":["chown","-R","1000:1000","/data"],"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"nats-js-nats-0"}}]}}'
       - echo "NATS's data now belongs to user 1000"
+
+  nats:data:check:
+    internal: true
+    # NATS, user 1000, can read all of its data: a file of another owner
+    # (data from before Pod Security restricted that nats:data:chown did not
+    # hand over) would make JetStream fail or lose its messages
+    cmds:
+      - |
+        left=$(kubectl exec -n {{.NS}} nats-0 -c nats -- find /data/jetstream ! -user 1000 -print 2>&1 | head -5)
+        if [ -n "$left" ]; then
+          echo "NATS (user 1000) does not own all of its data:"
+          echo "$left"
+          exit 1
+        fi
 
   nats:install:
     desc: Install NATS with JetStream (the official chart) in slot-demo
