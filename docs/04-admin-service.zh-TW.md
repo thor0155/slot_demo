@@ -85,7 +85,7 @@ docker compose -f app/docker-compose.yaml run --rm -T -e ADMIN_PASSWORD='N3wPass
 | `admin create` | `--email`（必填）、`--name`、`--role`、`--password-stdin`、`--reason` | 不論是否已有管理員都可使用；Email 已存在時拒絕（請用 `admin reset`） |
 | `admin reset` | `--email`（必填）、`--password-stdin` 或 `--password`（讀 `ADMIN_PASSWORD`）、`--totp`、`--activate`、`--role`、`--reason` | 至少要有一項變更；沒有實際變更（已是啟用、未鎖定且角色相同）時拒絕執行，session 保留。最後一位啟用中的超級管理員不能被降級。會結束該管理員的 session：refresh token 立即失效；已發出的 access token 在到期前（`accessTTL`，15 分鐘）仍可使用，因為指令不連 Redis；已開啟的儀表板會在 15 秒內關閉，因為它也比對資料庫中的 token 版本 |
 
-每項變更都與在 admin-web 操作一樣寫入稽核紀錄（`admin.create`；狀態、角色或解除鎖定為 `admin.update`；`admin.totp_reset`；新密碼則為 `admin.password_reset`），操作者 ID 為 0、顯示為 `cli`，並記下原因（預設 `admin CLI`）。在 Kubernetes 上，以 migrate 映像的一次性 Job 或 `kubectl run` 執行相同指令。
+每項變更都與在 admin-web 操作一樣寫入稽核紀錄（`admin.create`；狀態、角色或解除鎖定為 `admin.update`；`admin.totp_reset`；新密碼則為 `admin.password_reset`），操作者 ID 為 0、顯示為 `cli`，並記下原因（預設 `admin CLI`）。在 Kubernetes 上，以 migrate 映像的一次性 Job 執行相同指令：namespace 強制 Pod Security restricted，所以 pod 必須帶有 restricted 的 securityContext。複製渲染出的 admin-migrate Job 就會有（[docs/08，Pod Security](08-infrastructure.zh-TW.md#pod-security)）。
 
 ### 角色（RBAC）
 
