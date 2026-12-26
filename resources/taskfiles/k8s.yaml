@@ -248,11 +248,9 @@ tasks:
     desc: "Store the machine identity External Secrets Operator signs in to Infisical with (INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET of .env, read-only): the Secret infisical-auth, the one secret not in Infisical"
     deps: [infisical]
     cmds:
-      # server-side: kubectl apply would keep a copy of the values in an annotation
-      - >-
-        kubectl create secret generic infisical-auth -n {{.NS}}
-        --from-literal=clientId="$INFISICAL_CLIENT_ID" --from-literal=clientSecret="$INFISICAL_CLIENT_SECRET"
-        --dry-run=client -o yaml | kubectl apply --server-side --field-manager=slot-demo -f - > /dev/null
+      # the values on kubectl's input, never on a command line
+      - cmd: "{{.SECRETS_SCRIPT}} auth"
+        env: { NS: "{{.NS}}" }
 
   external-secrets:install:
     desc: Install External Secrets Operator (a shared cluster add-on, in the external-secrets namespace), or upgrade it to EXTERNAL_SECRETS_CHART_VERSION, unless it runs that version

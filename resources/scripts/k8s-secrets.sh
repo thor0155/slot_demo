@@ -3,6 +3,8 @@
 # Operator makes from Infisical (deploy/bootstrap/overlays/local/secrets/,
 # docs/08-infrastructure.md#secrets). The k8s tasks run it:
 #
+#   auth     stores the machine identity ESO reads Infisical as
+#            (INFISICAL_CLIENT_ID, INFISICAL_CLIENT_SECRET) as infisical-auth
 #   tidy     removes the copy of their values that kubectl apply kept in an
 #            annotation of the Secrets of releases before Infisical (ESO takes
 #            them over as they are, annotation and all)
@@ -39,6 +41,17 @@ secret_value() {
   kubectl get secret -n "$NS" "$1" -o go-template="{{index .data \"$2\" | base64decode}}"
 }
 
+# The values go to kubectl on its input, never on a command line (where ps
+# shows them); server-side, so no copy of them lands in an annotation.
+infisical_auth() {
+  local id secret
+  id=$(printf '%s' "${INFISICAL_CLIENT_ID:?not set}" | base64 | tr -d '\n')
+  secret=$(printf '%s' "${INFISICAL_CLIENT_SECRET:?not set}" | base64 | tr -d '\n')
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: infisical-auth\n  namespace: %s\ntype: Opaque\ndata:\n  clientId: %s\n  clientSecret: %s\n' \
+    "$NS" "$id" "$secret" | kubectl apply --server-side --field-manager=slot-demo -f - > /dev/null
+  echo "infisical-auth holds INFISICAL_CLIENT_ID's credentials"
+}
+
 tidy() {
   local name
   for name in $ALL; do
@@ -57,10 +70,15 @@ sync() {
   local name stamp before tries ready i
   local -a names befores
   read -ra names <<< "${1:-$ALL}"
-  stamp=$(date +%s)
   # each one's last refresh (macOS's bash 3 has no associative arrays)
   for i in "${!names[@]}"; do
     befores[i]=$(es_field "${names[i]}" '{.status.refreshTime}')
+  done
+  # refreshTime counts in seconds: a refresh the annotation makes falls in a
+  # later second than any before it, so it never reads as the old one
+  sleep 1
+  stamp=$(date +%s)
+  for i in "${!names[@]}"; do
     kubectl annotate externalsecret -n "$NS" "${names[i]}" --overwrite "force-sync=$stamp" > /dev/null
   done
   for i in "${!names[@]}"; do
@@ -190,6 +208,7 @@ export_secrets() {
 }
 
 case "${1:-}" in
+  auth) infisical_auth ;;
   tidy) tidy ;;
   sync) sync "${2:-}" ;;
   mysql) mysql_sync ;;
@@ -197,5 +216,5 @@ case "${1:-}" in
   renew-check) renew_check "${2:-}" ;;
   stamp) shift; stamp "$@" ;;
   export) export_secrets "${2:-}" ;;
-  *) die "usage: k8s-secrets.sh tidy|sync [NAMES]|mysql|mysql-check|renew-check NAMES|stamp SECRETS KIND/NAME...|export DIR" ;;
+  *) die "usage: k8s-secrets.sh auth|tidy|sync [NAMES]|mysql|mysql-check|renew-check NAMES|stamp SECRETS KIND/NAME...|export DIR" ;;
 esac
