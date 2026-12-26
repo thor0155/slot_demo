@@ -1,0 +1,24 @@
+# Headers on every response through the Gateway, the services' APIs and
+# Grafana included. HSTS only here, where TLS is: browsers then refuse plain
+# HTTP to the sites for a year. The sites' nginx sets the other two, and
+# their Content Security Policy, itself (so compose has them too): the
+# Gateway adds them only where a response has none.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: security-headers
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: slot-demo
+  headers:
+    lateResponseHeaders:
+      set:
+        - name: Strict-Transport-Security
+          value: max-age=31536000
+      addIfAbsent:
+        - name: X-Content-Type-Options
+          value: nosniff
+        - name: Referrer-Policy
+          value: strict-origin-when-cross-origin

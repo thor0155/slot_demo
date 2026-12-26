@@ -35,17 +35,22 @@
 
   <link rel="stylesheet" type="text/css" href="<%= cssUrl %>"/>
   <!-- the game's background (ui/theme.ts Colors.bg) from the first paint, not the template's grey -->
-  <style>html, body { background-color: #0c0a1e; }</style>
+  <link rel="stylesheet" type="text/css" href="theme.css"/>
 
 </head>
 <body>
   <div id="GameDiv" cc_exact_fit_screen="true">
       <div id="Cocos3dGameContainer">
-        <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
+        <canvas id="GameCanvas" tabindex="99"></canvas>
       </div>
     </div>
   <!-- Runtime config (API URLs): rewritten from environment variables by the nginx container. -->
   <script src="config.js" charset="utf-8"></script>
-  <%- include(cocosTemplate, {}) %>
+  <!-- Cocos's loader, as its template writes it but with no inline script:
+       the Content Security Policy (docker/18-csp.envsh) allows none -->
+  <script src="src/polyfills.bundle.js" charset="utf-8"></script>
+  <script src="src/system.bundle.js" charset="utf-8"></script>
+  <script src="src/import-map.json" type="systemjs-importmap" charset="utf-8"></script>
+  <script src="boot.js" charset="utf-8"></script>
 </body>
 </html>

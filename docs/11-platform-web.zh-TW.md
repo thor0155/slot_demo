@@ -46,7 +46,7 @@ flowchart LR
 
 **語言。** 英文或繁體中文：一開始依瀏覽器語言（`zh*` → 繁體中文），之後依頁首的選擇，存在 `localStorage`（`slotdemo.platform.lang`）。文字放在 `src/locales/en.json` 與 `src/locales/zh-TW.json`，使用 i18next；錯誤依 `code` 顯示（[07-protocol.zh-TW.md](07-protocol.zh-TW.md#文字與翻譯)）。
 
-**執行期設定。** nginx 映像在容器啟動時，依 `AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL` 產生 `config.js`（`window.__APP_CONFIG__`），同一個映像可用於各個環境。值為空時沿用 localhost 上的 docker-compose 預設。compose 中以 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL` 設定。遊戲的位址不在其中：那是 platform 遊戲目錄中該遊戲的 `launch_url`。nginx 會把不存在的路徑都導向 `index.html`（前端路由），且不快取 `config.js`。
+**執行期設定。** nginx 映像在容器啟動時，依 `AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL` 產生 `config.js`（`window.__APP_CONFIG__`），同一個映像可用於各個環境。值為空時沿用 localhost 上的 docker-compose 預設。compose 中以 `WEB_AUTH_URL`、`WEB_PLATFORM_URL`、`WEB_PAYMENT_URL` 設定。遊戲的位址不在其中：那是 platform 遊戲目錄中該遊戲的 `launch_url`。網站只能嵌入 `GAME_ORIGINS` 的遊戲，也就是各 launch URL 的 origin（compose 為 `WEB_GAME_ORIGINS`，預設 `http://localhost:5173`），所以新的遊戲主機也要加進這裡；同一個啟動腳本會依這些 URL 產生網站的 Content Security Policy（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#gateway-的限流與標頭)）。nginx 會把不存在的路徑都導向 `index.html`（前端路由），且不快取 `config.js`。
 
 ```bash
 task web:dev           # Vite 開發伺服器 http://localhost:5175（需先以 task backend:up 啟動後端；task docker:up 會以建置好的網站占用此埠）

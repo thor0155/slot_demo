@@ -44,8 +44,8 @@ app/game-client/
 │       ├── slot/                  grid geometry and tumble playback steps, SlotController (spin / auto / free spin flow)
 │       ├── ui/                    theme, widgets (label, button, panel, table)
 │       └── views/slot/            SlotView (controls, free spins panel, banners, hints), LoadingScreen, IntroPanel, RulesPanel, HistoryPanel, GridView, symbols
-├── build-templates/web-mobile/    index.ejs (loads config.js) and the default config.js
-├── docker/                        nginx.conf, 40-generate-config.sh
+├── build-templates/web-mobile/    index.ejs (loads config.js, then Cocos with boot.js), theme.css and the default config.js
+├── docker/                        default.conf.template, 18-csp.envsh, 40-generate-config.sh
 ├── tests/                         unit tests, e2e/ (net layer vs the stack), ui/ (headless Chrome)
 ├── Dockerfile                     nginx serving build/web-mobile
 └── settings/, package.json        Cocos project settings, npm dependencies (@msgpack/msgpack)
@@ -128,7 +128,7 @@ The language comes from the launch (`lang`), otherwise from the browser (`zh*` �
   | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | The fade out onto the game |
   | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | How long it waits for the first connection before lifting anyway (the slot then shows "Reconnecting…") |
 
-  The platform site embeds the game in an iframe, so nginx sends no `X-Frame-Options`.
+  The platform site embeds the game in an iframe, so nginx sends no `X-Frame-Options`: its Content Security Policy lets only the platform sites of `PLATFORM_ORIGINS` frame it (compose: `CLIENT_PLATFORM_ORIGINS`, `http://localhost:5175` by default), and allows no inline script or style, so the page template (`build-templates/web-mobile/index.ejs`) loads Cocos with `boot.js` and its background with `theme.css` ([08-infrastructure.md](08-infrastructure.md#the-gateways-limits-and-headers)).
 
 ## Tests
 

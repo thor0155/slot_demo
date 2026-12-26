@@ -229,6 +229,6 @@ slot_demo/
    - **12.2** 每個 NATS 使用者自己的回覆 inbox：go-framework 的 NATS client 可以設定 inbox 前綴，讓每個使用者只訂閱得到自己的回覆（`_INBOX_<user>.>`），看不到其他人的（go-framework v0.7.0） ✅
    - **12.3** Redis：每個服務一個 ACL 使用者，只能存取自己的 key 前綴（`game:`、`admin:` 等；game、payment、platform 另可唯讀 `auth:tv:`），compose 與 Kubernetes 都套用，讓一個服務無法讀取或修改其他服務的 session 與限流資料 ✅
    - **12.4** Pod Security Admission：`slot-demo` namespace 強制套用 `restricted` 設定（非 root、不得提升權限、移除 capability、使用 seccomp profile），由叢集拒絕不符合的 pod，而不只是靠各 manifest 自己的設定；網站改用 nginx 的非特權映像，資料儲存與 NATS 都以自己的使用者執行 ✅
-   - **12.5** Gateway：所有副本共用的全域限流（Envoy Gateway 的 `BackendTrafficPolicy`），擋在服務自己的限流之前；網站加上安全標頭（HSTS、Content Security Policy、`X-Content-Type-Options`、`Referrer-Policy`，以及讓遊戲 iframe 仍能運作的 frame 規則） 📋
+   - **12.5** Gateway 與網站：每個網站依 client 位址限流（Envoy Gateway 的 `BackendTrafficPolicy`，由每個 Envoy 副本各自計數：擋在服務的精確限流之前的上限，不需要共用計數），每個回應加上 HSTS；每個網站的 nginx 設定 Content Security Policy（compose 也有），以 frame 規則讓遊戲 iframe 仍能運作，政策擋下任何東西時瀏覽器測試就會失敗（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#gateway-的限流與標頭)） ✅
    - **12.6** 機密：Secret 改由機密儲存（Sealed Secrets 或 External Secrets）提供，不再從開發者電腦產生檔案後 apply；移除 overlay 裡的開發用密碼 📋
    - **12.7** 選做：服務之間的雙向 TLS（service mesh：Linkerd，或 Istio 的 ambient mode）：叢集內的流量加密，雙方也都能確認對方的身分 📋

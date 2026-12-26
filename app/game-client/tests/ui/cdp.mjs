@@ -56,6 +56,12 @@ const send = (method, params = {}) => new Promise((ok, reject) => {
 });
 
 await send('Runtime.enable');
+// what the Content Security Policy (docker/18-csp.envsh) refuses, from the
+// first script on: the flow fails on any. Cocos falls back from some of what
+// it refuses (eval), so the game may still start.
+await send('Page.addScriptToEvaluateOnNewDocument', {
+  source: "window.__cspRefused = []; document.addEventListener('securitypolicyviolation', (e) => window.__cspRefused.push(`${e.violatedDirective} ${e.blockedURI}`));",
+});
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 
@@ -66,6 +72,8 @@ const page = {
       await sleep(200);
       if (await page.eval('!!(window.slotDemo && window.slotDemo.views.view)').catch(() => false)) return;
     }
+    const refused = await page.eval('window.__cspRefused').catch(() => []);
+    if (refused.length) throw new Error(`client did not start at ${u}: refused by the Content Security Policy: ${refused.join(', ')}`);
     throw new Error(`client did not start at ${u} (is it built with debug or opened with ?uitest=1?)`);
   },
   async eval(expr) {
@@ -94,6 +102,8 @@ const page = {
 let code = 0;
 try {
   await (await import(pathToFileURL(resolve(flow)).href)).default(page);
+  const refused = await page.eval('window.__cspRefused');
+  if (refused.length) throw new Error(`refused by the Content Security Policy: ${refused.join(', ')}`);
   console.log('PASS', flow);
 } catch (err) {
   console.log('FAIL', flow, '\n', err?.stack ?? err);

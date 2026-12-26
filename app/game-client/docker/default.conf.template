@@ -1,0 +1,28 @@
+# The game client. nginx's image fills in ${CSP} at start (from 18-csp.envsh,
+# which builds it from the game's URLs and the sites that may frame it) and
+# writes the result to conf.d.
+
+# Cache-Control by path. Every header is set in the server block: an
+# add_header in a location would drop all of the server's.
+map $uri $cache_control {
+    # config.js is generated at container start: never cache it
+    /config.js  "no-store";
+    default     "";
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    add_header Cache-Control $cache_control;
+    # what the game may load and connect to, and who may frame it: the
+    # platform sites (docs/05-game-client.md)
+    add_header Content-Security-Policy "${CSP}" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -2,7 +2,7 @@
 // credits) is sent for approval and moves no money; the request waits on
 // the Approvals page, where whoever asked may withdraw it (approving takes
 // another admin: the e2e tests of admin cover that).
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { newPlayer } from './players';
 import { signInSuper, stepUp } from './signin';
 

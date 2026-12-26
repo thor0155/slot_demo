@@ -1,0 +1,17 @@
+#!/bin/sh
+# The quotes in CSP are the policy's own, kept as they are.
+# shellcheck disable=SC2089,SC2090
+# The game's Content Security Policy, for the nginx config template
+# (default.conf.template): sourced by nginx's entrypoint before it fills in
+# the templates. The game connects to the URLs of its runtime config (the
+# same as 40-generate-config.sh, with the client's defaults) and may be
+# framed by the platform sites of PLATFORM_ORIGINS (space separated). Cocos
+# compiles its component calls and deserializers with Function(), hence
+# 'unsafe-eval'; no script or style is inline (build-templates/web-mobile).
+
+csp_origin() { printf '%s' "$1" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/?#]+).*#\1#'; }
+
+CSP="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:"
+CSP="$CSP; connect-src 'self' $(csp_origin "${GAME_URL:-http://localhost:8082}") $(csp_origin "${GAME_WS_URL:-ws://localhost:8083}")"
+CSP="$CSP; frame-ancestors ${PLATFORM_ORIGINS:-http://localhost:5175}; base-uri 'self'; form-action 'none'; object-src 'none'"
+export CSP

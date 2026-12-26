@@ -1,0 +1,17 @@
+#!/bin/sh
+# The quotes in CSP are the policy's own, kept as they are.
+# shellcheck disable=SC2089,SC2090
+# The site's Content Security Policy, for the nginx config template
+# (default.conf.template): sourced by nginx's entrypoint before it fills in
+# the templates. The site connects to the APIs of its runtime config (the
+# same URLs and defaults as 40-generate-config.sh), shows the games' icons
+# from platform's API, and frames the games of GAME_ORIGINS (the launch URLs'
+# origins, space separated).
+
+csp_origin() { printf '%s' "$1" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/?#]+).*#\1#'; }
+
+csp_platform=$(csp_origin "${PLATFORM_URL:-http://localhost:8087}")
+CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: $csp_platform; font-src 'self' data:"
+CSP="$CSP; connect-src 'self' $(csp_origin "${AUTH_URL:-http://localhost:8081}") $csp_platform $(csp_origin "${PAYMENT_URL:-http://localhost:8086}")"
+CSP="$CSP; frame-src ${GAME_ORIGINS:-http://localhost:5173}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+export CSP

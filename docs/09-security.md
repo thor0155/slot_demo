@@ -63,6 +63,7 @@ A summary of the security measures across systems; see each service's document f
 
 - All input is validated against a schema (gin binding + validator); database queries are always parameterized (GORM).
 - CORS allows only configured origins.
-- Response headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`; nginx sets a CSP.
+- Response headers: each site's nginx sets a Content Security Policy (what the page may load, connect to and frame, and who may frame it), `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options` on the sites nothing frames; on Kubernetes the Gateway adds HSTS to every response ([08-infrastructure.md](08-infrastructure.md#the-gateways-limits-and-headers)).
+- Rate limits: on Kubernetes the Gateway caps each site at 600 requests a minute per client address before a request reaches a service, in front of the services' own limits per endpoint.
 - Error responses do not leak internals (stack traces go only to logs).
 - Secrets are never committed: `.env` and `.secrets/` are in `.gitignore`; only `.env.example` is provided.

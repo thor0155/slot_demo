@@ -14,11 +14,12 @@ RUN npm run build
 # pod passes Pod Security restricted (no root, no capabilities)
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY --from=build /src/dist /usr/share/nginx/html
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/default.conf.template /etc/nginx/templates/default.conf.template
+COPY docker/18-csp.envsh /docker-entrypoint.d/18-csp.envsh
 COPY docker/40-generate-config.sh /docker-entrypoint.d/40-generate-config.sh
 # the start script writes config.js into the site's files
 USER root
-RUN chmod +x /docker-entrypoint.d/40-generate-config.sh \
+RUN chmod +x /docker-entrypoint.d/18-csp.envsh /docker-entrypoint.d/40-generate-config.sh \
     && chown -R nginx:nginx /usr/share/nginx/html
 USER 101
 EXPOSE 8080

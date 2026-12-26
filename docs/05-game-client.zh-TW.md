@@ -44,8 +44,8 @@ app/game-client/
 │       ├── slot/                  盤面座標與消除播放步驟、SlotController（Spin／自動／Free Spin 流程）
 │       ├── ui/                    theme、widgets（label、button、panel、table）
 │       └── views/slot/            SlotView（操作區、Free Spin 面板、提示橫幅、功能提示）、LoadingScreen、IntroPanel、RulesPanel、HistoryPanel、GridView、符號
-├── build-templates/web-mobile/    index.ejs（載入 config.js）與預設 config.js
-├── docker/                        nginx.conf、40-generate-config.sh
+├── build-templates/web-mobile/    index.ejs（載入 config.js，再以 boot.js 載入 Cocos）、theme.css 與預設 config.js
+├── docker/                        default.conf.template、18-csp.envsh、40-generate-config.sh
 ├── tests/                         單元測試、e2e/（net 層對整套服務）、ui/（headless Chrome）
 ├── Dockerfile                     以 nginx 提供 build/web-mobile
 └── settings/、package.json        Cocos 專案設定、npm 相依（@msgpack/msgpack）
@@ -128,7 +128,7 @@ Slot 依 `Welcome`、每次的 `SpinResult` 與 game 推播的 `BalanceUpdate` �
   | `LOADING_FADE_OUT_MS` | `fadeOutMs` | 600 | 淡出到遊戲 |
   | `LOADING_CONNECT_WAIT_MS` | `connectWaitMs` | 6000 | 等待第一次連線的上限，超過就照樣移除（Slot 會顯示「重新連線中…」） |
 
-  平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`。
+  平台網站以 iframe 嵌入遊戲，因此 nginx 不送 `X-Frame-Options`：它的 Content Security Policy 只讓 `PLATFORM_ORIGINS` 的平台網站嵌入（compose 為 `CLIENT_PLATFORM_ORIGINS`，預設 `http://localhost:5175`），而且不允許 inline script 或 style，所以頁面模板（`build-templates/web-mobile/index.ejs`）以 `boot.js` 載入 Cocos、以 `theme.css` 設定背景（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#gateway-的限流與標頭)）。
 
 ## 測試
 

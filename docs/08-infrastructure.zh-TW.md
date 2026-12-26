@@ -259,7 +259,7 @@ task k8s:delete:all                 # 再加上資料（namespace）、cert-mana
 
 **刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway、監控 stack 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。`k8s:delete` 保留資料：它刪除 namespace 中 PersistentVolumeClaim 以外的所有物件（PVC 包括 MySQL 的，以及 NATS 的與其中的 stream），namespace 本身留著。StatefulSet 被刪除時會保留它的 PVC（`whenDeleted: Retain`），所以下一次 `k8s:apply` 會掛回同樣的 volume，玩家、錢包與帳本都還在；這時 MySQL 會略過初始化腳本，所以資料庫密碼必須仍是 `.secrets` 裡的那組。`k8s:delete:all` 會刪除 namespace，連同其中的 PVC 與背後的 local-path volume（storage class 刪除 PVC 時一併刪除 volume），所以資料也一併刪除。
 
-**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，cert-manager 與 Envoy Gateway 只在缺少時安裝，NATS、NACK 與監控 stack 會升級到 repository 中指定的 chart 版本與 values（修改 `resources/helm/` 後，下次 apply 就會生效），migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
+**更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，cert-manager 只在缺少時安裝，Envoy Gateway 會安裝或升級到 `ENVOY_GATEWAY_VERSION`（先更新它的 CRD，Helm 從不升級 CRD），NATS、NACK 與監控 stack 會升級到 repository 中指定的 chart 版本與 values（修改 `resources/helm/` 後，下次 apply 就會生效），migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 
 網站需要讓主機名稱指向 `127.0.0.1`（Docker Desktop 把 Gateway 的 LoadBalancer 開在 localhost）；在 hosts 檔（Windows 為 `C:\Windows\System32\drivers\etc\hosts`，其他系統為 `/etc/hosts`）加入：
 
@@ -269,7 +269,7 @@ task k8s:delete:all                 # 再加上資料（namespace）、cert-mana
 
 之後平台網站是 https://platform.<K8S_DOMAIN>，後台是 https://admin.<K8S_DOMAIN>（與 compose 相同的開發用超級管理員）。驗證信：`kubectl port-forward -n slot-demo svc/mailpit 8025`，再開 http://localhost:8025。
 
-Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envoy:install` 安裝），專案有自己的 GatewayClass `slot-demo`，所以 Envoy 也是專案自己的，隨 namespace 一起移除。HTTPS 使用萬用字元憑證；HTTP 只轉址到 HTTPS。localhost 的 80 與 443 port 同一時間只能給一個專案的 Gateway 使用。admin 路由只接受白名單內的網段，由 overlay 可調整的 `SecurityPolicy` 設定（[網段白名單](04-admin-service.zh-TW.md#網段白名單)）。
+Gateway：使用共用的 Envoy Gateway controller（由 `task k8s:envoy:install` 安裝，或升級到 `ENVOY_GATEWAY_VERSION`），專案有自己的 GatewayClass `slot-demo`，所以 Envoy 也是專案自己的，隨 namespace 一起移除。HTTPS 使用萬用字元憑證；HTTP 只轉址到 HTTPS。localhost 的 80 與 443 port 同一時間只能給一個專案的 Gateway 使用。admin 路由只接受白名單內的網段，由 overlay 可調整的 `SecurityPolicy` 設定（[網段白名單](04-admin-service.zh-TW.md#網段白名單)）。
 
 | Host | Path | Backend |
 |---|---|---|
@@ -280,6 +280,24 @@ Gateway：使用共用的 Envoy Gateway controller（缺少時由 `task k8s:envo
 | `admin.<K8S_DOMAIN>` | `/` | admin-web，它的 nginx 把 `/api/admin/` 與 `/ws` 轉給 admin（與 compose 相同：refresh cookie 維持同源） |
 
 內部 API 是 port 9090 上的 gRPC，不建立任何路由；服務之間以 ClusterIP Service 直接呼叫，下面的 network policy 只讓呼叫端連得到（[09-security.zh-TW.md](09-security.zh-TW.md)）。網站呼叫的 API 都在自己的主機名稱下，所以 CORS 維持關閉。
+
+### Gateway 的限流與標頭
+
+**限流。** 每個網站（platform、play、admin）對同一個 client 位址（IPv4 或 IPv6）每分鐘最多接受 600 個請求（`deploy/apps/base/gateway/rate-limits.yaml`，一個 `BackendTrafficPolicy`）；超過時由 Envoy 直接回 `429`，是一般的回應，不是服務的錯誤格式。WebSocket 只在建立時算一次。Grafana 不設限：它在白名單之後，而且儀表板一次就會送出數十個查詢。這是擋在服務自己的限流之前的上限：服務的限流針對每個端點，依 IP 或玩家計數，存在 Redis（[09-security.zh-TW.md](09-security.zh-TW.md)）。這個上限讓洪水流量到不了服務，一般人瀏覽時則不會碰到。
+
+- **Local，不是 global。** Envoy 在記憶體中計數，每個副本、每條 route 各算各的。同一個 client 的請求若分散到兩個副本，就有兩倍的額度；作為上限這可以接受，而 Gateway 目前只有一個副本。需要所有副本精確共用額度時，改用 Envoy Gateway 的 global 限流，搭配限流服務和它專用的 Redis（不用 slot-demo 的 Redis，那裡的使用者是各服務）。
+- **Envoy Gateway 要 v1.8.5 以上。** 依位址計數的 local 限流，把位址存在每條 route 的 cache 裡：v1.8.5 起可存 10,000 個，之前只有 20 個。超過時新位址會擠掉舊位址，被擠掉的位址再進來時又拿到完整的額度。
+- **位址是 Envoy 看到的那個**，也就是 TCP 對端，和後台白名單相同。在會隱藏 client 的負載平衡器或 SNAT 之後，所有 client 共用一份額度：Docker Desktop 上就是如此，所以每分鐘 600 是整個本機叢集共用的（e2e 測試走 port-forward，不經過 Gateway）。若負載平衡器會轉送原始位址，就信任它的標頭（ClientTrafficPolicy 的 `clientIPDetection`）。
+
+**安全標頭。** Gateway 在每個回應（含 API 與 Grafana）設定 `Strict-Transport-Security`（一年），並在回應沒有時補上 `X-Content-Type-Options: nosniff` 與 `Referrer-Policy: strict-origin-when-cross-origin`（`security-headers.yaml`，一個 `ClientTrafficPolicy`）。HSTS 只放在這裡，因為只有這裡有 TLS。其餘標頭由網站的 nginx 自己設定，compose 與 Kubernetes 相同，所以瀏覽器測試面對的是同一份政策：
+
+| 網站 | Content Security Policy | 被嵌入 |
+|---|---|---|
+| platform-web | 自己的檔案；也允許 inline style（Ant Design 會注入）；platform API 提供的遊戲圖示；連線到自己的 API（`AUTH_URL`、`PLATFORM_URL`、`PAYMENT_URL` 的 origin）；可嵌入 `GAME_ORIGINS` 的遊戲 | `frame-ancestors 'none'`、`X-Frame-Options: DENY` |
+| game-client | 自己的檔案，沒有 inline script 或 style；`'unsafe-eval'`，因為 Cocos 以 `Function()`（以及 WebAssembly）編譯元件呼叫與反序列化，少了它遊戲無法啟動；連線到 `GAME_URL` 與 `GAME_WS_URL` 的 origin | `frame-ancestors` 為 `PLATFORM_ORIGINS` 的平台網站 |
+| admin-web | 只有自己的 origin，也允許 inline style：API 與 WebSocket 都經過它的 nginx | `frame-ancestors 'none'`、`X-Frame-Options: DENY` |
+
+政策在 nginx 啟動時依網站的執行期設定產生（`docker/18-csp.envsh`，在 nginx 填入設定模板之前載入），所以同一個映像可用於各個環境。新的遊戲主機要加進 platform-web 的 `GAME_ORIGINS`，新的平台網站要加進 game-client 的 `PLATFORM_ORIGINS`（以空白分隔；compose 為 `WEB_GAME_ORIGINS`、`CLIENT_PLATFORM_ORIGINS`）。只要政策擋下任何東西，不論在頁面本身或它開啟的 frame 裡，瀏覽器測試就會失敗（Playwright 的 `tests/ui/csp.ts`、client 的 `tests/ui/cdp.mjs`）。
 
 ### Network policy
 

@@ -65,6 +65,7 @@ patches:
           - { name: AUTH_URL, value: "https://platform.K8S_DOMAIN/api/auth/v1" }
           - { name: PLATFORM_URL, value: "https://platform.K8S_DOMAIN/api/platform/v1" }
           - { name: PAYMENT_URL, value: "https://platform.K8S_DOMAIN/api/payment/v1" }
+          - { name: GAME_ORIGINS, value: "https://play.K8S_DOMAIN" }
   - target: { kind: Deployment, name: game-client }
     patch: |-
       - op: add
@@ -72,6 +73,7 @@ patches:
         value:
           - { name: GAME_URL, value: "https://play.K8S_DOMAIN/api/game/v1" }
           - { name: GAME_WS_URL, value: "wss://play.K8S_DOMAIN/ws" }
+          - { name: PLATFORM_ORIGINS, value: "https://platform.K8S_DOMAIN" }
   # the mock checkout page, which browsers open on the platform site
   - target: { kind: Deployment, name: payment }
     patch: |-

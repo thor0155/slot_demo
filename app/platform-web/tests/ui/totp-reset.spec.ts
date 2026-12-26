@@ -2,7 +2,7 @@
 // code: asked for on the sign-in page, it waits 72 hours, and a signed-in
 // session sees it on every page and cancels it. (That it takes effect after
 // the wait is covered by auth's tests.)
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { signIn, signUp } from './helpers';
 import { step, totp } from './totp';
 

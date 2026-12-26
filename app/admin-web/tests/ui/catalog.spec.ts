@@ -1,7 +1,7 @@
 // Operations end to end: the super admin sees the game catalog with its
 // icons (served through admin), adds and deletes an announcement (the Go
 // e2e checks the lobby shows it), and opens the online players.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './csp';
 import { signInSuper } from './signin';
 
 test('a super admin runs the catalog and an announcement', async ({ page }) => {

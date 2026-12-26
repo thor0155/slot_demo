@@ -1,0 +1,37 @@
+# A ceiling per client address on each site, in front of the services' own
+# limits (per endpoint, per IP or player, counted in Redis: docs/09): it
+# stops a flood before it reaches a service, and is loose enough that no
+# person browsing meets it. Envoy counts it locally, in each Envoy replica
+# and for each route (docs/08-infrastructure.md#the-gateways-limits-and-headers): a
+# client whose requests reach two replicas gets twice the budget, which a
+# ceiling can afford. A WebSocket counts once, when it opens.
+#
+# The address is the one Envoy sees, as in admin-allowlist.yaml: behind a
+# load balancer or SNAT that hides the client (Docker Desktop's, locally),
+# every client shares one budget. Grafana has none: it is behind the
+# allowlist, and a dashboard sends dozens of queries at once.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: rate-limits
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: platform
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: play
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: admin
+  rateLimit:
+    local:
+      rules:
+        # a bucket per address (Distinct); 0.0.0.0/0 covers IPv4 only
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: 0.0.0.0/0 }
+          limit: { requests: 600, unit: Minute }
+        - clientSelectors:
+            - sourceCIDR: { type: Distinct, value: "::/0" }
+          limit: { requests: 600, unit: Minute }

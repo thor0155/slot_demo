@@ -18,6 +18,8 @@ services:
     environment:
       GAME_URL: ${CLIENT_GAME_URL:-http://localhost:8082/api/game/v1}
       GAME_WS_URL: ${CLIENT_GAME_WS_URL:-ws://localhost:8083/ws}
+      # the sites that may frame the game (its Content Security Policy)
+      PLATFORM_ORIGINS: ${CLIENT_PLATFORM_ORIGINS:-http://localhost:5175}
       # the loading screen's timing in ms; empty keeps the client's default (docs/05-game-client.md)
       LOADING_FADE_IN_MS: ${CLIENT_LOADING_FADE_IN_MS:-}
       LOADING_HOLD_MS: ${CLIENT_LOADING_HOLD_MS:-}
@@ -34,6 +36,9 @@ services:
       AUTH_URL: ${WEB_AUTH_URL:-http://localhost:8081/api/auth/v1}
       PLATFORM_URL: ${WEB_PLATFORM_URL:-http://localhost:8087/api/platform/v1}
       PAYMENT_URL: ${WEB_PAYMENT_URL:-http://localhost:8086/api/payment/v1}
+      # the games the site may frame: the launch URLs' origins (its Content
+      # Security Policy)
+      GAME_ORIGINS: ${WEB_GAME_ORIGINS:-http://localhost:5173}
     ports: ["5175:8080"]
 
   # The back office (docs/06-admin-web.md): nginx serves the build and
