@@ -8,9 +8,8 @@ require (
 	github.com/cockroachdb/errors v1.14.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/infisical/go-sdk v0.9.2
-	github.com/nats-io/nkeys v0.4.16
 	github.com/stretchr/testify v1.12.1
-	github.com/thor0155/go-framework v0.7.0
+	github.com/thor0155/go-framework v0.8.0
 	go.yaml.in/yaml/v3 v3.0.6
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
@@ -85,6 +84,7 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
+	github.com/nats-io/nkeys v0.4.16 // indirect
 	github.com/oracle/oci-go-sdk/v65 v65.95.2 // indirect
 	github.com/panjf2000/ants/v2 v2.12.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect

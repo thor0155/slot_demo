@@ -182,7 +182,7 @@ app/backend/
 ```
 
 - 通用程式庫是獨立的 repo [`github.com/thor0155/go-framework`](https://github.com/thor0155/go-framework)：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、每 IP 或每位玩家限流、呼叫其他服務內部 API 的 client）、outbox（發布到 NATS 的 transactional outbox）與 ticker（以生命週期物件執行的定時背景工作）。它不含任何本專案的規則，各 `go.mod` 都 require 已標記的版本。
-- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）、`e2ekit`（各服務 e2e 測試共用的部分：stack 網址、機密檔、envelope 呼叫、Mailpit、註冊好的玩家）、`keygen` 與 `cmd/keygen`（開發用機密），以及 `cmd/k8ssecrets`（叢集的機密，放進 Infisical：[機密](#機密)），服務以 `replace ../pkg` 引用。
+- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）、`e2ekit`（各服務 e2e 測試共用的部分：stack 網址、機密檔、envelope 呼叫、Mailpit、註冊好的玩家）、`keygen` 與 `cmd/keygen`（開發用機密：本專案的清單，由 go-framework 的 `security/keygen` 產生），以及 `cmd/k8ssecrets`（叢集的機密，放進 Infisical：[機密](#機密)），服務以 `replace ../pkg` 引用。
 - `go.work` 只在本機：`task backend:work` 從 `go.work.example` 建立。它把各模組串起來給 gopls 使用，並以 replace 把 go-framework 指向 slot_demo 旁邊的本地 checkout（`../go-framework`），修改框架不必發版就能立即生效。沒有本地 checkout 時，`task backend:work` 會自動移除該 replace，改用已發佈的版本。另一個 replace 固定使用較新的 `google.golang.org/genproto`：cockroachdb/errors 仍依賴舊的單一大模組，在 workspace 下會讓 grpc 與 protovalidate 的 import 出現 ambiguous import（各模組單獨建置時，例如 CI，不受影響）。在加入這個 replace 之前建立的 `go.work` 需要手動補上這行，或刪掉後重新建立。
 - Docker 建置與 `task backend:tidy` 都以 `GOWORK=off` 執行，因此一律使用 `go.mod` 中的 go-framework 版本。
 - 升級框架：先在 go-framework 打 tag 發版，再於 `pkg` 與各服務執行 `go get github.com/thor0155/go-framework@vX.Y.Z`（之後跑 `task backend:tidy`）。
@@ -346,7 +346,7 @@ policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集�
 - **新密碼。** `task k8s:secrets:renew NAMES="mysql-secret redis-secret admin-bootstrap"`（任選）在 Infisical 產生新的隨機密碼並套用：ESO 同步後，MySQL 的使用者換上新密碼（用 MySQL pod 啟動時的 root 密碼登入設定，包括 root），接著 MySQL、Redis 與各服務重啟，因為它們都標上了所讀 Secret 的 checksum（annotation `slot-demo/secrets`）。在 Infisical 手動改的密碼，`k8s:apply` 也會走同樣的步驟。它會在改動 Infisical 之前，先確認 ExternalSecret 存在且 MySQL 正在運作。請在 MySQL 運作中更換：MySQL 若已經帶著它沒有的 root 密碼重啟，就再也不知道舊密碼了。MySQL 的 probe 在密碼被拒時仍會通過，所以 MySQL 起來後，`k8s:apply` 會以每個使用者登入一次，有一個被拒就停下：表示 `mysql-secret` 是在 MySQL 沒有運作時在 Infisical 改的（例如 `k8s:delete` 之後，它會保留資料），新密碼從未套到使用者上；舊值在 Infisical 的版本紀錄裡。新的 `redis-secret` 會讓所有人登出（Redis 把 session 存在記憶體）。
 - **Infisical 之前的版本。** ESO 會接管沒有擁有者的同名 Secret，例如之前版本建立的那些；`k8s:apply` 也會移除 `kubectl apply` 留在 annotation 裡的那份明文。請先上傳：Infisical 還沒有這些值之前，`k8s:apply` 會在 bootstrap 停下並說明。
 - **其他叢集**若有自己的資料，就需要自己的環境（`INFISICAL_ENVIRONMENT`），因為 `app-secrets` 的金鑰加密了那些資料。
-- **讀取。** `task k8s:admin` 印出首位超級管理員的 email、`admin-bootstrap` 的密碼與 TOTP 金鑰：管理員之後若改過密碼，或在管理員建立後才 renew `admin-bootstrap`，印出的就不是它現在的密碼。`task k8s:secrets:export` 把 `app-secrets` 的檔案寫到 `.task/k8s-secrets`（或 `DIR=` 指定的空目錄或新目錄），供對叢集跑的 end-to-end 測試使用（`SECRETS_DIR=<該目錄> task game:e2e`）。
+- **讀取。** `task k8s:admin` 印出首位超級管理員的 email、`admin-bootstrap` 的密碼與 TOTP 金鑰：管理員之後若改過密碼，或在管理員建立後才 renew `admin-bootstrap`，印出的就不是它現在的密碼。`task k8s:secrets:export` 把 `app-secrets` 的檔案寫到 `.task/k8s-secrets`（或 `DIR=` 指定的空目錄或新目錄），供對叢集跑的 end-to-end 測試使用（`SECRETS_DIR=$PWD/.task/k8s-secrets task game:e2e`：要用絕對路徑，因為測試在自己的目錄執行）。
 - **Cloudflare token** 不在其中：cert-manager namespace 的 `cloudflare-api-token` 由 `.env` 的 `DNS_API_TOKEN` 建立（`task k8s:cert:apitoken`）。
 
 ### NATS 的使用者與權限
