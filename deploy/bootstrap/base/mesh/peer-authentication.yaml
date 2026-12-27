@@ -1,0 +1,14 @@
+# Istio ambient (task k8s:istio:install; the namespace is in the mesh by its
+# label istio.io/dataplane-mode=ambient): each node's ztunnel carries every
+# connection between the namespace's pods in mutual TLS, with a certificate
+# naming the pod's ServiceAccount. STRICT refuses a connection that does not
+# come through the mesh: a pod outside it, or one that skips its ztunnel.
+# kubelet's probes and kubectl port-forward do not reach a pod over the
+# network, and still work.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+spec:
+  mtls:
+    mode: STRICT

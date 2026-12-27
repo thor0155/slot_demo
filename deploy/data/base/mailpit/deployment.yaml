@@ -16,6 +16,8 @@ spec:
       labels:
         app.kubernetes.io/name: mailpit
     spec:
+      serviceAccountName: mailpit
+      automountServiceAccountToken: false
       # Pod Security restricted (the namespace enforces it): mailpit needs no user of its
       # own (it keeps the mails in memory and listens above 1024)
       securityContext:

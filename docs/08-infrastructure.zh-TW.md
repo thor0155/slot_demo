@@ -301,11 +301,50 @@ Gateway：使用共用的 Envoy Gateway controller（由 `task k8s:envoy:install
 
 ### Network policy
 
-`slot-demo` 裡的連線不論進出，沒有 policy 允許就連不上：`deploy/bootstrap/base/network-policies/default.yaml` 拒絕所有 ingress 與 egress，並讓每個 pod 都能查詢 DNS；每一類工作負載一個檔案（`data.yaml`、`services.yaml`、`sites.yaml`、`jobs.yaml`），列出它提供什麼、呼叫什麼。因此網站的 pod 連不到任何資料庫，服務只連得到它用到的資料儲存、服務與 port（例如 game：MySQL、Redis、NATS、platform 的遊戲商 API、collector），也沒有任何東西連得到網際網路（只有 NACK 連得到 API server，位址由 `k8s:apply:bootstrap` 從叢集讀出）。Envoy（envoy-gateway-system）連得到它路由的 HTTP port，Prometheus（monitoring）連得到 `/metrics`。這些 policy 在 bootstrap 階段隨 namespace 一起套用，早於 NATS 與 NACK 的 chart 啟動。kubelet 的 probe 與 `kubectl port-forward` 不是 pod 之間的流量，不受影響。兩個工作負載之間要新增連線時，兩端都需要規則：呼叫端的 egress 與被呼叫端的 ingress。
+`slot-demo` 裡的連線不論進出，沒有 policy 允許就連不上：`deploy/bootstrap/base/network-policies/default.yaml` 拒絕所有 ingress 與 egress，並讓每個 pod 都能查詢 DNS；每一類工作負載一個檔案（`data.yaml`、`services.yaml`、`sites.yaml`、`jobs.yaml`），列出它提供什麼、呼叫什麼。因此網站的 pod 連不到任何資料庫，服務只連得到它用到的資料儲存、服務與 port（例如 game：MySQL、Redis、NATS、platform 的遊戲商 API、collector），也沒有任何東西連得到網際網路（只有 NACK 連得到 API server，位址由 `k8s:apply:bootstrap` 從叢集讀出）。Envoy（envoy-gateway-system）連得到它路由的 HTTP port，Prometheus（monitoring）連得到 `/metrics`。這些 policy 在 bootstrap 階段隨 namespace 一起套用，早於 NATS 與 NACK 的 chart 啟動。kubelet 的 probe 與 `kubectl port-forward` 不是 pod 之間的流量，不受影響。兩個工作負載之間要新增連線時，兩端都需要規則：呼叫端的 egress 與被呼叫端的 ingress，兩者都要在自己的 port 之外加上 HBONE 的 15008（[雙向 TLS](#pod-之間的雙向-tls)）。
 
 policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集會默默忽略。`k8s:apply` 與 `k8s:upgrade` 一開始會執行 `task k8s:netpol:check`：在暫時的 namespace 裡，policy 允許的探測要連得到 web server，不允許的要被擋下，否則 task 停止。Docker Desktop 上由 kindnet 以 nftables queue 執行 policy，WSL 2 的 kernel 從 6.6 起才有這個功能（`wsl --update`；5.15 缺少 `CONFIG_NFT_QUEUE`，kindnet 的 log 會不斷出現 `netlink receive: no such file or directory`）。node 的 containerd 在 kindnet 底下重啟時，它的 policy controller 也會卡住，而每次啟動 Docker Desktop 都會發生：此時檢查會先載入 kernel 模組、重啟一次 kindnet，再檢查一次。
 
-要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo deploy/game --profile=restricted --image=busybox:1.37 -it -- nc -z -w 3 auth 9090`（會被擋下：game 不呼叫 auth）。debug 容器會留在 pod 裡，直到 pod 被替換。
+要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo $(kubectl get pod -n slot-demo -l app.kubernetes.io/name=game -o name) --profile=restricted --image=busybox:1.37 -it -- wget -T 3 -O /dev/null http://auth:9090/`（會逾時：game 不呼叫 auth；`kubectl debug` 要指定 pod，不能是 Deployment）。debug 容器會留在 pod 裡，直到 pod 被替換。
+
+### Pod 之間的雙向 TLS
+
+`slot-demo` 裡 pod 之間的每條連線都是雙向 TLS（mTLS），兩端都以對方的 ServiceAccount 確認身分。這由 Istio 的 **ambient** mesh 負責：Istio 1.32，叢集共用元件，裝在 `istio-system`（`task k8s:istio:install`）。不會在任何 pod 加 sidecar。每個 node 上的 **ztunnel** 傳送 mesh 內 pod 的連線，**istio-cni** 把它們的流量導向 ztunnel，**istiod** 簽發憑證（每張都寫明 `spiffe://cluster.local/ns/slot-demo/sa/<ServiceAccount>`），並把 policy 交給各個 ztunnel。只有 `istio-system` 需要特權，`slot-demo` 仍是 Pod Security restricted。chart 來自 `blob.istio.io`（Istio 在 2026 年 12 月停用了 Google Cloud 上的儲存與映像倉庫），映像來自 Docker Hub。
+
+```mermaid
+flowchart LR
+    subgraph egs["envoy-gateway-system"]
+        ENV["Envoy<br/>sa envoy-slot-demo-…"]
+    end
+    subgraph mon["monitoring"]
+        PROM["Prometheus"]
+        AM["Alertmanager"]
+        OTEL["OpenTelemetry Collector<br/>（不在 mesh 內）"]
+    end
+    subgraph ns["slot-demo（ambient、STRICT）"]
+        PLAT["platform<br/>sa platform"]
+        GAME["game<br/>sa game"]
+        MYSQL["mysql<br/>sa mysql"]
+        MAIL["mailpit"]
+    end
+    ENV -- "mTLS · :8080" --> PLAT
+    PROM -- "mTLS · /metrics" --> PLAT
+    AM -- "mTLS · :1025" --> MAIL
+    PLAT -- "mTLS · callback :8080" --> GAME
+    PLAT -- "mTLS · :3306" --> MYSQL
+    GAME -- "mTLS · :3306" --> MYSQL
+    PLAT -. "明文 OTLP :4317" .-> OTEL
+    PLAT -. "拒絕：game 的 gRPC :9090" .-x GAME
+```
+
+- **哪些 pod 在 mesh 內。** namespace 以 label `istio.io/dataplane-mode=ambient` 加入 mesh（`task k8s:namespace`）。從外部連進來的三個 client 也以 pod 的 label 加入：Gateway 的 Envoy（Gateway 的 `infrastructure.labels`）、Prometheus 與 Alertmanager（`resources/helm/kube-prometheus-stack.yaml` 的 `podMetadata`）。OpenTelemetry Collector、DNS 與 API server 不在 mesh 內，連線方式不變。
+- **STRICT。** `deploy/bootstrap/base/mesh/peer-authentication.yaml` 拒絕任何不經 mesh 連到 `slot-demo` pod 的連線：mesh 外的 pod 連進來會被重設（reset）。kubelet 的 probe 與 `kubectl port-forward` 不經網路連到 pod，照常運作，所以對叢集跑的 end-to-end 測試不受影響。
+- **身分。** 每個 workload 以自己的 ServiceAccount 執行（`mesh/service-accounts.yaml`；NATS 的由它的 chart 建立，NACK 的是 `jetstream-controller`），都不掛載 API token。之前每個 pod 都是 `default`，任何 policy 都分不出誰是誰。
+- **誰能呼叫誰。** `mesh/authorization-policies.yaml` 先拒絕一切（`allow-nothing`），再依身分與 port 放行每個 workload 的呼叫端，內容與 network policy 的 ingress 相同。被拒的連線由 ztunnel 擋下並重設。
+- **與 network policy 的分工。** 經 mesh 的連線會連到目的 pod 的 HBONE port 15008，真正的 port 在 tunnel 裡。所以 mesh 內 pod 之間的每條 network policy 規則，都在它的 port 之外再允許 15008。network policy 仍決定哪些 pod 之間可以連線，AuthorizationPolicy 決定能用哪些 port：platform 連得到 game（它的 callback），但 mesh 拒絕它使用 game 的 gRPC API。
+- **觀察。** `kubectl logs -n istio-system ds/ztunnel` 對每條連線都有一行紀錄，含兩端的身分（`src.identity`、`dst.identity`）與真正的 port（`dst.hbone_addr`）。被拒的連線會記為 `policy rejection`，呼叫端的連線被重設。只靠建立連線，呼叫端分辨不出是否被拒：它所在 node 的 ztunnel 會先接下連線，所以 `nc -z` 會顯示連上了。例如從 platform 的 pod 執行 `kubectl debug -n slot-demo $(kubectl get pod -n slot-demo -l app.kubernetes.io/name=platform -o name) --profile=restricted --image=busybox:1.37 -i -- wget -T 3 -O /dev/null http://game:9090/`，ztunnel 會記下 `sa/platform` 連 game 的 9090 時 `connection closed due to policy rejection`。
+- **新增連線**時，除了兩條 network policy 規則（含 15008），被呼叫端的 AuthorizationPolicy 也要加一條規則，寫明呼叫端的 ServiceAccount 與 port。**新的 workload** 需要自己的 ServiceAccount（`serviceAccountName`）。
+- **第一次套用** mesh 時，policy 在 bootstrap 階段就生效，pod 則在之後的階段才換上自己的 ServiceAccount。這段期間仍以 `default` 執行的 pod 會被拒絕幾分鐘。Prometheus 因為新的 label 重啟，它存在 pod 裡的歷史資料會重新開始。之後的 apply 不會重啟任何 pod。
 
 ### Pod Security
 

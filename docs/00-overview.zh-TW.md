@@ -231,4 +231,4 @@ slot_demo/
    - **12.4** Pod Security Admission：`slot-demo` namespace 強制套用 `restricted` 設定（非 root、不得提升權限、移除 capability、使用 seccomp profile），由叢集拒絕不符合的 pod，而不只是靠各 manifest 自己的設定；網站改用 nginx 的非特權映像，資料儲存與 NATS 都以自己的使用者執行 ✅
    - **12.5** Gateway 與網站：每個網站依 client 位址限流（Envoy Gateway 的 `BackendTrafficPolicy`，由每個 Envoy 副本各自計數：擋在服務的精確限流之前的上限，不需要共用計數），每個回應加上 HSTS；每個網站的 nginx 設定 Content Security Policy（compose 也有），以 frame 規則讓遊戲 iframe 仍能運作，政策擋下任何東西時瀏覽器測試就會失敗（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#gateway-的限流與標頭)） ✅
    - **12.6** 機密：Secret 改由機密管理服務 Infisical 經 External Secrets Operator 提供，不再從開發者電腦產生檔案後 apply；overlay 裡的開發用密碼已移除，改為隨機密碼（`task k8s:secrets:upload`，叢集運作中更換 MySQL 與 Redis 的密碼則用 `k8s:secrets:renew`）（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#機密)） ✅
-   - **12.7** 選做：服務之間的雙向 TLS（service mesh：Linkerd，或 Istio 的 ambient mode）：叢集內的流量加密，雙方也都能確認對方的身分 📋
+   - **12.7** pod 之間的雙向 TLS：Istio 的 ambient mesh（不用 sidecar，維持 Pod Security restricted）加密 `slot-demo` 裡的每條連線，並拒絕不經 mesh 的連線；每個 workload 有自己的 ServiceAccount，AuthorizationPolicy 依這個身分與 port 放行每個呼叫端（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#pod-之間的雙向-tls)） ✅

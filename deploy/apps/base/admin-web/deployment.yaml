@@ -17,6 +17,7 @@ spec:
       labels:
         app.kubernetes.io/name: admin-web
     spec:
+      serviceAccountName: admin-web
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

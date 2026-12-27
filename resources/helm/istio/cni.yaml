@@ -1,0 +1,7 @@
+# Values of istio-cni (task k8s:istio:install): on each node, it sends the
+# traffic of a pod in the mesh through the node's ztunnel. It runs privileged,
+# in istio-system: the pods of slot-demo keep Pod Security restricted.
+profile: ambient
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 256Mi }

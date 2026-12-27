@@ -16,6 +16,11 @@ metadata:
   name: slot-demo
 spec:
   gatewayClassName: slot-demo
+  # Envoy's pods in Istio's ambient mesh: the services and sites behind it
+  # take only the mesh's mutual TLS (deploy/bootstrap/base/mesh), and know
+  # Envoy by its ServiceAccount
+  infrastructure:
+    labels: { istio.io/dataplane-mode: ambient }
   listeners:
     - name: https
       protocol: HTTPS

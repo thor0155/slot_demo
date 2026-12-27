@@ -301,11 +301,50 @@ The policy comes from the site's runtime config when nginx starts (`docker/18-cs
 
 ### Network policies
 
-Nothing in `slot-demo` connects to anything unless a policy lets it, in either direction: `deploy/bootstrap/base/network-policies/default.yaml` denies all ingress and egress and lets every pod look names up, and one file per kind of workload (`data.yaml`, `services.yaml`, `sites.yaml`, `jobs.yaml`) lists what each serves and what it calls. So a site's pod reaches no database, a service only the stores, services and ports it uses (game: MySQL, Redis, NATS, platform's provider API, the collector), and nothing reaches the internet (NACK alone reaches the API server, at the address `k8s:apply:bootstrap` reads from the cluster). Envoy (envoy-gateway-system) reaches the HTTP ports it routes to, Prometheus (monitoring) `/metrics`. They are applied with the namespace in the bootstrap step, before NATS's and NACK's charts start. kubelet's probes and `kubectl port-forward` are not pod-to-pod traffic and pass. A new connection between two workloads needs a rule on both ends: the caller's egress and the callee's ingress.
+Nothing in `slot-demo` connects to anything unless a policy lets it, in either direction: `deploy/bootstrap/base/network-policies/default.yaml` denies all ingress and egress and lets every pod look names up, and one file per kind of workload (`data.yaml`, `services.yaml`, `sites.yaml`, `jobs.yaml`) lists what each serves and what it calls. So a site's pod reaches no database, a service only the stores, services and ports it uses (game: MySQL, Redis, NATS, platform's provider API, the collector), and nothing reaches the internet (NACK alone reaches the API server, at the address `k8s:apply:bootstrap` reads from the cluster). Envoy (envoy-gateway-system) reaches the HTTP ports it routes to, Prometheus (monitoring) `/metrics`. They are applied with the namespace in the bootstrap step, before NATS's and NACK's charts start. kubelet's probes and `kubectl port-forward` are not pod-to-pod traffic and pass. A new connection between two workloads needs a rule on both ends: the caller's egress and the callee's ingress, each with HBONE's port 15008 beside its own ([mutual TLS](#mutual-tls-between-the-pods)).
 
 Policies hold only where the cluster's network plugin enforces them, and a cluster that does not ignores them silently. `k8s:apply` and `k8s:upgrade` start with `task k8s:netpol:check`: in a scratch namespace, a probe a policy allows must reach a web server, and one it does not must be stopped, or the task stops. On Docker Desktop, kindnet enforces them with nftables queues, which WSL 2's kernel has from 6.6 (`wsl --update`; 5.15 lacks `CONFIG_NFT_QUEUE`, and kindnet's log repeats `netlink receive: no such file or directory`). Its policy controller also hangs when the node's containerd restarts under it, which happens at each start of Docker Desktop: the check then restarts kindnet once (after loading the kernel modules) and checks again.
 
-To see a policy work, run a check from a service's own pod: an ephemeral container shares its network and labels, so the policies treat it as that pod, e.g. `kubectl debug -n slot-demo deploy/game --profile=restricted --image=busybox:1.37 -it -- nc -z -w 3 auth 9090` (stopped: game does not call auth). The debug container stays in the pod until it is replaced.
+To see a policy work, run a check from a service's own pod: an ephemeral container shares its network and labels, so the policies treat it as that pod, e.g. `kubectl debug -n slot-demo $(kubectl get pod -n slot-demo -l app.kubernetes.io/name=game -o name) --profile=restricted --image=busybox:1.37 -it -- wget -T 3 -O /dev/null http://auth:9090/` (times out: game does not call auth; `kubectl debug` takes a pod, not a Deployment). The debug container stays in the pod until it is replaced.
+
+### Mutual TLS between the pods
+
+Every connection between the pods of `slot-demo` is mutual TLS, and each end knows the other by its ServiceAccount: Istio's **ambient** mesh (Istio 1.32, a shared cluster add-on in `istio-system`, `task k8s:istio:install`). No sidecar is added to any pod. Each node's **ztunnel** carries the connections of the pods in the mesh. **istio-cni** sends their traffic through it, and **istiod** signs the certificates (each names `spiffe://cluster.local/ns/slot-demo/sa/<ServiceAccount>`) and gives the ztunnels the policies. Only `istio-system` runs privileged; `slot-demo` keeps Pod Security restricted. The charts come from `blob.istio.io` (Istio left Google Cloud's storage and registry in December 2026), the images from Docker Hub.
+
+```mermaid
+flowchart LR
+    subgraph egs["envoy-gateway-system"]
+        ENV["Envoy<br/>sa envoy-slot-demo-…"]
+    end
+    subgraph mon["monitoring"]
+        PROM["Prometheus"]
+        AM["Alertmanager"]
+        OTEL["OpenTelemetry Collector<br/>(outside the mesh)"]
+    end
+    subgraph ns["slot-demo (ambient, STRICT)"]
+        PLAT["platform<br/>sa platform"]
+        GAME["game<br/>sa game"]
+        MYSQL["mysql<br/>sa mysql"]
+        MAIL["mailpit"]
+    end
+    ENV -- "mTLS · :8080" --> PLAT
+    PROM -- "mTLS · /metrics" --> PLAT
+    AM -- "mTLS · :1025" --> MAIL
+    PLAT -- "mTLS · callbacks :8080" --> GAME
+    PLAT -- "mTLS · :3306" --> MYSQL
+    GAME -- "mTLS · :3306" --> MYSQL
+    PLAT -. "plain OTLP :4317" .-> OTEL
+    PLAT -. "refused: game's gRPC :9090" .-x GAME
+```
+
+- **Which pods.** The namespace is in the mesh by its label `istio.io/dataplane-mode=ambient` (`task k8s:namespace`). So are the three clients from outside it, by their pods' label: the Gateway's Envoy (`infrastructure.labels` of the Gateway), Prometheus and Alertmanager (`podMetadata` in `resources/helm/kube-prometheus-stack.yaml`). The OpenTelemetry Collector, DNS and the API server stay outside, and are reached as before.
+- **STRICT.** `deploy/bootstrap/base/mesh/peer-authentication.yaml` refuses any connection to a pod of `slot-demo` that does not come through the mesh: a pod outside it is reset. kubelet's probes and `kubectl port-forward` do not reach a pod over the network and still work, so the end-to-end tests against the cluster run as before.
+- **Identities.** Each workload runs as its own ServiceAccount (`mesh/service-accounts.yaml`; NATS's comes from its chart, NACK's is `jetstream-controller`), none with an API token. Before, every pod was `default`, which no policy could tell apart.
+- **Who may call whom.** `mesh/authorization-policies.yaml` denies everything (`allow-nothing`), then allows each workload's callers by identity and port, the same as the network policies' ingress. ztunnel holds a refused connection to it, and resets it.
+- **With the network policies.** A connection through the mesh reaches the server's pod on HBONE's port, 15008, with the real port inside the tunnel. So each network policy rule between pods of the mesh allows 15008 beside its port. The network policies still choose which pods may connect at all. The AuthorizationPolicies choose the ports: platform reaches game (its callbacks), and the mesh refuses it game's gRPC API.
+- **Seeing it.** `kubectl logs -n istio-system ds/ztunnel` has a line for each connection, with both identities (`src.identity`, `dst.identity`) and the real port (`dst.hbone_addr`). A refused one says `policy rejection`, and the caller's connection is reset. The caller cannot tell it apart by connecting alone: its own node's ztunnel takes the connection first, so `nc -z` says it connected. For example, from platform's pod, `kubectl debug -n slot-demo $(kubectl get pod -n slot-demo -l app.kubernetes.io/name=platform -o name) --profile=restricted --image=busybox:1.37 -i -- wget -T 3 -O /dev/null http://game:9090/` logs `connection closed due to policy rejection` for `sa/platform` to game's 9090.
+- **A new connection** needs, besides its two network policy rules (with 15008), a rule in the callee's AuthorizationPolicy naming the caller's ServiceAccount and the port. **A new workload** needs its ServiceAccount (`serviceAccountName`).
+- **The first apply** of the mesh puts the policies in place in the bootstrap step, and the pods take their ServiceAccounts in the later steps. In between, pods still running as `default` are refused for a few minutes. Prometheus restarts with its new label, and its history (kept in the pod) starts again. Later applies restart nothing.
 
 ### Pod Security
 

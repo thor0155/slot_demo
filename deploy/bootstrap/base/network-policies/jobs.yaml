@@ -14,7 +14,7 @@ spec:
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -27,4 +27,4 @@ spec:
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
-      ports: [{ port: 9090 }]
+      ports: [{ port: 9090 }, { port: 15008 }]

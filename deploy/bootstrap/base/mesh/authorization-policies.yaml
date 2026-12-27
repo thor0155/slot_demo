@@ -1,0 +1,192 @@
+# Who may connect to whom, by identity: the ServiceAccount the peer's mTLS
+# certificate names (service-accounts.yaml), on which ports. The same as the
+# network policies' ingress (network-policies/), which allow by pod labels and
+# addresses; the mesh's traffic reaches a pod on one port, HBONE's 15008, so
+# here is where the ports are told apart: platform may call game's callback
+# port, not its gRPC API, though the network policies let it reach game.
+#
+# allow-nothing denies every workload all it is not allowed below. The
+# Gateway's Envoy, Prometheus and Alertmanager are in the mesh by their pods'
+# label (deploy/apps/base/gateway, resources/helm/kube-prometheus-stack.yaml).
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-nothing
+spec: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: auth
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: auth } }
+  action: ALLOW
+  rules:
+    # the public API, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # Prometheus scrapes /metrics
+    - from: [{ source: { principals: ["cluster.local/ns/monitoring/sa/monitoring-kube-prometheus-prometheus"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # the internal gRPC API
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/admin"] } }]
+      to: [{ operation: { ports: ["9090"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: game
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: game } }
+  action: ALLOW
+  rules:
+    # the game API and its WebSocket, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080", "8081"] } }]
+    # platform's balance callbacks
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/platform"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # Prometheus scrapes /metrics
+    - from: [{ source: { principals: ["cluster.local/ns/monitoring/sa/monitoring-kube-prometheus-prometheus"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # the internal gRPC API
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/admin"] } }]
+      to: [{ operation: { ports: ["9090"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: admin
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: admin } }
+  action: ALLOW
+  rules:
+    # admin-web's nginx: the API and the dashboard's WebSocket
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/admin-web"] } }]
+      to: [{ operation: { ports: ["8080", "8081"] } }]
+    # Prometheus scrapes /metrics
+    - from: [{ source: { principals: ["cluster.local/ns/monitoring/sa/monitoring-kube-prometheus-prometheus"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: payment
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: payment } }
+  action: ALLOW
+  rules:
+    # the public API, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # Prometheus scrapes /metrics
+    - from: [{ source: { principals: ["cluster.local/ns/monitoring/sa/monitoring-kube-prometheus-prometheus"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # the internal gRPC API
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/admin"] } }]
+      to: [{ operation: { ports: ["9090"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: platform
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: platform } }
+  action: ALLOW
+  rules:
+    # the public API, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # the single wallet API and the provider API
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/game", "cluster.local/ns/slot-demo/sa/admin"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # Prometheus scrapes /metrics
+    - from: [{ source: { principals: ["cluster.local/ns/monitoring/sa/monitoring-kube-prometheus-prometheus"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+    # the internal gRPC API
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/admin", "cluster.local/ns/slot-demo/sa/payment", "cluster.local/ns/slot-demo/sa/platform-onboard"] } }]
+      to: [{ operation: { ports: ["9090"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: platform-web
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: platform-web } }
+  action: ALLOW
+  rules:
+    # the site, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: game-client
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: game-client } }
+  action: ALLOW
+  rules:
+    # the site, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: admin-web
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: admin-web } }
+  action: ALLOW
+  rules:
+    # the site, through the Gateway
+    - from: [{ source: { principals: ["cluster.local/ns/envoy-gateway-system/sa/envoy-slot-demo-slot-demo-*"] } }]
+      to: [{ operation: { ports: ["8080"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: mysql
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: mysql } }
+  action: ALLOW
+  rules:
+    # the services and their migrations
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/auth", "cluster.local/ns/slot-demo/sa/game", "cluster.local/ns/slot-demo/sa/admin", "cluster.local/ns/slot-demo/sa/payment", "cluster.local/ns/slot-demo/sa/platform", "cluster.local/ns/slot-demo/sa/auth-migrate", "cluster.local/ns/slot-demo/sa/game-migrate", "cluster.local/ns/slot-demo/sa/admin-migrate", "cluster.local/ns/slot-demo/sa/payment-migrate", "cluster.local/ns/slot-demo/sa/platform-migrate"] } }]
+      to: [{ operation: { ports: ["3306"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: redis
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: redis } }
+  action: ALLOW
+  rules:
+    # the services
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/auth", "cluster.local/ns/slot-demo/sa/game", "cluster.local/ns/slot-demo/sa/admin", "cluster.local/ns/slot-demo/sa/payment", "cluster.local/ns/slot-demo/sa/platform"] } }]
+      to: [{ operation: { ports: ["6379"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: nats
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: nats, app.kubernetes.io/component: nats } }
+  action: ALLOW
+  rules:
+    # the services that use it, and NACK
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/game", "cluster.local/ns/slot-demo/sa/admin", "cluster.local/ns/slot-demo/sa/platform", "cluster.local/ns/slot-demo/sa/jetstream-controller"] } }]
+      to: [{ operation: { ports: ["4222"] } }]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: mailpit
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: mailpit } }
+  action: ALLOW
+  rules:
+    # mails: auth's, and Alertmanager's alerts
+    - from: [{ source: { principals: ["cluster.local/ns/slot-demo/sa/auth", "cluster.local/ns/monitoring/sa/monitoring-kube-prometheus-alertmanager"] } }]
+      to: [{ operation: { ports: ["1025"] } }]

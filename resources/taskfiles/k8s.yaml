@@ -57,6 +57,11 @@ vars:
   ENVOY_GATEWAY_VERSION: v1.8.6
   EXTERNAL_SECRETS_CHARTS: https://charts.external-secrets.io
   EXTERNAL_SECRETS_CHART_VERSION: 3.0.0
+  # Istio's ambient mesh: mutual TLS between the pods (blob.istio.io since
+  # Istio left Google Cloud's storage and registry, 2026-12; images on Docker
+  # Hub)
+  ISTIO_CHARTS: https://blob.istio.io/istio-release/charts
+  ISTIO_VERSION: 1.32.2
   SECRETS_SCRIPT: bash resources/scripts/k8s-secrets.sh
   # cmd/k8ssecrets: the Secrets into Infisical, as the ExternalSecrets read them
   K8SSECRETS: go -C app/backend/pkg run ./cmd/k8ssecrets
@@ -131,7 +136,7 @@ tasks:
         silent: true
 
   namespace:
-    desc: Create the slot-demo namespace, which enforces Pod Security restricted
+    desc: Create the slot-demo namespace, which enforces Pod Security restricted and is in Istio's ambient mesh
     cmds:
       - kubectl get ns {{.NS}} > /dev/null 2>&1 || kubectl create ns {{.NS}}
       # Pod Security Admission: the cluster refuses a pod that runs as root,
@@ -140,6 +145,7 @@ tasks:
       # warns (audit, warn: latest) before it refuses.
       - >-
         kubectl label ns {{.NS}} --overwrite app.kubernetes.io/part-of=slot-demo
+        istio.io/dataplane-mode=ambient
         pod-security.kubernetes.io/enforce=restricted
         pod-security.kubernetes.io/enforce-version={{.PSA_VERSION}}
         pod-security.kubernetes.io/warn=restricted
@@ -166,6 +172,8 @@ tasks:
     cmds:
       # every policy of the project relies on it
       - task: netpol:check
+      # the mesh's policies (mesh/) are Istio's resources
+      - task: istio:install
       - task: namespace
       - task: cert-manager:install
       - task: cert:apitoken
@@ -251,6 +259,23 @@ tasks:
       # the values on kubectl's input, never on a command line
       - cmd: "{{.SECRETS_SCRIPT}} auth"
         env: { NS: "{{.NS}}" }
+
+  istio:install:
+    desc: "Install Istio's ambient mesh (a shared cluster add-on, in istio-system), or upgrade it to ISTIO_VERSION and the values of resources/helm/istio/: its CRDs (base), istiod, istio-cni and ztunnel. Unchanged ones restart nothing"
+    cmds:
+      # the CRDs are the base chart's templates: an upgrade upgrades them too
+      - >-
+        helm upgrade --install istio-base base --repo {{.ISTIO_CHARTS}} --version {{.ISTIO_VERSION}}
+        -n istio-system --create-namespace --wait
+      - >-
+        helm upgrade --install istiod istiod --repo {{.ISTIO_CHARTS}} --version {{.ISTIO_VERSION}}
+        -n istio-system -f resources/helm/istio/istiod.yaml --wait --timeout 5m
+      - >-
+        helm upgrade --install istio-cni cni --repo {{.ISTIO_CHARTS}} --version {{.ISTIO_VERSION}}
+        -n istio-system -f resources/helm/istio/cni.yaml --wait --timeout 5m
+      - >-
+        helm upgrade --install ztunnel ztunnel --repo {{.ISTIO_CHARTS}} --version {{.ISTIO_VERSION}}
+        -n istio-system -f resources/helm/istio/ztunnel.yaml --wait --timeout 5m
 
   external-secrets:install:
     desc: Install External Secrets Operator (a shared cluster add-on, in the external-secrets namespace), or upgrade it to EXTERNAL_SECRETS_CHART_VERSION and the values of resources/helm/external-secrets.yaml (unchanged ones restart nothing)
@@ -633,7 +658,7 @@ tasks:
 
   # ------------------------------------------------------------- remove
   delete:
-    desc: "Remove the project but its data: everything in the slot-demo namespace but the PersistentVolumeClaims (MySQL's and NATS's data, used again by the next k8s:apply), the scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, External Secrets Operator, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire). k8s:delete:all removes the data too"
+    desc: "Remove the project but its data: everything in the slot-demo namespace but the PersistentVolumeClaims (MySQL's and NATS's data, used again by the next k8s:apply), the scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, External Secrets Operator, Istio, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire). k8s:delete:all removes the data too"
     cmds:
       # the Gateway first, so Envoy Gateway removes its Envoy
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
@@ -675,8 +700,8 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, External Secrets Operator, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Infisical keeps the secrets, and the next k8s:apply's new cluster takes them (for all new ones, empty the environment, then k8s:secrets:upload FRESH=true). Other projects that use them break until they are installed again"
-    prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, External Secrets Operator, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, External Secrets Operator, Istio, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Infisical keeps the secrets, and the next k8s:apply's new cluster takes them (for all new ones, empty the environment, then k8s:secrets:upload FRESH=true). Other projects that use them break until they are installed again"
+    prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, External Secrets Operator, Istio's mesh, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
       # the namespace, with its PersistentVolumeClaims: the data goes
@@ -712,12 +737,23 @@ tasks:
       - cmd: helm uninstall external-secrets -n external-secrets --wait
         ignore_error: true
       - kubectl delete ns external-secrets --ignore-not-found --wait=true
+      # the mesh after every pod in it: ztunnel first, which stops carrying
+      # their connections, then istio-cni, which stops sending them to it
+      - cmd: helm uninstall ztunnel -n istio-system --wait
+        ignore_error: true
+      - cmd: helm uninstall istio-cni -n istio-system --wait
+        ignore_error: true
+      - cmd: helm uninstall istiod -n istio-system --wait
+        ignore_error: true
+      - cmd: helm uninstall istio-base -n istio-system --wait
+        ignore_error: true
+      - kubectl delete ns istio-system --ignore-not-found --wait=true
       # helm uninstall keeps CRDs (and the objects of every project in them)
       - |
         crds=""
         for c in $(kubectl get crd -o name); do
           case "$c" in
-            *.gateway.envoyproxy.io|*.gateway.networking.k8s.io|*.gateway.networking.x-k8s.io|*.cert-manager.io|*.monitoring.coreos.com|*.external-secrets.io)
+            *.gateway.envoyproxy.io|*.gateway.networking.k8s.io|*.gateway.networking.x-k8s.io|*.cert-manager.io|*.monitoring.coreos.com|*.external-secrets.io|*.istio.io)
               crds="$crds $c" ;;
           esac
         done

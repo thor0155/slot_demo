@@ -14,27 +14,27 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
           podSelector: { matchLabels: { app.kubernetes.io/name: envoy } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # Prometheus scrapes /metrics (deploy/monitoring's ServiceMonitor)
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # the internal gRPC API
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
-      ports: [{ port: grpc }]
+      ports: [{ port: grpc }, { port: 15008 }]
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: redis } }
-      ports: [{ port: 6379 }]
+      ports: [{ port: 6379 }, { port: 15008 }]
     # mails (sign-up codes, password resets)
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mailpit } }
-      ports: [{ port: 1025 }]
+      ports: [{ port: 1025 }, { port: 15008 }]
     # spans to the OpenTelemetry Collector
     - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
@@ -54,34 +54,34 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
           podSelector: { matchLabels: { app.kubernetes.io/name: envoy } }
-      ports: [{ port: http }, { port: ws }]
+      ports: [{ port: http }, { port: ws }, { port: 15008 }]
     # platform's balance callbacks (the provider's callback URL)
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # Prometheus scrapes /metrics (deploy/monitoring's ServiceMonitor)
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # the internal gRPC API
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
-      ports: [{ port: grpc }]
+      ports: [{ port: grpc }, { port: 15008 }]
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: redis } }
-      ports: [{ port: 6379 }]
+      ports: [{ port: 6379 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: nats } }
-      ports: [{ port: 4222 }]
+      ports: [{ port: 4222 }, { port: 15008 }]
     # platform's provider API (wallets, launches)
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
-      ports: [{ port: 8080 }]
+      ports: [{ port: 8080 }, { port: 15008 }]
     # spans to the OpenTelemetry Collector
     - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
@@ -100,33 +100,33 @@ spec:
     # admin-web's nginx proxies the back office API and the dashboard's WebSocket: admin is not on the Gateway
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: admin-web } }
-      ports: [{ port: http }, { port: ws }]
+      ports: [{ port: http }, { port: ws }, { port: 15008 }]
     # Prometheus scrapes /metrics (deploy/monitoring's ServiceMonitor)
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: redis } }
-      ports: [{ port: 6379 }]
+      ports: [{ port: 6379 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: nats } }
-      ports: [{ port: 4222 }]
+      ports: [{ port: 4222 }, { port: 15008 }]
     # the internal gRPC APIs it manages the others through
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: auth } }
         - podSelector: { matchLabels: { app.kubernetes.io/name: game } }
         - podSelector: { matchLabels: { app.kubernetes.io/name: payment } }
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
-      ports: [{ port: 9090 }]
+      ports: [{ port: 9090 }, { port: 15008 }]
     # the game icons, platform's public API
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
-      ports: [{ port: 8080 }]
+      ports: [{ port: 8080 }, { port: 15008 }]
     # spans to the OpenTelemetry Collector
     - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
@@ -146,27 +146,27 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
           podSelector: { matchLabels: { app.kubernetes.io/name: envoy } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # Prometheus scrapes /metrics (deploy/monitoring's ServiceMonitor)
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # the internal gRPC API
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
-      ports: [{ port: grpc }]
+      ports: [{ port: grpc }, { port: 15008 }]
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: redis } }
-      ports: [{ port: 6379 }]
+      ports: [{ port: 6379 }, { port: 15008 }]
     # credits paid orders
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform } }
-      ports: [{ port: 9090 }]
+      ports: [{ port: 9090 }, { port: 15008 }]
     # spans to the OpenTelemetry Collector
     - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
@@ -186,33 +186,33 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
           podSelector: { matchLabels: { app.kubernetes.io/name: envoy } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # game's provider API calls, admin's game icon fetches
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: game } }
         - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # Prometheus scrapes /metrics (deploy/monitoring's ServiceMonitor)
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: 15008 }]
     # the internal gRPC API: admin, payment crediting orders, onboarding
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/name: admin } }
         - podSelector: { matchLabels: { app.kubernetes.io/name: payment } }
         - podSelector: { matchLabels: { app.kubernetes.io/name: platform-onboard } }
-      ports: [{ port: grpc }]
+      ports: [{ port: grpc }, { port: 15008 }]
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mysql } }
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: redis } }
-      ports: [{ port: 6379 }]
+      ports: [{ port: 6379 }, { port: 15008 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: nats } }
-      ports: [{ port: 4222 }]
+      ports: [{ port: 4222 }, { port: 15008 }]
     # the providers' balance callbacks: its own game (provider slotdemo).
     # An outside provider's callback_url is reached only once a rule names
     # it here, an allow list (docs/13-provider-integration.md), e.g.
@@ -220,7 +220,7 @@ spec:
     #     ports: [{ port: 443 }]
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: game } }
-      ports: [{ port: 8080 }]
+      ports: [{ port: 8080 }, { port: 15008 }]
     # spans to the OpenTelemetry Collector
     - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
