@@ -165,7 +165,7 @@ game 與 platform 把 outbox 發布到 JetStream stream，每個服務一個：
 - **指令**：讀寫 key、Lua script、MULTI/EXEC。危險與管理類指令（FLUSHALL、KEYS、CONFIG、MONITOR、ACL 等）一律拒絕；SCAN 與 RANDOMKEY 也拒絕，因為它們會列出所有 key，而不只是自己的。所有使用者都沒有 pub/sub channel：realtime 的 broker 是 NATS。若服務把 `realtime.broker.driver` 改成 `redis`，要在它的使用者加上自己的 channel（`&<prefix>*`）。
 - **密碼**：`<SVC>_REDIS_PASSWORD`，Redis 與該服務都會讀（服務讀的是 `DB_REDIS_PASSWORD`；使用者名稱就是服務名稱，可用 `DB_REDIS_USER` 改）。compose 與 `go run` 用開發預設值（`.env.example`、各服務的 `configs/server.local.yaml`）；Kubernetes 從 Secret `redis-secret` 取得。
 - **新的 key 前綴**只要以服務名稱開頭就不必改任何設定。前綴以外的 key，或新增一個服務，要在 `redis.sh` 加一行；在那之前，對該 key 的每個指令都會回 `NOPERM`，compose 與 Kubernetes 都一樣，所以端對端測試會抓到。
-- **變更要等 Redis 重新啟動才生效**，因為 `redis.sh` 是在啟動時寫出使用者：compose 在設定改變時會重建容器（`docker compose up`；只改 script 時用 `docker compose restart redis`）。Kubernetes 上 script 的 ConfigMap 名稱跟著內容變，所以新的 script 會讓 Redis rollout；`k8s:apply` 也會在 Redis 與各服務標上 `redis-secret` 的版本，所以改了密碼兩邊都會重啟（除此之外 `k8s:upgrade` 不會重啟 Redis）。
+- **變更要等 Redis 重新啟動才生效**，因為 `redis.sh` 是在啟動時寫出使用者：compose 在設定改變時會重建容器（`docker compose up`；只改 script 時用 `docker compose restart redis`）。Kubernetes 上 script 的 ConfigMap 名稱跟著內容變，所以新的 script 會讓 Redis rollout；`k8s:apply` 也會在 Redis 與各服務標上 `redis-secret` 的 checksum，所以改了密碼兩邊都會重啟（[機密](#機密)）（除此之外 `k8s:upgrade` 不會重啟 Redis）。
 - **查看內容**：`task docker:redis AS=game -- get game:session:…` 以該服務的身分登入，看到的就是它能看到的。沒有管理員使用者；server 本身的指令（INFO、CLIENT LIST、MONITOR）要另外加一個使用者，再用 `docker exec` 執行。
 
 ## Go Workspace
@@ -182,7 +182,7 @@ app/backend/
 ```
 
 - 通用程式庫是獨立的 repo [`github.com/thor0155/go-framework`](https://github.com/thor0155/go-framework)：config、db、mq、生命週期（`obj`）、logger、migrator、realtime、errorx（通用錯誤碼）、security（Argon2id、TOTP、AES-GCM、讀取機密檔）、authx（含 token version 的 Ed25519 JWT）、httpserver（含健康檢查的 Gin 伺服器）、httpx（回應格式、錯誤對應、Bearer 驗證、每 IP 或每位玩家限流、呼叫其他服務內部 API 的 client）、outbox（發布到 NATS 的 transactional outbox）與 ticker（以生命週期物件執行的定時背景工作）。它不含任何本專案的規則，各 `go.mod` 都 require 已標記的版本。
-- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）、`e2ekit`（各服務 e2e 測試共用的部分：stack 網址、機密檔、envelope 呼叫、Mailpit、註冊好的玩家）與 `cmd/keygen`，服務以 `replace ../pkg` 引用。
+- `pkg` 放本專案各服務共用的規則：`apierr`（平台業務錯誤碼及其 HTTP status）、`platform`（token audience）、`e2ekit`（各服務 e2e 測試共用的部分：stack 網址、機密檔、envelope 呼叫、Mailpit、註冊好的玩家）、`keygen` 與 `cmd/keygen`（開發用機密：本專案的清單，由 go-framework 的 `security/keygen` 產生），以及 `cmd/k8ssecrets`（叢集的機密，放進 Infisical：[機密](#機密)），服務以 `replace ../pkg` 引用。
 - `go.work` 只在本機：`task backend:work` 從 `go.work.example` 建立。它把各模組串起來給 gopls 使用，並以 replace 把 go-framework 指向 slot_demo 旁邊的本地 checkout（`../go-framework`），修改框架不必發版就能立即生效。沒有本地 checkout 時，`task backend:work` 會自動移除該 replace，改用已發佈的版本。另一個 replace 固定使用較新的 `google.golang.org/genproto`：cockroachdb/errors 仍依賴舊的單一大模組，在 workspace 下會讓 grpc 與 protovalidate 的 import 出現 ambiguous import（各模組單獨建置時，例如 CI，不受影響）。在加入這個 replace 之前建立的 `go.work` 需要手動補上這行，或刪掉後重新建立。
 - Docker 建置與 `task backend:tidy` 都以 `GOWORK=off` 執行，因此一律使用 `go.mod` 中的 go-framework 版本。
 - 升級框架：先在 go-framework 打 tag 發版，再於 `pkg` 與各服務執行 `go get github.com/thor0155/go-framework@vX.Y.Z`（之後跑 `task backend:tidy`）。
@@ -193,7 +193,7 @@ app/backend/
 | 類型 | 本機 | Kubernetes |
 |---|---|---|
 | 一般設定 | `configs/*.yaml` + 環境變數 | ConfigMap |
-| 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret、遊戲商密鑰的加密金鑰與遊戲商密鑰） | 根目錄 `.env`（不進版控，提供 `.env.example`） | Secret |
+| 機密（DB 密碼、JWT 私鑰、TOTP 加密金鑰、內部 Token、金流 secret、遊戲商密鑰的加密金鑰與遊戲商密鑰） | 根目錄 `.env`（不進版控，提供 `.env.example`）與 `.secrets/` | Secret，來自 Infisical（[機密](#機密)） |
 
 開發用的 JWT 金鑰對（auth、admin、遊戲 session）以 `task keys:generate` 產生到 `.secrets/`（已加入 `.gitignore`）；它會保留既有檔案、只補上缺少的，因此拉下需要新金鑰的變更後要再執行一次（4.6.2 起需要 `game-jwt.key`；5.1 起需要 `admin-totp.key` 與首位超級管理員的 TOTP 金鑰 `admin-bootstrap.totp`）。
 
@@ -206,13 +206,13 @@ app/backend/
 
 ## Kubernetes
 
-本機叢集（Docker Desktop 的 kind），沿用 `k8s_training` 的 Kustomize 結構。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer、GatewayClass）都以 `slot-demo` 命名或加上前綴，不會動到同一叢集上的其他專案。cert-manager、Envoy Gateway 與監控 stack 是共用的叢集元件，移除專案時不會一併移除。
+本機叢集（Docker Desktop 的 kind），沿用 `k8s_training` 的 Kustomize 結構。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer、GatewayClass）都以 `slot-demo` 命名或加上前綴，不會動到同一叢集上的其他專案。cert-manager、Envoy Gateway、External Secrets Operator 與監控 stack 是共用的叢集元件，移除專案時不會一併移除。
 
 ```
 deploy/
 ├── bootstrap/   ClusterIssuer（Let's Encrypt，Cloudflare DNS-01）、萬用字元憑證
 │                *.<K8S_DOMAIN>、network policy（network-policies/）；local overlay
-│                加上 secrets
+│                加上來自 Infisical 的 secrets（secrets/）
 ├── data/        MySQL（StatefulSet）、Redis、Mailpit、NACK Stream 資源
 ├── migration/   各服務的 migration Job，使用發布的映像
 ├── apps/        服務、網站、Gateway 與路由、上架遊戲的 Job
@@ -223,12 +223,12 @@ resources/helm/  NATS、NACK、kube-prometheus-stack、Loki、Alloy、Tempo 與 
 
 | 層 | 執行的內容 | 說明 |
 |---|---|---|
-| bootstrap | `app-secrets`（`.secrets/` 的檔案，與 compose 相同掛載於 `/secrets`）、`mysql-secret`（開發用密碼）、`redis-secret`（Redis 的使用者，同樣是開發預設值）、`nats-auth` 與 `nack-nkey`（NATS 的使用者）、憑證、network policy | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
+| bootstrap | 由 External Secrets Operator 從 Infisical 產生的 Secret（[機密](#機密)）：`app-secrets`（金鑰與 token，與 compose 相同掛載於 `/secrets`）、`mysql-secret`、`redis-secret`（Redis 的使用者）、`nats-auth` 與 `nack-nkey`（NATS 的使用者）、`admin-bootstrap`；憑證、network policy | DNS-01 不需要公開位址就能證明網域。Cloudflare token 是 cert-manager namespace 的 secret `cloudflare-api-token`（`task k8s:cert:apitoken` 以 `DNS_API_TOKEN` 建立）。 |
 | data | `mysql`、`redis`、`mailpit`，以及官方 chart 安裝、JetStream 存於 volume 的 `nats` | Service 名稱就是設定檔的預設主機名，映像不需修改即可執行。streams 是 NACK `Stream` 資源，定義與 `app/infra/nats/streams/*.json` 相同；NACK 以 namespaced 模式執行，只監看 `slot-demo`。NATS 只讓自己的使用者連線：game、platform、admin 用密碼，NACK 用 NKEY，每個使用者只能使用自己的 subject（`resources/helm/nats.yaml`）。Redis 與 compose 用同一支 script 啟動（ConfigMap `redis-init`），每個服務一個使用者（[Redis 使用者](#redis-使用者)）。 |
 | migration | `auth-migrate` … `platform-migrate` Job，映像 tag 寫在 overlay 的 `images:` | Job 的 pod template 不能修改，所以 `k8s:apply:migration` 先刪除已完成的 Job，再執行該版本的 Job。admin 的 Job 與 compose 相同，會建立第一位超級管理員。 |
 | apps | Deployment 與 Service `auth`、`game`、`admin`、`payment`、`platform`、`platform-web`、`admin-web`、`game-client`；Gateway；`platform-onboard` Job | 映像的預設值已經以 Service 名稱指向資料儲存與彼此，所以只設定與 compose 不同的部分：掛載於 `/secrets` 的機密檔、`mysql-secret` 的密碼、`HTTP_TRUSTED_PROXIES`（pod CIDR，Envoy 與 admin-web 在其中）、網站的公開網址與 payment 的 `PAYMENT_PUBLIC_BASE_URL`（overlay）。服務以 distroless 的 `nonroot`（UID 65532）在唯讀根檔案系統上執行，不帶任何 capability；probe 使用 `/readyz` 與 `/livez`。網站使用 nginx 的非特權映像，以它的 `nginx` 使用者（UID 101）在 port 8080 執行，同樣不帶任何 capability；它們的 Service 仍是 port 80。每個 pod 都符合 [Pod Security](#pod-security) 的 restricted。`platform-onboard` 與 compose 相同，登記遊戲商與它的遊戲，啟動網址為 `https://play.<K8S_DOMAIN>`。 |
 
-overlay 會讀取目錄外的檔案（init script、`.secrets/`），所以 task 以 `kubectl kustomize --load-restrictor LoadRestrictionsNone` 建置。
+overlay 會讀取目錄外的檔案（init script），所以 task 以 `kubectl kustomize --load-restrictor LoadRestrictionsNone` 建置。
 
 **你的網域。** 網站放在你自己的網域下，該網域須位於你能管理的 Cloudflare zone：憑證在那裡以 DNS-01 驗證，所以網域不需要公開位址。在 `.env` 設定（見 `.env.example`）；bootstrap 與 apps overlay 中只有佔位字串 `K8S_DOMAIN` 與 `K8S_DNS_ZONE`，由 task 在套用時填入，因此 repository 裡不寫任何網域。
 
@@ -252,12 +252,12 @@ task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
 task k8s:netpol:check               # 叢集確實執行 NetworkPolicy（k8s:apply 會先執行）
 task k8s:delete                     # 移除專案但保留資料：namespace 中 PersistentVolumeClaim 以外的物件、ClusterIssuer、GatewayClass、NACK 的 CRD
-task k8s:delete:all                 # 再加上資料（namespace）、cert-manager、Envoy Gateway、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、OpenTelemetry Collector、它們的 CRD 與 Cloudflare token（會先確認）
+task k8s:delete:all                 # 再加上資料（namespace）、cert-manager、Envoy Gateway、External Secrets Operator、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、OpenTelemetry Collector、它們的 CRD 與 Cloudflare token（會先確認）
 ```
 
 **憑證的簽發者。** 預設使用 Let's Encrypt **staging**：沒有嚴格的簽發上限，但瀏覽器不信任。每個網站都會出現警告，要手動點「繼續」；平台網站以 iframe 開啟 play 主機上的遊戲，在 https://play.<K8S_DOMAIN> 直接開啟過一次並接受警告之前，遊戲會是空白的（iframe 裡無法點「繼續」；遊戲的 WebSocket 也一樣）。把 Let's Encrypt staging 的根憑證匯入系統的信任清單，警告就會消失。`ISSUER=production` 改用受信任的憑證，用在別無選擇的情況，例如 HTTP/3：Chrome 只對公開信任的憑證使用 QUIC，自行匯入的根憑證不算。production 對同一組名稱每週只簽 5 張，每次 `k8s:delete` 之後都會重簽。在執行中的叢集切換簽發者，cert-manager 會重新簽發，Gateway 不需重啟就會改用新憑證。
 
-**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway、監控 stack 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。`k8s:delete` 保留資料：它刪除 namespace 中 PersistentVolumeClaim 以外的所有物件（PVC 包括 MySQL 的，以及 NATS 的與其中的 stream），namespace 本身留著。StatefulSet 被刪除時會保留它的 PVC（`whenDeleted: Retain`），所以下一次 `k8s:apply` 會掛回同樣的 volume，玩家、錢包與帳本都還在；這時 MySQL 會略過初始化腳本，所以資料庫密碼必須仍是 `.secrets` 裡的那組。`k8s:delete:all` 會刪除 namespace，連同其中的 PVC 與背後的 local-path volume（storage class 刪除 PVC 時一併刪除 volume），所以資料也一併刪除。
+**刪除。** `k8s:delete` 移除專案，保留叢集上其他專案可能共用的部分：cert-manager、Envoy Gateway、External Secrets Operator、監控 stack 與 Cloudflare token。`k8s:delete:all` 連這些也移除，包含它們的 namespace 與 CRD（也包含 Gateway API 的 CRD，其他 gateway 可能也在用），執行前會先確認；之後的 `k8s:apply` 會重新安裝它們，並需要 `DNS_API_TOKEN`。`k8s:delete` 保留資料：它刪除 namespace 中 PersistentVolumeClaim 以外的所有物件（PVC 包括 MySQL 的，以及 NATS 的與其中的 stream），namespace 本身留著。StatefulSet 被刪除時會保留它的 PVC（`whenDeleted: Retain`），所以下一次 `k8s:apply` 會掛回同樣的 volume，玩家、錢包與帳本都還在；這時 MySQL 會略過初始化腳本，所以資料庫密碼必須仍是 Infisical 裡 `mysql-secret` 的那組（見[機密](#機密)）。`k8s:delete:all` 之後 Infisical 也保留這些機密，下一個叢集會沿用。`k8s:delete:all` 會刪除 namespace，連同其中的 PVC 與背後的 local-path volume（storage class 刪除 PVC 時一併刪除 volume），所以資料也一併刪除。
 
 **更新與回滾。** `k8s:apply` 可以重複執行：`kubectl apply` 只修改有差異的部分，cert-manager 只在缺少時安裝，Envoy Gateway 會安裝或升級到 `ENVOY_GATEWAY_VERSION`（先更新它的 CRD，Helm 從不升級 CRD），NATS、NACK 與監控 stack 會升級到 repository 中指定的 chart 版本與 values（修改 `resources/helm/` 後，下次 apply 就會生效），migration 與上架遊戲的 Job 會重新執行（兩者都是冪等的）。本機 overlay 使用映像的 `latest` tag，也就是最新的 release；Kubernetes 每次啟動容器都會重新拉取 `latest` 映像。發版後，`task k8s:apply` 會跑新的 migration（它的 Job 會重新建立），但 manifest 沒有變動的 Deployment 會保留原本的 pod，上架 Job 也就會對著舊版 platform 執行。`task k8s:upgrade` 就是 `k8s:apply`，只是在套用新的 manifest 之後重啟服務與網站（`kubectl rollout restart`，不含資料儲存），讓新的 pod 同時用上新映像與新設定，每個新 pod 就緒後才停掉舊的。兩個 task 都在服務就緒後才建立上架 Job，所以它不會連到舊的或還在啟動的 platform。若要固定某個版本，例如回滾，把 migration 與 apps overlay 中 `images:` 的 `newTag` 設為該版本（`v0.6.1`）再 apply；tag 改變時 Deployment 會自動滾動更新。緊急時 `kubectl rollout undo -n slot-demo deployment/<name>` 比較快，但下一次 apply 會再套用 overlay 的版本。migration 不會回滾：它們只新增不刪改，所以前一版仍能在較新的 schema 上執行。
 
@@ -328,6 +328,27 @@ policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集�
 - **一次性的 pod。** 手動建立的 pod，例如以 Job 或 `kubectl run` 執行的 admin CLI（docs/04-admin-service.zh-TW.md），只要沒有設定下面「新增 workload」所列的欄位，一樣會被拒絕。最簡單的做法是複製 `kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/migration/overlays/local` 渲染出的 admin-migrate Job：migration 的 patch 已經幫它加上 restricted 的 securityContext（user 65532，也就是映像本身的使用者），也帶有資料庫密碼和 secrets。改掉它的名稱和 `args`（例如 `["admin", "reset", "--email", "boss@example.com", "--totp", "--activate"]`），apply 之後看它的 log，再把它刪掉。若用 `kubectl run`，`--overrides` 必須寫出整個 container，並帶上那份 securityContext（`--overrides` 會整個取代 container 清單）。
 - **新增 workload** 需要 `runAsNonRoot`、數字的 `runAsUser`（Kubernetes 無法檢查名稱）、`seccompProfile: RuntimeDefault`、`allowPrivilegeEscalation: false` 與 `capabilities: { drop: [ALL] }`。想知道 namespace 會拒絕哪些 pod 又不想改動它：`kubectl label --dry-run=server --overwrite ns slot-demo pod-security.kubernetes.io/enforce=restricted`。
 
+### 機密
+
+概念、流程圖與操作步驟見 [Infisical 使用說明](infisical-guide.zh-TW.md)。叢集的 Secret 來自開源的機密管理服務 **Infisical**（Infisical Cloud），由 **External Secrets Operator**（ESO，共用元件，在 `external-secrets` namespace）同步過來。bootstrap overlay 裡有一個 SecretStore（專案在 Infisical 的環境），以及每個 Secret 各一個 ExternalSecret（`deploy/bootstrap/overlays/local/secrets/`），寫明 Secret 的每個 key 對應 Infisical 的哪個 secret；ESO 依此產生 Secret。repository 裡沒有任何機密，也不再從開發者電腦的檔案取得：`k8s:apply` 不需要 `.secrets/`，也不需要開發用密碼。docker compose 與 `go run` 仍用開發用機密（`.secrets/`、`.env`）。
+
+| Secret | 內容 | 叢集運作中能否更換 |
+|---|---|---|
+| `app-secrets` | JWT 金鑰對、TOTP 金鑰、內部 token、金流 mock 的 secret、遊戲商密鑰的加密金鑰與我們自己遊戲商的密鑰、首位超級管理員的 TOTP 金鑰；掛載於 `/secrets` | 不能：TOTP 與遊戲商金鑰加密了 MySQL 裡的資料 |
+| `nats-auth`、`nack-nkey` | NATS 的使用者（[NATS 的使用者](#nats-的使用者與權限)） | 不能：NATS 只在安裝時讀取 |
+| `mysql-secret` | root 密碼，以及每個服務一組 | 可以 |
+| `redis-secret` | Redis 的使用者（[Redis 使用者](#redis-使用者)） | 可以 |
+| `admin-bootstrap` | 首位超級管理員的密碼 | 可以（只在還沒有任何管理員時才有作用） |
+
+- **設定。** 在 Infisical Cloud 建立一個專案，以及兩個使用 Universal Auth 的 machine identity 並加入專案。External Secrets Operator 用第一個讀取，角色為 Viewer（唯讀）；task 用第二個寫入，角色為 Member，只在你的電腦上使用。兩者的 client ID 與 secret、專案的 slug 與 ID，以及環境，都寫在 `.env`（見 `.env.example`）。`k8s:apply` 會把 Viewer 的憑證存進叢集，成為 Secret `infisical-auth`（`task k8s:infisical:auth`）：這是唯一不在 Infisical 裡的機密，因為它就是用來讀 Infisical 的。
+- **放入值。** `task k8s:secrets:upload` 把叢集目前的 Secret（Infisical 之前的版本建立的）放進 Infisical；若 Infisical 已有同名但值不同的 secret，它會在改動任何東西之前停下。`FRESH=true` 為全部產生新值，用於新叢集與空的環境（叢集已有 Secret 或 MySQL 資料時會拒絕）。實際由 `cmd/k8ssecrets` 透過 Infisical 的 Go SDK 執行，並從 ExternalSecret 讀出什麼值該放哪裡；它只印出名稱，從不印出值。
+- **何時進到叢集。** ExternalSecret 只在變更時同步（`refreshPolicy: OnChange`）：`k8s:apply` 會要 ESO 全部重新讀取（annotation `force-sync`）並等它完成。在 Infisical 改的值，會在下一次 `k8s:apply` 時進到叢集，並依 pod 需要的順序生效。
+- **新密碼。** `task k8s:secrets:renew NAMES="mysql-secret redis-secret admin-bootstrap"`（任選）在 Infisical 產生新的隨機密碼並套用：ESO 同步後，MySQL 的使用者換上新密碼（用 MySQL pod 啟動時的 root 密碼登入設定，包括 root），接著 MySQL、Redis 與各服務重啟，因為它們都標上了所讀 Secret 的 checksum（annotation `slot-demo/secrets`）。在 Infisical 手動改的密碼，`k8s:apply` 也會走同樣的步驟。它會在改動 Infisical 之前，先確認 ExternalSecret 存在且 MySQL 正在運作。請在 MySQL 運作中更換：MySQL 若已經帶著它沒有的 root 密碼重啟，就再也不知道舊密碼了。MySQL 的 probe 在密碼被拒時仍會通過，所以 MySQL 起來後，`k8s:apply` 會以每個使用者登入一次，有一個被拒就停下：表示 `mysql-secret` 是在 MySQL 沒有運作時在 Infisical 改的（例如 `k8s:delete` 之後，它會保留資料），新密碼從未套到使用者上；舊值在 Infisical 的版本紀錄裡。新的 `redis-secret` 會讓所有人登出（Redis 把 session 存在記憶體）。
+- **Infisical 之前的版本。** ESO 會接管沒有擁有者的同名 Secret，例如之前版本建立的那些；`k8s:apply` 也會移除 `kubectl apply` 留在 annotation 裡的那份明文。請先上傳：Infisical 還沒有這些值之前，`k8s:apply` 會在 bootstrap 停下並說明。
+- **其他叢集**若有自己的資料，就需要自己的環境（`INFISICAL_ENVIRONMENT`），因為 `app-secrets` 的金鑰加密了那些資料。
+- **讀取。** `task k8s:admin` 印出首位超級管理員的 email、`admin-bootstrap` 的密碼與 TOTP 金鑰：管理員之後若改過密碼，或在管理員建立後才 renew `admin-bootstrap`，印出的就不是它現在的密碼。`task k8s:secrets:export` 把 `app-secrets` 的檔案寫到 `.task/k8s-secrets`（或 `DIR=` 指定的空目錄或新目錄），供對叢集跑的 end-to-end 測試使用（`SECRETS_DIR=$PWD/.task/k8s-secrets task game:e2e`：要用絕對路徑，因為測試在自己的目錄執行）。
+- **Cloudflare token** 不在其中：cert-manager namespace 的 `cloudflare-api-token` 由 `.env` 的 `DNS_API_TOKEN` 建立（`task k8s:cert:apitoken`）。
+
 ### NATS 的使用者與權限
 
 Kubernetes 上的 NATS 只讓四個使用者連線（`resources/helm/nats.yaml`），每個使用者只能發布、訂閱自己的 subject。權限是 subject 的樣式：`*` 是一層，`>` 是之後的所有層。JetStream 的 API 也是 subject（`$JS.API.…`，由 nats.go 的 `jetstream` 套件依呼叫組出），所以誰能建立 consumer、誰能刪除 stream，也由同一套規則決定。
@@ -339,7 +360,7 @@ Kubernetes 上的 NATS 只讓四個使用者連線（`resources/helm/nats.yaml`�
 | `admin` | 密碼 | `slot-admin.>`，以及只限自己的 consumer：`$JS.API.CONSUMER.CREATE.PLATFORM.admin-dashboard.platform.round.closed`、`$JS.API.CONSUMER.INFO.PLATFORM.admin-dashboard`、`$JS.API.CONSUMER.MSG.NEXT.PLATFORM.admin-dashboard`、`$JS.API.STREAM.INFO.PLATFORM`、`$JS.ACK.PLATFORM.admin-dashboard.>` | `slot-admin.>`、`_INBOX_admin.>` | 即時訊息的 broker、即時儀表板的 consumer |
 | NACK | NKEY（伺服器保存公鑰） | `$JS.API.>` | `_INBOX.>` | 套用 Stream 資源 |
 
-回覆會送到 inbox：JetStream 的發布確認、API 回應，以及 pull consumer 拉取的訊息。每個服務設定自己的前綴（`configs/server.yaml` 的 `inboxPrefix`，即 `_INBOX_<user>`，可用 `MQ_NATS_INBOX_PREFIX` 修改），也只能訂閱這個前綴，所以讀不到其他服務的回覆；NACK 維持預設的 `_INBOX`。新增服務使用者時兩邊都要設定：config 裡的前綴，以及訂閱清單裡的 `_INBOX_<user>.>`，否則它發出的每個請求都會逾時。密碼、NACK 的 NKEY seed 與公鑰由 `task keys:generate` 產生（`.secrets/nats-*`），經由 Secret `nats-auth` 與 `nack-nkey` 提供；服務以 `MQ_NATS_USERNAME` 與 `MQ_NATS_PASSWORD` 讀取自己的帳密。docker compose 的 NATS 沒有使用者，所以漏了權限的修改在 compose 上正常，只會在 Kubernetes 上失敗。
+回覆會送到 inbox：JetStream 的發布確認、API 回應，以及 pull consumer 拉取的訊息。每個服務設定自己的前綴（`configs/server.yaml` 的 `inboxPrefix`，即 `_INBOX_<user>`，可用 `MQ_NATS_INBOX_PREFIX` 修改），也只能訂閱這個前綴，所以讀不到其他服務的回覆；NACK 維持預設的 `_INBOX`。新增服務使用者時兩邊都要設定：config 裡的前綴，以及訂閱清單裡的 `_INBOX_<user>.>`，否則它發出的每個請求都會逾時。密碼、NACK 的 NKEY seed 與公鑰放在 Secret `nats-auth` 與 `nack-nkey`（[機密](#機密)）；服務以 `MQ_NATS_USERNAME` 與 `MQ_NATS_PASSWORD` 讀取自己的帳密。docker compose 的 NATS 沒有使用者，所以漏了權限的修改在 compose 上正常，只會在 Kubernetes 上失敗。
 
 改程式時要跟著改的地方：
 

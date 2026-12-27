@@ -60,7 +60,8 @@ A super admin creates admins with an email, a name, a role and an initial passwo
 | Where `admin-migrate` runs | `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` not given | Result |
 |---|---|---|
 | Docker Compose (`app/docker-compose.yaml`) | Compose fills in `admin@slotdemo.local` / `admin_dev_pw1` and the TOTP file `/secrets/admin-bootstrap.totp` | Created with those values, TOTP already enrolled |
-| Elsewhere (`go run ./cmd/migrate`, Kubernetes) | `configs/migrate*.yaml` defaults the email to empty | With no admin yet: **migrate fails**. With admins: nothing to do |
+| The local Kubernetes overlay (`deploy/migration/overlays/local`) | The overlay sets `admin@slotdemo.local`, a random password from the Secret `admin-bootstrap` (Infisical) and the TOTP secret of `app-secrets` ([docs/08, Secrets](08-infrastructure.md#secrets)) | Created with those values, TOTP already enrolled; `task k8s:admin` prints them |
+| Elsewhere (`go run ./cmd/migrate`, another Kubernetes overlay) | `configs/migrate*.yaml` defaults the email to empty | With no admin yet: **migrate fails**. With admins: nothing to do |
 
 - There is no built-in default account: only the compose file supplies one, for development. Override it in `.env` (`ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`); set `ADMIN_BOOTSTRAP_TOTP_FILE=` (empty) to enroll TOTP with a QR code on the first login instead.
 - The password must meet the policy (8-128 characters with letters and digits); otherwise migrate fails.

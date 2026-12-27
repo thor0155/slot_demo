@@ -1,9 +1,14 @@
 # Kubernetes, on a local cluster (Docker Desktop's kind). Everything of the
 # project lives in the slot-demo namespace; the few cluster-scoped objects
-# carry the slot-demo prefix. cert-manager, Envoy Gateway and the monitoring
-# stack (kube-prometheus-stack, Loki, Alloy, Tempo) are shared cluster add-ons,
-# never removed by k8s:delete.
+# carry the slot-demo prefix. cert-manager, Envoy Gateway, External Secrets
+# Operator and the monitoring stack (kube-prometheus-stack, Loki, Alloy,
+# Tempo) are shared cluster add-ons, never removed by k8s:delete.
 #   task k8s:apply    task k8s:status    task k8s:delete
+#   task k8s:secrets:upload  the Secrets into Infisical, where External Secrets
+#                     Operator makes them from (FRESH=true: new ones, for a new
+#                     cluster); see .env.example for the INFISICAL_* values
+#   task k8s:secrets:renew NAMES=mysql-secret  new passwords, put in place
+#   task k8s:admin    the first super admin's email, password and TOTP secret
 #   task k8s:grafana  Grafana's address, https://grafana.$K8S_DOMAIN, and its
 #                     password: the dashboards, the metrics, the logs, the
 #                     traces, and Prometheus's and Alertmanager's alerts
@@ -21,8 +26,9 @@
 # prints the line). The certificate comes from Let's Encrypt staging unless
 # ISSUER=production.
 #   task k8s:delete       removes the project; task k8s:delete:all also the
-#                         shared add-ons (cert-manager, Envoy Gateway, the
-#                         monitoring stack, the logs and the traces)
+#                         shared add-ons (cert-manager, Envoy Gateway, External
+#                         Secrets Operator, the monitoring stack, the logs and
+#                         the traces; Infisical keeps the secrets)
 version: "3"
 
 vars:
@@ -49,6 +55,18 @@ vars:
   # v1.8.5 or later: earlier releases keep the local rate limits of 20
   # client addresses only per route (deploy/apps/base/gateway/rate-limits.yaml)
   ENVOY_GATEWAY_VERSION: v1.8.6
+  EXTERNAL_SECRETS_CHARTS: https://charts.external-secrets.io
+  EXTERNAL_SECRETS_CHART_VERSION: 3.0.0
+  SECRETS_SCRIPT: bash resources/scripts/k8s-secrets.sh
+  # cmd/k8ssecrets: the Secrets into Infisical, as the ExternalSecrets read them
+  K8SSECRETS: go -C app/backend/pkg run ./cmd/k8ssecrets
+  SECRETS_MANIFEST: "{{.ROOT_DIR}}/deploy/bootstrap/overlays/local/secrets/external-secrets.yaml"
+  # Infisical, where the Secrets come from (.env): the bootstrap overlay's
+  # SecretStore holds these placeholders, put in place like K8S_DOMAIN
+  INFISICAL_API: '{{.INFISICAL_API_URL | default "https://app.infisical.com"}}'
+  INFISICAL_PROJECT: '{{.INFISICAL_PROJECT_SLUG | default ""}}'
+  INFISICAL_ENV: '{{.INFISICAL_ENVIRONMENT | default "dev"}}'
+  FILL_INFISICAL: sed -e 's|INFISICAL_API_URL|{{.INFISICAL_API}}|g' -e 's|INFISICAL_PROJECT_SLUG|{{.INFISICAL_PROJECT}}|g' -e 's|INFISICAL_ENVIRONMENT|{{.INFISICAL_ENV}}|g'
   PROMETHEUS_CHARTS: https://prometheus-community.github.io/helm-charts
   KUBE_PROMETHEUS_STACK_VERSION: 96.9.2
   # promtool of the Prometheus the stack runs, for k8s:alerts:test
@@ -131,8 +149,8 @@ tasks:
 
   # ------------------------------------------------------------- bootstrap
   apply:bootstrap:
-    desc: "The namespace, its secrets and the TLS certificate (waits until it is issued); ISSUER=production for a trusted one"
-    deps: [":keys:generate", domain]
+    desc: "The namespace, its secrets (from Infisical, by External Secrets Operator) and the TLS certificate (waits until it is issued); ISSUER=production for a trusted one"
+    deps: [domain, infisical]
     preconditions:
       - sh: '[ "{{.ISSUER}}" = staging ] || [ "{{.ISSUER}}" = production ]'
         msg: "ISSUER is staging or production, not {{.ISSUER}}"
@@ -151,8 +169,18 @@ tasks:
       - task: namespace
       - task: cert-manager:install
       - task: cert:apitoken
+      - task: external-secrets:install
+      - task: infisical:auth
+      # the Secrets of releases before Infisical, which External Secrets
+      # Operator takes over as they are
+      - cmd: "{{.SECRETS_SCRIPT}} tidy"
+        env: { NS: "{{.NS}}" }
       # changing the issuer makes cert-manager issue the certificate again
-      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | {{.FILL_DOMAIN}} | sed -e 's/K8S_API_SERVER/{{.API_SERVER}}/g' | kubectl apply -f -"
+      - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/bootstrap/overlays/{{.BOOTSTRAP}} | {{.FILL_DOMAIN}} | {{.FILL_INFISICAL}} | sed -e 's/K8S_API_SERVER/{{.API_SERVER}}/g' | kubectl apply -f -"
+      # Infisical's values, read again (they sync on a change only): the data
+      # stores and services read them from here on
+      - cmd: "{{.SECRETS_SCRIPT}} sync"
+        env: { NS: "{{.NS}}" }
       # the policies of earlier releases, under the apps and data steps:
       # policies add up, and these opened the HTTP ports to every pod
       - >-
@@ -207,6 +235,88 @@ tasks:
         cleanup
         echo "NetworkPolicies are enforced (kindnet restarted)"
 
+  infisical:
+    desc: Check that .env names the Infisical project the Secrets come from and the read-only machine identity External Secrets Operator signs in as
+    internal: true
+    preconditions:
+      - sh: test -n "{{.INFISICAL_PROJECT}}"
+        msg: "INFISICAL_PROJECT_SLUG is not set: the Secrets come from an Infisical project, see .env.example and docs/08-infrastructure.md#secrets"
+      - sh: test -n "$INFISICAL_CLIENT_ID" && test -n "$INFISICAL_CLIENT_SECRET"
+        msg: "INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET are not set: the machine identity (Universal Auth, project role Viewer) External Secrets Operator reads Infisical as, see .env.example"
+
+  infisical:auth:
+    desc: "Store the machine identity External Secrets Operator signs in to Infisical with (INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET of .env, read-only): the Secret infisical-auth, the one secret not in Infisical"
+    deps: [infisical]
+    cmds:
+      # the values on kubectl's input, never on a command line
+      - cmd: "{{.SECRETS_SCRIPT}} auth"
+        env: { NS: "{{.NS}}" }
+
+  external-secrets:install:
+    desc: Install External Secrets Operator (a shared cluster add-on, in the external-secrets namespace), or upgrade it to EXTERNAL_SECRETS_CHART_VERSION and the values of resources/helm/external-secrets.yaml (unchanged ones restart nothing)
+    cmds:
+      # the chart's CRDs are templates: an upgrade upgrades them too
+      - >-
+        helm upgrade --install external-secrets external-secrets --repo {{.EXTERNAL_SECRETS_CHARTS}}
+        --version {{.EXTERNAL_SECRETS_CHART_VERSION}} -n external-secrets --create-namespace
+        -f resources/helm/external-secrets.yaml --wait
+
+  secrets:upload:
+    desc: "Put the project's Secrets in Infisical, where k8s:apply's External Secrets Operator makes them from: the cluster's current ones (from a release before Infisical; those Infisical has already stay), or FRESH=true new values for all, for a new cluster and an empty Infisical environment. Signs in as INFISICAL_ADMIN_CLIENT_ID (.env), which may write. Then k8s:apply"
+    cmds:
+      - cmd: "{{.K8SSECRETS}} upload -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}}{{if eq .FRESH \"true\"}} -fresh{{end}}"
+        # the same API and environment as the SecretStore, defaults included
+        env: { INFISICAL_API_URL: "{{.INFISICAL_API}}", INFISICAL_ENVIRONMENT: "{{.INFISICAL_ENV}}" }
+
+  secrets:renew:
+    desc: "New passwords for NAMES (any of mysql-secret, redis-secret, admin-bootstrap) in Infisical, then in the cluster: the Secrets synced, MySQL's users given theirs, then MySQL, Redis and the services restarted with them. A new redis-secret signs everyone out (Redis keeps the sessions)"
+    requires:
+      vars: [NAMES]
+    cmds:
+      # before Infisical changes: the cluster must take the new values at once
+      - cmd: '{{.SECRETS_SCRIPT}} renew-check "{{.NAMES}}"'
+        env: { NS: "{{.NS}}" }
+      - cmd: "{{.K8SSECRETS}} renew -manifest {{.SECRETS_MANIFEST}} -namespace {{.NS}} {{.NAMES}}"
+        # the same API and environment as the SecretStore, defaults included
+        env: { INFISICAL_API_URL: "{{.INFISICAL_API}}", INFISICAL_ENVIRONMENT: "{{.INFISICAL_ENV}}" }
+      - cmd: '{{.SECRETS_SCRIPT}} sync "{{.NAMES}}"'
+        env: { NS: "{{.NS}}" }
+      # what k8s:apply does with a new Secret, in the same order
+      - cmd: "{{.SECRETS_SCRIPT}} mysql"
+        env: { NS: "{{.NS}}" }
+      - task: secrets:stamp
+        vars: { SECRETS: mysql-secret, WORKLOADS: statefulset/mysql }
+      - task: secrets:stamp
+        vars: { SECRETS: redis-secret, WORKLOADS: deployment/redis }
+      - kubectl rollout status -n {{.NS}} statefulset/mysql --timeout=300s
+      - cmd: "{{.SECRETS_SCRIPT}} mysql-check"
+        env: { NS: "{{.NS}}" }
+      - kubectl rollout status -n {{.NS}} deployment/redis --timeout=120s
+      - task: secrets:stamp
+        vars:
+          SECRETS: app-secrets mysql-secret redis-secret nats-auth
+          WORKLOADS: deployment/auth deployment/game deployment/admin deployment/payment deployment/platform
+      - kubectl rollout status -n {{.NS}} deployment -l 'app.kubernetes.io/name in (auth,game,admin,payment,platform)' --timeout=300s
+
+  secrets:export:
+    desc: "Write the cluster's app-secrets files to DIR (default .task/k8s-secrets, git-ignored), for the end-to-end tests against the cluster: SECRETS_DIR=$PWD/.task/k8s-secrets task game:e2e (absolute: the tests run in their own directory)"
+    vars:
+      DIR: '{{.DIR | default ".task/k8s-secrets"}}'
+    env:
+      NS: "{{.NS}}"
+    cmds:
+      - "{{.SECRETS_SCRIPT}} export {{.DIR}}"
+
+  admin:
+    desc: "The first super admin's sign-in on the cluster: the email, admin-bootstrap's password and the TOTP secret (an authenticator app takes it). The admin got them when it was created, the first one: a password changed in admin-web since, or admin-bootstrap renewed after that, is no longer its own"
+    deps: [domain]
+    cmds:
+      - cmd: >-
+          echo "Admin: https://admin.{{.DOMAIN}}  email admin@slotdemo.local  password
+          $(kubectl get secret -n {{.NS}} admin-bootstrap -o jsonpath='{.data.password}' | base64 -d)  TOTP secret
+          $(kubectl get secret -n {{.NS}} app-secrets -o jsonpath='{.data.admin-bootstrap\.totp}' | base64 -d)"
+        silent: true
+
   cert-manager:install:
     desc: Install cert-manager (a shared cluster add-on) unless it is there
     status:
@@ -240,30 +350,36 @@ tasks:
       - task: nats:install
       - task: nats:data:check
       - task: nack:install
+      # a new mysql-secret, which bootstrap applied, for MySQL's users: while
+      # MySQL still runs with the old one (the apply below may restart it)
+      - cmd: "{{.SECRETS_SCRIPT}} mysql"
+        env: { NS: "{{.NS}}" }
       - "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/data/overlays/{{.OVERLAY}} | kubectl apply -f -"
       # Redis writes its users from redis-secret when it starts (redis.sh,
-      # whose ConfigMap name changes with it, so a new script rolls it)
-      - task: redis:secret:stamp
-        vars: { DEPLOYMENTS: redis }
+      # whose ConfigMap name changes with it, so a new script rolls it), and
+      # MySQL's probes sign in with mysql-secret's root password
+      - task: secrets:stamp
+        vars: { SECRETS: redis-secret, WORKLOADS: deployment/redis }
+      - task: secrets:stamp
+        vars: { SECRETS: mysql-secret, WORKLOADS: statefulset/mysql }
       - kubectl rollout status -n {{.NS}} statefulset/mysql --timeout=300s
+      # its probes pass with a refused password: check the users' own
+      - cmd: "{{.SECRETS_SCRIPT}} mysql-check"
+        env: { NS: "{{.NS}}" }
       - kubectl rollout status -n {{.NS}} deployment/redis --timeout=120s
       - kubectl rollout status -n {{.NS}} deployment/mailpit --timeout=120s
       - kubectl wait -n {{.NS}} --for=condition=Ready stream --all --timeout=120s
 
-  redis:secret:stamp:
+  secrets:stamp:
     internal: true
-    # Marks the pod templates of DEPLOYMENTS with redis-secret's version, so
-    # that a change of the Secret, which bootstrap applies, restarts Redis
-    # and the services: both read the passwords only when a pod starts. The
-    # version stays when an apply leaves the Secret unchanged, and so do the
-    # pods. The annotation is not in the manifests, so an apply keeps it.
+    # Marks the pod templates of WORKLOADS with a checksum of the SECRETS
+    # they read, so that a change of one, which bootstrap applies, restarts
+    # them: they read their secrets only when a pod starts. The checksum
+    # stays when an apply leaves the Secrets unchanged, and so do the pods.
+    env:
+      NS: "{{.NS}}"
     cmds:
-      - |
-        version=$(kubectl get secret -n {{.NS}} redis-secret -o jsonpath='{.metadata.resourceVersion}')
-        for d in {{.DEPLOYMENTS}}; do
-          kubectl patch deployment -n {{.NS}} "$d" --type merge \
-            -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"slot-demo/redis-secret\":\"$version\"}}}}}"
-        done
+      - '{{.SECRETS_SCRIPT}} stamp "{{.SECRETS}}" {{.WORKLOADS}}'
 
   nats:data:chown:
     internal: true
@@ -365,9 +481,12 @@ tasks:
         if [ "{{.RESTART}}" != true ] && echo "$out" | grep -q '^configmap/backend-env configured'; then
           kubectl rollout restart -n {{.NS}} deployment -l '{{.BACKENDS}}'
         fi
-      # their Redis passwords too, which Redis has already restarted with
-      - task: redis:secret:stamp
-        vars: { DEPLOYMENTS: auth game admin payment platform }
+      # their secrets too: Redis's passwords, which Redis has already
+      # restarted with, MySQL's, which its users already have
+      - task: secrets:stamp
+        vars:
+          SECRETS: app-secrets mysql-secret redis-secret nats-auth
+          WORKLOADS: deployment/auth deployment/game deployment/admin deployment/payment deployment/platform
       # k8s:upgrade: a Deployment whose manifest did not change keeps its
       # pods; restarted, they pull the new release's latest images (after the
       # apply, so they start with its configuration)
@@ -514,7 +633,7 @@ tasks:
 
   # ------------------------------------------------------------- remove
   delete:
-    desc: "Remove the project but its data: everything in the slot-demo namespace but the PersistentVolumeClaims (MySQL's and NATS's data, used again by the next k8s:apply), the scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire). k8s:delete:all removes the data too"
+    desc: "Remove the project but its data: everything in the slot-demo namespace but the PersistentVolumeClaims (MySQL's and NATS's data, used again by the next k8s:apply), the scrape targets and dashboards, the cluster issuers, NACK's CRDs (keeps cert-manager, Envoy Gateway, External Secrets Operator, the monitoring stack with Loki and Alloy, and the Cloudflare token, shared with other projects; slot-demo's logs stay in Loki until they expire). k8s:delete:all removes the data too"
     cmds:
       # the Gateway first, so Envoy Gateway removes its Envoy
       - cmd: "{{.KUSTOMIZE}} {{.DEPLOY_DIR}}/apps/overlays/{{.OVERLAY}} | kubectl delete --ignore-not-found -f -"
@@ -556,8 +675,8 @@ tasks:
         accounts.jetstream.nats.io keyvalues.jetstream.nats.io objectstores.jetstream.nats.io
 
   delete:all:
-    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Other projects that use them break until they are installed again"
-    prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
+    desc: "Remove everything k8s:apply installed: the project (k8s:delete) and its data (the slot-demo namespace with its PersistentVolumeClaims), then the shared cert-manager, Envoy Gateway, External Secrets Operator, monitoring stack, Loki, Alloy, Tempo and the OpenTelemetry Collector with their namespaces and CRDs (the Gateway API's too), the logs and traces kept and the Cloudflare token. Infisical keeps the secrets, and the next k8s:apply's new cluster takes them (for all new ones, empty the environment, then k8s:secrets:upload FRESH=true). Other projects that use them break until they are installed again"
+    prompt: "This removes slot-demo's data (MySQL: the players, wallets and ledger; NATS's streams), and also cert-manager, Envoy Gateway, External Secrets Operator, the monitoring stack, Loki with every pod's logs, Alloy, Tempo with the traces, and the Gateway API and Prometheus Operator CRDs, which other projects on this cluster may use. Continue?"
     cmds:
       - task: delete
       # the namespace, with its PersistentVolumeClaims: the data goes
@@ -590,12 +709,15 @@ tasks:
         ignore_error: true
       # with the namespace goes the Cloudflare token
       - kubectl delete ns cert-manager --ignore-not-found --wait=true
+      - cmd: helm uninstall external-secrets -n external-secrets --wait
+        ignore_error: true
+      - kubectl delete ns external-secrets --ignore-not-found --wait=true
       # helm uninstall keeps CRDs (and the objects of every project in them)
       - |
         crds=""
         for c in $(kubectl get crd -o name); do
           case "$c" in
-            *.gateway.envoyproxy.io|*.gateway.networking.k8s.io|*.gateway.networking.x-k8s.io|*.cert-manager.io|*.monitoring.coreos.com)
+            *.gateway.envoyproxy.io|*.gateway.networking.k8s.io|*.gateway.networking.x-k8s.io|*.cert-manager.io|*.monitoring.coreos.com|*.external-secrets.io)
               crds="$crds $c" ;;
           esac
         done

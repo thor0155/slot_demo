@@ -1,9 +1,16 @@
-# K8S_DOMAIN and K8S_DNS_ZONE are placeholders: the k8s tasks put the values
+# K8S_DOMAIN, K8S_DNS_ZONE and the INFISICAL_ ones are placeholders: the k8s tasks put the values
 # of .env in their place when they apply.
 namespace: slot-demo
 
 resources:
   - ../../base
+  # The Secrets, which External Secrets Operator makes from Infisical
+  # (docs/08-infrastructure.md#secrets): app-secrets, nats-auth, nack-nkey,
+  # mysql-secret, redis-secret and admin-bootstrap. The SecretStore holds the
+  # placeholders INFISICAL_API_URL, INFISICAL_PROJECT_SLUG and
+  # INFISICAL_ENVIRONMENT, filled in from .env like K8S_DOMAIN.
+  - secrets/secret-store.yaml
+  - secrets/external-secrets.yaml
 
 patches:
   - target: { kind: Certificate, name: slot-demo-tls }
@@ -16,61 +23,3 @@ patches:
       - op: replace
         path: /spec/acme/solvers/0/selector/dnsZones/0
         value: K8S_DNS_ZONE
-
-generatorOptions:
-  disableNameSuffixHash: true
-
-secretGenerator:
-  # The development secrets of `task keys:generate`, mounted at /secrets as
-  # in docker compose. Read from outside this directory: the tasks build
-  # with --load-restrictor LoadRestrictionsNone.
-  - name: app-secrets
-    files:
-      - ../../../../.secrets/auth-jwt.key
-      - ../../../../.secrets/auth-jwt.pub
-      - ../../../../.secrets/admin-jwt.key
-      - ../../../../.secrets/admin-jwt.pub
-      - ../../../../.secrets/game-jwt.key
-      - ../../../../.secrets/game-jwt.pub
-      - ../../../../.secrets/totp.key
-      - ../../../../.secrets/admin-totp.key
-      - ../../../../.secrets/admin-bootstrap.totp
-      - ../../../../.secrets/internal.token
-      - ../../../../.secrets/payment-mock.key
-      - ../../../../.secrets/provider-secrets.key
-      - ../../../../.secrets/provider-slotdemo.key
-  # NATS's users (resources/helm/nats.yaml): a password per service that
-  # connects, read by the server and by that service, and the public key of
-  # NACK's NKEY, which the server knows NACK by.
-  - name: nats-auth
-    files:
-      - game-password=../../../../.secrets/nats-game.password
-      - platform-password=../../../../.secrets/nats-platform.password
-      - admin-password=../../../../.secrets/nats-admin.password
-      - nack-public-key=../../../../.secrets/nats-nack.pub
-  # The seed of NACK's NKEY, which it signs in with: a Secret of its own,
-  # since NACK's chart mounts the whole Secret
-  - name: nack-nkey
-    files:
-      - nack.nkey=../../../../.secrets/nats-nack.nkey
-  # The MySQL passwords: root, and one user per service database. The same
-  # development defaults as docker compose; a real environment would take
-  # them from a secret store instead.
-  - name: mysql-secret
-    literals:
-      - MYSQL_ROOT_PASSWORD=root_dev_pw
-      - AUTH_DB_PASSWORD=auth_dev_pw
-      - GAME_DB_PASSWORD=game_dev_pw
-      - ADMIN_DB_PASSWORD=admin_dev_pw
-      - PAYMENT_DB_PASSWORD=payment_dev_pw
-      - PLATFORM_DB_PASSWORD=platform_dev_pw
-  # Redis's users (app/infra/redis/redis.sh): a password per service, read
-  # by Redis and by that service. The same development defaults as docker
-  # compose.
-  - name: redis-secret
-    literals:
-      - AUTH_REDIS_PASSWORD=auth_redis_dev_pw
-      - GAME_REDIS_PASSWORD=game_redis_dev_pw
-      - ADMIN_REDIS_PASSWORD=admin_redis_dev_pw
-      - PAYMENT_REDIS_PASSWORD=payment_redis_dev_pw
-      - PLATFORM_REDIS_PASSWORD=platform_redis_dev_pw
