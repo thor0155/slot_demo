@@ -11,6 +11,8 @@ spec:
       labels:
         app.kubernetes.io/name: game-migrate
     spec:
+      serviceAccountName: game-migrate
+      automountServiceAccountToken: false
       restartPolicy: Never
       containers:
         - name: migrate

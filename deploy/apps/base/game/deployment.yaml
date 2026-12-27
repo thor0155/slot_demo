@@ -15,6 +15,7 @@ spec:
       labels:
         app.kubernetes.io/name: game
     spec:
+      serviceAccountName: game
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

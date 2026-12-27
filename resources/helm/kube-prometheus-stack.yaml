@@ -53,12 +53,21 @@ prometheus:
     # trace id on a point of a latency histogram), which Grafana opens in
     # Tempo
     enableFeatures: [exemplar-storage]
+    # in Istio's ambient mesh, as the pods of slot-demo it scrapes are, which
+    # take only the mesh's mutual TLS (deploy/bootstrap/base/mesh); a target
+    # outside the mesh is scraped as before
+    podMetadata:
+      labels: { istio.io/dataplane-mode: ambient }
     resources: # [313Mi]; grows with the series and the retention
       requests: { cpu: 100m, memory: 512Mi }
       limits: { memory: 1536Mi }
 
 alertmanager:
   alertmanagerSpec:
+    # in the mesh: it mails slot-demo's Mailpit, which takes only the mesh's
+    # mutual TLS
+    podMetadata:
+      labels: { istio.io/dataplane-mode: ambient }
     resources: # [32Mi]
       requests: { cpu: 10m, memory: 32Mi }
       limits: { memory: 128Mi }

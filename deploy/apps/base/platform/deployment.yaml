@@ -15,6 +15,7 @@ spec:
       labels:
         app.kubernetes.io/name: platform
     spec:
+      serviceAccountName: platform
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

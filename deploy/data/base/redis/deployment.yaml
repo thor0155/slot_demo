@@ -16,6 +16,8 @@ spec:
       labels:
         app.kubernetes.io/name: redis
     spec:
+      serviceAccountName: redis
+      automountServiceAccountToken: false
       # Pod Security restricted (the namespace enforces it): the image's redis user;
       # redis.sh then writes the users file as it
       securityContext:

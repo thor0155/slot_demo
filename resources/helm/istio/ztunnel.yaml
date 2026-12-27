@@ -1,0 +1,6 @@
+# Values of ztunnel (task k8s:istio:install): on each node, the proxy that
+# carries the mesh's connections in mutual TLS and holds them to the
+# AuthorizationPolicies.
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { memory: 512Mi }

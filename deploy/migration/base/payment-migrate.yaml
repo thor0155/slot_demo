@@ -11,6 +11,8 @@ spec:
       labels:
         app.kubernetes.io/name: payment-migrate
     spec:
+      serviceAccountName: payment-migrate
+      automountServiceAccountToken: false
       restartPolicy: Never
       containers:
         - name: migrate

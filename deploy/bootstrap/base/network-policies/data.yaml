@@ -17,7 +17,7 @@ spec:
                 operator: In
                 values: [auth, game, admin, payment, platform,
                   auth-migrate, game-migrate, admin-migrate, payment-migrate, platform-migrate]
-      ports: [{ port: 3306 }]
+      ports: [{ port: 3306 }, { port: 15008 }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -34,7 +34,7 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values: [auth, game, admin, payment, platform]
-      ports: [{ port: 6379 }]
+      ports: [{ port: 6379 }, { port: 15008 }]
 ---
 # NATS (the Helm chart, task k8s:nats:install): the services that publish
 # or subscribe, and NACK, which applies the streams. One server: no routes
@@ -55,7 +55,7 @@ spec:
                 operator: In
                 values: [game, admin, platform]
         - podSelector: { matchLabels: { app: nack } }
-      ports: [{ port: 4222 }]
+      ports: [{ port: 4222 }, { port: 15008 }]
 ---
 # NACK (its Helm chart) reconciles the Stream resources: it watches the API
 # server and talks to NATS. The API server is outside the pod network: the
@@ -73,7 +73,7 @@ spec:
   egress:
     - to:
         - podSelector: { matchLabels: { app.kubernetes.io/name: nats, app.kubernetes.io/component: nats } }
-      ports: [{ port: 4222 }]
+      ports: [{ port: 4222 }, { port: 15008 }]
     - to:
         - ipBlock: { cidr: K8S_API_SERVER/32 }
       ports: [{ port: 6443 }, { port: 443 }]
@@ -94,4 +94,4 @@ spec:
         - podSelector: { matchLabels: { app.kubernetes.io/name: auth } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
           podSelector: { matchLabels: { app.kubernetes.io/name: alertmanager } }
-      ports: [{ port: 1025 }]
+      ports: [{ port: 1025 }, { port: 15008 }]

@@ -59,6 +59,12 @@ config:
             subscribe: ["_INBOX.>"]
 natsBox:
   enabled: false
+# its identity in the mesh (deploy/bootstrap/base/mesh): the ServiceAccount
+# nats, without a token (NATS never reaches the Kubernetes API)
+serviceAccount:
+  enabled: true
+  merge:
+    automountServiceAccountToken: false
 container:
   env:
     GAME_PASSWORD:

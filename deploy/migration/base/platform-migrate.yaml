@@ -11,6 +11,8 @@ spec:
       labels:
         app.kubernetes.io/name: platform-migrate
     spec:
+      serviceAccountName: platform-migrate
+      automountServiceAccountToken: false
       restartPolicy: Never
       containers:
         - name: migrate

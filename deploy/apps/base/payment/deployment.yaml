@@ -15,6 +15,7 @@ spec:
       labels:
         app.kubernetes.io/name: payment
     spec:
+      serviceAccountName: payment
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

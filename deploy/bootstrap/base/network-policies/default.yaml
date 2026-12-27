@@ -6,6 +6,14 @@
 #
 # kubelet's probes and kubectl port-forward are not pod-to-pod traffic and
 # pass whatever the policies say (true of kindnet, Calico and Cilium).
+#
+# The namespace is in Istio's ambient mesh (deploy/bootstrap/base/mesh): a
+# connection between two pods of the mesh reaches the server's pod on
+# HBONE's port, 15008, with the real port inside the tunnel. So each rule
+# between pods of the mesh allows 15008 beside the port it is for, and the
+# mesh's AuthorizationPolicies hold each peer to that port. The
+# OpenTelemetry Collector, DNS and the API server are outside the mesh and
+# are reached as before.
 # The policies hold only where the cluster enforces them: k8s:apply checks
 # that first (k8s:netpol:check).
 apiVersion: networking.k8s.io/v1
