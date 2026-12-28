@@ -251,6 +251,7 @@ task k8s:mailpit                    # Mailpit 開在 http://localhost:8026：各
 task k8s:alerts:test                # 以 Docker 執行告警的 promtool 測試
 task k8s:alloy:check                # 以 Docker 檢查 Alloy 的設定有效且格式正確
 task k8s:netpol:check               # 叢集確實執行 NetworkPolicy（k8s:apply 會先執行）
+task k8s:kindnet:watchdog           # Docker Desktop：kindnet 的 policy controller 卡住時自動重啟它（k8s:apply 會安裝）
 task k8s:delete                     # 移除專案但保留資料：namespace 中 PersistentVolumeClaim 以外的物件、ClusterIssuer、GatewayClass、NACK 的 CRD
 task k8s:delete:all                 # 再加上資料（namespace）、cert-manager、Envoy Gateway、External Secrets Operator、監控 stack、Loki 與其中的日誌、Alloy、Tempo 與其中的 trace、OpenTelemetry Collector、它們的 CRD 與 Cloudflare token（會先確認）
 ```
@@ -304,6 +305,12 @@ Gateway：使用共用的 Envoy Gateway controller（由 `task k8s:envoy:install
 `slot-demo` 裡的連線不論進出，沒有 policy 允許就連不上：`deploy/bootstrap/base/network-policies/default.yaml` 拒絕所有 ingress 與 egress，並讓每個 pod 都能查詢 DNS；每一類工作負載一個檔案（`data.yaml`、`services.yaml`、`sites.yaml`、`jobs.yaml`），列出它提供什麼、呼叫什麼。因此網站的 pod 連不到任何資料庫，服務只連得到它用到的資料儲存、服務與 port（例如 game：MySQL、Redis、NATS、platform 的遊戲商 API、collector），也沒有任何東西連得到網際網路（只有 NACK 連得到 API server，位址由 `k8s:apply:bootstrap` 從叢集讀出）。Envoy（envoy-gateway-system）連得到它路由的 HTTP port，Prometheus（monitoring）連得到 `/metrics`。這些 policy 在 bootstrap 階段隨 namespace 一起套用，早於 NATS 與 NACK 的 chart 啟動。kubelet 的 probe 與 `kubectl port-forward` 不是 pod 之間的流量，不受影響。兩個工作負載之間要新增連線時，兩端都需要規則：呼叫端的 egress 與被呼叫端的 ingress，兩者都要在自己的 port 之外加上 HBONE 的 15008（[雙向 TLS](#pod-之間的雙向-tls)）。
 
 policy 只在叢集的網路外掛會執行它時才有效，不執行的叢集會默默忽略。`k8s:apply` 與 `k8s:upgrade` 一開始會執行 `task k8s:netpol:check`：在暫時的 namespace 裡，policy 允許的探測要連得到 web server，不允許的要被擋下，否則 task 停止。Docker Desktop 上由 kindnet 以 nftables queue 執行 policy，WSL 2 的 kernel 從 6.6 起才有這個功能（`wsl --update`；5.15 缺少 `CONFIG_NFT_QUEUE`，kindnet 的 log 會不斷出現 `netlink receive: no such file or directory`）。node 的 containerd 在 kindnet 底下重啟時，它的 policy controller 也會卡住，而每次啟動 Docker Desktop 都會發生：此時檢查會先載入 kernel 模組、重啟一次 kindnet，再檢查一次。
+
+**Docker Desktop 重新啟動之後。** 這個卡住的問題不只影響下一次 `k8s:apply`，也會讓運作中的叢集壞掉。kindnet 在使用者空間執行 policy：凡是連到被 policy 選中的 pod，每條新連線的第一個封包都由核心放進 queue，等 kindnet 的 controller 回覆允許或拒絕。controller 卡住時沒人回覆，這些封包就被丟掉。`slot-demo` 的每個 pod 都被選中（預設拒絕），所以 pod 之間的連線全部逾時。網站會回 `503`，內容是 `upstream connect error or disconnect/reset before headers. reset reason: connection termination`。ztunnel 的日誌顯示的是 `deadline has elapsed`，不是 `policy rejection`。Grafana 不在 `slot-demo` 裡，照常運作。
+
+- **自動修復。** 在 Docker Desktop 上，`k8s:apply` 會裝一個監看程式（`task k8s:kindnet:watchdog`、`resources/k8s/kindnet-watchdog.yaml`，namespace `netpol-watchdog`）。它是一個 CronJob，每 2 分鐘連一次受 policy 保護的 web server；若 server 已就緒、卻連續三次連不到，就重啟 kindnet 的 DaemonSet，所以 Docker Desktop 啟動後幾分鐘內網站就會恢復。它做了什麼都記在日誌裡：`kubectl logs -n netpol-watchdog -l probe=allowed --tail=5`。重啟了 kindnet 的那次執行會以失敗結束，所以之後的執行成功時，它的 job 與日誌仍會保留一小時（`kubectl get jobs -n netpol-watchdog`）；`kubectl get ds -n kube-system kindnet -o jsonpath='{.spec.template.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}'` 會顯示最近一次重啟的時間。這個 CronJob 的 pod 本身沒有被 policy 選中，連 API server 也不經 kindnet，所以 kindnet 卡住時它仍能查詢 web server 是否就緒並重啟 kindnet；只有它連向 web server 的探測會經過 kindnet，這正是它用來偵測卡住的方式。它無法像 `k8s:netpol:check` 那樣先載入核心模組再重啟；目前只重啟就足以修復。在其他叢集上這個 task 什麼都不做，`k8s:delete:all` 會移除它。
+- **手動修復。** `task k8s:netpol:check` 會立刻找出並修好同樣的問題。
+- **正式環境**不會發生。正式叢集用 Cilium、Calico 或雲端供應商的 CNI，它們在核心裡執行 policy（eBPF 或 iptables），agent 重啟時已載入的規則仍繼續生效。正式環境的 node 也是各自獨立的機器，不會像 Docker Desktop 那樣整個 containerd 在網路外掛底下重啟。kindnet 是設計給 kind 這類測試叢集用的。
 
 要親眼看 policy 的效果，可以從服務自己的 pod 測試：ephemeral container 與它共用網路和 label，policy 會把它當成那個 pod，例如 `kubectl debug -n slot-demo $(kubectl get pod -n slot-demo -l app.kubernetes.io/name=game -o name) --profile=restricted --image=busybox:1.37 -it -- wget -T 3 -O /dev/null http://auth:9090/`（會逾時：game 不呼叫 auth；`kubectl debug` 要指定 pod，不能是 Deployment）。debug 容器會留在 pod 裡，直到 pod 被替換。
 
