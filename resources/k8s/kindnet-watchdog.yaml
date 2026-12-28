@@ -155,6 +155,9 @@ spec:
                     -d "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kubectl.kubernetes.io/restartedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}}}}" \
                     https://kubernetes.default.svc/apis/apps/v1/namespaces/kube-system/daemonsets/kindnet &&
                     echo "kindnet restarted"
+                  # a run that restarted kindnet ends as failed: it then stays among the
+                  # 3 failed jobs kept, where the next successful run would replace it
+                  exit 1
               resources:
                 requests: { cpu: 5m, memory: 8Mi }
                 limits: { memory: 32Mi }
