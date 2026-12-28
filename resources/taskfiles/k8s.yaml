@@ -172,6 +172,7 @@ tasks:
     cmds:
       # every policy of the project relies on it
       - task: netpol:check
+      - task: kindnet:watchdog
       # the mesh's policies (mesh/) are Istio's resources
       - task: istio:install
       - task: namespace
@@ -259,6 +260,16 @@ tasks:
       # the values on kubectl's input, never on a command line
       - cmd: "{{.SECRETS_SCRIPT}} auth"
         env: { NS: "{{.NS}}" }
+
+  kindnet:watchdog:
+    desc: "Docker Desktop only: a CronJob (namespace netpol-watchdog) that restarts kindnet when its policy controller hangs, as it does at each start of Docker Desktop, so the sites do not stay down until the next k8s:apply (resources/k8s/kindnet-watchdog.yaml). Elsewhere it does nothing"
+    cmds:
+      - |
+        if [ "$(kubectl config current-context)" = docker-desktop ]; then
+          kubectl apply -f resources/k8s/kindnet-watchdog.yaml > /dev/null && echo "kindnet watchdog in place"
+        else
+          echo "not Docker Desktop: no kindnet watchdog"
+        fi
 
   istio:install:
     desc: "Install Istio's ambient mesh (a shared cluster add-on, in istio-system), or upgrade it to ISTIO_VERSION and the values of resources/helm/istio/: its CRDs (base), istiod, istio-cni and ztunnel. Unchanged ones restart nothing"
@@ -748,6 +759,8 @@ tasks:
       - cmd: helm uninstall istio-base -n istio-system --wait
         ignore_error: true
       - kubectl delete ns istio-system --ignore-not-found --wait=true
+      - kubectl delete ns netpol-watchdog --ignore-not-found --wait=true
+      - kubectl delete -n kube-system role/netpol-watchdog rolebinding/netpol-watchdog --ignore-not-found
       # helm uninstall keeps CRDs (and the objects of every project in them)
       - |
         crds=""

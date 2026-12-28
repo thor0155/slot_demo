@@ -1,0 +1,161 @@
+# Docker Desktop only (task k8s:kindnet:watchdog, run by k8s:apply): repairs
+# kindnet's policy controller, which hangs at each start of Docker Desktop
+# (the node's containerd restarts under it). While it hangs, every new
+# connection to a pod that a NetworkPolicy selects is dropped: slot-demo's
+# sites answer 503 until kindnet restarts (docs/08-infrastructure.md#network-policies).
+#
+# Every 2 minutes a probe reaches a web server that a policy guards, as
+# k8s:netpol:check does. Three failures in a row, with the server ready,
+# restart kindnet's DaemonSet. The probe and the API server are reached
+# without a policy, so they work while kindnet hangs. Outside the mesh.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netpol-watchdog
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web
+  namespace: netpol-watchdog
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: watchdog
+  namespace: netpol-watchdog
+---
+# whether the web server is ready, before its silence is blamed on kindnet
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: watchdog
+  namespace: netpol-watchdog
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [web]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: watchdog
+  namespace: netpol-watchdog
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: watchdog }
+subjects: [{ kind: ServiceAccount, name: watchdog, namespace: netpol-watchdog }]
+---
+# restarting kindnet, and nothing else of kube-system
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: netpol-watchdog
+  namespace: kube-system
+rules:
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    resourceNames: [kindnet]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: netpol-watchdog
+  namespace: kube-system
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: netpol-watchdog }
+subjects: [{ kind: ServiceAccount, name: watchdog, namespace: netpol-watchdog }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: netpol-watchdog
+spec:
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      serviceAccountName: web
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+          ports: [{ containerPort: 8080 }]
+          # kubelet's probe is not pod-to-pod traffic: it passes while
+          # kindnet hangs, so ready means the server itself is up
+          readinessProbe: { tcpSocket: { port: 8080 }, periodSeconds: 5 }
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { memory: 32Mi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: netpol-watchdog
+spec:
+  selector: { app: web }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+# only the probe reaches the web server: a policy kindnet has to apply
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+  namespace: netpol-watchdog
+spec:
+  podSelector: { matchLabels: { app: web } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { probe: allowed } } }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: watchdog
+  namespace: netpol-watchdog
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 90
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata: { labels: { probe: allowed } }
+        spec:
+          serviceAccountName: watchdog
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 100, seccompProfile: { type: RuntimeDefault } }
+          containers:
+            - name: watchdog
+              image: curlimages/curl:8.24.0
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  sa=/var/run/secrets/kubernetes.io/serviceaccount
+                  api() { curl -sf --cacert $sa/ca.crt -H "Authorization: Bearer $(cat $sa/token)" "$@"; }
+                  ready=$(api https://kubernetes.default.svc/apis/apps/v1/namespaces/netpol-watchdog/deployments/web |
+                    sed -n 's/.*"readyReplicas": *\([0-9]*\).*/\1/p')
+                  if [ "${ready:-0}" -lt 1 ]; then echo "the web server is not ready: nothing checked"; exit 0; fi
+                  for i in 1 2 3; do
+                    if curl -s -o /dev/null -m 3 http://web; then echo "NetworkPolicies are enforced"; exit 0; fi
+                    sleep 5
+                  done
+                  echo "the web server is ready but unreachable 3 times: kindnet's policy controller hangs, restarting kindnet"
+                  api -X PATCH -o /dev/null -H 'Content-Type: application/strategic-merge-patch+json' \
+                    -d "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kubectl.kubernetes.io/restartedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}}}}" \
+                    https://kubernetes.default.svc/apis/apps/v1/namespaces/kube-system/daemonsets/kindnet &&
+                    echo "kindnet restarted"
+              resources:
+                requests: { cpu: 5m, memory: 8Mi }
+                limits: { memory: 32Mi }
+              securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
