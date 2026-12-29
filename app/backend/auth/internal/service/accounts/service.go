@@ -12,7 +12,6 @@ import (
 	"slotdemo/auth/internal/dao/userd"
 	"slotdemo/auth/internal/model"
 	"slotdemo/auth/internal/model/entity"
-	"slotdemo/auth/internal/service/codes"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/mfa"
@@ -27,6 +26,7 @@ import (
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -37,7 +37,7 @@ type Service struct {
 	redis    func() redis.UniversalClient
 	users    userd.UserDao
 	logs     loginlogd.LoginLogDao
-	codes    *codes.Store
+	codes    otp.Store
 	mailer   mails.Sender
 	tokens   *tokens.Service
 	mfa      *mfa.Guard
@@ -47,11 +47,18 @@ type Service struct {
 }
 
 func NewService(cfg *config.Config, mysql db.MysqlDB, rdb db.RedisDB, users userd.UserDao, logs loginlogd.LoginLogDao,
-	codeStore *codes.Store, mailer mails.Sender, tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service,
+	codeStore otp.Store, mailer mails.Sender, tokenSvc *tokens.Service, guard *mfa.Guard, recoverySvc *recovery.Service,
 	resets *totpreset.Service, logger *zap.Logger) *Service {
 	return &Service{cfg: cfg, mysql: mysql, redis: rdb.Client, users: users, logs: logs, codes: codeStore,
 		mailer: mailer, tokens: tokenSvc, mfa: guard, recovery: recoverySvc, resets: resets, logger: logger.Named("accounts")}
 }
+
+// The purposes of the codes mailed to a player (otp.Store): a code of one
+// never passes for the other.
+const (
+	purposeRegister = "register"
+	purposeReset    = "reset"
+)
 
 func (s *Service) db(ctx context.Context) *gorm.DB { return s.mysql.Session().WithContext(ctx) }
 
@@ -106,10 +113,10 @@ func (s *Service) Register(ctx context.Context, email, password, nickname, lang 
 	if u.Status != entity.UserStatusPending {
 		return errorx.Errorf(apierr.CodeEmailTaken, "email already registered")
 	}
-	return s.sendCode(ctx, codes.PurposeRegister, u)
+	return s.sendCode(ctx, purposeRegister, u)
 }
 
-func (s *Service) sendCode(ctx context.Context, p codes.Purpose, u *entity.User) error {
+func (s *Service) sendCode(ctx context.Context, p string, u *entity.User) error {
 	email := u.Email
 	ok, err := s.codes.TakeCooldown(ctx, p, email)
 	if err != nil || !ok {
@@ -119,7 +126,7 @@ func (s *Service) sendCode(ctx context.Context, p codes.Purpose, u *entity.User)
 	if err != nil {
 		return err
 	}
-	if p == codes.PurposeReset {
+	if p == purposeReset {
 		return s.mailer.SendResetCode(ctx, email, u.Lang, code, s.cfg.VerifyCodeTTL)
 	}
 	return s.mailer.SendVerifyCode(ctx, email, u.Lang, code, s.cfg.VerifyCodeTTL)
@@ -135,7 +142,7 @@ func (s *Service) ResendVerification(ctx context.Context, email string) error {
 	if err != nil || u == nil || u.Status != entity.UserStatusPending {
 		return err
 	}
-	return s.sendCode(ctx, codes.PurposeRegister, u)
+	return s.sendCode(ctx, purposeRegister, u)
 }
 
 // VerifyEmail activates a pending account and logs the player in.
@@ -150,7 +157,7 @@ func (s *Service) VerifyEmail(ctx context.Context, email, password, code string,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.codes.Check(ctx, codes.PurposeRegister, email, code); err != nil {
+	if err := s.codes.Check(ctx, purposeRegister, email, code); err != nil {
 		return nil, err
 	}
 	var pair *model.TokenPair
@@ -169,7 +176,7 @@ func (s *Service) VerifyEmail(ctx context.Context, email, password, code string,
 		if !ok {
 			return apierr.InvalidOTPError
 		}
-		if err := s.codes.Consume(ctx, codes.PurposeRegister, email); err != nil {
+		if err := s.codes.Consume(ctx, purposeRegister, email); err != nil {
 			return err
 		}
 		now := time.Now()
@@ -198,7 +205,7 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	if err != nil || u == nil || u.Status != entity.UserStatusActive {
 		return err
 	}
-	return s.sendCode(ctx, codes.PurposeReset, u)
+	return s.sendCode(ctx, purposeReset, u)
 }
 
 // ResetPassword sets a new password and revokes every session of the account.
@@ -210,7 +217,7 @@ func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword st
 	if err := CheckPassword(newPassword); err != nil {
 		return err
 	}
-	if err := s.codes.Verify(ctx, codes.PurposeReset, email, code); err != nil {
+	if err := s.codes.Verify(ctx, purposeReset, email, code); err != nil {
 		return err
 	}
 	hash, err := security.HashPassword(newPassword)
@@ -379,7 +386,11 @@ func (s *Service) SetupTOTP(ctx context.Context, userID uint64, reenroll string)
 	if err := s.canEnroll(ctx, u, reenroll); err != nil {
 		return nil, err
 	}
-	secret, err := security.NewTOTPSecret()
+	secret, err := otp.NewTOTPSecret()
+	if err != nil {
+		return nil, err
+	}
+	uri, err := otp.TOTPURI(s.cfg.TOTPIssuer, u.Email, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +401,7 @@ func (s *Service) SetupTOTP(ctx context.Context, userID uint64, reenroll string)
 	if err := s.redis().Set(ctx, totpSetupKey(userID), sealed, 10*time.Minute).Err(); err != nil {
 		return nil, errors.WithStack(err)
 	}
-	return &model.TOTPSetup{Secret: secret, OtpauthURI: security.TOTPURI(s.cfg.TOTPIssuer, u.Email, secret)}, nil
+	return &model.TOTPSetup{Secret: secret, OtpauthURI: uri}, nil
 }
 
 // canEnroll allows a TOTP setup: while TOTP is off, or, to replace a lost

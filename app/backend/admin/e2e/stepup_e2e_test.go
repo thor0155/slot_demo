@@ -10,7 +10,7 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/stretchr/testify/require"
-	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 )
 
 // A sensitive action needs a fresh TOTP code (step-up): the grant is asked
@@ -39,7 +39,7 @@ func TestStepUp(t *testing.T) {
 	resp = call(t, "POST", "/me/step-up", map[string]any{"code": "12"}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
 	require.Equal(t, "InvalidRequest", resp.Error.Code)
-	old, err := security.TOTPCode(operator.Secret, security.TOTPStep(time.Now())-10)
+	old, err := otp.TOTPCode(operator.Secret, otp.TOTPStep(time.Now())-10)
 	require.NoError(t, err)
 	resp = call(t, "POST", "/me/step-up", map[string]any{"code": old}, operator)
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)

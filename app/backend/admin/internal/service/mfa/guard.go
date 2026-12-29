@@ -17,6 +17,7 @@ import (
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 )
 
 type Guard struct {
@@ -70,12 +71,12 @@ func (g *Guard) Verify(ctx context.Context, adminID uint64, secret, code string)
 }
 
 func (g *Guard) check(ctx context.Context, adminID uint64, secret, code string) error {
-	step, ok := security.VerifyTOTP(secret, code, time.Now())
+	step, ok := otp.VerifyTOTP(secret, code, time.Now())
 	if !ok {
 		return apierr.InvalidOTPError
 	}
 	key := fmt.Sprintf("%stotp_used:%d:%d", infra.RedisPrefix, adminID, step)
-	fresh, err := g.client().SetNX(ctx, key, 1, 3*security.TOTPPeriod*time.Second).Result()
+	fresh, err := g.client().SetNX(ctx, key, 1, 3*otp.TOTPPeriod*time.Second).Result()
 	if err != nil {
 		return errors.WithStack(err)
 	}

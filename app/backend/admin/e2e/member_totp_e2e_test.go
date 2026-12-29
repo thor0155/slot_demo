@@ -10,7 +10,7 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/stretchr/testify/require"
-	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 )
 
 // withTOTP turns two-step verification on for p through auth.
@@ -20,7 +20,7 @@ func withTOTP(t *testing.T, p e2ekit.Player) {
 	r := e2ekit.Call(t, "POST", me+"/setup", nil, e2ekit.Bearer(p.Access))
 	require.Equal(t, 200, r.Status, "%s", r.Raw)
 	secret := r.Map(t)["secret"].(string)
-	code, err := security.TOTPCode(secret, security.TOTPStep(time.Now()))
+	code, err := otp.TOTPCode(secret, otp.TOTPStep(time.Now()))
 	require.NoError(t, err)
 	r = e2ekit.Call(t, "POST", me+"/enable", map[string]any{"code": code}, e2ekit.Bearer(p.Access))
 	require.Equal(t, 200, r.Status, "%s", r.Raw)

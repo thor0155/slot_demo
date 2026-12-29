@@ -26,6 +26,7 @@ import (
 	"github.com/thor0155/go-framework/db"
 	"github.com/thor0155/go-framework/errorx"
 	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -93,7 +94,11 @@ func (s *Service) Login(ctx context.Context, email, password string) (*model.Log
 		}
 		return &model.LoginStep{MfaRequired: true, MfaToken: token}, nil
 	}
-	secret, err := security.NewTOTPSecret()
+	secret, err := otp.NewTOTPSecret()
+	if err != nil {
+		return nil, err
+	}
+	uri, err := otp.TOTPURI(s.cfg.TOTPIssuer, a.Email, secret)
 	if err != nil {
 		return nil, err
 	}
@@ -104,8 +109,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (*model.Log
 	if err := s.saveStep(ctx, loginKey("enroll", token), a.ID, sealed); err != nil {
 		return nil, err
 	}
-	return &model.LoginStep{EnrollRequired: true, EnrollToken: token, Secret: secret,
-		OtpauthURI: security.TOTPURI(s.cfg.TOTPIssuer, a.Email, secret)}, nil
+	return &model.LoginStep{EnrollRequired: true, EnrollToken: token, Secret: secret, OtpauthURI: uri}, nil
 }
 
 func (s *Service) saveStep(ctx context.Context, key string, adminID uint64, sealed []byte) error {

@@ -10,7 +10,7 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/stretchr/testify/require"
-	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 )
 
 // totpPlayer is a verified player with TOTP on and the recovery codes it got.
@@ -28,8 +28,8 @@ func newTOTPPlayer(t *testing.T, tag string) totpPlayer {
 	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(p.access))
 	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
-	p.codeAt = func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
-	p.step = security.TOTPStep(time.Now())
+	p.codeAt = func(s int64) string { c, _ := otp.TOTPCode(secret, s); return c }
+	p.step = otp.TOTPStep(time.Now())
 	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": p.codeAt(p.step)}, e2ekit.Bearer(p.access))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 	var v struct {
@@ -185,11 +185,11 @@ func TestRecoveryReenroll(t *testing.T) {
 	setup := e2ekit.Call(t, "POST", setupURL, map[string]any{"reenroll_token": reenroll}, e2ekit.Bearer(access))
 	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
-	newAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	newAt := func(s int64) string { c, _ := otp.TOTPCode(secret, s); return c }
 	// a used time step is refused per player, whichever the secret (replay)
 	used := map[int64]bool{p.step: true}
 	free := func() int64 {
-		now := security.TOTPStep(time.Now())
+		now := otp.TOTPStep(time.Now())
 		for _, s := range []int64{now, now + 1, now - 1} {
 			if !used[s] {
 				used[s] = true

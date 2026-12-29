@@ -22,7 +22,7 @@ import (
 	"slotdemo/pkg/e2ekit"
 
 	"github.com/stretchr/testify/require"
-	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 )
 
 var (
@@ -92,13 +92,13 @@ func code(t *testing.T, email, secret string) string {
 	t.Helper()
 	usedMu.Lock()
 	defer usedMu.Unlock()
-	now := security.TOTPStep(time.Now())
+	now := otp.TOTPStep(time.Now())
 	step := max(now, used[email]+1)
 	if step > now+1 {
-		time.Sleep(time.Until(time.Unix((step-1)*security.TOTPPeriod, 0)))
+		time.Sleep(time.Until(time.Unix((step-1)*otp.TOTPPeriod, 0)))
 	}
 	used[email] = step
-	c, err := security.TOTPCode(secret, step)
+	c, err := otp.TOTPCode(secret, step)
 	require.NoError(t, err)
 	return c
 }
