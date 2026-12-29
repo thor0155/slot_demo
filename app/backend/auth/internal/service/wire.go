@@ -2,7 +2,6 @@ package service
 
 import (
 	"slotdemo/auth/internal/service/accounts"
-	"slotdemo/auth/internal/service/codes"
 	"slotdemo/auth/internal/service/infra"
 	"slotdemo/auth/internal/service/mails"
 	"slotdemo/auth/internal/service/members"
@@ -17,7 +16,6 @@ import (
 
 var ProvideSet = wire.NewSet(
 	infra.ProvideSet,
-	codes.ProvideSet,
 	mails.ProvideSet,
 	mfa.ProvideSet,
 	recovery.ProvideSet,

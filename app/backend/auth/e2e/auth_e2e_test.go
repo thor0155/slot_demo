@@ -21,7 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/thor0155/go-framework/grpcx"
-	"github.com/thor0155/go-framework/security"
+	"github.com/thor0155/go-framework/security/otp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 )
@@ -158,8 +158,8 @@ func TestTOTPLogin(t *testing.T) {
 	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
 	require.True(t, strings.HasPrefix(setup.Map(t)["otpauth_uri"].(string), "otpauth://totp/"), "uri: %s", setup.Raw)
-	step := security.TOTPStep(time.Now())
-	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	step := otp.TOTPStep(time.Now())
+	codeAt := func(s int64) string { c, _ := otp.TOTPCode(secret, s); return c }
 
 	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": "000000"}, e2ekit.Bearer(access))
 	require.Equal(t, 400, resp.Status, "%s", resp.Raw)
@@ -197,8 +197,8 @@ func TestTOTPFailureLimit(t *testing.T) {
 	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
 	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
-	step := security.TOTPStep(time.Now())
-	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	step := otp.TOTPStep(time.Now())
+	codeAt := func(s int64) string { c, _ := otp.TOTPCode(secret, s); return c }
 	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
@@ -223,8 +223,8 @@ func TestTOTPFailureLimitConcurrent(t *testing.T) {
 	setup := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/setup", nil, e2ekit.Bearer(access))
 	require.Equal(t, 200, setup.Status, "%s", setup.Raw)
 	secret := setup.Map(t)["secret"].(string)
-	step := security.TOTPStep(time.Now())
-	codeAt := func(s int64) string { c, _ := security.TOTPCode(secret, s); return c }
+	step := otp.TOTPStep(time.Now())
+	codeAt := func(s int64) string { c, _ := otp.TOTPCode(secret, s); return c }
 	resp := e2ekit.Call(t, "POST", e2ekit.AuthURL+"/api/auth/v1/me/totp/enable", map[string]any{"code": codeAt(step)}, e2ekit.Bearer(access))
 	require.Equal(t, 200, resp.Status, "%s", resp.Raw)
 
