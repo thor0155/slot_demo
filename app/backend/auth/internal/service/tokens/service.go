@@ -113,8 +113,9 @@ func (s *Service) Refresh(ctx context.Context, raw string, meta model.ClientMeta
 			reused = true
 			return s.tokens.RevokeFamily(tx, t.FamilyID, now)
 		}
-		// ExpiresAt never passes the session's end
-		if now.After(t.ExpiresAt) {
+		// ExpiresAt never passes the session's end; the end is checked too,
+		// whatever wrote the row
+		if now.After(t.ExpiresAt) || (t.SessionExpiresAt != nil && now.After(*t.SessionExpiresAt)) {
 			return errorx.InvalidTokenError
 		}
 		u, err := s.users.FindByID(tx, t.UserID)

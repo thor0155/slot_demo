@@ -128,6 +128,17 @@ func TestRefreshEndsWithTheSession(t *testing.T) {
 	assert.ErrorIs(t, err, errorx.InvalidTokenError)
 }
 
+// A row whose expiry outlives its session (written before the limit, say):
+// the session's end still stops the refresh.
+func TestRefreshChecksTheSessionEnd(t *testing.T) {
+	f := newFixture(t, time.Hour, 24*time.Hour)
+	first := f.issue(t)
+	require.NoError(t, f.g.Model(&entity.RefreshToken{}).Where("token_hash = ?", hashToken(first)).
+		Update("session_expires_at", time.Now().Add(-time.Minute)).Error)
+	_, err := f.svc.Refresh(context.Background(), first, meta)
+	assert.ErrorIs(t, err, errorx.InvalidTokenError)
+}
+
 // A first token's idle limit never passes the session's end either.
 func TestIssueShorterSessionThanIdleLimit(t *testing.T) {
 	f := newFixture(t, time.Hour, 30*time.Minute)

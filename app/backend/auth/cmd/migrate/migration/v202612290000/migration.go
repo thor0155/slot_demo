@@ -1,7 +1,8 @@
 // Package v202612290000 adds the end of a refresh token's session: the
 // latest time any token of its family may be used, however often it is
 // rotated (frozen snapshot). Existing families end 30 days after their first
-// token, the default of auth.sessionMaxAge when this was added.
+// token, the default of auth.sessionMaxAge when this was added, and no token
+// of theirs expires after that.
 package v202612290000
 
 import (
@@ -19,7 +20,8 @@ var GormMigration = &gormigrate.Migration{
 		if err := tx.Exec(`UPDATE refresh_tokens r
 			JOIN (SELECT family_id, MIN(created_at) AS started FROM refresh_tokens GROUP BY family_id) f
 			ON r.family_id = f.family_id
-			SET r.session_expires_at = f.started + INTERVAL 30 DAY`).Error; err != nil {
+			SET r.session_expires_at = f.started + INTERVAL 30 DAY,
+				r.expires_at = LEAST(r.expires_at, f.started + INTERVAL 30 DAY)`).Error; err != nil {
 			return errors.WithStack(err)
 		}
 		return nil
