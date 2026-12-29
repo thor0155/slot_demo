@@ -120,12 +120,13 @@ func (s *Service) Apply(tx *gorm.DB, w *entity.Wallet, c Change) (*entity.Ledger
 
 // Get returns the player's wallet, creating it on first use.
 func (s *Service) Get(ctx context.Context, userID uint64) (*model.WalletView, error) {
-	w, err := s.dao.Find(s.db(ctx), userID)
+	sess := s.db(ctx)
+	w, err := s.dao.Find(sess, userID)
 	if err != nil {
 		return nil, err
 	}
 	if w == nil {
-		err = db.Transaction(s.db(ctx), func(tx *gorm.DB) error {
+		err = db.Transaction(sess, func(tx *gorm.DB) error {
 			w, err = s.Lock(tx, userID)
 			return err
 		})

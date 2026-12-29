@@ -139,13 +139,14 @@ func (s *Service) CompleteDue(ctx context.Context, u *entity.User, meta model.Cl
 	if !u.TotpEnabled {
 		return u, false, nil
 	}
-	r, err := s.requests.Pending(s.db(ctx), u.ID)
+	sess := s.db(ctx)
+	r, err := s.requests.Pending(sess, u.ID)
 	if err != nil || r == nil || s.now().Before(r.DueAt) {
 		return u, false, err
 	}
 	var tv uint32
 	done := false
-	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err = sess.Transaction(func(tx *gorm.DB) error {
 		cur, err := s.users.FindByIDForUpdate(tx, u.ID)
 		if err != nil || cur == nil || !cur.TotpEnabled {
 			return err

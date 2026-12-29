@@ -124,15 +124,16 @@ func activePlayers(rows []*entity.ReportPlayerDaily) int64 {
 // it starts at the day of the first ledger entry, or today.
 func (s *Service) Due(ctx context.Context) ([]time.Time, error) {
 	today := s.DayOf(s.now())
-	open, err := s.dao.OpenDaysBefore(s.db(ctx), today.AddDate(0, 0, -1))
+	sess := s.db(ctx)
+	open, err := s.dao.OpenDaysBefore(sess, today.AddDate(0, 0, -1))
 	if err != nil {
 		return nil, err
 	}
-	last, err := s.dao.LastDay(s.db(ctx))
+	last, err := s.dao.LastDay(sess)
 	if err != nil || last != nil {
 		return reportday.Due(today, open, last, nil), err
 	}
-	first, err := s.dao.FirstEntryAt(s.db(ctx))
+	first, err := s.dao.FirstEntryAt(sess)
 	if err != nil {
 		return nil, err
 	}

@@ -80,23 +80,24 @@ func (s *Service) Register(ctx context.Context, email, password, nickname, lang 
 		return err
 	}
 
-	u, err := s.users.FindByEmail(s.db(ctx), email)
+	sess := s.db(ctx)
+	u, err := s.users.FindByEmail(sess, email)
 	if err != nil {
 		return err
 	}
 	if u == nil {
 		u = &entity.User{Email: email, PasswordHash: hash, Nickname: nickname, Lang: lang, Status: entity.UserStatusPending, TokenVersion: 1}
-		if err := s.users.Create(s.db(ctx), u); err != nil {
+		if err := s.users.Create(sess, u); err != nil {
 			if !isDuplicate(err) {
 				return err
 			}
 			// registered concurrently: fall through as an existing account
-			if u, err = s.users.FindByEmail(s.db(ctx), email); err != nil || u == nil {
+			if u, err = s.users.FindByEmail(sess, email); err != nil || u == nil {
 				return err
 			}
 		}
 	} else if u.Status == entity.UserStatusPending {
-		if err := s.users.Update(s.db(ctx), u.ID, map[string]any{"password_hash": hash, "nickname": nickname, "lang": lang}); err != nil {
+		if err := s.users.Update(sess, u.ID, map[string]any{"password_hash": hash, "nickname": nickname, "lang": lang}); err != nil {
 			return err
 		}
 		u.Lang = lang

@@ -81,7 +81,8 @@ func (s *Service) begin(ctx context.Context, day time.Time, kind, by string) (*e
 	if day.After(s.DayOf(s.now())) {
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "day is after today")
 	}
-	if n, err := s.dao.FailStale(s.db(ctx), s.now().Add(-2*s.timeout)); err != nil {
+	sess := s.db(ctx)
+	if n, err := s.dao.FailStale(sess, s.now().Add(-2*s.timeout)); err != nil {
 		return nil, err
 	} else if n > 0 {
 		s.logger.Warn("runs stopped before they finished, failed", zap.Int64("runs", n))
@@ -89,7 +90,7 @@ func (s *Service) begin(ctx context.Context, day time.Time, kind, by string) (*e
 	key := day.Format(time.DateOnly) + ":" + kind
 	r := &entity.ReconRun{Day: day, Kind: kind, Status: entity.RunRunning, StartedBy: by, RunningKey: &key,
 		StartedAt: s.now()}
-	if err := s.dao.CreateRun(s.db(ctx), r); err != nil {
+	if err := s.dao.CreateRun(sess, r); err != nil {
 		if errors.Is(err, recond.ErrRunning) {
 			return nil, RunningError
 		}
@@ -281,7 +282,8 @@ func (s *Service) compareProvider(ctx context.Context, day time.Time) ([]finding
 			charged = append(charged, l)
 		}
 	}
-	paid, err := s.dao.OrdersPaidIn(s.db(ctx), start, end)
+	sess := s.db(ctx)
+	paid, err := s.dao.OrdersPaidIn(sess, start, end)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -296,7 +298,7 @@ func (s *Service) compareProvider(ctx context.Context, day time.Time) ([]finding
 			ids = append(ids, p.theirs.OrderID)
 		}
 	}
-	unpaid, err := s.dao.OrdersByID(s.db(ctx), ids)
+	unpaid, err := s.dao.OrdersByID(sess, ids)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -335,7 +337,8 @@ func (s *Service) comparePlatform(ctx context.Context, day time.Time) ([]finding
 	if err != nil {
 		return nil, 0, errors.Wrap(err, "platform deposits")
 	}
-	credited, err := s.dao.OrdersCreditedIn(s.db(ctx), start, end)
+	sess := s.db(ctx)
+	credited, err := s.dao.OrdersCreditedIn(sess, start, end)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -352,7 +355,7 @@ func (s *Service) comparePlatform(ctx context.Context, day time.Time) ([]finding
 			}
 		}
 	}
-	others, err := s.dao.OrdersByID(s.db(ctx), ids)
+	others, err := s.dao.OrdersByID(sess, ids)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -382,7 +385,7 @@ func (s *Service) comparePlatform(ctx context.Context, day time.Time) ([]finding
 	}
 
 	dayStart, dayEnd := s.Bounds(day)
-	stuck, err := s.dao.OrdersStuckPaid(s.db(ctx), dayStart, dayEnd, s.now().Add(-stuckAfter))
+	stuck, err := s.dao.OrdersStuckPaid(sess, dayStart, dayEnd, s.now().Add(-stuckAfter))
 	if err != nil {
 		return nil, 0, err
 	}

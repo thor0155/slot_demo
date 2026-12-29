@@ -109,15 +109,16 @@ func (s *Service) Rebuild(ctx context.Context, day time.Time, force bool) (*Rebu
 // yet, it starts at the day of the first order.
 func (s *Service) Due(ctx context.Context) ([]time.Time, error) {
 	today := s.DayOf(s.now())
-	open, err := s.dao.OpenDaysBefore(s.db(ctx), today.AddDate(0, 0, -1))
+	sess := s.db(ctx)
+	open, err := s.dao.OpenDaysBefore(sess, today.AddDate(0, 0, -1))
 	if err != nil {
 		return nil, err
 	}
-	last, err := s.dao.LastDay(s.db(ctx))
+	last, err := s.dao.LastDay(sess)
 	if err != nil || last != nil {
 		return reportday.Due(today, open, last, nil), err
 	}
-	first, err := s.dao.FirstOrderAt(s.db(ctx))
+	first, err := s.dao.FirstOrderAt(sess)
 	if err != nil {
 		return nil, err
 	}
@@ -206,14 +207,15 @@ func (s *Service) Payments(ctx context.Context, r reportday.Range, group string,
 		days[key]++
 	}
 	closed := map[string]bool{}
-	reported, err := s.dao.Days(s.db(ctx), r.From, r.To, sqlFmt)
+	sess := s.db(ctx)
+	reported, err := s.dao.Days(sess, r.From, r.To, sqlFmt)
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range reported {
 		closed[d.Key] = d.Closed == days[d.Key]
 	}
-	rows, err := s.dao.Cash(s.db(ctx), r.From, r.To, sqlFmt, byPack)
+	rows, err := s.dao.Cash(sess, r.From, r.To, sqlFmt, byPack)
 	if err != nil {
 		return nil, err
 	}

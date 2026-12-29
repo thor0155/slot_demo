@@ -67,11 +67,12 @@ func (s *Service) Put(ctx context.Context, code, name, status, callbackURL strin
 		return nil, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "code: "+entity.GameCodeRule)
 	}
 	now := time.Now()
-	if err := s.dao.Save(s.db(ctx), &entity.Provider{Code: code, Name: name, Status: status,
+	sess := s.db(ctx)
+	if err := s.dao.Save(sess, &entity.Provider{Code: code, Name: name, Status: status,
 		CallbackURL: callbackURL, CreatedAt: now, UpdatedAt: now}); err != nil {
 		return nil, err
 	}
-	p, err := s.dao.Find(s.db(ctx), code)
+	p, err := s.dao.Find(sess, code)
 	if err != nil {
 		return nil, err
 	}
@@ -134,14 +135,15 @@ func (s *Service) Credential(ctx context.Context, code string) (secret string, o
 
 // Delete removes a provider that has no games left.
 func (s *Service) Delete(ctx context.Context, code string) error {
-	games, err := s.catalog.ProviderGames(s.db(ctx), code)
+	sess := s.db(ctx)
+	games, err := s.catalog.ProviderGames(sess, code)
 	if err != nil {
 		return err
 	}
 	if len(games) > 0 {
 		return errorx.Errorf(errorx.ErrorCodeConflict, "provider still has games")
 	}
-	ok, err := s.dao.Delete(s.db(ctx), code)
+	ok, err := s.dao.Delete(sess, code)
 	if err != nil {
 		return err
 	}

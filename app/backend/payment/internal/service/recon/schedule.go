@@ -34,7 +34,8 @@ func (s *Service) Due(ctx context.Context, kind string, at time.Duration) ([]tim
 	if now.Before(start.Add(at)) {
 		latest = latest.AddDate(0, 0, -1)
 	}
-	last, err := s.dao.LastScheduledDone(s.db(ctx), kind)
+	sess := s.db(ctx)
+	last, err := s.dao.LastScheduledDone(sess, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +45,7 @@ func (s *Service) Due(ctx context.Context, kind string, at time.Duration) ([]tim
 	}
 	var out []time.Time
 	for d := from; !d.After(latest); d = d.AddDate(0, 0, 1) {
-		failed, err := s.dao.LastScheduledFailure(s.db(ctx), d, kind)
+		failed, err := s.dao.LastScheduledFailure(sess, d, kind)
 		if err != nil {
 			return nil, err
 		}
