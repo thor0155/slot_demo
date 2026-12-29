@@ -283,6 +283,40 @@ sequenceDiagram
 - 若收到**已作廢**的 Refresh Token（代表可能被竊），立即撤銷整個 family，強制重新登入。
 - 資料庫只儲存 Refresh Token 的 SHA-256 雜湊。
 
+平台網站與 auth 如何換發，從 Access Token 過期到重送請求：
+
+```mermaid
+sequenceDiagram
+    participant W as platform-web（一個分頁）
+    participant L as localStorage 與 Web Lock
+    participant S as 某個服務
+    participant A as auth
+    participant D as MySQL
+    participant R as Redis
+    W->>S: 帶 Access Token 的請求
+    S-->>W: 401 TokenExpired（15 分鐘後）
+    W->>L: 取得 lock slotdemo.platform.refresh（分頁輪流換發）<br/>讀取 Refresh Token（其他分頁可能已經換過）
+    W->>A: POST /token/refresh {refresh_token}
+    A->>D: 同一個 transaction：以 SHA-256 查出該列，FOR UPDATE
+    alt 沒有這個 Token
+        A-->>W: 401 InvalidToken
+    else 已經作廢（被重複使用：可能遭竊）
+        A->>D: 撤銷整個 family（日誌：reuse detected）
+        A-->>W: 401 InvalidToken
+    else 已過期（閒置 7 天）或超過 session 結束時間（30 天）
+        A-->>W: 401 InvalidToken
+    else 玩家不是 active（已封鎖）
+        A-->>W: 401 InvalidToken
+    else 有效
+        A->>D: 同一個 family 的新 Token：<br/>expires_at = 現在 + 7 天與 session_expires_at（沿用）較早者<br/>舊 Token：revoked_at、replaced_by
+        A->>R: SET auth:tv:{uid}（token version）
+        A-->>W: 200 {access_token, refresh_token, expires_in}
+        W->>L: 存入新的 Refresh Token，釋放 lock
+        W->>S: 以新的 Access Token 重送同一個請求
+    end
+    Note over W,L: 收到 429 以外的 4xx 時，分頁清除 session，回到登入頁
+```
+
 ## Token 設計
 
 Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：

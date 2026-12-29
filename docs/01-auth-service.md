@@ -283,6 +283,40 @@ sequenceDiagram
 - If an **already invalidated** refresh token arrives (a sign it may have been stolen), the whole family is revoked immediately and the player must log in again.
 - The database stores only the SHA-256 hash of refresh tokens.
 
+How the platform site and auth refresh, from an expired access token to the retried request:
+
+```mermaid
+sequenceDiagram
+    participant W as platform-web (a tab)
+    participant L as localStorage and Web Lock
+    participant S as a service
+    participant A as auth
+    participant D as MySQL
+    participant R as Redis
+    W->>S: a request with the access token
+    S-->>W: 401 TokenExpired (after 15 min)
+    W->>L: take the lock slotdemo.platform.refresh (one tab at a time)<br/>read the refresh token (another tab may have rotated it)
+    W->>A: POST /token/refresh {refresh_token}
+    A->>D: one transaction: the row of its SHA-256, FOR UPDATE
+    alt no such token
+        A-->>W: 401 InvalidToken
+    else revoked already (a reuse: it may be stolen)
+        A->>D: revoke the whole family (log: reuse detected)
+        A-->>W: 401 InvalidToken
+    else expired (7 days idle) or past the session end (30 days)
+        A-->>W: 401 InvalidToken
+    else the player is not active (banned)
+        A-->>W: 401 InvalidToken
+    else valid
+        A->>D: a new token in the same family:<br/>expires_at = the earlier of now + 7 days and session_expires_at (copied)<br/>the old one: revoked_at, replaced_by
+        A->>R: SET auth:tv:{uid} (the token version)
+        A-->>W: 200 {access_token, refresh_token, expires_in}
+        W->>L: save the new refresh token, release the lock
+        W->>S: the same request again, with the new access token
+    end
+    Note over W,L: on a 4xx other than 429 the tab clears the session: the sign-in page
+```
+
 ## Token design
 
 The access token is a JWT signed with **Ed25519 (EdDSA)**:
