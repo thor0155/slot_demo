@@ -60,14 +60,15 @@ func (s *Service) List(ctx context.Context, f userd.ListFilter) ([]*model.UserVi
 }
 
 func (s *Service) Get(ctx context.Context, id uint64) (*model.MemberDetail, error) {
-	u, err := s.users.FindByID(s.db(ctx), id)
+	sess := s.db(ctx)
+	u, err := s.users.FindByID(sess, id)
 	if err != nil {
 		return nil, err
 	}
 	if u == nil {
 		return nil, errorx.NotFoundError
 	}
-	logs, err := s.logs.ListByUser(s.db(ctx), id, 20)
+	logs, err := s.logs.ListByUser(sess, id, 20)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,8 @@ func (s *Service) SetStatus(ctx context.Context, id uint64, status string) (*mod
 	}
 	var tv uint32
 	var revoked bool
-	err := s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	sess := s.db(ctx)
+	err := sess.Transaction(func(tx *gorm.DB) error {
 		u, err := s.users.FindByIDForUpdate(tx, id)
 		if err != nil {
 			return err
@@ -122,7 +124,7 @@ func (s *Service) SetStatus(ctx context.Context, id uint64, status string) (*mod
 			return nil, err
 		}
 	}
-	u, err := s.users.FindByID(s.db(ctx), id)
+	u, err := s.users.FindByID(sess, id)
 	if err != nil {
 		return nil, err
 	}
@@ -203,14 +205,15 @@ func (s *Service) ResetTOTP(ctx context.Context, id uint64, key string) (*model.
 // replay answers a reset already made with key (ok), publishing the
 // member's token version again in case that failed the first time.
 func (s *Service) replay(ctx context.Context, id uint64, key string) (*model.UserView, bool, error) {
-	r, err := s.resets.Find(s.db(ctx), key)
+	sess := s.db(ctx)
+	r, err := s.resets.Find(sess, key)
 	if err != nil || r == nil {
 		return nil, false, err
 	}
 	if r.UserID != id {
 		return nil, false, errorx.Errorf(errorx.ErrorCodeInvalidRequest, "idempotency key used for another member")
 	}
-	u, err := s.users.FindByID(s.db(ctx), id)
+	u, err := s.users.FindByID(sess, id)
 	if err != nil {
 		return nil, false, err
 	}

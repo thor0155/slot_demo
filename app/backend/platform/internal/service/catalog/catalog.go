@@ -49,12 +49,13 @@ func (s *Service) Lobby(ctx context.Context, userID uint64) (*model.LobbyView, e
 // Showcase returns what the lobby shows anyone, signed in or not: the listed
 // games and the announcements shown now.
 func (s *Service) Showcase(ctx context.Context) (*model.ShowcaseView, error) {
-	games, err := s.dao.ListGames(s.db(ctx), false)
+	sess := s.db(ctx)
+	games, err := s.dao.ListGames(sess, false)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	anns, err := s.dao.ListAnnouncements(s.db(ctx), &now)
+	anns, err := s.dao.ListAnnouncements(sess, &now)
 	if err != nil {
 		return nil, err
 	}
@@ -240,17 +241,18 @@ func (s *Service) CreateAnnouncement(ctx context.Context, in AnnouncementInput) 
 	now := time.Now()
 	a := &entity.Announcement{Text: in.Text, Sort: in.Sort, StartsAt: in.StartsAt, EndsAt: in.EndsAt,
 		Operator: in.Operator, CreatedAt: now, UpdatedAt: now}
+	sess := s.db(ctx)
 	if in.IdempotencyKey == "" {
-		if err := s.dao.SaveAnnouncement(s.db(ctx), a); err != nil {
+		if err := s.dao.SaveAnnouncement(sess, a); err != nil {
 			return nil, err
 		}
 		return model.NewAnnouncementView(a), nil
 	}
 	a.IdempotencyKey = &in.IdempotencyKey
-	err := s.dao.CreateAnnouncement(s.db(ctx), a)
+	err := s.dao.CreateAnnouncement(sess, a)
 	if errors.Is(err, catalogd.ErrDuplicateKey) {
 		// a retry: the first announcement, if it is the same one
-		first, ferr := s.dao.FindAnnouncementByKey(s.db(ctx), in.IdempotencyKey)
+		first, ferr := s.dao.FindAnnouncementByKey(sess, in.IdempotencyKey)
 		switch {
 		case ferr != nil:
 			return nil, ferr
@@ -272,7 +274,8 @@ func (s *Service) UpdateAnnouncement(ctx context.Context, id uint64, in Announce
 	if err := in.check(); err != nil {
 		return nil, err
 	}
-	a, err := s.dao.FindAnnouncement(s.db(ctx), id)
+	sess := s.db(ctx)
+	a, err := s.dao.FindAnnouncement(sess, id)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +283,7 @@ func (s *Service) UpdateAnnouncement(ctx context.Context, id uint64, in Announce
 		return nil, errorx.Errorf(errorx.ErrorCodeNotFound, "announcement not found")
 	}
 	a.Text, a.Sort, a.StartsAt, a.EndsAt, a.Operator, a.UpdatedAt = in.Text, in.Sort, in.StartsAt, in.EndsAt, in.Operator, time.Now()
-	if err := s.dao.SaveAnnouncement(s.db(ctx), a); err != nil {
+	if err := s.dao.SaveAnnouncement(sess, a); err != nil {
 		return nil, err
 	}
 	return model.NewAnnouncementView(a), nil

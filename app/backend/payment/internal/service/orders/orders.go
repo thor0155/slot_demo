@@ -238,7 +238,8 @@ func (s *Service) settle(ctx context.Context, id uint64, t *Trade) error {
 // would never accept), expires; one it cannot be asked about now is tried
 // again on the next run.
 func (s *Service) ExpireDue(ctx context.Context) {
-	list, err := s.dao.ListPendingBefore(s.db(ctx), s.now().Add(-s.cfg.OrderTTL), expiryBatch)
+	sess := s.db(ctx)
+	list, err := s.dao.ListPendingBefore(sess, s.now().Add(-s.cfg.OrderTTL), expiryBatch)
 	if err != nil {
 		s.logger.Warn("list pending orders", zap.Error(err))
 		return
@@ -263,7 +264,7 @@ func (s *Service) ExpireDue(ctx context.Context) {
 			}
 			continue
 		}
-		if _, err := s.dao.Expire(s.db(ctx), o.ID); err != nil {
+		if _, err := s.dao.Expire(sess, o.ID); err != nil {
 			s.logger.Warn("expire order", zap.Uint64("order", o.ID), zap.Error(err))
 		}
 	}

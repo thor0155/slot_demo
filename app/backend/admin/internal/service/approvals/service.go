@@ -116,7 +116,8 @@ func (s *Service) Ask(ctx context.Context, by members.Actor, id uint64, in membe
 	if err != nil {
 		return nil, err
 	}
-	if r, err := s.requests.FindByKey(s.db(ctx), in.IdempotencyKey); err != nil || r != nil {
+	sess := s.db(ctx)
+	if r, err := s.requests.FindByKey(sess, in.IdempotencyKey); err != nil || r != nil {
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +128,7 @@ func (s *Service) Ask(ctx context.Context, by members.Actor, id uint64, in membe
 		IdempotencyKey: in.IdempotencyKey, Status: entity.RequestPending, RequestedBy: by.Admin.ID,
 		RequestedByEmail: by.Admin.Email, ExpiresAt: now.Add(s.cfg.ApprovalTTL).Truncate(time.Second),
 		CreatedAt: now, UpdatedAt: now}
-	err = s.db(ctx).Transaction(func(tx *gorm.DB) error {
+	err = sess.Transaction(func(tx *gorm.DB) error {
 		if err := s.requests.Create(tx, r); err != nil {
 			return err
 		}
@@ -138,7 +139,7 @@ func (s *Service) Ask(ctx context.Context, by members.Actor, id uint64, in membe
 	})
 	if err != nil {
 		// the same key at the same moment: the other one made it
-		if again, ferr := s.requests.FindByKey(s.db(ctx), in.IdempotencyKey); ferr == nil && again != nil {
+		if again, ferr := s.requests.FindByKey(sess, in.IdempotencyKey); ferr == nil && again != nil {
 			return s.same(again, by, id, in)
 		}
 		return nil, err

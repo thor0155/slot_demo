@@ -90,9 +90,10 @@ func (s *Service) PutIcon(ctx context.Context, provider, code string, data []byt
 // Icon returns a listed game's icon, or nil when the game has none or is
 // hidden (its art is not public before it is listed).
 func (s *Service) Icon(ctx context.Context, code string) (*entity.GameIcon, error) {
-	g, err := s.dao.FindGame(s.db(ctx), code)
+	sess := s.db(ctx)
+	g, err := s.dao.FindGame(sess, code)
 	if err != nil || g == nil || g.Status == entity.GameHidden || g.IconHash == "" {
 		return nil, err
 	}
-	return s.dao.FindIcon(s.db(ctx), code)
+	return s.dao.FindIcon(sess, code)
 }
