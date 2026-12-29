@@ -317,6 +317,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 ## Email
 
 - 開發環境以 **Mailpit** 收信（`http://127.0.0.1:8025` 檢視）。
-- 透過 SMTP 設定切換至真實寄信服務，程式碼不需修改。
+- 透過 SMTP 設定（`SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`）切換至真實寄信服務，程式碼不需修改。
+- **寄送**由 [go-mail](https://github.com/wneessen/go-mail) 負責：以 server 提供的最強機制登入、加上 `Date` 與 `Message-ID` 標頭，請求的 context 結束時就停止。`SMTP_TLS` 決定連線如何加密：`mandatory`（STARTTLS，server 不支援就不寄：這是預設值，所以漏了設定也不會以明文寄出驗證碼或密碼）、`implicit`（一開始就用 TLS，通常是 465 埠）、`opportunistic`（server 支援才用 STARTTLS，中間人可以把它拿掉）或 `none`。Mailpit 不支援 TLS，所以 docker compose、Kubernetes（`deploy/apps/base/auth/deployment.yaml`）與 `go run`（`server.local.yaml`）都設為 `none`；真實寄信服務要用 `mandatory` 或 `implicit`。設定值不認得時，auth 啟動就會失敗。
 - 信件使用玩家帳號的語言 `users.lang`（`en` 或 `zh-TW`）：一開始是註冊時的語言（請求中的 `lang`，沒有時依 `Accept-Language`；任何 `zh*` 都視為繁體中文，其他為英文），之後是玩家登入時選擇的語言（platform-web 的語言切換會送出 `PATCH /me`）。寄給帳號的信不會依觸發它的請求語言：寄給已存在帳號的通知，或任何人申請的重設密碼驗證碼，都使用該帳號自己的語言。
 - 文字放在 `internal/service/mails/locales/en.json` 與 `zh-TW.json`，由 go-i18n 讀取：數值使用 Go template（`{{.Code}}`），需要計數的文字使用 CLDR 複數形式（`{"one": …, "other": …}`）。單元測試會檢查兩個檔案的訊息與佔位符相同。

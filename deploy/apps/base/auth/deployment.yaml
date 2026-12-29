@@ -47,6 +47,10 @@ spec:
                 secretKeyRef:
                   name: redis-secret
                   key: AUTH_REDIS_PASSWORD
+            # Mailpit (deploy/data) speaks no TLS; a real mail server needs
+            # mandatory or implicit
+            - name: SMTP_TLS
+              value: none
           ports:
             - name: http
               containerPort: 8080
