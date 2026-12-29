@@ -85,6 +85,46 @@ Registering a pending email again replaces its password and nickname, so a playe
 3. TOTP enabled → return `{mfa_required: true, mfa_token}` (5 minutes, single use, stored in Redis). If the player's own request to turn TOTP off has come due, this sign-in turns it off instead and returns tokens ([below](#no-authenticator-and-no-recovery-code-turning-totp-off-by-email)).
 4. `POST /login/mfa`: verify the TOTP code (one time step of drift allowed either way; used steps are recorded to prevent replay), or spend a recovery code → return tokens.
 
+A sign-in with TOTP on, from the password to the tokens (a recovery code instead of the app's code: [below](#recovery-codes)):
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant D as MySQL
+    C->>A: POST /login (email, password)
+    A->>D: users by email
+    alt locked, wrong password or unknown email
+        A->>D: bad password: failed_login_count +1 (the 5th locks 15 min)<br/>login_logs = bad_password / locked
+        A-->>C: 401 InvalidCredentials (the same for each)
+    else not verified or banned
+        A-->>C: 403 EmailNotVerified / AccountBanned
+    else TOTP on
+        A->>R: HSET auth:mfa:{mfa_token} uid, n=0 (5 min)
+        A-->>C: 200 {mfa_required, mfa_token}
+    end
+    C->>A: POST /login/mfa (mfa_token, code)
+    A->>R: auth:mfa:{mfa_token} n +1 (Lua)
+    alt token unknown, expired or past 5 attempts
+        A-->>C: 401 InvalidToken (sign in again)
+    end
+    A->>R: INCR auth:totp_fail:{uid} (before checking, 15 min from the first)
+    alt past 5 failures
+        A-->>C: 429 TooManyRequests
+    end
+    A->>A: open the sealed secret<br/>VerifyTOTP: the current step, or one before or after
+    A->>R: SET NX auth:totp_used:{uid}:{step} (90 s)
+    alt wrong code, or its step used already (a replay)
+        A->>D: login_logs = mfa_failed
+        A-->>C: 400 InvalidOTP (try again with the same mfa_token)
+    else right and fresh
+        A->>R: DEL auth:totp_fail:{uid}, DEL auth:mfa:{mfa_token}
+        A->>D: one transaction: last_login_*, failed_login_count = 0,<br/>login_logs = success, refresh token
+        A-->>C: 200 {tokens}
+    end
+```
+
 ### Recovery codes
 
 - Enabling TOTP issues 10 codes, returned once in `recovery_codes` and never again. Each is 80 random bits in Crockford base32, shown as `xxxx-xxxx-xxxx-xxxx`; input ignores case, dashes and spaces, and reads O as 0 and I/L as 1.
