@@ -64,7 +64,8 @@ sequenceDiagram
     participant M as Mailpit/SMTP
     C->>A: POST /register
     A->>A: create users (status=pending)<br/>generate a 6-digit code
-    A->>R: SET auth:verify:{email} (hash, 10 min)
+    A->>R: SET NX auth:verify_cd:register:{email} (60 s cooldown)
+    A->>R: HSET auth:verify:register:{email} (hash, attempts, 10 min)
     A->>M: send mail
     A-->>C: 202
     C->>A: POST /register/verify (email, password, code)
@@ -281,6 +282,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | `auth:verify:{purpose}:{email}` | Code hash and attempt count (purpose: register / reset) | 10 minutes |
 | `auth:verify_cd:{purpose}:{email}` | Resend cooldown | 60 seconds |
 | `auth:mfa:{mfa_token}` | Pending second step | 5 minutes |
+| `auth:totp_setup:{uid}` | The new TOTP secret (sealed) between `/me/totp/setup` and `/me/totp/enable` | 10 minutes |
 | `auth:totp_used:{uid}:{step}` | TOTP replay protection | 90 seconds |
 | `auth:totp_reenroll:{uid}` | The re-enroll window of a recovery-code sign-in: the SHA-256 of its token | 30 minutes (`auth.totpReenrollWindow`) |
 | `auth:totp_fail:{uid}` | TOTP attempts since the last success (counted before checking, so concurrent requests cannot bypass the limit) | 15 minutes from the first attempt |

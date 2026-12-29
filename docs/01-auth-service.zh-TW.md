@@ -64,7 +64,8 @@ sequenceDiagram
     participant M as Mailpit/SMTP
     C->>A: POST /register
     A->>A: 建立 users（status=pending）<br/>產生 6 位數驗證碼
-    A->>R: SET auth:verify:{email}（hash，10 分鐘）
+    A->>R: SET NX auth:verify_cd:register:{email}（冷卻 60 秒）
+    A->>R: HSET auth:verify:register:{email}（hash、嘗試次數，10 分鐘）
     A->>M: 寄信
     A-->>C: 202
     C->>A: POST /register/verify（email、password、code）
@@ -281,6 +282,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | `auth:verify:{purpose}:{email}` | 驗證碼雜湊與嘗試次數（purpose：register / reset） | 10 分鐘 |
 | `auth:verify_cd:{purpose}:{email}` | 重寄冷卻 | 60 秒 |
 | `auth:mfa:{mfa_token}` | 第二步驟暫存 | 5 分鐘 |
+| `auth:totp_setup:{uid}` | `/me/totp/setup` 到 `/me/totp/enable` 之間的新 TOTP secret（加密） | 10 分鐘 |
 | `auth:totp_used:{uid}:{step}` | TOTP 防重放 | 90 秒 |
 | `auth:totp_reenroll:{uid}` | 以救援碼登入後的更換驗證器時間窗口：token 的 SHA-256 | 30 分鐘（`auth.totpReenrollWindow`） |
 | `auth:totp_fail:{uid}` | 上次成功以來的 TOTP 嘗試次數（比對前先計數，並發請求也無法繞過上限） | 從第一次嘗試起 15 分鐘 |
