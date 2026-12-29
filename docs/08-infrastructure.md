@@ -206,7 +206,7 @@ Development JWT key pairs (auth, admin, game sessions) are generated into `.secr
 
 ## Kubernetes
 
-A local cluster (Docker Desktop's kind), in the Kustomize layout of `k8s_training`. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers, the GatewayClass) carry the `slot-demo` name or prefix, so another project on the same cluster is never touched. cert-manager, Envoy Gateway, External Secrets Operator and the monitoring stack are shared cluster add-ons, never removed with the project.
+A local cluster (Docker Desktop's kind), with Kustomize: each part of `deploy/` has a base and a `local` overlay. Everything of the project lives in the **`slot-demo` namespace**; the few cluster-scoped objects (the ClusterIssuers, the GatewayClass) carry the `slot-demo` name or prefix, so another project on the same cluster is never touched. cert-manager, Envoy Gateway, External Secrets Operator and the monitoring stack are shared cluster add-ons, never removed with the project.
 
 ```
 deploy/

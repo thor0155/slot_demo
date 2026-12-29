@@ -4,7 +4,7 @@ English | [繁體中文](00-overview.zh-TW.md)
 
 ## Goals
 
-Build a complete slot game platform demo on top of the engineering skeleton of `k8s_training` (Go with wire DI and lifecycle, the realtime framework, docker-compose, Kustomize):
+Build a complete slot game platform demo, on Go with wire DI and the lifecycle and realtime framework of [go-framework](https://github.com/thor0155/go-framework), docker-compose and Kustomize:
 
 - **Game client**: a Cocos Creator web game, the slot game only; the platform site opens it in an iframe.
 - **Admin web**: React, for managing members, watching play activity and looking up bets and wallets.
@@ -54,7 +54,7 @@ flowchart TB
     payment --> paymentdb
     platform --> platformdb
     platform -- "outbox → publish" --> nats
-    auth & game & payment & admin --> redis
+    auth & game & payment & admin & platform --> redis
 ```
 
 ## Services and responsibilities
@@ -141,9 +141,13 @@ slot_demo/
 └── resources/taskfiles/       # Task includes
 ```
 
-## Why no MongoDB
+## Data stores
 
-`k8s_training` stores chat messages in MongoDB. In this project, ledger entries must be written in the same transaction as the wallet, and rounds in the same transaction as the player's feature state and the outbox, so everything lives in MySQL. The `rounds` table (with the result JSON and indexes) is the source for round history, and live statistics use Redis. If bet volume ever grows to need analytical storage, round records can be synced to a system such as ClickHouse through outbox events. The go-framework library still supports MongoDB.
+Each service owns its data and reaches no one else's. MySQL is one server with a database and an account per service (`auth_db`, `game_db` and so on). Redis is one shared instance too, with an ACL user per service that reaches only the keys under its own prefix (`auth:`, `game:` and so on) and none of the commands that list or wipe every key ([08-infrastructure.md](08-infrastructure.md#redis-users)). So a compromised service cannot read or change another's sessions or rate limits.
+
+- **What is shared** is the instance, not the data: a Redis outage stops every service, one service's load or memory slows the others, and they cannot have their own eviction policy or scale apart. For a demo on one machine that trade is worth it.
+- **One exception**: game, payment and platform read `auth:tv:*`, auth's token versions, so a blocked player's access token stops working at once ([01-auth-service.md](01-auth-service.md)). It is read-only, and keeps a check that runs on every request free of a call to auth; done strictly, auth would publish the versions as events or serve them over its API.
+- **In production** each service, or at least the critical ones such as auth and game, would get its own Redis (often a managed one), and the `auth:tv` read would become an event or an API call.
 
 ## Technology choices
 

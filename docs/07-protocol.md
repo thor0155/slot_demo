@@ -143,7 +143,7 @@ The internal service-to-service APIs are gRPC only. Phase 7 moved them from HTTP
 
 ## WebSocket realtime protocol
 
-Uses the realtime framework and binary frame format of `k8s_training` (header + opcode + msgpack payload), with the transport set to WebSocket.
+Uses go-framework's realtime framework and its binary frame format (header + opcode + msgpack payload), with the transport set to WebSocket.
 
 ### Connection flow
 
