@@ -15,6 +15,9 @@ configMapGenerator:
       # the pod CIDR of Docker Desktop's kind (kubectl get nodes -o
       # jsonpath='{.items[*].spec.podCIDR}' shows a node's part of it)
       - HTTP_TRUSTED_PROXIES=10.244.0.0/16
+      # auth mails through Mailpit (deploy/data), which speaks no TLS; base
+      # keeps auth's default, mandatory, for an overlay with a real mail server
+      - SMTP_TLS=none
 
 patches:
   - target: { kind: Gateway, name: slot-demo }

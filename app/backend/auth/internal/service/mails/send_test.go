@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,25 +20,60 @@ import (
 	"go.uber.org/zap"
 )
 
-// mailpit starts the development inbox, which speaks no TLS, and returns
-// its SMTP port and its API's base URL.
+// The development inbox, which speaks no TLS: one container for the
+// package, started by the first test that needs it (testenv has no Mailpit).
+var (
+	mailpitOnce sync.Once
+	mailpitC    testcontainers.Container
+	mailpitPort int
+	mailpitAPI  string
+	mailpitErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if mailpitC != nil {
+		_ = mailpitC.Terminate(context.Background())
+	}
+	os.Exit(code)
+}
+
+// mailpit returns the SMTP port and the API's base URL of the inbox, emptied.
+// Like testenv's containers, it skips with -short or without Docker.
 func mailpit(t *testing.T) (int, string) {
 	t.Helper()
-	ctx := context.Background()
-	c, err := testcontainers.Run(ctx, "axllent/mailpit:v1.35",
-		testcontainers.WithExposedPorts("1025/tcp", "8025/tcp"),
-		testcontainers.WithWaitStrategy(wait.ForHTTP("/livez").WithPort("8025/tcp").WithStartupTimeout(time.Minute)))
-	testcontainers.CleanupContainer(t, c)
+	if testing.Short() {
+		t.Skip("integration test skipped in -short mode")
+	}
+	testcontainers.SkipIfProviderIsNotHealthy(t)
+	mailpitOnce.Do(func() {
+		ctx := context.Background()
+		mailpitC, mailpitErr = testcontainers.Run(ctx, "axllent/mailpit:v1.35",
+			testcontainers.WithExposedPorts("1025/tcp", "8025/tcp"),
+			testcontainers.WithWaitStrategy(wait.ForHTTP("/livez").WithPort("8025/tcp").WithStartupTimeout(time.Minute)))
+		if mailpitErr != nil {
+			return
+		}
+		var smtp, port string
+		if smtp, mailpitErr = mailpitC.PortEndpoint(ctx, "1025/tcp", ""); mailpitErr != nil {
+			return
+		}
+		if _, port, mailpitErr = net.SplitHostPort(smtp); mailpitErr != nil {
+			return
+		}
+		if mailpitPort, mailpitErr = strconv.Atoi(port); mailpitErr != nil {
+			return
+		}
+		mailpitAPI, mailpitErr = mailpitC.PortEndpoint(ctx, "8025/tcp", "http")
+	})
+	require.NoError(t, mailpitErr)
+	req, err := http.NewRequest(http.MethodDelete, mailpitAPI+"/api/v1/messages", nil)
 	require.NoError(t, err)
-	smtp, err := c.PortEndpoint(ctx, "1025/tcp", "")
+	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	_, port, err := net.SplitHostPort(smtp)
-	require.NoError(t, err)
-	n, err := strconv.Atoi(port)
-	require.NoError(t, err)
-	api, err := c.PortEndpoint(ctx, "8025/tcp", "http")
-	require.NoError(t, err)
-	return n, api
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "empty the inbox")
+	return mailpitPort, mailpitAPI
 }
 
 func getJSON(t *testing.T, url string, v any) {
