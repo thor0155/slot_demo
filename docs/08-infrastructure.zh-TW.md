@@ -206,7 +206,7 @@ app/backend/
 
 ## Kubernetes
 
-本機叢集（Docker Desktop 的 kind），沿用 `k8s_training` 的 Kustomize 結構。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer、GatewayClass）都以 `slot-demo` 命名或加上前綴，不會動到同一叢集上的其他專案。cert-manager、Envoy Gateway、External Secrets Operator 與監控 stack 是共用的叢集元件，移除專案時不會一併移除。
+本機叢集（Docker Desktop 的 kind），以 Kustomize 管理：`deploy/` 的每個部分都有一個 base 和一個 `local` overlay。專案的所有資源都在 **`slot-demo` namespace**；少數 cluster 層級的物件（ClusterIssuer、GatewayClass）都以 `slot-demo` 命名或加上前綴，不會動到同一叢集上的其他專案。cert-manager、Envoy Gateway、External Secrets Operator 與監控 stack 是共用的叢集元件，移除專案時不會一併移除。
 
 ```
 deploy/

@@ -143,7 +143,7 @@
 
 ## WebSocket 即時協定
 
-沿用 `k8s_training` 的 realtime 框架與二進位 frame 格式（header + opcode + msgpack payload），傳輸層設定為 WebSocket。
+使用 go-framework 的 realtime 框架與其二進位 frame 格式（header + opcode + msgpack payload），傳輸層設定為 WebSocket。
 
 ### 連線流程
 

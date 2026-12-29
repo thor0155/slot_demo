@@ -4,7 +4,7 @@
 
 ## 目標
 
-以 `k8s_training` 的工程骨架（Go + wire DI + lifecycle、realtime 框架、docker-compose、Kustomize）為基礎，建構一套完整的 Slot 遊戲平台示範：
+以 Go + wire DI、[go-framework](https://github.com/thor0155/go-framework) 的 lifecycle 與 realtime 框架、docker-compose、Kustomize，建構一套完整的 Slot 遊戲平台示範：
 
 - **遊戲客戶端**：Cocos Creator 網頁遊戲，只負責 Slot 遊戲，由平台網站以 iframe 開啟。
 - **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。
@@ -54,7 +54,7 @@ flowchart TB
     payment --> paymentdb
     platform --> platformdb
     platform -- "outbox → publish" --> nats
-    auth & game & payment & admin --> redis
+    auth & game & payment & admin & platform --> redis
 ```
 
 ## 服務切分與職責
@@ -141,9 +141,13 @@ slot_demo/
 └── resources/taskfiles/       # Task 子任務
 ```
 
-## 為什麼不用 MongoDB
+## 資料儲存
 
-`k8s_training` 用 MongoDB 存聊天訊息；本專案的帳變需要和錢包在同一個交易中寫入，局紀錄則要和玩家的 Free Spin 狀態及 outbox 在同一個交易中寫入，因此全部放在 MySQL。局紀錄以 `rounds` 資料表（含結果 JSON 與索引）作為查詢來源，即時統計使用 Redis。若日後下注量大到需要分析型儲存，再以 outbox 事件把局紀錄同步到 ClickHouse 等系統。go-framework 仍保留 MongoDB 支援。
+每個服務擁有自己的資料，碰不到別人的。MySQL 是一台 server，每個服務一個資料庫、一個帳號（`auth_db`、`game_db` 等）。Redis 也是共用一個實例，每個服務一個 ACL 使用者，只能存取自己前綴底下的 key（`auth:`、`game:` 等），也不能用列出或清除所有 key 的指令（[08-infrastructure.zh-TW.md](08-infrastructure.zh-TW.md#redis-使用者)）。因此一個服務被入侵，也讀不到、改不了其他服務的 session 與限流資料。
+
+- **共用的是實例，不是資料**：Redis 故障時所有服務一起受影響，一個服務的負載或記憶體用量會拖慢其他服務，也無法各自設定淘汰策略或分開擴充。對單機的 demo 來說，這個取捨值得。
+- **唯一的例外**：game、payment、platform 會讀 `auth:tv:*`，也就是 auth 的 token 版本，讓被封鎖的玩家的 Access Token 立即失效（[01-auth-service.zh-TW.md](01-auth-service.zh-TW.md)）。它是唯讀的，讓每次請求都要做的檢查不必呼叫 auth；嚴格來說，應由 auth 以事件發布或透過 API 提供。
+- **正式環境**會讓每個服務，或至少 auth、game 等關鍵服務，各用一個 Redis（常是雲端託管的），`auth:tv` 的讀取也改為事件或 API 呼叫。
 
 ## 技術選型
 
