@@ -11,6 +11,9 @@ type Config struct {
 	Issuer     string        `mapstructure:"issuer"`
 	AccessTTL  time.Duration `mapstructure:"accessTTL"`
 	RefreshTTL time.Duration `mapstructure:"refreshTTL"`
+	// SessionMaxAge is how long a sign-in lasts at most, however often its
+	// refresh token is rotated (0: no limit). RefreshTTL is the idle limit.
+	SessionMaxAge time.Duration `mapstructure:"sessionMaxAge"`
 
 	JWTPrivateKeyFile string `mapstructure:"jwtPrivateKeyFile"`
 	JWTPublicKeyFile  string `mapstructure:"jwtPublicKeyFile"`
@@ -51,6 +54,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		Issuer:              "slotdemo-auth",
 		AccessTTL:           15 * time.Minute,
 		RefreshTTL:          7 * 24 * time.Hour,
+		SessionMaxAge:       30 * 24 * time.Hour,
 		TOTPIssuer:          "SlotDemo",
 		VerifyCodeTTL:       10 * time.Minute,
 		ResendCooldown:      60 * time.Second,

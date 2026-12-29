@@ -31,16 +31,19 @@ type User struct {
 func (*User) TableName() string { return "users" }
 
 type RefreshToken struct {
-	ID         uint64
-	UserID     uint64
-	FamilyID   string
-	TokenHash  []byte
-	ExpiresAt  time.Time
-	RevokedAt  *time.Time
-	ReplacedBy *uint64
-	UserAgent  string
-	IP         string `gorm:"column:ip"`
-	CreatedAt  time.Time
+	ID        uint64
+	UserID    uint64
+	FamilyID  string
+	TokenHash []byte
+	ExpiresAt time.Time
+	// SessionExpiresAt is when the family's session ends, however often it
+	// is rotated: ExpiresAt never passes it. Nil: no limit.
+	SessionExpiresAt *time.Time
+	RevokedAt        *time.Time
+	ReplacedBy       *uint64
+	UserAgent        string
+	IP               string `gorm:"column:ip"`
+	CreatedAt        time.Time
 }
 
 func (*RefreshToken) TableName() string { return "refresh_tokens" }

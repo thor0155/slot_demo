@@ -63,7 +63,8 @@ servers:
 auth:
   issuer: ${AUTH_ISSUER:slotdemo-auth}
   accessTTL: ${AUTH_ACCESS_TTL:15m}
-  refreshTTL: ${AUTH_REFRESH_TTL:168h}
+  refreshTTL: ${AUTH_REFRESH_TTL:168h} # idle limit: each refresh starts it again
+  sessionMaxAge: ${AUTH_SESSION_MAX_AGE:720h} # a sign-in lasts 30 days at most, refreshed or not
   # secrets are files (mounted Secret / .secrets in development)
   jwtPrivateKeyFile: ${AUTH_JWT_PRIVATE_KEY_FILE:/secrets/auth-jwt.key}
   jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:/secrets/auth-jwt.pub}
