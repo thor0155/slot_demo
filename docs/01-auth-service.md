@@ -65,7 +65,7 @@ sequenceDiagram
     C->>A: POST /register
     A->>A: create users (status=pending)<br/>generate a 6-digit code
     A->>R: SET NX auth:verify_cd:register:{email} (60 s cooldown)
-    A->>R: SET auth:verify:register:{email} (hash, attempts, 10 min)
+    A->>R: HSET auth:verify:register:{email} (hash, attempts, 10 min)
     A->>M: send mail
     A-->>C: 202
     C->>A: POST /register/verify (email, password, code)

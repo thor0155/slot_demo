@@ -65,7 +65,7 @@ sequenceDiagram
     C->>A: POST /register
     A->>A: 建立 users（status=pending）<br/>產生 6 位數驗證碼
     A->>R: SET NX auth:verify_cd:register:{email}（冷卻 60 秒）
-    A->>R: SET auth:verify:register:{email}（hash、嘗試次數，10 分鐘）
+    A->>R: HSET auth:verify:register:{email}（hash、嘗試次數，10 分鐘）
     A->>M: 寄信
     A-->>C: 202
     C->>A: POST /register/verify（email、password、code）
