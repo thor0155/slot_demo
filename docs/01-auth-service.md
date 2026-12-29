@@ -13,7 +13,7 @@ Owns the whole lifecycle of a player's identity: registration → email verifica
 | Login | Email + password; if TOTP is enabled, a second step is required |
 | TOTP two-factor authentication | RFC 6238 (Google Authenticator and similar), optional for players |
 | Recovery codes | 10 single-use codes issued with TOTP, for a lost authenticator ([below](#recovery-codes)) |
-| Tokens | Access token (15 minutes) + refresh token (7 days, rotated) |
+| Tokens | Access token (15 minutes) + refresh token (rotated; a sign-in ends after 7 days idle or 30 days in all, whichever comes first) |
 | Forgot password | Reset the password with an email code; all tokens are revoked afterwards |
 | Profile | View/change nickname and the language of the mails, change password |
 | Account status | `pending` / `active` / `banned` (set by admin through the internal gRPC API) |
@@ -239,6 +239,7 @@ sequenceDiagram
 ### Refresh token rotation and reuse detection
 
 - Every refresh invalidates the old token and issues a new one in the same `family_id`.
+- **Two limits, whichever comes first.** Each new token expires 7 days after it is issued (`auth.refreshTTL`), so a player idle for 7 days signs in again; a player who keeps refreshing would otherwise stay signed in for ever. So a sign-in also ends 30 days after it began (`auth.sessionMaxAge`, `AUTH_SESSION_MAX_AGE`; `0` turns it off), however often it is refreshed: the first token sets the family's `session_expires_at`, every rotation copies it, and no token expires after it. After that the refresh answers `401 InvalidToken`, and the player signs in again with the password (and TOTP). This bounds how long a stolen refresh token, or a sign-in left on another computer, stays usable.
 - If an **already invalidated** refresh token arrives (a sign it may have been stolen), the whole family is revoked immediately and the player must log in again.
 - The database stores only the SHA-256 hash of refresh tokens.
 
@@ -267,7 +268,7 @@ The access token is a JWT signed with **Ed25519 (EdDSA)**:
 | Table | Main columns |
 |---|---|
 | `users` | id, email (unique), password_hash, nickname, lang, status, totp_secret_enc, totp_enabled, token_version, failed_login_count, locked_until, last_login_at, last_login_ip, created_at |
-| `refresh_tokens` | id, user_id, family_id, token_hash (unique), expires_at, revoked_at, replaced_by, user_agent, ip, created_at |
+| `refresh_tokens` | id, user_id, family_id, token_hash (unique), expires_at, session_expires_at, revoked_at, replaced_by, user_agent, ip, created_at |
 | `totp_recovery_codes` | id, user_id, code_hash (SHA-256; unique with user_id), used_at, created_at |
 | `totp_resets` | idempotency_key (primary key), user_id, created_at: support TOTP resets, for a retry |
 | `totp_reset_requests` | id, user_id, status (pending/cancelled/done), due_at, ip, created_at, updated_at: the players' own requests to turn TOTP off |

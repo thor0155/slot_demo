@@ -13,7 +13,7 @@
 | 登入 | Email + 密碼；若啟用 TOTP，需再完成第二步驟 |
 | TOTP 兩步驟驗證 | RFC 6238（Google Authenticator 等），玩家可選擇啟用 |
 | 救援碼 | 啟用 TOTP 時發出 10 組只能用一次的救援碼，供遺失驗證器時使用（[見下文](#救援碼)） |
-| Token | Access Token（15 分鐘）+ Refresh Token（7 天，輪替） |
+| Token | Access Token（15 分鐘）+ Refresh Token（輪替；閒置 7 天或登入滿 30 天，先到者為準，就要重新登入） |
 | 忘記密碼 | Email 驗證碼重設密碼，重設後撤銷所有 Token |
 | 個人資料 | 查詢/修改暱稱與信件語言、修改密碼 |
 | 帳號狀態 | `pending` / `active` / `banned`（由 admin 透過內部 gRPC API 設定） |
@@ -239,6 +239,7 @@ sequenceDiagram
 ### Refresh Token 輪替與重用偵測
 
 - 每次 refresh 都會作廢舊 Token、簽發新 Token，同屬一個 `family_id`。
+- **兩個期限，先到者為準。** 每個新 Token 從簽發起 7 天到期（`auth.refreshTTL`），所以閒置 7 天的玩家要重新登入；但一直在換發的玩家，原本可以永遠不用重新登入。因此登入也會在開始後 30 天結束（`auth.sessionMaxAge`、`AUTH_SESSION_MAX_AGE`；設為 `0` 則不限制），不論換發多少次：第一個 Token 決定 family 的 `session_expires_at`，每次輪替都沿用，任何 Token 的到期時間都不會超過它。之後 refresh 回 `401 InvalidToken`，玩家要以密碼（與 TOTP）重新登入。這限制了被偷的 Refresh Token，或忘在別台電腦上的登入，最多能用多久。
 - 若收到**已作廢**的 Refresh Token（代表可能被竊），立即撤銷整個 family，強制重新登入。
 - 資料庫只儲存 Refresh Token 的 SHA-256 雜湊。
 
@@ -267,7 +268,7 @@ Access Token 為 JWT，使用 **Ed25519（EdDSA）** 簽章：
 | 資料表 | 主要欄位 |
 |---|---|
 | `users` | id、email（unique）、password_hash、nickname、lang、status、totp_secret_enc、totp_enabled、token_version、failed_login_count、locked_until、last_login_at、last_login_ip、created_at |
-| `refresh_tokens` | id、user_id、family_id、token_hash（unique）、expires_at、revoked_at、replaced_by、user_agent、ip、created_at |
+| `refresh_tokens` | id、user_id、family_id、token_hash（unique）、expires_at、session_expires_at、revoked_at、replaced_by、user_agent、ip、created_at |
 | `totp_recovery_codes` | id、user_id、code_hash（SHA-256；與 user_id 組成 unique）、used_at、created_at |
 | `totp_resets` | idempotency_key（主鍵）、user_id、created_at：客服重設 TOTP 的紀錄，供重試使用 |
 | `totp_reset_requests` | id、user_id、status（pending/cancelled/done）、due_at、ip、created_at、updated_at：玩家自己申請關閉 TOTP 的紀錄 |

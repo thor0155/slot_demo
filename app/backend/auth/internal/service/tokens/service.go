@@ -40,29 +40,39 @@ func hashToken(raw string) []byte { return security.SHA256(raw) }
 
 // Issue creates a refresh token row (new family) and an access token for u.
 func (s *Service) Issue(ctx context.Context, tx *gorm.DB, u *entity.User, meta model.ClientMeta) (*model.TokenPair, error) {
-	pair, _, err := s.issue(ctx, tx, u, meta, "")
+	family, err := security.RandomToken(16)
+	if err != nil {
+		return nil, err
+	}
+	var sessionEnd *time.Time
+	if s.cfg.SessionMaxAge > 0 {
+		end := time.Now().Add(s.cfg.SessionMaxAge)
+		sessionEnd = &end
+	}
+	pair, _, err := s.issue(ctx, tx, u, meta, family, sessionEnd)
 	return pair, err
 }
 
-func (s *Service) issue(ctx context.Context, tx *gorm.DB, u *entity.User, meta model.ClientMeta, familyID string) (*model.TokenPair, uint64, error) {
-	if familyID == "" {
-		f, err := security.RandomToken(16)
-		if err != nil {
-			return nil, 0, err
-		}
-		familyID = f
-	}
+// issue adds a token to the family. It expires RefreshTTL from now, or at the
+// end of the session if that comes first.
+func (s *Service) issue(ctx context.Context, tx *gorm.DB, u *entity.User, meta model.ClientMeta,
+	familyID string, sessionEnd *time.Time) (*model.TokenPair, uint64, error) {
 	raw, err := security.RandomToken(32)
 	if err != nil {
 		return nil, 0, err
 	}
+	expires := time.Now().Add(s.cfg.RefreshTTL)
+	if sessionEnd != nil && sessionEnd.Before(expires) {
+		expires = *sessionEnd
+	}
 	row := &entity.RefreshToken{
-		UserID:    u.ID,
-		FamilyID:  familyID,
-		TokenHash: hashToken(raw),
-		ExpiresAt: time.Now().Add(s.cfg.RefreshTTL),
-		UserAgent: meta.UserAgent,
-		IP:        meta.IP,
+		UserID:           u.ID,
+		FamilyID:         familyID,
+		TokenHash:        hashToken(raw),
+		ExpiresAt:        expires,
+		SessionExpiresAt: sessionEnd,
+		UserAgent:        meta.UserAgent,
+		IP:               meta.IP,
 	}
 	if err := s.tokens.Create(tx, row); err != nil {
 		return nil, 0, err
@@ -103,7 +113,9 @@ func (s *Service) Refresh(ctx context.Context, raw string, meta model.ClientMeta
 			reused = true
 			return s.tokens.RevokeFamily(tx, t.FamilyID, now)
 		}
-		if now.After(t.ExpiresAt) {
+		// ExpiresAt never passes the session's end; the end is checked too,
+		// whatever wrote the row
+		if now.After(t.ExpiresAt) || (t.SessionExpiresAt != nil && now.After(*t.SessionExpiresAt)) {
 			return errorx.InvalidTokenError
 		}
 		u, err := s.users.FindByID(tx, t.UserID)
@@ -114,7 +126,7 @@ func (s *Service) Refresh(ctx context.Context, raw string, meta model.ClientMeta
 			return errorx.InvalidTokenError
 		}
 		var newID uint64
-		pair, newID, err = s.issue(ctx, tx, u, meta, t.FamilyID)
+		pair, newID, err = s.issue(ctx, tx, u, meta, t.FamilyID, t.SessionExpiresAt)
 		if err != nil {
 			return err
 		}
