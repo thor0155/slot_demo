@@ -16,7 +16,7 @@ import (
 )
 
 func newTestMailer(t *testing.T) *SMTPMailer {
-	m, err := NewMailer(&config.Config{}, zap.NewNop())
+	m, err := NewMailer(&config.Config{SMTP: config.SMTPConfig{From: "SlotDemo <noreply@slotdemo.local>"}}, zap.NewNop())
 	require.NoError(t, err)
 	return m
 }

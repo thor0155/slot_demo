@@ -87,6 +87,9 @@ auth:
     password: ${SMTP_PASSWORD:}
     from: ${SMTP_FROM:SlotDemo <noreply@slotdemo.local>}
     timeout: ${SMTP_TIMEOUT:10s}
+    # mandatory (the default), opportunistic, implicit or none; compose and
+    # Kubernetes set none for Mailpit
+    tls: ${SMTP_TLS:mandatory}
 
 log:
   level: ${LOG_LEVEL:info}

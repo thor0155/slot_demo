@@ -115,6 +115,7 @@ services:
       DB_MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_pw}
       DB_REDIS_PASSWORD: ${AUTH_REDIS_PASSWORD:-auth_redis_dev_pw}
       AUTH_RATE_LIMIT_MULTIPLIER: ${AUTH_RATE_LIMIT_MULTIPLIER:-20} # development only
+      SMTP_TLS: none # Mailpit speaks no TLS
       GRPC_REFLECTION: "true" # grpcurl, development only
     volumes: [*secrets-volume]
     # gRPC (internal APIs) on 127.0.0.1 only: for the e2e suites and grpcurl
