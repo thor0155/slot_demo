@@ -4,19 +4,14 @@
 package mails
 
 import (
-	"bytes"
 	"context"
-	"fmt"
-	"mime"
-	"net"
 	"net/mail"
-	"net/smtp"
-	"strconv"
 	"time"
 
 	"slotdemo/auth/internal/config"
 
 	"github.com/cockroachdb/errors"
+	gomail "github.com/wneessen/go-mail"
 	"go.uber.org/zap"
 )
 
@@ -44,9 +39,10 @@ type Sender interface {
 }
 
 type SMTPMailer struct {
-	cfg    config.SMTPConfig
-	texts  *texts
-	logger *zap.Logger
+	cfg     config.SMTPConfig
+	options []gomail.Option
+	texts   *texts
+	logger  *zap.Logger
 }
 
 func NewMailer(cfg *config.Config, logger *zap.Logger) (*SMTPMailer, error) {
@@ -54,7 +50,14 @@ func NewMailer(cfg *config.Config, logger *zap.Logger) (*SMTPMailer, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "load mail texts")
 	}
-	return &SMTPMailer{cfg: cfg.SMTP, texts: t, logger: logger.Named("mailer")}, nil
+	if _, err := mail.ParseAddress(cfg.SMTP.From); err != nil {
+		return nil, errors.Wrapf(err, "invalid smtp from %q", cfg.SMTP.From)
+	}
+	opts, err := clientOptions(cfg.SMTP)
+	if err != nil {
+		return nil, err
+	}
+	return &SMTPMailer{cfg: cfg.SMTP, options: opts, texts: t, logger: logger.Named("mailer")}, nil
 }
 
 func (m *SMTPMailer) SendVerifyCode(ctx context.Context, to, lang, code string, ttl time.Duration) error {
@@ -121,55 +124,49 @@ func (m *SMTPMailer) compose(lang, kind, body string, data map[string]any, count
 	return subject, text, nil
 }
 
+// send hands the mail to the SMTP server (github.com/wneessen/go-mail, which
+// adds Date and Message-ID), within ctx. A client per mail: a go-mail
+// Client holds its connection's state.
 func (m *SMTPMailer) send(ctx context.Context, to, subject, body string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	addr := net.JoinHostPort(m.cfg.Host, strconv.Itoa(m.cfg.Port))
-	conn, err := net.DialTimeout("tcp", addr, m.cfg.Timeout)
-	if err != nil {
-		return errors.Wrapf(err, "dial smtp %s", addr)
-	}
-	_ = conn.SetDeadline(time.Now().Add(m.cfg.Timeout))
-	c, err := smtp.NewClient(conn, m.cfg.Host)
-	if err != nil {
-		conn.Close()
-		return errors.WithStack(err)
-	}
-	defer c.Close()
-
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(nil); err != nil {
-			return errors.WithStack(err)
-		}
-	}
-	if m.cfg.Username != "" {
-		if err := c.Auth(smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, m.cfg.Host)); err != nil {
-			return errors.WithStack(err)
-		}
-	}
-	from, err := mail.ParseAddress(m.cfg.From)
-	if err != nil {
+	msg := gomail.NewMsg()
+	if err := msg.From(m.cfg.From); err != nil {
 		return errors.Wrapf(err, "invalid smtp from %q", m.cfg.From)
 	}
-	if err := c.Mail(from.Address); err != nil {
+	if err := msg.To(to); err != nil {
 		return errors.WithStack(err)
 	}
-	if err := c.Rcpt(to); err != nil {
-		return errors.WithStack(err)
-	}
-	w, err := c.Data()
+	msg.Subject(subject)
+	msg.SetBodyString(gomail.TypeTextPlain, body)
+	c, err := gomail.NewClient(m.cfg.Host, m.options...)
 	if err != nil {
 		return errors.WithStack(err)
 	}
-	var msg bytes.Buffer
-	fmt.Fprintf(&msg, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n", from.String(), to, mime.QEncoding.Encode("UTF-8", subject))
-	fmt.Fprintf(&msg, "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s", body)
-	if _, err := w.Write(msg.Bytes()); err != nil {
-		return errors.WithStack(err)
+	if err := c.DialAndSendWithContext(ctx, msg); err != nil {
+		return errors.Wrapf(err, "send mail through %s:%d", m.cfg.Host, m.cfg.Port)
 	}
-	if err := w.Close(); err != nil {
-		return errors.WithStack(err)
+	return nil
+}
+
+// clientOptions turns the config into go-mail's options; an unknown TLS
+// setting fails at start, not at the first mail.
+func clientOptions(cfg config.SMTPConfig) ([]gomail.Option, error) {
+	opts := []gomail.Option{gomail.WithPort(cfg.Port), gomail.WithTimeout(cfg.Timeout)}
+	switch cfg.TLS {
+	case "", "mandatory":
+		opts = append(opts, gomail.WithTLSPolicy(gomail.TLSMandatory))
+	case "opportunistic":
+		opts = append(opts, gomail.WithTLSPolicy(gomail.TLSOpportunistic))
+	case "implicit":
+		opts = append(opts, gomail.WithSSL())
+	case "none":
+		opts = append(opts, gomail.WithTLSPolicy(gomail.NoTLS))
+	default:
+		return nil, errors.Newf("smtp tls %q: want mandatory, opportunistic, implicit or none", cfg.TLS)
 	}
-	return errors.WithStack(c.Quit())
+	if cfg.Username != "" {
+		// the strongest mechanism the server offers
+		opts = append(opts, gomail.WithSMTPAuth(gomail.SMTPAuthAutoDiscover),
+			gomail.WithUsername(cfg.Username), gomail.WithPassword(cfg.Password))
+	}
+	return opts, nil
 }

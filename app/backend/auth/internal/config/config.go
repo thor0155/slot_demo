@@ -47,6 +47,10 @@ type SMTPConfig struct {
 	Password string        `mapstructure:"password"`
 	From     string        `mapstructure:"from"`
 	Timeout  time.Duration `mapstructure:"timeout"`
+	// TLS is how the connection is encrypted: mandatory (STARTTLS, or no
+	// mail; the default), opportunistic (STARTTLS when offered), implicit
+	// (TLS from the start, port 465 as a rule) or none (Mailpit).
+	TLS string `mapstructure:"tls"`
 }
 
 func NewConfig(helper config.ConfigHelper) (*Config, error) {
@@ -65,7 +69,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		TOTPReenrollWindow:  30 * time.Minute,
 		TOTPResetWait:       72 * time.Hour,
 		RateLimitMultiplier: 1,
-		SMTP:                SMTPConfig{Timeout: 10 * time.Second},
+		SMTP:                SMTPConfig{Timeout: 10 * time.Second, TLS: "mandatory"},
 	}
 	if err := helper.UnmarshalKey("auth", &cfg); err != nil {
 		return nil, err
