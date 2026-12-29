@@ -85,6 +85,49 @@ sequenceDiagram
 3. 已啟用 → 回傳 `{mfa_required: true, mfa_token}`（5 分鐘、單次使用，存 Redis）。玩家自己申請關閉 TOTP 且已到期時，這次登入改為關閉 TOTP 並直接回傳 Token（[見下文](#沒有驗證器也沒有救援碼以-email-申請關閉-totp)）。
 4. `POST /login/mfa`：驗證 TOTP（允許前後 1 個時間窗，並記錄已用過的時間窗以防重放），或使用一組救援碼 → 回傳 Token。
 
+已啟用 TOTP 的登入，從密碼到取得 Token（以救援碼代替 App 驗證碼：見[救援碼](#救援碼)）：
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant D as MySQL
+    C->>A: POST /login（email、password）
+    A->>D: 依 email 查 users
+    alt 帳號鎖定中、密碼錯誤或 Email 不存在
+        A->>D: 密碼錯誤：failed_login_count +1（第 5 次鎖定 15 分鐘）<br/>login_logs = bad_password / locked
+        A-->>C: 401 InvalidCredentials（三種情況回應相同）
+    else 尚未驗證或已封鎖
+        A-->>C: 403 EmailNotVerified / AccountBanned
+    else 已啟用 TOTP
+        A->>R: HSET auth:mfa:{mfa_token} uid、n=0（5 分鐘）
+        A-->>C: 200 {mfa_required, mfa_token}
+    end
+    C->>A: POST /login/mfa（mfa_token、code）
+    A->>R: auth:mfa:{mfa_token} 的 n +1（Lua）
+    A->>D: 依 uid 查 users
+    alt token 不存在、已過期或已試超過 5 次，或玩家已不是 active、已關閉 TOTP
+        A-->>C: 401 InvalidToken（重新登入）
+    end
+    A->>A: 解密保存的 secret
+    A->>R: INCR auth:totp_fail:{uid}（比對前先計數，從第一次起 15 分鐘）
+    alt 錯誤已超過 5 次
+        A->>D: login_logs = mfa_failed
+        A-->>C: 429 TooManyRequests
+    end
+    A->>A: VerifyTOTP：目前這一步，或前後各一步
+    A->>R: SET NX auth:totp_used:{uid}:{step}（90 秒）
+    alt 驗證碼錯誤，或該時間步已用過（重放）
+        A->>D: login_logs = mfa_failed
+        A-->>C: 400 InvalidOTP（可用同一個 mfa_token 再試）
+    else 正確且未用過
+        A->>R: DEL auth:totp_fail:{uid}、DEL auth:mfa:{mfa_token}
+        A->>D: 同一個 transaction：last_login_*、failed_login_count = 0、<br/>login_logs = success、refresh token
+        A-->>C: 200 {tokens}
+    end
+```
+
 ### 救援碼
 
 - 啟用 TOTP 時發出 10 組救援碼，只在 `recovery_codes` 回傳這一次。每組是 80 bit 亂數的 Crockford base32，顯示為 `xxxx-xxxx-xxxx-xxxx`；輸入時不分大小寫、可省略連字號與空白，O 視為 0，I/L 視為 1。
@@ -242,6 +285,40 @@ sequenceDiagram
 - **兩個期限，先到者為準。** 每個新 Token 從簽發起 7 天到期（`auth.refreshTTL`），所以閒置 7 天的玩家要重新登入；但一直在換發的玩家，原本可以永遠不用重新登入。因此登入也會在開始後 30 天結束（`auth.sessionMaxAge`、`AUTH_SESSION_MAX_AGE`；設為 `0` 則不限制），不論換發多少次：第一個 Token 決定 family 的 `session_expires_at`，每次輪替都沿用，任何 Token 的到期時間都不會超過它。之後 refresh 回 `401 InvalidToken`，玩家要以密碼（與 TOTP）重新登入。這限制了被偷的 Refresh Token，或忘在別台電腦上的登入，最多能用多久。
 - 若收到**已作廢**的 Refresh Token（代表可能被竊），立即撤銷整個 family，強制重新登入。
 - 資料庫只儲存 Refresh Token 的 SHA-256 雜湊。
+
+平台網站與 auth 如何換發，從 Access Token 過期到重送請求：
+
+```mermaid
+sequenceDiagram
+    participant W as platform-web（一個分頁）
+    participant L as localStorage 與 Web Lock
+    participant S as 某個服務
+    participant A as auth
+    participant D as MySQL
+    participant R as Redis
+    W->>S: 帶 Access Token 的請求
+    S-->>W: 401 TokenExpired（15 分鐘後）
+    W->>L: 取得 lock slotdemo.platform.refresh（分頁輪流換發）<br/>讀取 Refresh Token（其他分頁可能已經換過）
+    W->>A: POST /token/refresh {refresh_token}
+    A->>D: 同一個 transaction：以 SHA-256 查出該列，FOR UPDATE
+    alt 沒有這個 Token
+        A-->>W: 401 InvalidToken
+    else 已經作廢（被重複使用：可能遭竊）
+        A->>D: 撤銷整個 family（日誌：reuse detected）
+        A-->>W: 401 InvalidToken
+    else 已過期（閒置 7 天）或超過 session 結束時間（30 天）
+        A-->>W: 401 InvalidToken
+    else 玩家不是 active（已封鎖）
+        A-->>W: 401 InvalidToken
+    else 有效
+        A->>D: 同一個 family 的新 Token：<br/>expires_at = 現在 + 7 天與 session_expires_at（沿用）較早者<br/>舊 Token：revoked_at、replaced_by
+        A->>R: SET auth:tv:{uid}（token version）
+        A-->>W: 200 {access_token, refresh_token, expires_in}
+        W->>L: 存入新的 Refresh Token，釋放 lock
+        W->>S: 以新的 Access Token 重送同一個請求
+    end
+    Note over W,L: 收到 429 以外的 4xx 時，分頁清除 session，回到登入頁
+```
 
 ## Token 設計
 

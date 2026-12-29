@@ -85,6 +85,49 @@ Registering a pending email again replaces its password and nickname, so a playe
 3. TOTP enabled → return `{mfa_required: true, mfa_token}` (5 minutes, single use, stored in Redis). If the player's own request to turn TOTP off has come due, this sign-in turns it off instead and returns tokens ([below](#no-authenticator-and-no-recovery-code-turning-totp-off-by-email)).
 4. `POST /login/mfa`: verify the TOTP code (one time step of drift allowed either way; used steps are recorded to prevent replay), or spend a recovery code → return tokens.
 
+A sign-in with TOTP on, from the password to the tokens (a recovery code instead of the app's code: [below](#recovery-codes)):
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as auth
+    participant R as Redis
+    participant D as MySQL
+    C->>A: POST /login (email, password)
+    A->>D: users by email
+    alt locked, wrong password or unknown email
+        A->>D: bad password: failed_login_count +1 (the 5th locks 15 min)<br/>login_logs = bad_password / locked
+        A-->>C: 401 InvalidCredentials (the same for each)
+    else not verified or banned
+        A-->>C: 403 EmailNotVerified / AccountBanned
+    else TOTP on
+        A->>R: HSET auth:mfa:{mfa_token} uid, n=0 (5 min)
+        A-->>C: 200 {mfa_required, mfa_token}
+    end
+    C->>A: POST /login/mfa (mfa_token, code)
+    A->>R: auth:mfa:{mfa_token} n +1 (Lua)
+    A->>D: users by uid
+    alt token unknown, expired or past 5 attempts, or the player no longer active with TOTP on
+        A-->>C: 401 InvalidToken (sign in again)
+    end
+    A->>A: open the sealed secret
+    A->>R: INCR auth:totp_fail:{uid} (before checking, 15 min from the first)
+    alt past 5 failures
+        A->>D: login_logs = mfa_failed
+        A-->>C: 429 TooManyRequests
+    end
+    A->>A: VerifyTOTP: the current step, or one before or after
+    A->>R: SET NX auth:totp_used:{uid}:{step} (90 s)
+    alt wrong code, or its step used already (a replay)
+        A->>D: login_logs = mfa_failed
+        A-->>C: 400 InvalidOTP (try again with the same mfa_token)
+    else right and fresh
+        A->>R: DEL auth:totp_fail:{uid}, DEL auth:mfa:{mfa_token}
+        A->>D: one transaction: last_login_*, failed_login_count = 0,<br/>login_logs = success, refresh token
+        A-->>C: 200 {tokens}
+    end
+```
+
 ### Recovery codes
 
 - Enabling TOTP issues 10 codes, returned once in `recovery_codes` and never again. Each is 80 random bits in Crockford base32, shown as `xxxx-xxxx-xxxx-xxxx`; input ignores case, dashes and spaces, and reads O as 0 and I/L as 1.
@@ -242,6 +285,40 @@ sequenceDiagram
 - **Two limits, whichever comes first.** Each new token expires 7 days after it is issued (`auth.refreshTTL`), so a player idle for 7 days signs in again; a player who keeps refreshing would otherwise stay signed in for ever. So a sign-in also ends 30 days after it began (`auth.sessionMaxAge`, `AUTH_SESSION_MAX_AGE`; `0` turns it off), however often it is refreshed: the first token sets the family's `session_expires_at`, every rotation copies it, and no token expires after it. After that the refresh answers `401 InvalidToken`, and the player signs in again with the password (and TOTP). This bounds how long a stolen refresh token, or a sign-in left on another computer, stays usable.
 - If an **already invalidated** refresh token arrives (a sign it may have been stolen), the whole family is revoked immediately and the player must log in again.
 - The database stores only the SHA-256 hash of refresh tokens.
+
+How the platform site and auth refresh, from an expired access token to the retried request:
+
+```mermaid
+sequenceDiagram
+    participant W as platform-web (a tab)
+    participant L as localStorage and Web Lock
+    participant S as a service
+    participant A as auth
+    participant D as MySQL
+    participant R as Redis
+    W->>S: a request with the access token
+    S-->>W: 401 TokenExpired (after 15 min)
+    W->>L: take the lock slotdemo.platform.refresh (one tab at a time)<br/>read the refresh token (another tab may have rotated it)
+    W->>A: POST /token/refresh {refresh_token}
+    A->>D: one transaction: the row of its SHA-256, FOR UPDATE
+    alt no such token
+        A-->>W: 401 InvalidToken
+    else revoked already (a reuse: it may be stolen)
+        A->>D: revoke the whole family (log: reuse detected)
+        A-->>W: 401 InvalidToken
+    else expired (7 days idle) or past the session end (30 days)
+        A-->>W: 401 InvalidToken
+    else the player is not active (banned)
+        A-->>W: 401 InvalidToken
+    else valid
+        A->>D: a new token in the same family:<br/>expires_at = the earlier of now + 7 days and session_expires_at (copied)<br/>the old one: revoked_at, replaced_by
+        A->>R: SET auth:tv:{uid} (the token version)
+        A-->>W: 200 {access_token, refresh_token, expires_in}
+        W->>L: save the new refresh token, release the lock
+        W->>S: the same request again, with the new access token
+    end
+    Note over W,L: on a 4xx other than 429 the tab clears the session: the sign-in page
+```
 
 ## Token design
 
