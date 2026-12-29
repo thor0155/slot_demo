@@ -130,7 +130,8 @@ func TestSendRequiresTLS(t *testing.T) {
 	port, api := mailpit(t)
 	m, err := NewMailer(smtpConfig(port, "mandatory"), zap.NewNop())
 	require.NoError(t, err)
-	assert.Error(t, m.send(context.Background(), "ann@example.com", "subject", "text"))
+	// refused for want of STARTTLS, not for any other failure (a wrong port, say)
+	require.ErrorContains(t, m.send(context.Background(), "ann@example.com", "subject", "text"), "does not support STARTTLS")
 
 	var list struct{ Messages []struct{ ID string } }
 	getJSON(t, api+"/api/v1/messages", &list)
