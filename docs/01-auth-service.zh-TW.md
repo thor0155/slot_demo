@@ -106,14 +106,17 @@ sequenceDiagram
     end
     C->>A: POST /login/mfa（mfa_token、code）
     A->>R: auth:mfa:{mfa_token} 的 n +1（Lua）
-    alt token 不存在、已過期或已試超過 5 次
+    A->>D: 依 uid 查 users
+    alt token 不存在、已過期或已試超過 5 次，或玩家已不是 active、已關閉 TOTP
         A-->>C: 401 InvalidToken（重新登入）
     end
+    A->>A: 解密保存的 secret
     A->>R: INCR auth:totp_fail:{uid}（比對前先計數，從第一次起 15 分鐘）
     alt 錯誤已超過 5 次
+        A->>D: login_logs = mfa_failed
         A-->>C: 429 TooManyRequests
     end
-    A->>A: 解密保存的 secret<br/>VerifyTOTP：目前這一步，或前後各一步
+    A->>A: VerifyTOTP：目前這一步，或前後各一步
     A->>R: SET NX auth:totp_used:{uid}:{step}（90 秒）
     alt 驗證碼錯誤，或該時間步已用過（重放）
         A->>D: login_logs = mfa_failed

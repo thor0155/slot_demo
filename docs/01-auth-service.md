@@ -106,14 +106,17 @@ sequenceDiagram
     end
     C->>A: POST /login/mfa (mfa_token, code)
     A->>R: auth:mfa:{mfa_token} n +1 (Lua)
-    alt token unknown, expired or past 5 attempts
+    A->>D: users by uid
+    alt token unknown, expired or past 5 attempts, or the player no longer active with TOTP on
         A-->>C: 401 InvalidToken (sign in again)
     end
+    A->>A: open the sealed secret
     A->>R: INCR auth:totp_fail:{uid} (before checking, 15 min from the first)
     alt past 5 failures
+        A->>D: login_logs = mfa_failed
         A-->>C: 429 TooManyRequests
     end
-    A->>A: open the sealed secret<br/>VerifyTOTP: the current step, or one before or after
+    A->>A: VerifyTOTP: the current step, or one before or after
     A->>R: SET NX auth:totp_used:{uid}:{step} (90 s)
     alt wrong code, or its step used already (a replay)
         A->>D: login_logs = mfa_failed
