@@ -91,13 +91,9 @@ tasks:
 
   build:check:
     internal: true
-    dir: "{{.CLIENT_DIR}}/build/web-mobile"
     cmds:
-      - |
-        for f in $(grep -oE '(src|data-index)="[^"]+"' index.html | sed -E 's/^[a-z-]+="(\.\/)?//; s/"$//'); do
-          [ -f "$f" ] || { echo "build/web-mobile/index.html loads $f, which the build does not have (md5Cache, or another Cocos version's template?)"; exit 1; }
-        done
-        [ -f config.js ] || { echo "the build has no config.js, which nginx writes at start: md5Cache renames it"; exit 1; }
+      # in bash, not Task's shell: see the script
+      - bash resources/scripts/client-build-check.sh "{{.CLIENT_DIR}}/build/web-mobile"
 
   release:
     desc: "Build the client and push it to Docker Hub as the release's game client image (on the release tag's checkout, once release.yml succeeded for it; docker login first; VERSION= overrides the tag; BUILD=false pushes the build/web-mobile that client:build made of this very commit)"
