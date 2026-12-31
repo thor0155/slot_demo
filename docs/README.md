@@ -1,8 +1,8 @@
-# Slot Demo system documentation
+# Spinstack system documentation
 
 English | [繁體中文](README.zh-TW.md)
 
-This directory describes each subsystem of Slot Demo: what it is responsible for, where its boundaries are, and why it is designed the way it is. There is one document per system; reading them in order is recommended.
+This directory describes each subsystem of Spinstack: what it is responsible for, where its boundaries are, and why it is designed the way it is. There is one document per system; reading them in order is recommended.
 
 | Document | Contents |
 |---|---|

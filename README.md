@@ -1,8 +1,8 @@
-# Slot Demo
+# Spinstack
 
-Demonstrating the gameplay of a slot machine.
+A simulated iGaming platform: player site, game provider integration, wallet and back office on Go microservices.
 
-This also encompasses applications offering more comprehensive services, such as:
+It started as a slot machine demo and grew into the whole platform around the game:
 
 | Part | What it is |
 |---|---|

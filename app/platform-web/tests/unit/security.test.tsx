@@ -228,7 +228,7 @@ describe('Security', () => {
         // the paper: whose codes these are and the codes, outside the app
         const sheet = screen.getByTestId('print-sheet');
         expect(sheet.parentElement).toBe(document.body);
-        expect(sheet.textContent).toContain(`Slot Demo recovery codes for ${on.email}`);
+        expect(sheet.textContent).toContain(`Spinstack recovery codes for ${on.email}`);
         expect(within(sheet).getAllByRole('listitem').map((li) => li.textContent)).toEqual(codes);
     });
 
@@ -237,6 +237,6 @@ describe('Security', () => {
     });
 
     it('downloads the codes as a text file', () => {
-        expect(codesFile('a@b.c', codes.slice(0, 2))).toBe('Slot Demo recovery codes for a@b.c\nEach code works once.\n\naaaa-bbbb-cccc-0000\naaaa-bbbb-cccc-0001\n');
+        expect(codesFile('a@b.c', codes.slice(0, 2))).toBe('Spinstack recovery codes for a@b.c\nEach code works once.\n\naaaa-bbbb-cccc-0000\naaaa-bbbb-cccc-0001\n');
     });
 });

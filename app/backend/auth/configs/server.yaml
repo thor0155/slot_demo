@@ -69,7 +69,7 @@ auth:
   jwtPrivateKeyFile: ${AUTH_JWT_PRIVATE_KEY_FILE:/secrets/auth-jwt.key}
   jwtPublicKeyFile: ${AUTH_JWT_PUBLIC_KEY_FILE:/secrets/auth-jwt.pub}
   totpKeyFile: ${AUTH_TOTP_KEY_FILE:/secrets/totp.key}
-  totpIssuer: ${AUTH_TOTP_ISSUER:SlotDemo}
+  totpIssuer: ${AUTH_TOTP_ISSUER:Spinstack}
   internalTokenFile: ${INTERNAL_TOKEN_FILE:/secrets/internal.token}
   verifyCodeTTL: ${AUTH_VERIFY_CODE_TTL:10m}
   resendCooldown: ${AUTH_RESEND_COOLDOWN:60s}
@@ -85,7 +85,7 @@ auth:
     port: ${SMTP_PORT:1025}
     username: ${SMTP_USERNAME:}
     password: ${SMTP_PASSWORD:}
-    from: ${SMTP_FROM:SlotDemo <noreply@slotdemo.local>}
+    from: ${SMTP_FROM:Spinstack <noreply@slotdemo.local>}
     timeout: ${SMTP_TIMEOUT:10s}
     # mandatory (the default), opportunistic, implicit or none; compose and
     # Kubernetes set none for Mailpit

@@ -4,7 +4,7 @@
 
 ## 目標
 
-以 Go + wire DI、[go-framework](https://github.com/thor0155/go-framework) 的 lifecycle 與 realtime 框架、docker-compose、Kustomize，建構一套完整的 Slot 遊戲平台示範：
+以 Go + wire DI、[go-framework](https://github.com/thor0155/go-framework) 的 lifecycle 與 realtime 框架、docker-compose、Kustomize，建構 Spinstack，一套模擬的 iGaming 平台：
 
 - **遊戲客戶端**：Cocos Creator 網頁遊戲，只負責 Slot 遊戲，由平台網站以 iframe 開啟。
 - **管理後台**：React，管理會員、觀察遊玩情況、查詢下注與錢包。

@@ -16,7 +16,7 @@ import (
 )
 
 func newTestMailer(t *testing.T) *SMTPMailer {
-	m, err := NewMailer(&config.Config{SMTP: config.SMTPConfig{From: "SlotDemo <noreply@slotdemo.local>"}}, zap.NewNop())
+	m, err := NewMailer(&config.Config{SMTP: config.SMTPConfig{From: "Spinstack <noreply@slotdemo.local>"}}, zap.NewNop())
 	require.NoError(t, err)
 	return m
 }
@@ -27,18 +27,18 @@ func TestComposeInEachLanguage(t *testing.T) {
 
 	subject, text, err := m.compose(English, "verify", "verify.body", data, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "SlotDemo: Verification code", subject)
+	assert.Equal(t, "Spinstack: Verification code", subject)
 	assert.Equal(t, "Your verification code: 123456\nIt expires in 10 minutes.\n", text)
 
 	subject, text, err = m.compose(TraditionalChinese, "verify", "verify.body", data, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "SlotDemo：驗證碼", subject)
+	assert.Equal(t, "Spinstack：驗證碼", subject)
 	assert.Equal(t, "你的驗證碼：123456\n10 分鐘內有效。\n", text)
 
 	// a tag with no texts of its own reads English
 	subject, _, err = m.compose("fr", "verify", "verify.body", data, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "SlotDemo: Verification code", subject)
+	assert.Equal(t, "Spinstack: Verification code", subject)
 }
 
 func TestComposeCountsInEachLanguage(t *testing.T) {

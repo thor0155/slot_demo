@@ -87,7 +87,7 @@ func getJSON(t *testing.T, url string, v any) {
 
 func smtpConfig(port int, tls string) *config.Config {
 	return &config.Config{SMTP: config.SMTPConfig{Host: "localhost", Port: port,
-		From: "SlotDemo <noreply@slotdemo.local>", Timeout: 5 * time.Second, TLS: tls}}
+		From: "Spinstack <noreply@slotdemo.local>", Timeout: 5 * time.Second, TLS: tls}}
 }
 
 // A mail through Mailpit: its subject and text in UTF-8, the sender, and
@@ -96,7 +96,7 @@ func TestSendThroughMailpit(t *testing.T) {
 	port, api := mailpit(t)
 	m, err := NewMailer(smtpConfig(port, "none"), zap.NewNop())
 	require.NoError(t, err)
-	require.NoError(t, m.send(context.Background(), "ann@example.com", "SlotDemo：驗證碼", "您的驗證碼是 123456"))
+	require.NoError(t, m.send(context.Background(), "ann@example.com", "Spinstack：驗證碼", "您的驗證碼是 123456"))
 
 	var list struct {
 		Messages []struct {
@@ -109,9 +109,9 @@ func TestSendThroughMailpit(t *testing.T) {
 	getJSON(t, api+"/api/v1/messages", &list)
 	require.Len(t, list.Messages, 1)
 	got := list.Messages[0]
-	assert.Equal(t, "SlotDemo：驗證碼", got.Subject)
+	assert.Equal(t, "Spinstack：驗證碼", got.Subject)
 	assert.Equal(t, "noreply@slotdemo.local", got.From.Address)
-	assert.Equal(t, "SlotDemo", got.From.Name)
+	assert.Equal(t, "Spinstack", got.From.Name)
 	require.Len(t, got.To, 1)
 	assert.Equal(t, "ann@example.com", got.To[0].Address)
 
