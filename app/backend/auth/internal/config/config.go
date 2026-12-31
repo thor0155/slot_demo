@@ -59,7 +59,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		AccessTTL:           15 * time.Minute,
 		RefreshTTL:          7 * 24 * time.Hour,
 		SessionMaxAge:       30 * 24 * time.Hour,
-		TOTPIssuer:          "SlotDemo",
+		TOTPIssuer:          "Spinstack",
 		VerifyCodeTTL:       10 * time.Minute,
 		ResendCooldown:      60 * time.Second,
 		MaxCodeAttempts:     5,

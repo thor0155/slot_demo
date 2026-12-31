@@ -127,7 +127,7 @@ describe('Lobby', () => {
                 </I18nProvider>
             </AppProvider>,
         );
-        expect(await screen.findByText('歡迎來到 Slot Demo')).toBeTruthy();
+        expect(await screen.findByText('歡迎來到 Spinstack')).toBeTruthy();
         const play = await screen.findAllByRole('link', { name: '開始遊戲' });
         expect(play[0].getAttribute('href')).toBe('/login');
         expect(screen.getByRole('link', { name: '試玩 Cosmic Cascade' }).getAttribute('href')).toBe('/demo/cosmic-cascade');

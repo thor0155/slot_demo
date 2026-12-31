@@ -4,7 +4,7 @@ English | [繁體中文](00-overview.zh-TW.md)
 
 ## Goals
 
-Build a complete slot game platform demo, on Go with wire DI and the lifecycle and realtime framework of [go-framework](https://github.com/thor0155/go-framework), docker-compose and Kustomize:
+Spinstack is a simulated iGaming platform, built on Go with wire DI and the lifecycle and realtime framework of [go-framework](https://github.com/thor0155/go-framework), docker-compose and Kustomize:
 
 - **Game client**: a Cocos Creator web game, the slot game only; the platform site opens it in an iframe.
 - **Admin web**: React, for managing members, watching play activity and looking up bets and wallets.

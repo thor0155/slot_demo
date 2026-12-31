@@ -5,7 +5,7 @@ import { expect, test } from './csp';
 
 test('a visitor tries a game in demo from the public lobby', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Welcome to Slot Demo' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to Spinstack' })).toBeVisible();
     const card = page.getByRole('listitem').filter({ hasText: 'Cosmic Cascade' });
     await expect(card).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();

@@ -1,4 +1,4 @@
-# Slot Demo — local full stack.
+# Spinstack — local full stack.
 #   task docker:infra     # data stores only (profile infra)
 #   task docker:forward   # port-forward data stores to 127.0.0.1 (for `go run`)
 #   task backend:up       # data stores, migrations, every service (profile backend)

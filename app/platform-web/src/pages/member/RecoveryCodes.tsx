@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n';
 
 /** The text of the downloaded file: what the codes are for, then one per line. */
 export function codesFile(email: string, codes: string[]): string {
-    return [`Slot Demo recovery codes for ${email}`, 'Each code works once.', '', ...codes, ''].join('\n');
+    return [`Spinstack recovery codes for ${email}`, 'Each code works once.', '', ...codes, ''].join('\n');
 }
 
 /**

@@ -76,7 +76,7 @@ func NewConfig(helper config.ConfigHelper) (*Config, error) {
 		Issuer:              "slotdemo-admin",
 		AccessTTL:           15 * time.Minute,
 		RefreshTTL:          12 * time.Hour,
-		TOTPIssuer:          "SlotDemo Admin",
+		TOTPIssuer:          "Spinstack Admin",
 		LoginTokenTTL:       5 * time.Minute,
 		MaxCodeAttempts:     5,
 		LoginMaxFailures:    5,

@@ -51,7 +51,7 @@ test('a player signs in and turns two-step verification off with recovery codes'
     await expect(sheet).toBeHidden();
     await page.emulateMedia({ media: 'print' });
     await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText(`Slot Demo recovery codes for ${email}`);
+    await expect(sheet).toContainText(`Spinstack recovery codes for ${email}`);
     expect(await sheet.getByRole('listitem').allTextContents()).toEqual(codes);
     expect((await sheet.boundingBox())!.y).toBeLessThan(50);
     await expect(page.locator('#root')).toBeHidden();
